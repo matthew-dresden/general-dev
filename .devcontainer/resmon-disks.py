@@ -85,7 +85,9 @@ def mount_table() -> list[tuple[str, str]]:
 
 def workspace_mount(table: list[tuple[str, str]], root: str) -> str:
     """The mount holding the workspace: the shallowest one at or under root."""
-    under = [point for _, point in table if point == root or point.startswith(root + "/")]
+    under = [
+        point for _, point in table if point == root or point.startswith(root + "/")
+    ]
     if not under:
         fail(
             f"nothing is mounted at or under {root}, so the filesystem holding the "
@@ -97,8 +99,8 @@ def workspace_mount(table: list[tuple[str, str]], root: str) -> str:
     shallowest = sorted({point for point in under if point.count("/") == depth})
     if len(shallowest) > 1:
         fail(
-            f"{', '.join(shallowest)} are all mounted directly under {root}, so which one "
-            "holds the workspace is ambiguous. Name it in RESMON_DISK_MOUNTS."
+            f"{', '.join(shallowest)} are all mounted directly under {root}, so which "
+            "one holds the workspace is ambiguous. Name it in RESMON_DISK_MOUNTS."
         )
     return shallowest[0]
 
@@ -118,9 +120,9 @@ def check_reportable(mount: str, device: str, table: list[tuple[str, str]]) -> N
     if len(filesystems) > 1:
         fail(
             f"{mount} is backed by {device!r}, which {len(filesystems)} unrelated "
-            f"filesystems report as their source ({', '.join(sharing)}): resmon matches "
-            "entries by that string, so this one would show up matching all of them at "
-            "once.\n"
+            f"filesystems report as their source ({', '.join(sharing)}): resmon "
+            "matches entries by that string, so this one would show up matching all of "
+            "them at once.\n"
             "Name mount points whose source identifies one filesystem in "
             "RESMON_DISK_MOUNTS."
         )
@@ -164,7 +166,9 @@ def main() -> None:
     table = mount_table()
     named = os.environ.get("RESMON_DISK_MOUNTS")
     if named is None:
-        mounts = [workspace_mount(table, os.environ.get("RESMON_WORKSPACES", "/workspaces"))]
+        mounts = [
+            workspace_mount(table, os.environ.get("RESMON_WORKSPACES", "/workspaces"))
+        ]
     else:
         mounts = named.split()
     if not mounts:

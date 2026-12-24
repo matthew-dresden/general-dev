@@ -1,16 +1,18 @@
-"""A test timeout is read from the environment in one place: `hostprobe.read_positive_seconds`.
+"""A test timeout is read from the environment in one place:
+`hostprobe.read_positive_seconds`.
 
-That function is the repository's one reader of a positive-seconds variable. It names the variable
-and the offending value when it rejects one, and it rejects zero, negatives, `nan` and `inf`, none
-of which `float()` refuses and none of which is a deadline. A test module that wraps its own
-`float(os.environ.get(...))` around a timeout, or declares its own reader in `tests/conftest.py`,
-accepts all of them and fails far from the cause. A named default constant and a call to the shared
-reader are all a test module needs.
+That function is the repository's one reader of a positive-seconds variable. It names
+the variable and the offending value when it rejects one, and it rejects zero,
+negatives, `nan` and `inf`, none of which `float()` refuses and none of which is a
+deadline. A test module that wraps its own `float(os.environ.get(...))` around a
+timeout, or declares its own reader in `tests/conftest.py`, accepts all of them and
+fails far from the cause. A named default constant and a call to the shared reader are
+all a test module needs.
 
-The scan reads every module under `tests/` as syntax, so it needs no import and no subprocess. It
-flags `float(...)` over an environment read, and over a name assigned from one in the same scope. A
-second set of cases feeds the detector sources of both shapes, so the scan cannot pass by finding
-nothing.
+The scan reads every module under `tests/` as syntax, so it needs no import and no
+subprocess. It flags `float(...)` over an environment read, and over a name assigned
+from one in the same scope. A second set of cases feeds the detector sources of both
+shapes, so the scan cannot pass by finding nothing.
 """
 
 from __future__ import annotations
@@ -62,7 +64,8 @@ def _in_scope(scope: ast.AST) -> Iterator[ast.AST]:
 
 
 def parsed_environment_lines(source: str) -> list[int]:
-    """Line numbers where `source` turns an environment variable into a number with `float`."""
+    """Line numbers where `source` turns an environment variable into a number with
+    `float`."""
     tree = ast.parse(source)
     scopes = [tree, *(node for node in ast.walk(tree) if isinstance(node, _SCOPES))]
     lines: list[int] = []
@@ -84,8 +87,12 @@ def parsed_environment_lines(source: str) -> list[int]:
             ):
                 continue
             argument = node.args[0]
-            reads_environment = any(_is_environment_read(inner) for inner in ast.walk(argument))
-            names_one = isinstance(argument, ast.Name) and argument.id in from_environment
+            reads_environment = any(
+                _is_environment_read(inner) for inner in ast.walk(argument)
+            )
+            names_one = (
+                isinstance(argument, ast.Name) and argument.id in from_environment
+            )
             if reads_environment or names_one:
                 lines.append(node.lineno)
     return sorted(lines)
@@ -102,7 +109,15 @@ def parsed_environment_lines(source: str) -> list[int]:
         'def f():\n    raw = os.getenv("X")\n    return float(raw)',
         'x = {"timeout": float(os.environ.get("X", "30"))}',
     ],
-    ids=["get", "getenv", "subscript", "in-function", "split", "split-in-function", "nested"],
+    ids=[
+        "get",
+        "getenv",
+        "subscript",
+        "in-function",
+        "split",
+        "split-in-function",
+        "nested",
+    ],
 )
 def test_the_scan_flags_a_float_over_an_environment_read(source: str) -> None:
     assert parsed_environment_lines(source) != []
@@ -115,10 +130,18 @@ def test_the_scan_flags_a_float_over_an_environment_read(source: str) -> None:
         'float("1.5")',
         "float(len(items))",
         'def f(other):\n    raw = os.environ.get("X")\n    return float(other)',
-        'def f():\n    raw = os.environ.get("X")\n    def g(raw):\n        return float(raw)',
+        'def f():\n    raw = os.environ.get("X")\n    def g(raw):\n        return '
+        "float(raw)",
         'name = os.environ.get("X")\ntimeout = read_positive_seconds(name, 30.0)',
     ],
-    ids=["shared-reader", "literal", "unrelated-call", "other-name", "shadowed-name", "delegated"],
+    ids=[
+        "shared-reader",
+        "literal",
+        "unrelated-call",
+        "other-name",
+        "shadowed-name",
+        "delegated",
+    ],
 )
 def test_the_scan_leaves_a_call_to_the_shared_reader_alone(source: str) -> None:
     assert parsed_environment_lines(source) == []
@@ -131,8 +154,9 @@ def test_no_test_module_turns_an_environment_variable_into_a_timeout_itself() ->
         for line in parsed_environment_lines(path.read_text(encoding="utf-8"))
     ]
     assert offenders == [], (
-        "read a timeout with `devcontainer_config.hostprobe.read_positive_seconds(env_var, "
-        f"default)` and a named default constant, not `float(...)`: {offenders}"
+        "read a timeout with "
+        "`devcontainer_config.hostprobe.read_positive_seconds(env_var, default)` and a "
+        f"named default constant, not `float(...)`: {offenders}"
     )
 
 

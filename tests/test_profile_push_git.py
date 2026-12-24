@@ -1,16 +1,18 @@
-"""The git half of a profile push: credentials, the username rules, identity and the include stanza.
+"""The git half of a profile push: credentials, the username rules, identity and the
+include stanza.
 
-A push writes `~/.git-credentials` from the values `git credential fill` gives on the Mac, one
-line for the default account and one for each account an organization routes to, and it asks for
-every account by name: the default is explicit, and nothing is read from the Mac's own
-`credential.*` settings. `~/.config/git/config` is the text `render_credential_config` returns,
-the identity files are what `render_identity` returns, and the include stanza that makes the
-profile identity win is the last thing in `~/.gitconfig`. Whatever the profile stops declaring is
-removed.
+A push writes `~/.git-credentials` from the values `git credential fill` gives on the
+Mac, one line for the default account and one for each account an organization routes
+to, and it asks for every account by name: the default is explicit, and nothing is read
+from the Mac's own `credential.*` settings. `~/.config/git/config` is the text
+`render_credential_config` returns, the identity files are what `render_identity`
+returns, and the include stanza that makes the profile identity win is the last thing in
+`~/.gitconfig`. Whatever the profile stops declaring is removed.
 
-The container is a folder and every command runs for real in it (`profile_push_support`), so a
-mode, a path and a text are read from the file system, and the Mac answers with sentinels, so each
-case can say where a value may appear: in the stdin of the step that writes it and nowhere else.
+The container is a folder and every command runs for real in it
+(`profile_push_support`), so a mode, a path and a text are read from the file system,
+and the Mac answers with sentinels, so each case can say where a value may appear: in
+the stdin of the step that writes it and nowhere else.
 """
 
 from __future__ import annotations
@@ -31,7 +33,9 @@ from profile_push_support import (
 from profile_support import TEMPLATES, profile_module
 
 
-def test_credentials_are_written_from_filled_values_at_push_time_only(tmp_path: Path) -> None:
+def test_credentials_are_written_from_filled_values_at_push_time_only(
+    tmp_path: Path,
+) -> None:
     push = module("profile_push")
     profile = profile_of()
     mac, values = a_mac()
@@ -62,7 +66,13 @@ def test_credentials_are_written_from_filled_values_at_push_time_only(tmp_path: 
         ),
     ]
     elsewhere = "\n".join(
-        [container.argv_text(), mac.argv_text(), "\n".join(report.lines()), repr(report), *rendered]
+        [
+            container.argv_text(),
+            mac.argv_text(),
+            "\n".join(report.lines()),
+            repr(report),
+            *rendered,
+        ]
     )
     assert not any(value in elsewhere for value in values.values())
 
@@ -82,17 +92,28 @@ def test_the_default_username_is_explicit_and_per_org_rules_follow_the_profile(
     ], "every account is asked for by name, the default first"
     config = container.read(".config/git/config")
     assert config == profile_module().render_credential_config(profile)
-    assert '[credential "https://github.com/example-org"]\n\tusername = work-user\n' in config
+    assert (
+        '[credential "https://github.com/example-org"]\n\tusername = work-user\n'
+        in config
+    )
     assert not [call for call in mac.calls if call.argv[:2] == ("git", "config")], (
         "the Mac's own credential settings are never read"
     )
-    fills = [call for call in mac.calls if call.argv[:3] == ("git", "credential", "fill")]
-    assert all(call.env is not None and call.env["GIT_TERMINAL_PROMPT"] == "0" for call in fills)
+    fills = [
+        call for call in mac.calls if call.argv[:3] == ("git", "credential", "fill")
+    ]
+    assert all(
+        call.env is not None and call.env["GIT_TERMINAL_PROMPT"] == "0"
+        for call in fills
+    )
 
 
-def test_the_default_is_asked_for_by_name_whichever_account_it_is(tmp_path: Path) -> None:
+def test_the_default_is_asked_for_by_name_whichever_account_it_is(
+    tmp_path: Path,
+) -> None:
     profile = profile_of(
-        (("github", "default"), "work-user"), (("github", "orgs"), {"example-org": "personal-user"})
+        (("github", "default"), "work-user"),
+        (("github", "orgs"), {"example-org": "personal-user"}),
     )
     mac, values = a_mac()
 
@@ -129,7 +150,9 @@ def test_identity_files_and_the_include_stanza_are_written_last_in_gitconfig(
     )
 
 
-def test_the_include_stanza_is_restored_when_gitconfig_was_rewritten(tmp_path: Path) -> None:
+def test_the_include_stanza_is_restored_when_gitconfig_was_rewritten(
+    tmp_path: Path,
+) -> None:
     kit = profile_module()
     profile = profile_of()
     mac, values = a_mac()
@@ -144,8 +167,12 @@ def test_the_include_stanza_is_restored_when_gitconfig_was_rewritten(tmp_path: P
     container.write(".gitconfig", "[user]\n\tname = Rewritten By A Tool\n", mode=0o644)
     assert findings() == ["git include stanza"]
 
-    container.write(".gitconfig", kit.IDENTITY_STANZA + "[user]\n\tname = Later\n", mode=0o644)
-    assert findings() == ["git include stanza"], "the stanza is only right when it is last"
+    container.write(
+        ".gitconfig", kit.IDENTITY_STANZA + "[user]\n\tname = Later\n", mode=0o644
+    )
+    assert findings() == ["git include stanza"], (
+        "the stanza is only right when it is last"
+    )
 
     push_profile(profile, container, mac)
 
@@ -154,11 +181,15 @@ def test_the_include_stanza_is_restored_when_gitconfig_was_rewritten(tmp_path: P
     assert "name = Later" in container.read(".gitconfig")
 
 
-def test_a_damaged_stanza_stops_the_push_before_anything_is_written(tmp_path: Path) -> None:
+def test_a_damaged_stanza_stops_the_push_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
     kit = profile_module()
     mac, values = a_mac()
     container = a_container(tmp_path, values)
-    container.write(".gitconfig", f"{kit.IDENTITY_BEGIN_MARKER}\n[user]\n\tname = Mine\n", 0o644)
+    container.write(
+        ".gitconfig", f"{kit.IDENTITY_BEGIN_MARKER}\n[user]\n\tname = Mine\n", 0o644
+    )
 
     with pytest.raises(module("profile_push").PushError, match="git include stanza"):
         push_profile(profile_of(), container, mac)

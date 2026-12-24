@@ -1,39 +1,42 @@
-"""What the bundles and the pinned tool ref superseded is gone from every tracked file, and none of
-it comes back.
+"""What the bundles and the pinned tool ref superseded is gone from every tracked file,
+and none of it comes back.
 
-Before bundles, `.devcontainer/devcontainer.json` held every feature of the image, and a document
-could say so. Now it holds the core, each bundle is a file of its own under `.devcontainer/bundles`,
-and the override of a build sets the features of the container. Before the rebuild-only entries of
-a container were one family, one function listed the provider toggles that a push cannot change.
-Now `rebuild_entries` lists the bundles and the ref. And `PROFILE_REF`, which names the
-commit of a profile's own folder, has a neighbour, `TOOL_REF`, which names the release of this
-repository a container is built from, and the two are never the same thing.
+Before bundles, `.devcontainer/devcontainer.json` held every feature of the image, and a
+document could say so. Now it holds the core, each bundle is a file of its own under
+`.devcontainer/bundles`, and the override of a build sets the features of the container.
+Before the rebuild-only entries of a container were one family, one function listed the
+provider toggles that a push cannot change. Now `rebuild_entries` lists the bundles and
+the ref. And `PROFILE_REF`, which names the commit of a profile's own folder, has a
+neighbour, `TOOL_REF`, which names the release of this repository a container is built
+from, and the two are never the same thing.
 
-A container of release 1.0.1 records no bundles either, so no sentence names release 1.0.0 alone as
-the one that built a container that records none.
+A container of release 1.0.1 records no bundles either, so no sentence names release
+1.0.0 alone as the one that built a container that records none.
 
 Six scans over what `git ls-files` lists keep that true:
 
-- no document or skill says that `devcontainer.json` holds every feature, or lists its features
-  without saying they are the core, and a sentence that says where the rest is says bundle or
-  override;
-- no tracked file outside the tests says that `terraform` is in `devcontainer.json`: the terraform
-  feature is the file `.devcontainer/bundles/terraform.json`, and a sentence that names both says
-  bundle;
-- no tracked file holds the name of the helper, the marker or the heading that the one family of
-  rebuild-only entries replaced. The names are written in two parts here, so this file is not a
-  hit of itself;
-- `PROFILE_REF` is read as the commit of the profile's own folder wherever it is used: no line of
-  code sets it from a tool ref, every document that names it says commit, and the label a build
-  records is made from it alone;
-- no tracked file says a container was built by release 1.0.0 as the one that records no bundles:
-  it is any container built before bundles were recorded, which is every release before 2.0.0;
+- no document or skill says that `devcontainer.json` holds every feature, or lists its
+  features without saying they are the core, and a sentence that says where the rest is
+  says bundle or override;
+- no tracked file outside the tests says that `terraform` is in `devcontainer.json`: the
+  terraform feature is the file `.devcontainer/bundles/terraform.json`, and a sentence
+  that names both says bundle;
+- no tracked file holds the name of the helper, the marker or the heading that the one
+  family of rebuild-only entries replaced. The names are written in two parts here, so
+  this file is not a hit of itself;
+- `PROFILE_REF` is read as the commit of the profile's own folder wherever it is used:
+  no line of code sets it from a tool ref, every document that names it says commit, and
+  the label a build records is made from it alone;
+- no tracked file says a container was built by release 1.0.0 as the one that records no
+  bundles: it is any container built before bundles were recorded, which is every
+  release before 2.0.0;
 - no tracked file names the framework whose CLI the `node` bundle dropped: the bundle is
-  TypeScript and ESLint, and the framework's name, the feature, the package, the command and the
-  editor extension for its templates that the core listed are gone from every file. They are
-  written in two parts here, so this file is not a hit of itself.
+  TypeScript and ESLint, and the framework's name, the feature, the package, the command
+  and the editor extension for its templates that the core listed are gone from every
+  file. They are written in two parts here, so this file is not a hit of itself.
 
-The scans are tested on text planted in them first, so a pass is not a scan that read nothing.
+The scans are tested on text planted in them first, so a pass is not a scan that read
+nothing.
 """
 
 from __future__ import annotations
@@ -52,8 +55,8 @@ _ROOT = find_root(Path(__file__).resolve().parent)
 _TIMEOUT_ENV_VAR = "ORPHAN_REFERENCES_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 
-# A scan that read next to nothing passes on nothing, so each is held to a floor well under what
-# the repository has.
+# A scan that read next to nothing passes on nothing, so each is held to a floor well
+# under what the repository has.
 _FLOOR_OF_FILES = 100
 _FLOOR_OF_DOCUMENTS = 20
 
@@ -99,8 +102,8 @@ def _outside_the_tests() -> list[tuple[str, str]]:
 # sentences: what the scans read
 # ---------------------------------------------------------------------------
 
-# The mark that opens a line of a comment, a quotation or a list item. It is taken off so a comment
-# wrapped over several lines reads as the sentence it is.
+# The mark that opens a line of a comment, a quotation or a list item. It is taken off
+# so a comment wrapped over several lines reads as the sentence it is.
 _LINE_MARK = re.compile(r"^[ \t]*(?:#|//|\*|>|-|\d+\.)[ \t]?", re.MULTILINE)
 _SENTENCE_END = re.compile(r"(?<=[.!?:;]) ")
 
@@ -110,9 +113,11 @@ def sentences(text: str) -> list[str]:
     return _SENTENCE_END.split(collapse(_LINE_MARK.sub("", text)))
 
 
-# A statement of what a file lists, and the words that mean it is no longer the whole list.
+# A statement of what a file lists, and the words that mean it is no longer the whole
+# list.
 _WHOLE_LIST = re.compile(
-    r"\b(?:every|all)(?: of)?(?: the)? features?\b|\bfeature (?:list|set)\b", re.IGNORECASE
+    r"\b(?:every|all)(?: of)?(?: the)? features?\b|\bfeature (?:list|set)\b",
+    re.IGNORECASE,
 )
 _WHERE_THE_REST_IS = re.compile(r"\b(?:core|bundles?|override)\b", re.IGNORECASE)
 _BUNDLE = re.compile(r"\bbundles?\b", re.IGNORECASE)
@@ -120,8 +125,8 @@ _STATIC_FILE = "devcontainer.json"
 
 
 def says_the_file_holds_every_feature(text: str) -> list[str]:
-    """Each sentence that names devcontainer.json and its whole list of features, and does not say
-    that list is the core or where the rest is."""
+    """Each sentence that names devcontainer.json and its whole list of features, and
+    does not say that list is the core or where the rest is."""
     return [
         sentence
         for sentence in sentences(text)
@@ -132,7 +137,8 @@ def says_the_file_holds_every_feature(text: str) -> list[str]:
 
 
 def names_terraform_in_the_static_file(text: str) -> list[str]:
-    """Each sentence that names terraform and devcontainer.json and does not say bundle."""
+    """Each sentence that names terraform and devcontainer.json and does not say
+    bundle."""
     return [
         sentence
         for sentence in sentences(text)
@@ -150,19 +156,27 @@ def names_terraform_in_the_static_file(text: str) -> list[str]:
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param("`.devcontainer/devcontainer.json` holds every feature.", id="holds-every"),
-        pytest.param("devcontainer.json lists all the features of the image.", id="lists-all"),
         pytest.param(
-            "The Dockerfile or feature list `.devcontainer/devcontainer.json` names changed.",
+            "`.devcontainer/devcontainer.json` holds every feature.", id="holds-every"
+        ),
+        pytest.param(
+            "devcontainer.json lists all the features of the image.", id="lists-all"
+        ),
+        pytest.param(
+            "The Dockerfile or feature list `.devcontainer/devcontainer.json` names "
+            "changed.",
             id="the-feature-list",
         ),
         pytest.param(
-            "- `devcontainer.json` is the one\n  place that holds every feature.", id="wrapped"
+            "- `devcontainer.json` is the one\n  place that holds every feature.",
+            id="wrapped",
         ),
         pytest.param("# devcontainer.json holds all features\n", id="comment"),
     ],
 )
-def test_the_scan_finds_a_sentence_that_says_the_file_holds_every_feature(text: str) -> None:
+def test_the_scan_finds_a_sentence_that_says_the_file_holds_every_feature(
+    text: str,
+) -> None:
     assert says_the_file_holds_every_feature(text) != []
 
 
@@ -170,41 +184,66 @@ def test_the_scan_finds_a_sentence_that_says_the_file_holds_every_feature(text: 
     "text",
     [
         pytest.param("`devcontainer.json` holds the core features.", id="core"),
-        pytest.param("devcontainer.json lists every feature of the core.", id="every-of-core"),
         pytest.param(
-            "The override sets every feature, and devcontainer.json holds none of them.",
+            "devcontainer.json lists every feature of the core.", id="every-of-core"
+        ),
+        pytest.param(
+            "The override sets every feature, and devcontainer.json holds none of "
+            "them.",
             id="override",
         ),
-        pytest.param("Every feature of the image is installed at build time.", id="no-file"),
-        pytest.param("A feature put a key in devcontainer.json settings.", id="no-claim"),
+        pytest.param(
+            "Every feature of the image is installed at build time.", id="no-file"
+        ),
+        pytest.param(
+            "A feature put a key in devcontainer.json settings.", id="no-claim"
+        ),
     ],
 )
-def test_the_scan_leaves_a_sentence_that_says_where_the_rest_is_or_names_no_file(text: str) -> None:
+def test_the_scan_leaves_a_sentence_that_says_where_the_rest_is_or_names_no_file(
+    text: str,
+) -> None:
     assert says_the_file_holds_every_feature(text) == []
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param("terraform is installed by .devcontainer/devcontainer.json.", id="installed"),
-        pytest.param("The terraform feature in devcontainer.json pins the version.", id="feature"),
-        pytest.param("# the terraform feature in\n# .devcontainer/devcontainer.json", id="wrapped"),
+        pytest.param(
+            "terraform is installed by .devcontainer/devcontainer.json.", id="installed"
+        ),
+        pytest.param(
+            "The terraform feature in devcontainer.json pins the version.", id="feature"
+        ),
+        pytest.param(
+            "# the terraform feature in\n# .devcontainer/devcontainer.json",
+            id="wrapped",
+        ),
     ],
 )
-def test_the_scan_finds_a_sentence_that_puts_terraform_in_the_static_file(text: str) -> None:
+def test_the_scan_finds_a_sentence_that_puts_terraform_in_the_static_file(
+    text: str,
+) -> None:
     assert names_terraform_in_the_static_file(text) != []
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param("The terraform bundle is a file, and devcontainer.json is the core."),
-        pytest.param("terraform is in .devcontainer/bundles/terraform.json, not devcontainer.json"),
+        pytest.param(
+            "The terraform bundle is a file, and devcontainer.json is the core."
+        ),
+        pytest.param(
+            "terraform is in .devcontainer/bundles/terraform.json, not "
+            "devcontainer.json"
+        ),
         pytest.param("terraform installs the CLI."),
         pytest.param("devcontainer.json holds the core."),
     ],
 )
-def test_the_scan_leaves_a_sentence_that_says_bundle_or_names_one_name_only(text: str) -> None:
+def test_the_scan_leaves_a_sentence_that_says_bundle_or_names_one_name_only(
+    text: str,
+) -> None:
     assert names_terraform_in_the_static_file(text) == []
 
 
@@ -213,8 +252,14 @@ def test_the_scans_read_the_repository_and_not_nothing() -> None:
     documents = {name for name, _ in _documents()}
 
     assert len(names) >= _FLOOR_OF_FILES, f"only {len(names)} files were read"
-    assert len(documents) >= _FLOOR_OF_DOCUMENTS, f"only {len(documents)} documents were read"
-    assert {"README.md", "docs/devcontainer.md", ".devcontainer/devcontainer.json"} <= names
+    assert len(documents) >= _FLOOR_OF_DOCUMENTS, (
+        f"only {len(documents)} documents were read"
+    )
+    assert {
+        "README.md",
+        "docs/devcontainer.md",
+        ".devcontainer/devcontainer.json",
+    } <= names
     assert ".agents/skills/gd-container-local/SKILL.md" in documents
     assert "remote-instances/root.hcl" in names
 
@@ -232,9 +277,9 @@ def test_no_document_or_skill_says_devcontainer_json_holds_every_feature() -> No
     ]
 
     assert hits == [], (
-        "a document says the static devcontainer.json holds every feature. It holds the core, and "
-        "each bundle is a file under .devcontainer/bundles that a profile's bundles add:\n"
-        + "\n".join(hits)
+        "a document says the static devcontainer.json holds every feature. It holds "
+        "the core, and each bundle is a file under .devcontainer/bundles that a "
+        "profile's bundles add:\n" + "\n".join(hits)
     )
 
 
@@ -246,8 +291,8 @@ def test_no_file_outside_the_tests_puts_terraform_in_devcontainer_json() -> None
     ]
 
     assert hits == [], (
-        "a file says terraform is in devcontainer.json. The terraform feature is the file "
-        ".devcontainer/bundles/terraform.json:\n" + "\n".join(hits)
+        "a file says terraform is in devcontainer.json. The terraform feature is the "
+        "file .devcontainer/bundles/terraform.json:\n" + "\n".join(hits)
     )
 
 
@@ -276,7 +321,9 @@ def test_no_tracked_file_holds_a_name_the_rebuild_entries_replaced(name: str) ->
 
 
 def test_no_tracked_path_is_named_for_a_name_the_rebuild_entries_replaced() -> None:
-    offenders = [(path, name) for path in _tracked() for name in _REPLACED if name in path]
+    offenders = [
+        (path, name) for path in _tracked() for name in _REPLACED if name in path
+    ]
 
     assert offenders == []
 
@@ -286,8 +333,8 @@ def test_no_tracked_path_is_named_for_a_name_the_rebuild_entries_replaced() -> N
 # ---------------------------------------------------------------------------
 
 _PROFILE_REF = re.compile(r"(?<![A-Za-z0-9_])PROFILE_REF(?![A-Za-z0-9_])")
-# An assignment, a dictionary entry or a pair whose name is PROFILE_REF and whose value is made from
-# a tool ref. A sentence that names both, as a comment does, is not one.
+# An assignment, a dictionary entry or a pair whose name is PROFILE_REF and whose value
+# is made from a tool ref. A sentence that names both, as a comment does, is not one.
 _FROM_A_TOOL_REF = re.compile(
     r"(?:[\"']PROFILE_REF[\"']\s*[:,]|(?<![A-Za-z0-9_])PROFILE_REF\s*=)"
     r"\s*[^#\n]*(?:tool_ref|TOOL_REF|TOOL_COMMIT|TOOL_KIND|RDC_TOOL)",
@@ -304,12 +351,13 @@ def test_no_line_of_code_sets_profile_ref_from_a_tool_ref() -> None:
         if _FROM_A_TOOL_REF.search(line)
     ]
 
-    assert hits == [], "PROFILE_REF is the profile's own commit, and a tool ref is not:\n" + (
-        "\n".join(hits)
+    assert hits == [], (
+        "PROFILE_REF is the profile's own commit, and a tool ref is not:\n"
+        + ("\n".join(hits))
     )
 
 
-def test_the_scan_of_code_finds_profile_ref_set_from_a_tool_ref_and_leaves_the_pair() -> None:
+def test_code_scan_finds_profile_ref_set_from_a_tool_ref_and_leaves_the_pair() -> None:
     assert _FROM_A_TOOL_REF.search('PROFILE_REF="${TOOL_REF}"')
     assert _FROM_A_TOOL_REF.search("PROFILE_REF = tool_ref")
     assert _FROM_A_TOOL_REF.search('PROFILE_REF=$(printf %s "$RDC_TOOL_COMMIT")')
@@ -317,7 +365,9 @@ def test_the_scan_of_code_finds_profile_ref_set_from_a_tool_ref_and_leaves_the_p
     assert _FROM_A_TOOL_REF.search('{"PROFILE_REF": tool_ref}')
     assert not _FROM_A_TOOL_REF.search('("PROFILE_REF", self.profile_ref)')
     assert not _FROM_A_TOOL_REF.search('("TOOL_REF", self.tool_ref)')
-    assert not _FROM_A_TOOL_REF.search("selection holds TOOL_REF beside PROFILE_REF: the profile's")
+    assert not _FROM_A_TOOL_REF.search(
+        "selection holds TOOL_REF beside PROFILE_REF: the profile's"
+    )
 
 
 def test_every_document_block_that_names_profile_ref_says_it_is_a_commit() -> None:
@@ -329,9 +379,12 @@ def test_every_document_block_that_names_profile_ref_says_it_is_a_commit() -> No
     ]
 
     assert named, "no document names PROFILE_REF, so this reads nothing"
-    hits = [f"{name}: {block}" for name, block in named if "commit" not in block.lower()]
-    assert hits == [], "a document names PROFILE_REF and does not say it is a commit:\n" + (
-        "\n".join(hits)
+    hits = [
+        f"{name}: {block}" for name, block in named if "commit" not in block.lower()
+    ]
+    assert hits == [], (
+        "a document names PROFILE_REF and does not say it is a commit:\n"
+        + ("\n".join(hits))
     )
 
 
@@ -341,9 +394,7 @@ def _source_of(filename: str) -> str:
     return matches[0]
 
 
-def test_the_selection_hands_profile_ref_the_profiles_commit_and_tool_ref_the_profiles_ref() -> (
-    None
-):
+def test_selection_hands_profile_ref_the_profiles_commit_and_tool_ref_its_ref() -> None:
     selection = _source_of(_SELECTION)
 
     assert '("PROFILE_REF", self.profile_ref)' in selection
@@ -362,9 +413,10 @@ def test_the_label_a_build_records_is_made_from_the_profiles_commit_alone() -> N
 # a container that records no bundles is not one release's
 # ---------------------------------------------------------------------------
 
-# A sentence that scopes the container to release 1.0.0 alone: "built by release 1.0.0", "built by
-# `devcontainer--v1.0.0`" and "that release 1.0.0 built". Release 1.0.1 built containers that record
-# nothing too. The pattern holds regular-expression syntax, so this file is not a hit of itself.
+# A sentence that scopes the container to release 1.0.0 alone: "built by release 1.0.0",
+# "built by `devcontainer--v1.0.0`" and "that release 1.0.0 built". Release 1.0.1 built
+# containers that record nothing too. The pattern holds regular-expression syntax, so
+# this file is not a hit of itself.
 _BUILT_BY_ONE_RELEASE = re.compile(
     r"built by (?:release )?`?(?:devcontainer--v)?1\.0\.0\b"
     r"|release `?(?:devcontainer--v)?1\.0\.0`? built\b"
@@ -374,10 +426,14 @@ _BUILT_BY_ONE_RELEASE = re.compile(
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param("A container built by release 1.0.0 records no bundles.", id="by-release"),
+        pytest.param(
+            "A container built by release 1.0.0 records no bundles.", id="by-release"
+        ),
         pytest.param("a container built by 1.0.0 holds the four", id="by-number"),
         pytest.param("one built by release `devcontainer--v1.0.0` is", id="by-tag"),
-        pytest.param("A container that release 1.0.0 built records nothing.", id="that-built"),
+        pytest.param(
+            "A container that release 1.0.0 built records nothing.", id="that-built"
+        ),
         pytest.param("a container built by release\n1.0.0 records none", id="wrapped"),
     ],
 )
@@ -388,18 +444,24 @@ def test_the_scan_finds_a_container_scoped_to_release_1_0_0_alone(text: str) -> 
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param("a container built before bundles were recorded", id="before-bundles"),
-        pytest.param("a container of any release before 2.0.0 records none", id="before-2-0-0"),
+        pytest.param(
+            "a container built before bundles were recorded", id="before-bundles"
+        ),
+        pytest.param(
+            "a container of any release before 2.0.0 records none", id="before-2-0-0"
+        ),
         pytest.param("a push of release 1.0.0 revoked a token", id="the-token"),
         pytest.param("a container built from the 1.0.0 content", id="from-content"),
         pytest.param("built by 1.0.1 and 1.0.0", id="other-release-first"),
     ],
 )
-def test_the_scan_leaves_a_sentence_that_names_a_release_for_another_reason(text: str) -> None:
+def test_the_scan_leaves_a_sentence_that_names_a_release_for_another_reason(
+    text: str,
+) -> None:
     assert not _BUILT_BY_ONE_RELEASE.search(collapse(text))
 
 
-def test_no_tracked_file_scopes_the_container_that_records_no_bundles_to_release_1_0_0() -> None:
+def test_no_tracked_file_scopes_a_no_bundles_container_to_release_1_0_0() -> None:
     this_file = Path(__file__).resolve().relative_to(_ROOT).as_posix()
     hits = [
         f"{name}: {match.group(0)}"
@@ -409,9 +471,9 @@ def test_no_tracked_file_scopes_the_container_that_records_no_bundles_to_release
     ]
 
     assert hits == [], (
-        "a file names release 1.0.0 alone as the builder of a container that records no bundles. "
-        "A container of release 1.0.1 records none either, so say built before bundles were "
-        "recorded, or any release before 2.0.0:\n" + "\n".join(hits)
+        "a file names release 1.0.0 alone as the builder of a container that records "
+        "no bundles. A container of release 1.0.1 records none either, so say built "
+        "before bundles were recorded, or any release before 2.0.0:\n" + "\n".join(hits)
     )
 
 
@@ -419,10 +481,10 @@ def test_no_tracked_file_scopes_the_container_that_records_no_bundles_to_release
 # the node bundle is TypeScript and ESLint, and the framework it once held is in no file
 # ---------------------------------------------------------------------------
 
-# What names the framework whose CLI the `node` bundle dropped: its name in any file, the
-# feature, the package, the command it put on the path and the editor extension for its templates
-# that the core listed. The framework and the command are written in two parts, so this file is
-# not a hit of itself.
+# What names the framework whose CLI the `node` bundle dropped: its name in any file,
+# the feature, the package, the command it put on the path and the editor extension for
+# its templates that the core listed. The framework and the command are written in two
+# parts, so this file is not a hit of itself.
 _FRAMEWORK = "ang" + "ular"
 _COMMAND = "n" + "g"
 _DROPPED = re.compile(
@@ -434,13 +496,20 @@ _DROPPED = re.compile(
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param(f"ghcr.io/devcontainers-extra/features/{_FRAMEWORK}-cli:2.0.16", id="feature"),
+        pytest.param(
+            f"ghcr.io/devcontainers-extra/features/{_FRAMEWORK}-cli:2.0.16",
+            id="feature",
+        ),
         pytest.param(f'"package": "@{_FRAMEWORK}/cli"', id="package"),
-        pytest.param(f"TypeScript, ESLint and the {_FRAMEWORK.capitalize()} CLI", id="name"),
+        pytest.param(
+            f"TypeScript, ESLint and the {_FRAMEWORK.capitalize()} CLI", id="name"
+        ),
         pytest.param(f"the {_FRAMEWORK.capitalize()}\nCLI of the bundle", id="wrapped"),
         pytest.param(f"as `tsc`, `eslint` and `{_COMMAND}`", id="command-in-prose"),
         pytest.param(f'"node": ("tsc", "eslint", "{_COMMAND}")', id="command-in-code"),
-        pytest.param(f'"{_FRAMEWORK.capitalize()}.{_COMMAND}-template",', id="editor-extension"),
+        pytest.param(
+            f'"{_FRAMEWORK.capitalize()}.{_COMMAND}-template",', id="editor-extension"
+        ),
         pytest.param(f"a project built on {_FRAMEWORK.capitalize()}", id="name-alone"),
     ],
 )
@@ -469,9 +538,9 @@ def test_no_tracked_file_names_the_framework_node_extra_dropped() -> None:
     ]
 
     assert hits == [], (
-        "a file names the framework whose CLI the `node` bundle no longer installs, and whose "
-        "editor extension the core no longer lists: the bundle is TypeScript and ESLint, as `tsc` "
-        "and `eslint`:\n" + "\n".join(hits)
+        "a file names the framework whose CLI the `node` bundle no longer installs, "
+        "and whose editor extension the core no longer lists: the bundle is TypeScript "
+        "and ESLint, as `tsc` and `eslint`:\n" + "\n".join(hits)
     )
 
 

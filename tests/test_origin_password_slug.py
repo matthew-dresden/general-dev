@@ -1,11 +1,13 @@
-"""The name that `repo_slug` takes from origin follows the same rule as every other reader of it.
+"""The name that `repo_slug` takes from origin follows the same rule as every other
+reader of it.
 
-`repo_slug` reads `remote.origin.url` and names every docker context of an instance after the last
-segment of its path (`docs/devcontainer.md`, A pinned `tool_ref`). It is a reader of origin like a
-build is, so a URL that holds a password, white space or a control character, or a port that is not
-a number, is refused by it with the message of the rule (`tool_ref.parse_origin`), which names no
-part of the URL. The segment is the last of the path of the URL, so an authority is never one: an
-origin with no path is refused, where it used to give the user-info and the host as the name.
+`repo_slug` reads `remote.origin.url` and names every docker context of an instance
+after the last segment of its path (`docs/devcontainer.md`, A pinned `tool_ref`). It is
+a reader of origin like a build is, so a URL that holds a password, white space or a
+control character, or a port that is not a number, is refused by it with the message of
+the rule (`tool_ref.parse_origin`), which names no part of the URL. The segment is the
+last of the path of the URL, so an authority is never one: an origin with no path is
+refused, where it used to give the user-info and the host as the name.
 """
 
 from __future__ import annotations
@@ -27,10 +29,11 @@ from origin_password_cases import (
 )
 from profile_select_support import git
 
-# `repo_slug` reads what git prints in text mode, which takes a carriage return before the final
-# line feed as part of that line end, so a URL that ends in a carriage return reaches the rule
-# without it. The rule holds for every other row, a carriage return inside the URL included. A
-# name has no use of a trailing carriage return, and no credential helper reads it here.
+# `repo_slug` reads what git prints in text mode, which takes a carriage return before
+# the final line feed as part of that line end, so a URL that ends in a carriage return
+# reaches the rule without it. The rule holds for every other row, a carriage return
+# inside the URL included. A name has no use of a trailing carriage return, and no
+# credential helper reads it here.
 _TRAILING_CARRIAGE_RETURN = "a carriage return"
 _REFUSED = [
     case
@@ -52,7 +55,7 @@ def _checkout_with_origin(tmp_path: Path, url: str) -> Path:
 
 
 @pytest.mark.parametrize("case", _REFUSED, ids=[case.name for case in _REFUSED])
-def test_repo_slug_refuses_what_the_rule_for_origin_refuses_and_names_no_part_of_the_url(
+def test_repo_slug_refuses_what_the_origin_rule_refuses_and_names_no_part_of_the_url(
     tmp_path: Path, case: Case
 ) -> None:
     user, secret = made_for_the_run()
@@ -106,7 +109,7 @@ def test_repo_slug_is_the_last_segment_of_the_path_of_the_url(
     ],
     ids=lambda value: value,
 )
-def test_repo_slug_refuses_an_origin_with_no_final_segment_in_its_path_and_names_no_user(
+def test_repo_slug_refuses_an_origin_with_no_final_path_segment_and_names_no_user(
     tmp_path: Path, url: str
 ) -> None:
     """The authority of a URL is no part of its path, so a host is never the name of the
@@ -124,8 +127,8 @@ def test_repo_slug_refuses_an_origin_with_no_final_segment_in_its_path_and_names
 def test_a_password_in_an_origin_with_no_path_is_refused_and_is_never_the_name(
     tmp_path: Path,
 ) -> None:
-    """The case this was found with: with no path, the whole text after the last slash of the
-    scheme was the name, so the user name, the password and the host were."""
+    """The case this was found with: with no path, the whole text after the last slash
+    of the scheme was the name, so the user name, the password and the host were."""
     user, secret = made_for_the_run()
     root = _checkout_with_origin(tmp_path, f"https://{user}:{secret}@github.com")
     repo = _repo()
@@ -141,7 +144,9 @@ def test_every_name_of_a_docker_context_is_refused_with_a_password_in_origin(
     tmp_path: Path,
 ) -> None:
     user, secret = made_for_the_run()
-    root = _checkout_with_origin(tmp_path, f"https://{user}:{secret}@github.com/owner/repo.git")
+    root = _checkout_with_origin(
+        tmp_path, f"https://{user}:{secret}@github.com/owner/repo.git"
+    )
     instances = importlib.import_module("devcontainer_config.instances")
     repo = _repo()
 
@@ -154,10 +159,13 @@ def test_every_name_of_a_docker_context_is_refused_with_a_password_in_origin(
 def test_a_command_that_names_a_docker_context_exits_one_with_a_password_in_origin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`resolve-instance` prints the docker context of the instance, which the shell reads for a
-    remote engine: with a password in origin it prints none, and says why, naming no part of it."""
+    """`resolve-instance` prints the docker context of the instance, which the shell
+    reads for a remote engine: with a password in origin it prints none, and says why,
+    naming no part of it."""
     user, secret = made_for_the_run()
-    root = _checkout_with_origin(tmp_path, f"https://{user}:{secret}@github.com/owner/repo.git")
+    root = _checkout_with_origin(
+        tmp_path, f"https://{user}:{secret}@github.com/owner/repo.git"
+    )
     (root / "remote-instances" / "inst").mkdir(parents=True)
     monkeypatch.setenv("INSTANCE", "inst")
     monkeypatch.delenv("DEFAULT_REMOTE_INSTANCE", raising=False)

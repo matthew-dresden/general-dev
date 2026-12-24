@@ -43,7 +43,9 @@ def _ok(stdout: str) -> subprocess.CompletedProcess[str]:
 
 
 def _err(stderr: str, *, returncode: int = 1) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 class _FakeRunner:
@@ -62,10 +64,16 @@ class _FakeRunner:
         self._queue.extend(results)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(argv))
-        assert self._queue, f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        assert self._queue, (
+            f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        )
         return self._queue.pop(0)
 
 
@@ -136,7 +144,11 @@ def _queue_clean_probes(runner: _FakeRunner, root: Path, names: Sequence[str]) -
     instance_ops = _import_instance_ops()
     for name in names:
         runner.queue(_ok(json.dumps({"Parameters": []})))
-        runner.queue(_err(f"no such context: {instance_ops.instances.docker_context(root, name)}"))
+        runner.queue(
+            _err(
+                f"no such context: {instance_ops.instances.docker_context(root, name)}"
+            )
+        )
 
 
 def _run_instance_list(
@@ -178,7 +190,9 @@ def test_rows_follow_discovery_order(
 
     out = capsys.readouterr().out
     assert exit_code == 0
-    assert out.index(alpha) < out.index(beta), "rows must follow instances.discover order"
+    assert out.index(alpha) < out.index(beta), (
+        "rows must follow instances.discover order"
+    )
     assert "2 instance(s) listed" in out.splitlines()[-1]
     assert len(runner.calls) == 4  # params + context inspect, per instance
 
@@ -275,7 +289,9 @@ def test_json_mode_prints_one_object_per_row_and_no_summary(
 
     out_lines = capsys.readouterr().out.splitlines()
     assert exit_code == 0
-    assert len(out_lines) == 2, "json mode prints exactly one object per row, no summary"
+    assert len(out_lines) == 2, (
+        "json mode prints exactly one object per row, no summary"
+    )
     rows = [json.loads(line) for line in out_lines]
     assert [row["name"] for row in rows] == [alpha, beta]
     assert all(row["params_present"] is False for row in rows)

@@ -292,7 +292,8 @@ class Segment:
 
 @dataclass(frozen=True)
 class Decision:
-    """A denial: which rule fired (`rule`) and the reason shown to the caller (`reason`).
+    """A denial: which rule fired (`rule`) and the reason shown to the caller
+    (`reason`).
 
     `reason` names both the rule identifier and the fix (AC-FUNC-007), so a
     caller that surfaces only `reason` -- `main`, to stderr -- still
@@ -324,7 +325,8 @@ class Rule:
     match: MatchFn
 
     def decision(self, detail: str) -> Decision:
-        """The `Decision` this rule reports when `match` returns `detail` (not `None`)."""
+        """The `Decision` this rule reports when `match` returns `detail` (not
+        `None`)."""
         reason = f"{self.id}: {self.fix}"
         if detail:
             reason = f"{reason} ({detail})"
@@ -332,7 +334,8 @@ class Rule:
 
 
 def _program_name(segment: Segment) -> str:
-    """The basename of `segment.program`, so a path-prefixed binary reads the same as its bare name.
+    """The basename of `segment.program`, so a path-prefixed binary reads the same as
+    its bare name.
 
     Section 3.6.2's threat model is an agent or a human reaching for
     another spelling of an already-denied bypass, and resolving the
@@ -380,11 +383,14 @@ def _parse_segment(tokens: Sequence[str]) -> Segment:
         break
     program = tokens[idx] if idx < len(tokens) else ""
     args = tuple(tokens[idx + 1 :]) if idx < len(tokens) else ()
-    return Segment(tokens=tuple(tokens), assignments=tuple(assignments), program=program, args=args)
+    return Segment(
+        tokens=tuple(tokens), assignments=tuple(assignments), program=program, args=args
+    )
 
 
 def segments(command: str) -> tuple[Segment, ...]:
-    """`command` split on `&&`, `||`, `;`, `|`, a bare `&`, a newline, `(`, `)`, `{` and `}`.
+    """`command` split on `&&`, `||`, `;`, `|`, a bare `&`, a newline, `(`, `)`, `{` and
+    `}`.
 
     Tokenization uses `shlex`'s punctuation-aware mode
     (`punctuation_chars=_PUNCTUATION_CHARS`), which is what makes a chain
@@ -456,7 +462,10 @@ def _skip_git_global_options(args: Sequence[str]) -> tuple[str, ...]:
         if arg in _GIT_GLOBAL_BARE_FLAGS:
             idx += 1
             continue
-        if arg in _GIT_GLOBAL_FLAGS_TAKING_NEXT_TOKEN or arg in _GIT_GLOBAL_LONGOPTS_TAKING_VALUE:
+        if (
+            arg in _GIT_GLOBAL_FLAGS_TAKING_NEXT_TOKEN
+            or arg in _GIT_GLOBAL_LONGOPTS_TAKING_VALUE
+        ):
             idx += 2
             continue
         if any(arg.startswith(f"{opt}=") for opt in _GIT_GLOBAL_LONGOPTS_TAKING_VALUE):
@@ -504,7 +513,9 @@ def _bundled_short_flag(arg: str, letter: str) -> bool:
     return bool(_SHORT_FLAG_CLUSTER_RE.match(arg)) and letter in arg[1:]
 
 
-def _match_commit_no_verify(segment: Segment, _is_ignored: Callable[[str], bool]) -> str | None:
+def _match_commit_no_verify(
+    segment: Segment, _is_ignored: Callable[[str], bool]
+) -> str | None:
     """`git commit --no-verify`, or its `-n` alias, bare or bundled."""
     subcommand_and_rest = _git_subcommand_and_rest(segment)
     if subcommand_and_rest is None or subcommand_and_rest[0] != "commit":
@@ -515,7 +526,9 @@ def _match_commit_no_verify(segment: Segment, _is_ignored: Callable[[str], bool]
     return None
 
 
-def _match_commit_no_gpg_sign(segment: Segment, _is_ignored: Callable[[str], bool]) -> str | None:
+def _match_commit_no_gpg_sign(
+    segment: Segment, _is_ignored: Callable[[str], bool]
+) -> str | None:
     """`git commit --no-gpg-sign`."""
     subcommand_and_rest = _git_subcommand_and_rest(segment)
     if subcommand_and_rest is None or subcommand_and_rest[0] != "commit":
@@ -523,8 +536,11 @@ def _match_commit_no_gpg_sign(segment: Segment, _is_ignored: Callable[[str], boo
     return "" if "--no-gpg-sign" in subcommand_and_rest[1] else None
 
 
-def _match_push_no_verify(segment: Segment, _is_ignored: Callable[[str], bool]) -> str | None:
-    """`git push --no-verify`. `push` has no `-n` alias for this; `-n` there is dry run."""
+def _match_push_no_verify(
+    segment: Segment, _is_ignored: Callable[[str], bool]
+) -> str | None:
+    """`git push --no-verify`. `push` has no `-n` alias for this; `-n` there is dry
+    run."""
     subcommand_and_rest = _git_subcommand_and_rest(segment)
     if subcommand_and_rest is None or subcommand_and_rest[0] != "push":
         return None
@@ -551,7 +567,9 @@ def _make_assignment_match(key: str) -> MatchFn:
     return _match
 
 
-def _match_add_force_ignored(segment: Segment, is_ignored: Callable[[str], bool]) -> str | None:
+def _match_add_force_ignored(
+    segment: Segment, is_ignored: Callable[[str], bool]
+) -> str | None:
     """`git add -f`/`--force` of a path `is_ignored` reports as gitignored.
 
     The `-f` detection also fires on a bundled short-option cluster
@@ -577,8 +595,11 @@ def _match_add_force_ignored(segment: Segment, is_ignored: Callable[[str], bool]
     for path in paths:
         try:
             ignored = is_ignored(path)
-        except Exception as exc:  # the injected check can fail for any reason; fail closed
-            return f"the ignore check for {path!r} raised {exc.__class__.__name__}: {exc}"
+        # the injected check can fail for any reason; fail closed
+        except Exception as exc:
+            return (
+                f"the ignore check for {path!r} raised {exc.__class__.__name__}: {exc}"
+            )
         if ignored:
             return f"{path!r} is gitignored"
     return None
@@ -606,8 +627,11 @@ def _make_targets_git_hooks_match(program: str) -> MatchFn:
     return _match
 
 
-def _match_make_hooks_uninstall(segment: Segment, _is_ignored: Callable[[str], bool]) -> str | None:
-    """`make hooks-uninstall`, including the `make -C <dir> hooks-uninstall` spelling."""
+def _match_make_hooks_uninstall(
+    segment: Segment, _is_ignored: Callable[[str], bool]
+) -> str | None:
+    """`make hooks-uninstall`, including the `make -C <dir> hooks-uninstall`
+    spelling."""
     if _program_name(segment) != "make":
         return None
     return "" if "hooks-uninstall" in segment.args else None
@@ -638,7 +662,8 @@ RULES: tuple[Rule, ...] = (
     Rule(
         id="git-commit-no-gpg-sign",
         fix=(
-            "commit signing is required; configure a signing key instead of disabling verification."
+            "commit signing is required; configure a signing key instead of disabling "
+            "verification."
         ),
         match=_match_commit_no_gpg_sign,
     ),
@@ -782,7 +807,8 @@ def _command_from_event(event: Mapping[str, object]) -> str:
 
 
 def _check_ignore(path: str) -> bool:
-    """`git check-ignore -q -- path`, run in the current working directory; True if ignored.
+    """`git check-ignore -q -- path`, run in the current working directory; True if
+    ignored.
 
     The one impure boundary `evaluate` is deliberately kept out of
     (AC-FUNC-008 / the module docstring): only `main` (through this
@@ -853,7 +879,8 @@ def main(
     if decision is None:
         return _ALLOW_EXIT_CODE
     print(
-        f"deny_bypass: BLOCKED -- {decision.rule}\nReason: {decision.reason}\nCommand: {command}",
+        f"deny_bypass: BLOCKED -- {decision.rule}\nReason: {decision.reason}\nCommand: "
+        f"{command}",
         file=sys.stderr,
     )
     return _DENY_EXIT_CODE

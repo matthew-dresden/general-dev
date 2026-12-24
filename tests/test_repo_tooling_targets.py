@@ -1,17 +1,18 @@
 """The make targets that front the kit, and the one Python path every target shares.
 
 `make release` and `make pr-title` are what `.github/workflows/release.yml` and
-`.github/workflows/pr-title.yml` run, so the same command runs on a developer's machine and on the
-runner; `make github-verify` and `make github-apply` compare and write the declared GitHub settings.
-Each recipe only names a Python module: the decisions live in `devcontainer_config` and `gd_kit`,
-which their own suites test. What these cases pin is the wiring: the recipes put both source trees
-on `PYTHONPATH` through one variable, the title is read from the environment and never from the
-command line, `github-apply` refuses to run without a place to back the rulesets up, and the four
-targets are advertised in `make help` as host targets.
+`.github/workflows/pr-title.yml` run, so the same command runs on a developer's machine
+and on the runner; `make github-verify` and `make github-apply` compare and write the
+declared GitHub settings. Each recipe only names a Python module: the decisions live in
+`devcontainer_config` and `gd_kit`, which their own suites test. What these cases pin is
+the wiring: the recipes put both source trees on `PYTHONPATH` through one variable, the
+title is read from the environment and never from the command line, `github-apply`
+refuses to run without a place to back the rulesets up, and the four targets are
+advertised in `make help` as host targets.
 
-The behavior cases run the real recipes. `make pr-title` is hermetic, so it runs for real; the
-others are shown with `make -n`, which prints the command a recipe would run without running it, so
-no case reaches git, gh or the network.
+The behavior cases run the real recipes. `make pr-title` is hermetic, so it runs for
+real; the others are shown with `make -n`, which prints the command a recipe would run
+without running it, so no case reaches git, gh or the network.
 """
 
 from __future__ import annotations
@@ -42,7 +43,9 @@ def _make(
     *args: str, env: dict[str, str] | None = None, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     make = shutil.which("make")
-    assert make is not None, "make must be installed on the machine running this test suite"
+    assert make is not None, (
+        "make must be installed on the machine running this test suite"
+    )
     base = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "")}
     return subprocess.run(
         [make, "--no-print-directory", "-C", str(_root()), *args],
@@ -56,11 +59,13 @@ def _make(
 
 
 def _dry_run_command(target: str, *args: str) -> str:
-    """The command `make -n <target>` prints last, which is what the recipe would finally run.
+    """The command `make -n <target>` prints last, which is what the recipe would
+    finally run.
 
-    Only `github-apply` has a guard in front of its command, and what `make -n` prints for it is
-    that guard's `if ... fi` block. Anything else before the last line is a recipe that grew a
-    step these cases do not know about, so it fails here instead of being skipped over.
+    Only `github-apply` has a guard in front of its command, and what `make -n` prints
+    for it is that guard's `if ... fi` block. Anything else before the last line is a
+    recipe that grew a step these cases do not know about, so it fails here instead of
+    being skipped over.
     """
     done = _make("-n", target, *args)
     assert done.returncode == 0, done.stderr
@@ -68,9 +73,13 @@ def _dry_run_command(target: str, *args: str) -> str:
     if target == "github-apply":
         assert earlier[0].startswith("if [ -z "), earlier
         assert earlier[-1].strip() == "fi", earlier
-        assert all("printf" in line or "exit 2" in line for line in earlier[1:-1]), earlier
+        assert all("printf" in line or "exit 2" in line for line in earlier[1:-1]), (
+            earlier
+        )
     else:
-        assert earlier == [], f"make -n {target} printed more than its one command: {earlier}"
+        assert earlier == [], (
+            f"make -n {target} printed more than its one command: {earlier}"
+        )
     return last
 
 
@@ -173,13 +182,16 @@ def _comment_above(makefile: str, target: str) -> str:
 
 
 def test_the_pr_title_comment_calls_only_the_environment_form_safe() -> None:
-    """`make pr-title PR_TITLE=...` is expanded by make, so only the environment form is safe."""
+    """`make pr-title PR_TITLE=...` is expanded by make, so only the environment form is
+    safe."""
     comment = _comment_above(_makefile_text(), "pr-title")
 
     assert "environment" in comment
     assert "docs/gd-kit.md" in comment
     assert "or the same as a make variable" not in comment
-    assert "expands" in comment, "the comment must say make expands a variable given as an argument"
+    assert "expands" in comment, (
+        "the comment must say make expands a variable given as an argument"
+    )
 
 
 def test_github_verify_compares_the_declared_file_with_the_live_settings() -> None:
@@ -209,10 +221,13 @@ def test_github_apply_keeps_a_backup_path_with_a_space_as_one_argument() -> None
     assert command.endswith(f'--backup "{backup}"')
 
 
-def test_the_github_verify_help_row_says_make_exits_non_zero_not_that_it_exits_one() -> None:
-    """The tool exits 1 on drift, but make turns any failed recipe into its own exit status 2."""
+def test_the_github_verify_help_row_says_make_exits_non_zero_not_one() -> None:
+    """The tool exits 1 on drift, but make turns any failed recipe into its own exit
+    status 2."""
     help_recipe = _target_recipe_body(_makefile_text(), "help")
-    (row,) = [line for line in help_recipe.splitlines() if 'row "make github-verify"' in line]
+    (row,) = [
+        line for line in help_recipe.splitlines() if 'row "make github-verify"' in line
+    ]
 
     assert "non-zero" in row
     assert "Exit 1" not in row and "exits 1" not in row
@@ -227,7 +242,9 @@ def test_github_apply_refuses_to_run_without_a_backup_path() -> None:
 
 
 @pytest.mark.parametrize("target", _TARGETS)
-def test_the_module_each_recipe_runs_is_on_the_path_the_recipe_sets(target: str) -> None:
+def test_the_module_each_recipe_runs_is_on_the_path_the_recipe_sets(
+    target: str,
+) -> None:
     """A rename of a module, or a wrong path, fails here and not on the first run."""
     command = _dry_run_command(
         target, *(["RULESET_BACKUP=unused"] if target == "github-apply" else [])
@@ -237,17 +254,21 @@ def test_the_module_each_recipe_runs_is_on_the_path_the_recipe_sets(target: str)
     module_file = Path(*match.group(1).split(".")).with_suffix(".py")
 
     holders = [
-        directory for directory in _python_path_from(command) if (directory / module_file).is_file()
+        directory
+        for directory in _python_path_from(command)
+        if (directory / module_file).is_file()
     ]
 
-    assert holders, f"{match.group(1)} is not under PYTHONPATH {_python_path_from(command)}"
+    assert holders, (
+        f"{match.group(1)} is not under PYTHONPATH {_python_path_from(command)}"
+    )
 
 
 def test_the_settings_file_the_targets_name_is_the_one_in_the_repository() -> None:
     assert (_root() / "config" / "github-settings.json").is_file()
 
 
-def test_the_settings_file_is_named_once_and_both_targets_read_it_from_that_variable() -> None:
+def test_the_settings_file_is_named_once_and_both_targets_read_that_variable() -> None:
     makefile = _makefile_text()
 
     definitions = re.findall(r"^GITHUB_SETTINGS_FILE := (\S+)$", makefile, re.MULTILINE)
@@ -265,7 +286,9 @@ def test_the_settings_file_is_named_once_and_both_targets_read_it_from_that_vari
 
 
 def test_an_approved_title_passes_and_names_its_release() -> None:
-    done = _make("pr-title", env={"PR_TITLE": "feat(release): share the semver calculation"})
+    done = _make(
+        "pr-title", env={"PR_TITLE": "feat(release): share the semver calculation"}
+    )
 
     assert done.returncode == 0, done.stderr
     assert "makes a minor release" in done.stdout
@@ -292,9 +315,11 @@ def test_a_missing_title_fails_the_target_naming_the_variable() -> None:
     assert "the environment variable PR_TITLE is not set" in done.stderr
 
 
-def test_a_title_holding_shell_syntax_is_read_as_text_and_never_run(tmp_path: Path) -> None:
-    # Short, so the whole title stays inside the length the check allows and the run reaches the
-    # point where it would have executed the shell syntax.
+def test_a_title_holding_shell_syntax_is_read_as_text_and_never_run(
+    tmp_path: Path,
+) -> None:
+    # Short, so the whole title stays inside the length the check allows and the run
+    # reaches the point where it would have executed the shell syntax.
     marker = f"pwned-{uuid.uuid4().hex[:12]}"
     title = f"fix: a $(shell touch {marker}) `touch {marker}` ; touch {marker}"
     try:

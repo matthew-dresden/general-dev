@@ -130,7 +130,9 @@ class RecordingRunner:
         self._answer = answer
         self.commands: list[tuple[str, ...]] = []
 
-    def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+    def __call__(
+        self, command: Sequence[str], timeout_seconds: float | None
+    ) -> CommandResult:
         self.commands.append(tuple(command))
         return self._answer(tuple(command))
 
@@ -154,7 +156,9 @@ def _no_such_context_result(context: str) -> CommandResult:
 
 def _recorded_endpoint_result(port: int) -> CommandResult:
     """The inspect answer for a context already recording `tcp://127.0.0.1:<port>`."""
-    return CommandResult(exit_code=0, stdout=f'{{"docker": {{"Host": "tcp://127.0.0.1:{port}"}}}}')
+    return CommandResult(
+        exit_code=0, stdout=f'{{"docker": {{"Host": "tcp://127.0.0.1:{port}"}}}}'
+    )
 
 
 def _connect_argv(context: str) -> list[str]:
@@ -195,7 +199,9 @@ def test_relay_endpoint_never_carries_sb_hc_id_or_a_query_token() -> None:
     transport_azure = _import_transport_azure()
     for action in ("connect", "listen"):
         url = transport_azure.relay_endpoint(_NAMESPACE, _HYBRID_CONNECTION, action)
-        assert url == f"wss://{_NAMESPACE}/$hc/{_HYBRID_CONNECTION}?sb-hc-action={action}"
+        assert (
+            url == f"wss://{_NAMESPACE}/$hc/{_HYBRID_CONNECTION}?sb-hc-action={action}"
+        )
         assert "sb-hc-id" not in url
         assert "sb-hc-token" not in url
         assert _TOKEN not in url
@@ -223,7 +229,9 @@ def test_handshake_request_carries_the_token_header_and_never_an_sb_hc_id() -> N
     )
     assert "ServiceBusAuthorization" not in without_token
     # A non-default port lands in the Host header, where the service routes.
-    with_port = transport_azure.build_handshake_request("h.example", 8443, "/p", "k", None)
+    with_port = transport_azure.build_handshake_request(
+        "h.example", 8443, "/p", "k", None
+    )
     assert "Host: h.example:8443" in with_port
 
 
@@ -242,7 +250,9 @@ def test_accept_key_matches_the_rfc_6455_section_4222_example() -> None:
 def test_masked_hello_frame_matches_the_rfc_6455_section_57_example() -> None:
     """The spec's masked text "Hello": header, mask, and masked payload bytes."""
     transport_azure = _import_transport_azure()
-    frame = transport_azure.encode_client_frame(0x1, b"Hello", mask=bytes([0x37, 0xFA, 0x21, 0x3D]))
+    frame = transport_azure.encode_client_frame(
+        0x1, b"Hello", mask=bytes([0x37, 0xFA, 0x21, 0x3D])
+    )
     assert frame == bytes.fromhex("818537fa213d7f9f4d5158")
 
 
@@ -258,7 +268,9 @@ def test_client_frames_are_always_masked_and_fragmentation_sets_the_fin_bit() ->
     transport_azure = _import_transport_azure()
     mask = b"\x00\x00\x00\x00"  # a zero mask leaves the payload readable in the frame
     frame = transport_azure.encode_client_frame(0x2, b"AB", mask=mask)
-    assert frame[1] & 0x80, "client frames must carry the mask bit (RFC 6455 Section 5.1)"
+    assert frame[1] & 0x80, (
+        "client frames must carry the mask bit (RFC 6455 Section 5.1)"
+    )
     continuation = transport_azure.encode_client_frame(0x0, b"AB", fin=False, mask=mask)
     assert continuation[0] == 0x00, "a non-final frame must clear FIN"
     # A 126-byte payload switches the length to the 16-bit form.
@@ -279,7 +291,9 @@ def test_split_wss_url_rejects_non_wss_and_defaults_the_port() -> None:
 def test_handshake_status_reads_the_three_digit_code() -> None:
     transport_azure = _import_transport_azure()
     assert transport_azure._handshake_status("HTTP/1.1 401 Unauthorized") == 401
-    assert transport_azure._handshake_status("HTTP/1.1 500 Internal Server Error") == 500
+    assert (
+        transport_azure._handshake_status("HTTP/1.1 500 Internal Server Error") == 500
+    )
     assert transport_azure._handshake_status("garbage") is None
 
 
@@ -319,7 +333,8 @@ def test_handshake_error_404_sender_wait_timeout_names_the_same_remedy() -> None
     transport_azure = _import_transport_azure()
     error = transport_azure.RelayHandshakeError(
         status=404,
-        body="None of the connected listeners accepted the connection within the allowed timeout",
+        body="None of the connected listeners accepted the connection within the "
+        "allowed timeout",
         instance=_NAME,
     )
     assert "The relay listener is not running" in str(error)
@@ -413,7 +428,9 @@ def test_token_fetch_is_bounded_by_azure_token_fetch_timeout(
     def answer(command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
         del command
         timeouts.append(timeout_seconds)
-        return CommandResult(exit_code=0, stdout='{"accessToken": "t", "expiresOn": 100}')
+        return CommandResult(
+            exit_code=0, stdout='{"accessToken": "t", "expiresOn": 100}'
+        )
 
     transport_azure.fetch_relay_token(answer)
     assert timeouts == [transport_azure._AZURE_TOKEN_FETCH_TIMEOUT_DEFAULT_SECONDS]
@@ -423,14 +440,20 @@ def test_token_fetch_is_bounded_by_azure_token_fetch_timeout(
     assert timeouts == [7.5]
 
 
-def test_a_hung_token_fetch_raises_naming_the_variable_and_the_az_login_remedy() -> None:
+def test_a_hung_token_fetch_raises_naming_the_variable_and_the_az_login_remedy() -> (
+    None
+):
     """A hung az (a browser prompt nobody watches) fails this one attempt."""
     transport_azure = _import_transport_azure()
 
     class _Hanging:
-        def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+        def __call__(
+            self, command: Sequence[str], timeout_seconds: float | None
+        ) -> CommandResult:
             del command
-            assert timeout_seconds is not None, "the fetch must never be issued unbounded"
+            assert timeout_seconds is not None, (
+                "the fetch must never be issued unbounded"
+            )
             return CommandResult(exit_code=-1, timed_out=True)
 
     with pytest.raises(transport_azure.RelayTransportError) as exc_info:
@@ -447,7 +470,9 @@ def test_an_unusable_token_fetch_timeout_names_the_variable(
     transport_azure = _import_transport_azure()
     monkeypatch.setenv(transport_azure.AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR, "nope")
 
-    with pytest.raises(transport_azure.RelayTransportError, match="AZURE_TOKEN_FETCH_TIMEOUT"):
+    with pytest.raises(
+        transport_azure.RelayTransportError, match="AZURE_TOKEN_FETCH_TIMEOUT"
+    ):
         transport_azure.fetch_relay_token(RecordingRunner(lambda _command: _ok()))
 
 
@@ -456,13 +481,19 @@ def test_a_failed_token_fetch_leaves_the_cache_retryable() -> None:
     cached: the cache ends empty, so the next get() mints fresh."""
     transport_azure = _import_transport_azure()
     outcomes: list[CommandResult] = [
-        CommandResult(exit_code=0, stdout='{"accessToken": "stale", "expiresOn": 1893456000}'),
+        CommandResult(
+            exit_code=0, stdout='{"accessToken": "stale", "expiresOn": 1893456000}'
+        ),
         CommandResult(exit_code=-1, timed_out=True),
-        CommandResult(exit_code=0, stdout='{"accessToken": "fresh", "expiresOn": 1893456000}'),
+        CommandResult(
+            exit_code=0, stdout='{"accessToken": "fresh", "expiresOn": 1893456000}'
+        ),
     ]
     fetches: list[float | None] = []
 
-    def scripted(command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+    def scripted(
+        command: Sequence[str], timeout_seconds: float | None
+    ) -> CommandResult:
         del command
         fetches.append(timeout_seconds)
         return outcomes.pop(0)
@@ -474,7 +505,9 @@ def test_a_failed_token_fetch_leaves_the_cache_retryable() -> None:
     with pytest.raises(transport_azure.RelayTransportError) as exc_info:
         cache.get()
     assert transport_azure.AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR in str(exc_info.value)
-    assert cache.get() == "fresh", "the retry mints fresh, never re-serves the stale token"
+    assert cache.get() == "fresh", (
+        "the retry mints fresh, never re-serves the stale token"
+    )
     assert len(fetches) == 3
 
 
@@ -483,13 +516,17 @@ def test_fetch_relay_token_classifies_missing_binary_and_failure() -> None:
 
     def answer(command: tuple[str, ...]) -> CommandResult:
         assert command == tuple(transport_azure.build_az_token_argv())
-        return CommandResult(exit_code=0, stdout='{"accessToken": "t", "expiresOn": 100}')
+        return CommandResult(
+            exit_code=0, stdout='{"accessToken": "t", "expiresOn": 100}'
+        )
 
     token, expiry = transport_azure.fetch_relay_token(RecordingRunner(answer))
     assert (token, expiry) == ("t", 100.0)
 
     class _Missing:
-        def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+        def __call__(
+            self, command: Sequence[str], timeout_seconds: float | None
+        ) -> CommandResult:
             del command, timeout_seconds
             # The runner seam reports a missing binary as an outcome, the
             # way transport.subprocess_command_runner's FileNotFoundError
@@ -512,11 +549,15 @@ class _TokenRunner:
     def __init__(self) -> None:
         self.fetches = 0
 
-    def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+    def __call__(
+        self, command: Sequence[str], timeout_seconds: float | None
+    ) -> CommandResult:
         self.fetches += 1
         return CommandResult(
             exit_code=0,
-            stdout=f'{{"accessToken": "token-{self.fetches}", "expiresOn": 1893456000}}',
+            stdout=(
+                f'{{"accessToken": "token-{self.fetches}", "expiresOn": 1893456000}}'
+            ),
         )
 
 
@@ -524,7 +565,9 @@ def test_token_cache_honors_the_refresh_margin_and_invalidate() -> None:
     transport_azure = _import_transport_azure()
     runner = _TokenRunner()
     now = [1000.0]
-    cache = transport_azure.TokenCache(runner, refresh_margin_seconds=300.0, clock=lambda: now[0])
+    cache = transport_azure.TokenCache(
+        runner, refresh_margin_seconds=300.0, clock=lambda: now[0]
+    )
     # A far-from-expiry token is reused; the margin boundary refetches.
     assert cache.get() == "token-1"
     now[0] = 1893456000.0 - 301.0  # one second more than the margin: still cached
@@ -542,7 +585,9 @@ def test_token_cache_refetches_when_the_record_carries_no_usable_expiry() -> Non
     transport_azure = _import_transport_azure()
 
     class _BadExpiry:
-        def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+        def __call__(
+            self, command: Sequence[str], timeout_seconds: float | None
+        ) -> CommandResult:
             return CommandResult(exit_code=0, stdout='{"accessToken": "t"}')
 
     cache = transport_azure.TokenCache(_BadExpiry(), clock=lambda: 0.0)
@@ -640,7 +685,9 @@ def test_relay_values_refuses_a_hybrid_connection_outside_the_strict_shape(
 
 @pytest.mark.parametrize("namespace", [_NAMESPACE, "gd-azrelay"])
 @pytest.mark.parametrize("hybrid_connection", [_HYBRID_CONNECTION, "gd0"])
-def test_relay_values_accepts_the_strict_good_forms(namespace: str, hybrid_connection: str) -> None:
+def test_relay_values_accepts_the_strict_good_forms(
+    namespace: str, hybrid_connection: str
+) -> None:
     """The deploy's FQDN form and the bare label both pass, as does the
     `gd-<instance>` hybrid-connection shape."""
     transport_azure = _import_transport_azure()
@@ -669,7 +716,10 @@ def test_a_vault_uri_outside_the_strict_shape_is_refused() -> None:
         assert bad in message
         assert "engine-address.json" in message
         assert f"make instance-deploy INSTANCE={_NAME}" in message
-    for good in ("https://gd-vault.vault.azure.net", "https://gd-vault.vault.azure.net/"):
+    for good in (
+        "https://gd-vault.vault.azure.net",
+        "https://gd-vault.vault.azure.net/",
+    ):
         assert transport_azure.vault_url({"vault_uri": good}, instance=_NAME) == (
             "https://gd-vault.vault.azure.net"
         )
@@ -698,7 +748,10 @@ class _RefusingWebSocket:
     """
 
     def __init__(
-        self, transport_azure: ModuleType, statuses: list[int | None], tokens_seen: list[str]
+        self,
+        transport_azure: ModuleType,
+        statuses: list[int | None],
+        tokens_seen: list[str],
     ) -> None:
         self._transport_azure = transport_azure
         self._statuses = list(statuses)
@@ -738,7 +791,9 @@ def test_open_relay_sender_retries_once_with_a_fresh_token_on_401(
     runner = _TokenRunner()
     tokens_seen: list[str] = []
     _swap_websocket(
-        monkeypatch, transport_azure, _RefusingWebSocket(transport_azure, [401, None], tokens_seen)
+        monkeypatch,
+        transport_azure,
+        _RefusingWebSocket(transport_azure, [401, None], tokens_seen),
     )
     websocket = transport_azure.open_relay_sender(
         transport_azure.TokenCache(runner, clock=lambda: 0.0),
@@ -761,7 +816,9 @@ def test_open_relay_sender_never_retries_a_non_401_refusal(
     runner = _TokenRunner()
     tokens_seen: list[str] = []
     _swap_websocket(
-        monkeypatch, transport_azure, _RefusingWebSocket(transport_azure, [404], tokens_seen)
+        monkeypatch,
+        transport_azure,
+        _RefusingWebSocket(transport_azure, [404], tokens_seen),
     )
     with pytest.raises(transport_azure.RelayHandshakeError) as exc_info:
         transport_azure.open_relay_sender(
@@ -780,7 +837,9 @@ def test_open_relay_sender_diagnoses_the_refusal_naming_the_instance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     transport_azure = _import_transport_azure()
-    _swap_websocket(monkeypatch, transport_azure, _RefusingWebSocket(transport_azure, [404], []))
+    _swap_websocket(
+        monkeypatch, transport_azure, _RefusingWebSocket(transport_azure, [404], [])
+    )
     with pytest.raises(transport_azure.RelayHandshakeError) as exc_info:
         transport_azure.open_relay_sender(
             transport_azure.TokenCache(_TokenRunner(), clock=lambda: 0.0),
@@ -857,12 +916,16 @@ class _TestRelayServer:
                 "the client sent a custom sender id: the couple would be uncouplable"
             )
             key_line = next(
-                line for line in text_head.split("\r\n") if line.startswith("Sec-WebSocket-Key: ")
+                line
+                for line in text_head.split("\r\n")
+                if line.startswith("Sec-WebSocket-Key: ")
             )
             client_key = key_line.split(": ", 1)[1]
             accept = base64.b64encode(
                 hashlib.sha1(
-                    (client_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")
+                    (client_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode(
+                        "ascii"
+                    )
                 ).digest()
             ).decode("ascii")
             conn.sendall(
@@ -879,7 +942,9 @@ class _TestRelayServer:
             buffer = bytearray(rest)
             while True:
                 first, second = self._read_exact(conn, 2, buffer)
-                assert second & 0x80, "client frames must be masked (RFC 6455 Section 5.1)"
+                assert second & 0x80, (
+                    "client frames must be masked (RFC 6455 Section 5.1)"
+                )
                 opcode = first & 0x0F
                 length = second & 0x7F
                 if length == 126:
@@ -888,9 +953,13 @@ class _TestRelayServer:
                     (length,) = struct.unpack("!Q", self._read_exact(conn, 8, buffer))
                 mask = self._read_exact(conn, 4, buffer)
                 payload = self._read_exact(conn, length, buffer) if length else b""
-                payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload))
+                payload = bytes(
+                    byte ^ mask[index % 4] for index, byte in enumerate(payload)
+                )
                 if opcode == 0x8:  # close: answer and end this connection
-                    conn.sendall(struct.pack("!BB", 0x88, 0x02) + struct.pack("!H", 1000))
+                    conn.sendall(
+                        struct.pack("!BB", 0x88, 0x02) + struct.pack("!H", 1000)
+                    )
                     return
                 if opcode in (0x2, 0x1):  # echo the message back, unmasked
                     self._send_frame(conn, opcode, payload)
@@ -996,7 +1065,9 @@ def test_relay_websocket_echoes_binary_and_answers_pings_over_loopback() -> None
         assert len(heads) == 1
         assert f"ServiceBusAuthorization: {_TOKEN}" in heads[0]
         websocket.send_close()
-        assert websocket.recv_message() is None, "a peer close reads as None, not an error"
+        assert websocket.recv_message() is None, (
+            "a peer close reads as None, not an error"
+        )
     finally:
         server.close()
 
@@ -1026,7 +1097,9 @@ def test_relay_websocket_aggregates_fragmented_messages() -> None:
         server.close()
 
 
-def test_a_frame_declaring_more_than_the_ceiling_is_refused_before_its_payload() -> None:
+def test_a_frame_declaring_more_than_the_ceiling_is_refused_before_its_payload() -> (
+    None
+):
     """A crafted oversized 64-bit length header fails this one read, naming
     the declared size and the ceiling, without any payload being buffered."""
     transport_azure = _import_transport_azure()
@@ -1061,7 +1134,9 @@ def _kill_after(event: threading.Event) -> None:
     os.kill(os.getpid(), signal.SIGTERM)
 
 
-def _wait_until(condition: Callable[[], bool], deadline_seconds: float, what: str) -> None:
+def _wait_until(
+    condition: Callable[[], bool], deadline_seconds: float, what: str
+) -> None:
     """Poll `condition` until it holds or the deadline passes, then fail naming `what`.
 
     Paced by a bounded selector wait -- a real I/O-readiness wait with
@@ -1140,7 +1215,9 @@ def test_accept_loop_survives_a_failing_sender_and_keeps_serving(
 
     def failing_opener() -> object:
         raise transport_azure.RelayHandshakeError(
-            status=404, body="There are no listeners connected for the endpoint", instance=_NAME
+            status=404,
+            body="There are no listeners connected for the endpoint",
+            instance=_NAME,
         )
 
     acceptor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -1166,7 +1243,9 @@ def test_accept_loop_survives_a_failing_sender_and_keeps_serving(
         second_connection_closed.set()
 
     threading.Thread(target=client_work, daemon=True).start()
-    threading.Thread(target=_kill_after, args=(second_connection_closed,), daemon=True).start()
+    threading.Thread(
+        target=_kill_after, args=(second_connection_closed,), daemon=True
+    ).start()
     try:
         transport_azure.serve_until_stopped(
             acceptor,
@@ -1231,7 +1310,9 @@ def test_pump_forwards_tcp_eof_as_one_empty_frame_and_keeps_the_pipe_alive() -> 
     try:
         pump.start()
         remote.shutdown(socket.SHUT_WR)  # the client's stdin reaches EOF
-        _wait_until(lambda: bool(websocket.frames), _HANG_GUARD_SECONDS, "the EOF sentinel")
+        _wait_until(
+            lambda: bool(websocket.frames), _HANG_GUARD_SECONDS, "the EOF sentinel"
+        )
         _wait_until(lambda: not pump.is_alive(), _HANG_GUARD_SECONDS, "the pump ending")
         assert websocket.frames == [(0x2, b"")], (
             "exactly one empty-payload binary frame, never a close frame"
@@ -1256,7 +1337,9 @@ def test_the_sentinel_and_shutdown_are_guarded_to_one_per_direction() -> None:
     websocket = _FakeBridgeWebSocket([])
     bridge = transport_azure._Bridge(local, websocket)
     try:
-        assert bridge.note_peer_eof() is False, "one direction's EOF alone keeps the pipe open"
+        assert bridge.note_peer_eof() is False, (
+            "one direction's EOF alone keeps the pipe open"
+        )
         bridge.forward_tcp_eof()
         bridge.forward_tcp_eof()
         assert websocket.frames == [(0x2, b"")], "at most one sentinel per direction"
@@ -1277,7 +1360,11 @@ def test_bridge_half_closes_the_client_when_the_peer_sends_the_sentinel() -> Non
     transport_azure = _import_transport_azure()
     local, remote = socket.socketpair()
     websocket = _FakeBridgeWebSocket(
-        [(transport_azure._OP_BINARY, b"stdout-payload"), (transport_azure._OP_BINARY, b""), None]
+        [
+            (transport_azure._OP_BINARY, b"stdout-payload"),
+            (transport_azure._OP_BINARY, b""),
+            None,
+        ]
     )
     try:
         transport_azure.bridge_connection(
@@ -1351,7 +1438,9 @@ class _ScriptedRelayPeer:
             client_key = key_line.split(": ", 1)[1]
             accept = base64.b64encode(
                 hashlib.sha1(
-                    (client_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")
+                    (client_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode(
+                        "ascii"
+                    )
                 ).digest()
             ).decode("ascii")
             conn.sendall(
@@ -1376,7 +1465,9 @@ class _ScriptedRelayPeer:
                 mask = self._read_exact(4) if masked else b""
                 payload = self._read_exact(length) if length else b""
                 if masked:
-                    payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload))
+                    payload = bytes(
+                        byte ^ mask[index % 4] for index, byte in enumerate(payload)
+                    )
                 if opcode == 0x8:
                     return
                 self.frames.append((opcode, payload))
@@ -1411,7 +1502,9 @@ class _ScriptedRelayPeer:
             pass
 
 
-def test_bridge_keeps_stdout_flowing_after_stdin_eof(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bridge_keeps_stdout_flowing_after_stdin_eof(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The `docker exec -i` contract, end to end over loopback: the client
     half-closes its write side, the relay peer receives the one sentinel --
     never a close frame -- and the stdout frames it sends afterwards still
@@ -1429,7 +1522,9 @@ def test_bridge_keeps_stdout_flowing_after_stdin_eof(monkeypatch: pytest.MonkeyP
     try:
         # The test plays the docker CLI: it dials the acceptor, and the
         # accepted server-side socket is the one the bridge serves.
-        dialer = socket.create_connection(("127.0.0.1", bridge_port), timeout=_HANG_GUARD_SECONDS)
+        dialer = socket.create_connection(
+            ("127.0.0.1", bridge_port), timeout=_HANG_GUARD_SECONDS
+        )
         client, _ = acceptor.accept()
         bridge_thread = threading.Thread(
             target=transport_azure.bridge_connection,
@@ -1444,8 +1539,14 @@ def test_bridge_keeps_stdout_flowing_after_stdin_eof(monkeypatch: pytest.MonkeyP
         bridge_thread.start()
         dialer.sendall(b"stdin-bytes")
         dialer.shutdown(socket.SHUT_WR)  # stdin done; stdout still wanted
-        _wait_until(peer.sentinel_seen.is_set, _HANG_GUARD_SECONDS, "the EOF sentinel at the peer")
-        sentinels = [payload for opcode, payload in peer.frames if opcode == 0x2 and not payload]
+        _wait_until(
+            peer.sentinel_seen.is_set,
+            _HANG_GUARD_SECONDS,
+            "the EOF sentinel at the peer",
+        )
+        sentinels = [
+            payload for opcode, payload in peer.frames if opcode == 0x2 and not payload
+        ]
         assert sentinels == [b""], "exactly one empty-payload frame, never a close"
         peer.send_stdout(b"stdout-1")
         peer.send_stdout(b"stdout-2")
@@ -1470,7 +1571,9 @@ def test_bridge_keeps_stdout_flowing_after_stdin_eof(monkeypatch: pytest.MonkeyP
         registry.close_all()
 
 
-def test_serve_until_stopped_swallows_a_keyboard_interrupt(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_serve_until_stopped_swallows_a_keyboard_interrupt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The SIGINT path: the same clean stop, registry closed, handler restored."""
     transport_azure = _import_transport_azure()
     previous_handler = signal.getsignal(signal.SIGTERM)
@@ -1520,7 +1623,9 @@ def _listener_start_command() -> tuple[str, ...]:
     )
 
 
-def _connect_runner(context: str, *, recorded_port: int | None = None) -> RecordingRunner:
+def _connect_runner(
+    context: str, *, recorded_port: int | None = None
+) -> RecordingRunner:
     """The docker and az answers the connect flow needs, recorded for assertion."""
 
     def answer(command: tuple[str, ...]) -> CommandResult:
@@ -1577,10 +1682,13 @@ def test_main_connect_full_flow_prints_the_marker_and_wires_the_context(
     assert len(captured) == 1, "the acceptor must be bound before the marker prints"
     captured[0].close()
     connected = [
-        line for line in capsys.readouterr().out.splitlines() if line.startswith("Connected:")
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("Connected:")
     ]
     assert connected == [
-        f"Connected: docker context '{_CONTEXT}' -> {_NAME} over azure relay (relay {_NAMESPACE})."
+        f"Connected: docker context '{_CONTEXT}' -> {_NAME} over azure relay (relay "
+        f"{_NAMESPACE})."
     ]
     commands = runner.commands
     create_commands = [c for c in commands if c[:3] == ("docker", "context", "create")]
@@ -1589,7 +1697,9 @@ def test_main_connect_full_flow_prints_the_marker_and_wires_the_context(
     certs_root = instances.certs_root()
     assert "host=tcp://127.0.0.1:" in docker_value
     for component in ("ca=", "cert=", "key="):
-        assert component in docker_value, "the mTLS context must carry all three material paths"
+        assert component in docker_value, (
+            "the mTLS context must carry all three material paths"
+        )
     assert str(certs_root / _NAME) in docker_value, (
         "the material paths must address the instance's own certificate directory"
     )
@@ -1627,7 +1737,9 @@ def test_main_connect_reuses_the_port_the_context_records(
 
     assert exit_code == 0
     captured[0].close()
-    create_commands = [c for c in runner.commands if c[:3] == ("docker", "context", "update")]
+    create_commands = [
+        c for c in runner.commands if c[:3] == ("docker", "context", "update")
+    ]
     assert len(create_commands) == 1, "an existing context is updated in place"
     docker_value = create_commands[0][create_commands[0].index("--docker") + 1]
     assert docker_value.startswith(f"host=tcp://127.0.0.1:{recorded_port},"), (
@@ -1665,7 +1777,9 @@ def test_main_connect_refuses_a_context_that_does_not_name_the_instance(
     assert exit_code == 1
     stderr = capsys.readouterr().err
     assert "general-dev-other" in stderr
-    assert _CONTEXT in stderr, "the refusal names the context the instance actually owns"
+    assert _CONTEXT in stderr, (
+        "the refusal names the context the instance actually owns"
+    )
 
 
 def test_main_connect_refuses_a_legacy_ssh_context(
@@ -1677,7 +1791,9 @@ def test_main_connect_refuses_a_legacy_ssh_context(
 
     def answer(command: tuple[str, ...]) -> CommandResult:
         if command == _context_inspect_command(_CONTEXT):
-            return CommandResult(exit_code=0, stdout='{"docker": {"Host": "ssh://old-host"}}')
+            return CommandResult(
+                exit_code=0, stdout='{"docker": {"Host": "ssh://old-host"}}'
+            )
         raise AssertionError(f"unexpected command: {command}")
 
     runner = RecordingRunner(answer)
@@ -1722,7 +1838,9 @@ def test_main_connect_closes_the_acceptor_when_the_daemon_stops(
     assert exit_code == 0
     assert "Connected:" in capsys.readouterr().out
     port = port_holder[0]
-    _wait_until(lambda: not _port_accepts(port), _HANG_GUARD_SECONDS, "the acceptor closing")
+    _wait_until(
+        lambda: not _port_accepts(port), _HANG_GUARD_SECONDS, "the acceptor closing"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1764,7 +1882,9 @@ def test_the_listener_start_reads_its_deadline_from_the_environment(
         transport_azure.listener_start_timeout_seconds()
 
 
-def test_start_listener_diagnoses_a_failed_invoke(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_start_listener_diagnoses_a_failed_invoke(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A failed or non-active start names the journalctl run command that shows why."""
     transport_azure = _import_transport_azure()
     _write_engine_address(_NAME)
@@ -1784,7 +1904,9 @@ def test_start_listener_diagnoses_a_failed_invoke(monkeypatch: pytest.MonkeyPatc
 
     message = str(exc_info.value)
     assert "gd-relay listener on gd-vm did not come up active" in message
-    assert "journalctl -u gd-relay -n 50" in message, "the remedy shows the unit's own log"
+    assert "journalctl -u gd-relay -n 50" in message, (
+        "the remedy shows the unit's own log"
+    )
     assert "--resource-group gd-rg" in message
     assert f"make instance-start INSTANCE={_NAME}" in message
 
@@ -1827,10 +1949,14 @@ def test_start_listener_refuses_a_record_without_the_addressing_keys(
             "hybrid_connection": _HYBRID_CONNECTION,
         },
     )
-    runner = RecordingRunner(lambda command: (_ for _ in ()).throw(AssertionError(command)))
+    runner = RecordingRunner(
+        lambda command: (_ for _ in ()).throw(AssertionError(command))
+    )
     monkeypatch.setattr(transport_azure.transport, "subprocess_command_runner", runner)
 
-    with pytest.raises(transport_azure.RelayTransportError, match="make instance-deploy"):
+    with pytest.raises(
+        transport_azure.RelayTransportError, match="make instance-deploy"
+    ):
         transport_azure.start_listener(
             transport_azure.transport.subprocess_command_runner, instance=_NAME
         )
@@ -1839,7 +1965,8 @@ def test_start_listener_refuses_a_record_without_the_addressing_keys(
 def test_main_connect_fails_before_binding_when_the_listener_start_fails(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failed listener start ends the connect: no context use, no acceptor, no marker."""
+    """A failed listener start ends the connect: no context use, no acceptor, no
+    marker."""
     transport_azure = _import_transport_azure()
     _issue_client_material(_NAME)
     _write_engine_address(_NAME)
@@ -1887,8 +2014,17 @@ def _verify_runner(context: str) -> RecordingRunner:
             return _ok()
         if command == ("docker", "context", "use", context):
             return _ok()
-        if command == ("docker", "--context", context, "version", "--format", "{{json .Server}}"):
-            return CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}')
+        if command == (
+            "docker",
+            "--context",
+            context,
+            "version",
+            "--format",
+            "{{json .Server}}",
+        ):
+            return CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
+            )
         raise AssertionError(f"unexpected command: {command}")
 
     return RecordingRunner(answer)
@@ -1912,15 +2048,21 @@ def test_main_verify_prints_the_verdict_and_tears_everything_down(
         f"Verified: docker context '{_CONTEXT}' -> relay {_NAMESPACE} (server 1.51)."
     ]
     version_commands = [
-        c for c in runner.commands if c[:4] == ("docker", "--context", _CONTEXT, "version")
+        c
+        for c in runner.commands
+        if c[:4] == ("docker", "--context", _CONTEXT, "version")
     ]
     assert len(version_commands) == 1, "verify opens exactly one proof connection"
     # The serving thread is a daemon and the acceptor is closed before main
     # returns: within the guard the port refuses connections again.
-    create_commands = [c for c in runner.commands if c[:3] == ("docker", "context", "create")]
+    create_commands = [
+        c for c in runner.commands if c[:3] == ("docker", "context", "create")
+    ]
     docker_value = create_commands[0][create_commands[0].index("--docker") + 1]
     port = int(docker_value.split("tcp://127.0.0.1:")[1].split(",")[0])
-    _wait_until(lambda: not _port_accepts(port), _HANG_GUARD_SECONDS, "the acceptor closing")
+    _wait_until(
+        lambda: not _port_accepts(port), _HANG_GUARD_SECONDS, "the acceptor closing"
+    )
 
 
 def test_main_verify_reports_a_failed_handshake_and_tears_everything_down(
@@ -1938,7 +2080,9 @@ def test_main_verify_reports_a_failed_handshake_and_tears_everything_down(
         if command == ("docker", "context", "use", _CONTEXT):
             return _ok()
         if command[:4] == ("docker", "--context", _CONTEXT, "version"):
-            return CommandResult(exit_code=1, stderr="tls: failed to verify certificate")
+            return CommandResult(
+                exit_code=1, stderr="tls: failed to verify certificate"
+            )
         raise AssertionError(f"unexpected command: {command}")
 
     runner = RecordingRunner(answer)
@@ -1949,10 +2093,14 @@ def test_main_verify_reports_a_failed_handshake_and_tears_everything_down(
     assert exit_code == 1
     stderr = capsys.readouterr().err
     assert "docker version handshake" in stderr
-    create_commands = [c for c in runner.commands if c[:3] == ("docker", "context", "create")]
+    create_commands = [
+        c for c in runner.commands if c[:3] == ("docker", "context", "create")
+    ]
     docker_value = create_commands[0][create_commands[0].index("--docker") + 1]
     port = int(docker_value.split("tcp://127.0.0.1:")[1].split(",")[0])
-    _wait_until(lambda: not _port_accepts(port), _HANG_GUARD_SECONDS, "the acceptor closing")
+    _wait_until(
+        lambda: not _port_accepts(port), _HANG_GUARD_SECONDS, "the acceptor closing"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1984,7 +2132,9 @@ class _InstallRunner:
     a stray second az call fails the test instead of passing silently.
     """
 
-    def __init__(self, provisioning_state: str = "succeeded", *, stderr: str = "") -> None:
+    def __init__(
+        self, provisioning_state: str = "succeeded", *, stderr: str = ""
+    ) -> None:
         self.commands: list[tuple[str, ...]] = []
         self.timeouts: list[float | None] = []
         self.script_text: str | None = None
@@ -1995,7 +2145,9 @@ class _InstallRunner:
         self._state = provisioning_state
         self._stderr = stderr
 
-    def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+    def __call__(
+        self, command: Sequence[str], timeout_seconds: float | None
+    ) -> CommandResult:
         command = tuple(command)
         self.commands.append(command)
         self.timeouts.append(timeout_seconds)
@@ -2003,7 +2155,9 @@ class _InstallRunner:
             raise AssertionError(f"unexpected command: {command}")
         scripts_at = command.index("--scripts")
         reference = Path(command[scripts_at + 1][len("@") :])
-        assert reference.is_file(), f"the script must be a regular file, not {reference}"
+        assert reference.is_file(), (
+            f"the script must be a regular file, not {reference}"
+        )
         self.script_mode = stat.S_IMODE(reference.stat().st_mode)
         self.script_text = reference.read_text(encoding="utf-8")
         if self.raw_invoke_stdout is not None:
@@ -2065,9 +2219,13 @@ def test_install_invoke_argv_is_pinned() -> None:
     assert "--command-id" in invoke
     assert invoke[invoke.index("--command-id") + 1] == "RunShellScript"
     scripts_value = invoke[invoke.index("--scripts") + 1]
-    assert scripts_value.startswith("@"), "the script travels on a --scripts @file reference"
+    assert scripts_value.startswith("@"), (
+        "the script travels on a --scripts @file reference"
+    )
     assert "--output" in invoke and invoke[invoke.index("--output") + 1] == "json"
-    assert "--no-wait" not in invoke, "the invoke is synchronous: az itself is the waiter"
+    assert "--no-wait" not in invoke, (
+        "the invoke is synchronous: az itself is the waiter"
+    )
     assert f"'{_NAMESPACE}'" not in " ".join(invoke)
 
 
@@ -2086,9 +2244,9 @@ def test_a_succeeded_invoke_answer_returns_after_exactly_one_runner_call(
     _install(runner)  # must return without raising
 
     assert len(runner.commands) == 1
-    assert runner.timeouts == [transport_azure._AZURE_MATERIAL_INSTALL_TIMEOUT_DEFAULT_SECONDS], (
-        "the single call is bounded by the default deadline"
-    )
+    assert runner.timeouts == [
+        transport_azure._AZURE_MATERIAL_INSTALL_TIMEOUT_DEFAULT_SECONDS
+    ], "the single call is bounded by the default deadline"
 
 
 def test_the_script_pulls_from_the_vault_through_the_instance_identity(
@@ -2108,9 +2266,12 @@ def test_the_script_pulls_from_the_vault_through_the_instance_identity(
     assert "access_token" in script
     for secret_name in ("tls-server-key", "tls-server-cert", "tls-ca"):
         assert (
-            f"https://gd-vault.vault.azure.net/secrets/{secret_name}?api-version=7.4" in script
+            f"https://gd-vault.vault.azure.net/secrets/{secret_name}?api-version=7.4"
+            in script
         ), f"{secret_name} is published but never fetched"
-        assert '["value"]' in script, "the Key Vault answer is JSON; the value must be extracted"
+        assert '["value"]' in script, (
+            "the Key Vault answer is JSON; the value must be extracted"
+        )
     assert "BEGIN" not in script
     assert "PRIVATE KEY" not in script
 
@@ -2125,9 +2286,13 @@ def test_the_script_never_briefly_world_readables_the_key(
 
     script = runner.script_text
     assert script is not None
-    umask_at = next(index for index, line in enumerate(script.splitlines()) if line == "umask 077")
+    umask_at = next(
+        index for index, line in enumerate(script.splitlines()) if line == "umask 077"
+    )
     first_fetch = next(
-        index for index, line in enumerate(script.splitlines()) if "secrets/tls-" in line
+        index
+        for index, line in enumerate(script.splitlines())
+        if "secrets/tls-" in line
     )
     assert umask_at < first_fetch, "the umask must be set before anything is written"
     assert f'chmod 0600 "$dir/{certs.SERVER_KEY_FILENAME}"' in script
@@ -2155,11 +2320,13 @@ def test_the_script_reaches_curl_with_the_bearer_token_off_argv() -> None:
     assert fetch_lines, "the script must fetch the published secrets"
     printf_form = "printf 'Authorization: Bearer %s\\n' \"$token\" | curl -sf -H @- "
     for line in fetch_lines:
-        assert line.startswith(printf_form), f"a fetch line expanded the token into argv: {line!r}"
+        assert line.startswith(printf_form), (
+            f"a fetch line expanded the token into argv: {line!r}"
+        )
         assert "-H @-" in line
-    assert script.count("Authorization: Bearer") == script.count(printf_form.rstrip()), (
-        "the bearer text appears only inside the stdin printf, never an argv header"
-    )
+    assert script.count("Authorization: Bearer") == script.count(
+        printf_form.rstrip()
+    ), "the bearer text appears only inside the stdin printf, never an argv header"
 
 
 def test_the_script_starts_the_daemon_after_the_material_is_written(
@@ -2176,10 +2343,15 @@ def test_the_script_starts_the_daemon_after_the_material_is_written(
     last_write = max(
         index for index, line in enumerate(lines) if "chown" in line or "chmod" in line
     )
-    start_at = next(index for index, line in enumerate(lines) if "restart docker.service" in line)
-    assert start_at > last_write, "the daemon must not start before its certificate exists"
+    start_at = next(
+        index for index, line in enumerate(lines) if "restart docker.service" in line
+    )
+    assert start_at > last_write, (
+        "the daemon must not start before its certificate exists"
+    )
     assert any("is-active docker.service" in line for line in lines), (
-        "the step must confirm the daemon is running rather than trusting the start's exit code"
+        "the step must confirm the daemon is running rather than trusting the start's "
+        "exit code"
     )
 
 
@@ -2191,7 +2363,9 @@ def test_the_script_is_handed_to_az_as_a_private_file(
 
     _install(runner)
 
-    assert runner.script_mode == 0o600, "the script carries no secret but is still private"
+    assert runner.script_mode == 0o600, (
+        "the script carries no secret but is still private"
+    )
 
 
 class _BlockingRunner(_InstallRunner):
@@ -2202,7 +2376,9 @@ class _BlockingRunner(_InstallRunner):
     the call was given is still recorded for assertion.
     """
 
-    def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+    def __call__(
+        self, command: Sequence[str], timeout_seconds: float | None
+    ) -> CommandResult:
         command = tuple(command)
         self.commands.append(command)
         self.timeouts.append(timeout_seconds)
@@ -2221,7 +2397,9 @@ def test_a_deadline_overrun_names_the_variable_that_extends_it(
     with pytest.raises(transport_azure.MaterialInstallError) as excinfo:
         _install(runner)
 
-    assert runner.timeouts == [41.0], "the single call is bounded by the configured budget"
+    assert runner.timeouts == [41.0], (
+        "the single call is bounded by the configured budget"
+    )
     message = str(excinfo.value)
     assert transport_azure.AZURE_MATERIAL_INSTALL_TIMEOUT_ENV_VAR in message
     assert _VM_NAME in message
@@ -2242,7 +2420,9 @@ def test_a_terminal_failure_carries_the_instance_view_error_and_the_remedy(
     assert "cannot find the vault: not authorized" in message
     assert f"make cert-publish INSTANCE={_NAME}" in message
     assert f"make cert-install INSTANCE={_NAME}" in message
-    assert len(runner.commands) == 1, "a terminal answer ends the install, no follow-up call"
+    assert len(runner.commands) == 1, (
+        "a terminal answer ends the install, no follow-up call"
+    )
 
 
 def test_an_unparsable_invoke_answer_names_the_raw_output(
@@ -2259,7 +2439,9 @@ def test_an_unparsable_invoke_answer_names_the_raw_output(
 
     message = str(excinfo.value)
     assert "unparsable output" in message
-    assert "not json" in message, "the raw answer is surfaced so the shape can be diagnosed"
+    assert "not json" in message, (
+        "the raw answer is surfaced so the shape can be diagnosed"
+    )
 
     # An answer of the wrong shape -- a name-only body with no status
     # list -- is refused the same way, never guessed at.
@@ -2338,7 +2520,8 @@ def test_install_material_argv_through_the_cli(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The subcommand certificates run reaches `install_material` and reports success."""
+    """The subcommand certificates run reaches `install_material` and reports
+    success."""
     transport_azure = _import_transport_azure()
     _write_install_address(_NAME)
     runner = _InstallRunner()
@@ -2380,7 +2563,9 @@ class _ReadyRunner:
         self._power_default = power_default
         self.commands: list[tuple[str, ...]] = []
 
-    def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+    def __call__(
+        self, command: Sequence[str], timeout_seconds: float | None
+    ) -> CommandResult:
         del timeout_seconds
         self.commands.append(tuple(command))
         query = command[command.index("--query") + 1]
@@ -2433,7 +2618,9 @@ def test_wait_agent_ready_returns_on_the_first_ready_read() -> None:
 
     transport_azure.wait_agent_ready("gd-rg", "gd-vm", runner, deadline_seconds=60.0)
 
-    assert len(runner.commands) == 2, "ready on the first read: one power read, one agent read"
+    assert len(runner.commands) == 2, (
+        "ready on the first read: one power read, one agent read"
+    )
     assert any("PowerState" in element for element in runner.commands[0])
     assert any("vmAgent" in element for element in runner.commands[1])
 
@@ -2447,7 +2634,12 @@ def test_wait_agent_ready_polls_until_running_then_agent_ready() -> None:
     clock = _SteppingClock()
 
     transport_azure.wait_agent_ready(
-        "gd-rg", "gd-vm", runner, pace=clock.sleep, clock=clock.clock, deadline_seconds=600.0
+        "gd-rg",
+        "gd-vm",
+        runner,
+        pace=clock.sleep,
+        clock=clock.clock,
+        deadline_seconds=600.0,
     )
 
     # The power queue is drained to running before the agent is read at all,
@@ -2456,9 +2648,13 @@ def test_wait_agent_ready_polls_until_running_then_agent_ready() -> None:
     assert all(pace == 5.0 for pace in clock.paces)
 
 
-def test_wait_agent_ready_timeout_names_the_last_observed_state_and_the_variable() -> None:
+def test_wait_agent_ready_timeout_names_the_last_observed_state_and_the_variable() -> (
+    None
+):
     transport_azure = _import_transport_azure()
-    runner = _ReadyRunner(["PowerState/deallocated"], power_default="PowerState/deallocated")
+    runner = _ReadyRunner(
+        ["PowerState/deallocated"], power_default="PowerState/deallocated"
+    )
     clock = _SteppingClock()
 
     with pytest.raises(transport_azure.RelayTransportError) as excinfo:
@@ -2482,7 +2678,9 @@ def test_wait_agent_ready_reads_its_deadline_from_the_environment(
 ) -> None:
     transport_azure = _import_transport_azure()
     monkeypatch.setenv(transport_azure.AZURE_AGENT_READY_TIMEOUT_ENV_VAR, "3")
-    runner = _ReadyRunner(["PowerState/deallocated"], power_default="PowerState/deallocated")
+    runner = _ReadyRunner(
+        ["PowerState/deallocated"], power_default="PowerState/deallocated"
+    )
     clock = _SteppingClock()
 
     with pytest.raises(transport_azure.RelayTransportError):
@@ -2492,14 +2690,18 @@ def test_wait_agent_ready_reads_its_deadline_from_the_environment(
 
     # One pace inside the 3s budget; the default 300s budget would pace
     # dozens of times before timing out.
-    assert len(clock.paces) == 1, "the deadline came from the environment, not the default"
+    assert len(clock.paces) == 1, (
+        "the deadline came from the environment, not the default"
+    )
 
 
 def test_agent_ready_timeout_rejects_a_non_positive_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     transport_azure = _import_transport_azure()
-    monkeypatch.setenv(transport_azure.AZURE_AGENT_READY_TIMEOUT_ENV_VAR, "not-a-number")
+    monkeypatch.setenv(
+        transport_azure.AZURE_AGENT_READY_TIMEOUT_ENV_VAR, "not-a-number"
+    )
 
     with pytest.raises(transport_azure.RelayTransportError) as excinfo:
         transport_azure.agent_ready_timeout_seconds()
@@ -2516,6 +2718,8 @@ def test_wait_agent_ready_surfaces_a_failed_az_call() -> None:
         return CommandResult(exit_code=1, stderr="ERROR: Please run az login")
 
     with pytest.raises(transport_azure.RelayConfigError) as excinfo:
-        transport_azure.wait_agent_ready("gd-rg", "gd-vm", failing, deadline_seconds=10.0)
+        transport_azure.wait_agent_ready(
+            "gd-rg", "gd-vm", failing, deadline_seconds=10.0
+        )
 
     assert "az login" in str(excinfo.value)

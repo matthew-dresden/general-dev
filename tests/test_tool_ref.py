@@ -1,14 +1,14 @@
 """The resolver of a pinned tool ref, run against real bare repositories as origin.
 
-A profile may pin the tooling a container is built from to a git ref, and `tool_ref.resolve` turns
-the ref into a commit on origin, checks that the commit is no older than the oldest release this
-tool builds from (release 2.0.0), and exports the commit's `.devcontainer/` folder into a cache
-folder named for the commit. Every case here makes origin a real bare repository under `tmp_path`
-and runs real git against it (`tests/tool_ref_support.py`), so what is asserted is what git
-answered.
+A profile may pin the tooling a container is built from to a git ref, and
+`tool_ref.resolve` turns the ref into a commit on origin, checks that the commit is no
+older than the oldest release this tool builds from (release 2.0.0), and exports the
+commit's `.devcontainer/` folder into a cache folder named for the commit. Every case
+here makes origin a real bare repository under `tmp_path` and runs real git against it
+(`tests/tool_ref_support.py`), so what is asserted is what git answered.
 
-A stand-in for git appears in a few cases, each for a failure that git cannot be made to produce
-on purpose, and the case says so.
+A stand-in for git appears in a few cases, each for a failure that git cannot be made to
+produce on purpose, and the case says so.
 """
 
 from __future__ import annotations
@@ -51,15 +51,16 @@ from tool_ref_support import (
 )
 
 DEV_HINT = (
-    f"A profile pins a release tag such as {FLOOR}. To build from a branch or a commit while "
-    "developing the tooling:  the same command with DEV=1"
+    f"A profile pins a release tag such as {FLOOR}. To build from a branch or a commit "
+    "while developing the tooling:  the same command with DEV=1"
 )
 EXPORT_RULE = (
-    "An export holds regular files under .devcontainer/ only, so that no path leads out of the "
-    "folder that is built."
+    "An export holds regular files under .devcontainer/ only, so that no path leads "
+    "out of the folder that is built."
 )
 NO_FOLDER_RULE = (
-    "The build reads its configuration from .devcontainer/, so a ref without it cannot be built."
+    "The build reads its configuration from .devcontainer/, so a ref without it cannot "
+    "be built."
 )
 ORIGIN_REMEDY = "Check the network and this machine's git credentials for origin."
 EMPTY_ORIGIN = (
@@ -68,8 +69,8 @@ EMPTY_ORIGIN = (
 )
 OLDER_REMEDY = f"Pin {FLOOR} or a later release."
 
-# The releases the floor is judged against. The case that spells them is the one place a test says
-# which release is the floor and which are before it.
+# The releases the floor is judged against. The case that spells them is the one place a
+# test says which release is the floor and which are before it.
 _RELEASE_1_0_0 = "devcontainer--v1.0.0"
 _RELEASE_1_0_1 = "devcontainer--v1.0.1"
 _RELEASE_2_0_0 = "devcontainer--v2.0.0"
@@ -91,7 +92,8 @@ def resolve(
 
 
 def refusal(attempt: Callable[[], object]) -> str:
-    """The message of the `ToolRefError` the attempt raises; the case fails when it raises none."""
+    """The message of the `ToolRefError` the attempt raises; the case fails when it
+    raises none."""
     with pytest.raises(tool_ref_module().ToolRefError) as raised:
         attempt()
     return str(raised.value)
@@ -108,15 +110,16 @@ def not_on_origin(ref: str, url: str) -> str:
 def commit_not_on_origin(commit: str, url: str) -> str:
     return (
         f"ERROR: tool_ref '{commit[:12]}' is not on origin ({url})\n"
-        "No branch or tag there reaches that commit. Check the id, or push the branch that holds "
-        "it.\n"
+        "No branch or tag there reaches that commit. Check the id, or push the branch "
+        "that holds it.\n"
         "List what origin has:  git ls-remote origin"
     )
 
 
 def older_than_the_floor(ref: str) -> str:
     return (
-        f"ERROR: tool_ref '{ref}' is older than {FLOOR}, the oldest release this tool builds from\n"
+        f"ERROR: tool_ref '{ref}' is older than {FLOOR}, the oldest release this tool "
+        "builds from\n"
         f"{OLDER_REMEDY}"
     )
 
@@ -175,7 +178,9 @@ def test_a_tag_resolves_to_its_commit_and_exports_the_config_folder(
     assert (origin.rev(RELEASE) != commit) is annotated
 
 
-def test_the_export_keeps_every_byte_and_the_executable_bit(origin: Origin, cache: Path) -> None:
+def test_the_export_keeps_every_byte_and_the_executable_bit(
+    origin: Origin, cache: Path
+) -> None:
     commit = origin.rev("HEAD")
     origin.tag(RELEASE)
 
@@ -202,7 +207,9 @@ def test_the_cache_holds_a_bare_repository_and_one_export_folder_per_commit(
     assert [path.name for path in (cache / "export" / commit).iterdir()] == [CONFIG]
 
 
-@pytest.mark.parametrize("annotated_floor", [False, True], ids=["lightweight", "annotated"])
+@pytest.mark.parametrize(
+    "annotated_floor", [False, True], ids=["lightweight", "annotated"]
+)
 def test_the_commit_and_the_floor_are_pinned_so_that_a_clean_up_keeps_them(
     tmp_path: Path, cache: Path, annotated_floor: bool
 ) -> None:
@@ -215,11 +222,15 @@ def test_the_commit_and_the_floor_are_pinned_so_that_a_clean_up_keeps_them(
     git(repository, "gc", "--quiet", "--prune=now")
 
     for pinned in (commit, floor):
-        assert git(repository, "rev-parse", "--verify", f"refs/cache/{pinned}") == pinned
+        assert (
+            git(repository, "rev-parse", "--verify", f"refs/cache/{pinned}") == pinned
+        )
         git(repository, "cat-file", "-e", f"{pinned}^{{commit}}")
 
 
-def test_a_cache_folder_that_does_not_exist_yet_is_made(origin: Origin, cache: Path) -> None:
+def test_a_cache_folder_that_does_not_exist_yet_is_made(
+    origin: Origin, cache: Path
+) -> None:
     new_release(origin)
     nested = cache / "not" / "made" / "yet"
 
@@ -242,7 +253,9 @@ def test_the_checkout_the_command_runs_in_is_never_fetched_into(
     assert not (origin.work / ".git" / "FETCH_HEAD").exists()
 
 
-def test_a_moved_tag_gets_a_new_folder_and_the_old_one_stays(origin: Origin, cache: Path) -> None:
+def test_a_moved_tag_gets_a_new_folder_and_the_old_one_stays(
+    origin: Origin, cache: Path
+) -> None:
     first = new_release(origin, RELEASE)
     one = resolve(origin.url, RELEASE, cache)
     second = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "moved"}\n'})
@@ -264,15 +277,17 @@ def test_a_tag_that_is_not_on_origin_is_refused_with_where_to_look(
     assert message == not_on_origin("devcontainer--v9.9.9", origin.url)
 
 
-def test_a_name_that_matches_only_part_of_a_ref_is_not_found(origin: Origin, cache: Path) -> None:
+def test_a_name_that_matches_only_part_of_a_ref_is_not_found(
+    origin: Origin, cache: Path
+) -> None:
     new_release(origin, f"{RELEASE_PREFIX}1.10.0")
 
     assert refusal(lambda: resolve(origin.url, RELEASE, cache)) == not_on_origin(
         RELEASE, origin.url
     )
-    assert refusal(lambda: resolve(origin.url, f"{RELEASE_PREFIX}1.*", cache)) == not_on_origin(
-        f"{RELEASE_PREFIX}1.*", origin.url
-    )
+    assert refusal(
+        lambda: resolve(origin.url, f"{RELEASE_PREFIX}1.*", cache)
+    ) == not_on_origin(f"{RELEASE_PREFIX}1.*", origin.url)
 
 
 def test_a_hexadecimal_name_shorter_than_a_commit_id_is_a_tag_name_like_any_other(
@@ -289,8 +304,9 @@ def test_a_hexadecimal_name_shorter_than_a_commit_id_is_a_tag_name_like_any_othe
 def not_a_full_commit_id(ref: str, url: str) -> str:
     return (
         f"ERROR: tool_ref '{ref}' is not on origin ({url})\n"
-        "It is neither a tag nor a branch there, and it is not a full commit id: a commit is "
-        "given as 40 or 64 lower-case hexadecimal digits, and is built only with DEV=1.\n"
+        "It is neither a tag nor a branch there, and it is not a full commit id: a "
+        "commit is given as 40 or 64 lower-case hexadecimal digits, and is built only "
+        "with DEV=1.\n"
         "List what origin has:  git ls-remote origin"
     )
 
@@ -301,9 +317,11 @@ def test_a_hexadecimal_ref_that_is_not_a_full_lower_case_id_says_how_a_commit_is
     origin: Origin, cache: Path, spelling: str, dev: bool
 ) -> None:
     commit = origin.rev("HEAD")
-    ref = {"short": commit[:12], "upper case": commit.upper(), "one digit too many": commit + "0"}[
-        spelling
-    ]
+    ref = {
+        "short": commit[:12],
+        "upper case": commit.upper(),
+        "one digit too many": commit + "0",
+    }[spelling]
 
     message = refusal(lambda: resolve(origin.url, ref, cache, dev=dev))
 
@@ -318,9 +336,9 @@ def test_a_hexadecimal_ref_that_is_not_a_full_lower_case_id_says_how_a_commit_is
 def not_a_release_tag(ref: str) -> str:
     return (
         f"ERROR: tool_ref '{ref}' is a tag on origin, but not a release tag\n"
-        f"A profile pins a release tag, {RELEASE_PREFIX}<major>.<minor>.<patch>, such as {FLOOR}. "
-        "To build from any other tag while developing the tooling:  "
-        "the same command with DEV=1"
+        f"A profile pins a release tag, {RELEASE_PREFIX}<major>.<minor>.<patch>, such "
+        f"as {FLOOR}. To build from any other tag while developing the tooling:  the "
+        "same command with DEV=1"
     )
 
 
@@ -376,7 +394,8 @@ def test_a_branch_is_refused_without_dev_and_resolves_to_its_tip_with_it(
     resolution = resolve(origin.url, "feature/x", cache, dev=True)
 
     assert message == (
-        f"ERROR: tool_ref 'feature/x' is a branch on origin, and a branch moves\n{DEV_HINT}"
+        "ERROR: tool_ref 'feature/x' is a branch on origin, and a branch "
+        f"moves\n{DEV_HINT}"
     )
     assert (resolution.kind, resolution.commit) == ("branch", tip)
     assert exported(resolution.config_root) == archived(origin, tip)
@@ -391,24 +410,32 @@ def test_a_commit_is_refused_without_dev_before_origin_is_asked(
     message = refusal(lambda: resolve(origin.url, commit, cache, runner=runner))
 
     assert message == (
-        f"ERROR: tool_ref '{commit[:12]}' is a commit, and only a release tag may be pinned "
-        f"without DEV=1\n{DEV_HINT}"
+        f"ERROR: tool_ref '{commit[:12]}' is a commit, and only a release tag may be "
+        f"pinned without DEV=1\n{DEV_HINT}"
     )
     assert runner.calls == []
 
 
-def test_a_commit_that_origin_reaches_resolves_with_dev(origin: Origin, cache: Path) -> None:
+def test_a_commit_that_origin_reaches_resolves_with_dev(
+    origin: Origin, cache: Path
+) -> None:
     earlier = origin.rev("HEAD")
     origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "tip"}\n'})
     origin.branch("main")
 
     resolution = resolve(origin.url, earlier, cache, dev=True)
 
-    assert (resolution.kind, resolution.commit, resolution.ref) == ("commit", earlier, earlier)
+    assert (resolution.kind, resolution.commit, resolution.ref) == (
+        "commit",
+        earlier,
+        earlier,
+    )
     assert exported(resolution.config_root) == archived(origin, earlier)
 
 
-def test_a_commit_that_origin_does_not_hold_is_not_on_origin(origin: Origin, cache: Path) -> None:
+def test_a_commit_that_origin_does_not_hold_is_not_on_origin(
+    origin: Origin, cache: Path
+) -> None:
     missing = other_commit(origin.rev("HEAD"))
 
     message = refusal(lambda: resolve(origin.url, missing, cache, dev=True))
@@ -450,8 +477,10 @@ def test_a_name_that_is_a_tag_and_a_branch_is_ambiguous(
     message = refusal(lambda: resolve(origin.url, "both", cache, dev=dev))
 
     assert message == (
-        "ERROR: tool_ref 'both' is both a tag and a branch on origin, so it names two things\n"
-        "A profile cannot say which one it means. Rename or delete one of them on origin."
+        "ERROR: tool_ref 'both' is both a tag and a branch on origin, so it names two "
+        "things\n"
+        "A profile cannot say which one it means. Rename or delete one of them on "
+        "origin."
     )
 
 
@@ -460,7 +489,9 @@ def test_a_name_that_is_a_tag_and_a_branch_is_ambiguous(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("annotated_floor", [False, True], ids=["lightweight", "annotated"])
+@pytest.mark.parametrize(
+    "annotated_floor", [False, True], ids=["lightweight", "annotated"]
+)
 def test_the_floor_release_and_a_release_after_it_both_pass(
     tmp_path: Path, cache: Path, annotated_floor: bool
 ) -> None:
@@ -486,12 +517,15 @@ def test_a_tag_that_does_not_contain_the_floor_is_older_than_it(
 
 
 def a_history_of_three_releases(tmp_path: Path) -> Origin:
-    """An origin whose releases 1.0.0, 1.0.1 and 2.0.0 are three commits in a line, each after the
-    one before. The floor tag is the third, so the first two do not contain it."""
+    """An origin whose releases 1.0.0, 1.0.1 and 2.0.0 are three commits in a line, each
+    after the one before. The floor tag is the third, so the first two do not contain
+    it."""
     origin = seeded_origin(tmp_path, floor=False)
     origin.tag(_RELEASE_1_0_0)
     for name, tag in (("1.0.1", _RELEASE_1_0_1), ("2.0.0", _RELEASE_2_0_0)):
-        origin.commit({f"{CONFIG}/devcontainer.json": f'{{"name": "{name}"}}\n'.encode()})
+        origin.commit(
+            {f"{CONFIG}/devcontainer.json": f'{{"name": "{name}"}}\n'.encode()}
+        )
         origin.tag(tag)
     return origin
 
@@ -530,7 +564,9 @@ def test_a_branch_and_a_commit_that_do_not_contain_the_floor_are_older_than_it(
     assert as_a_commit == older_than_the_floor(old[:12])
 
 
-def test_an_origin_with_no_floor_tag_is_refused_naming_it(tmp_path: Path, cache: Path) -> None:
+def test_an_origin_with_no_floor_tag_is_refused_naming_it(
+    tmp_path: Path, cache: Path
+) -> None:
     origin = seeded_origin(tmp_path, floor=False)
     new_release(origin)
 
@@ -579,7 +615,9 @@ def test_a_symlink_in_the_config_folder_is_refused_and_nothing_is_kept(
     assert not list((cache / "export").glob("*"))
 
 
-def test_a_submodule_in_the_config_folder_is_refused(origin: Origin, cache: Path) -> None:
+def test_a_submodule_in_the_config_folder_is_refused(
+    origin: Origin, cache: Path
+) -> None:
     commit = origin.commit_submodule(f"{CONFIG}/vendored")
     origin.tag(RELEASE, at=commit)
 
@@ -592,7 +630,10 @@ def test_a_config_entry_that_is_a_file_is_not_a_folder_and_is_refused(
     origin: Origin, cache: Path
 ) -> None:
     commit = origin.commit(
-        {**{path: None for path in CONFIG_FILES}, CONFIG: b"a file where the folder was\n"}
+        {
+            **{path: None for path in CONFIG_FILES},
+            CONFIG: b"a file where the folder was\n",
+        }
     )
     origin.tag(RELEASE, at=commit)
 
@@ -610,13 +651,17 @@ def test_a_path_that_climbs_out_of_the_config_folder_is_refused(
 
     message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
-    assert message == cannot_export(RELEASE, f"{CONFIG}/{name} is not a path inside {CONFIG}/")
+    assert message == cannot_export(
+        RELEASE, f"{CONFIG}/{name} is not a path inside {CONFIG}/"
+    )
 
 
 def test_a_file_stored_with_other_permission_bits_is_exported_as_a_plain_file(
     origin: Origin, cache: Path
 ) -> None:
-    crafted = origin.commit_with_entry(b"odd", parent=origin.rev("HEAD"), mode=b"100664")
+    crafted = origin.commit_with_entry(
+        b"odd", parent=origin.rev("HEAD"), mode=b"100664"
+    )
     origin.publish(crafted, f"refs/tags/{RELEASE}")
 
     root = resolve(origin.url, RELEASE, cache).config_root
@@ -631,7 +676,9 @@ def test_a_ref_with_no_config_folder_is_refused(origin: Origin, cache: Path) -> 
 
     message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
-    assert message == cannot_export(RELEASE, f"it has no {CONFIG} folder", NO_FOLDER_RULE)
+    assert message == cannot_export(
+        RELEASE, f"it has no {CONFIG} folder", NO_FOLDER_RULE
+    )
 
 
 def test_a_file_name_that_is_not_utf8_is_refused_and_does_not_end_in_a_traceback(
@@ -644,7 +691,8 @@ def test_a_file_name_that_is_not_utf8_is_refused_and_does_not_end_in_a_traceback
 
     assert message == (
         "ERROR: git ls-tree printed text that is not valid UTF-8\n"
-        "A ref or a file name uses bytes that are not UTF-8, which this tool does not read."
+        "A ref or a file name uses bytes that are not UTF-8, which this tool does not "
+        "read."
     )
 
 
@@ -656,15 +704,20 @@ def test_a_file_name_that_is_not_utf8_is_refused_and_does_not_end_in_a_traceback
 def test_a_failed_export_leaves_neither_an_entry_nor_a_partial_folder(
     origin: Origin, cache: Path
 ) -> None:
-    """A stand-in fails the second `unpack-file`, which git never does for a blob it listed."""
+    """A stand-in fails the second `unpack-file`, which git never does for a blob it
+    listed."""
     commit = new_release(origin)
     unpacked: list[str] = []
 
-    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def runner(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         if subcommand(argv) == "unpack-file":
             unpacked.append(argv[-1])
             if len(unpacked) == 2:
-                return subprocess.CompletedProcess(list(argv), 128, "", "fatal: disk is full")
+                return subprocess.CompletedProcess(
+                    list(argv), 128, "", "fatal: disk is full"
+                )
         return subprocess_runner(argv, stdin)
 
     message = refusal(lambda: resolve(origin.url, RELEASE, cache, runner=runner))
@@ -679,7 +732,9 @@ def test_a_cache_repository_that_cannot_be_made_is_a_named_git_failure(
     origin: Origin, cache: Path
 ) -> None:
     new_release(origin)
-    (cache / "origin.git").write_text("a file where the repository goes", encoding="utf-8")
+    (cache / "origin.git").write_text(
+        "a file where the repository goes", encoding="utf-8"
+    )
 
     message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
@@ -692,7 +747,9 @@ def test_a_partial_folder_left_by_a_crash_is_never_used_and_is_replaced(
     commit = new_release(origin)
     partial = cache / "export" / f".partial-{commit}"
     (partial / CONFIG).mkdir(parents=True)
-    (partial / CONFIG / "left-by-a-crash.txt").write_text("half an export", encoding="utf-8")
+    (partial / CONFIG / "left-by-a-crash.txt").write_text(
+        "half an export", encoding="utf-8"
+    )
 
     resolution = resolve(origin.url, RELEASE, cache)
 
@@ -706,7 +763,9 @@ def test_an_intact_entry_is_reused_without_fetching_or_exporting_again(
     new_release(origin)
     first = resolve(origin.url, RELEASE, cache)
     stamps = {
-        path: path.stat().st_mtime_ns for path in first.config_root.rglob("*") if path.is_file()
+        path: path.stat().st_mtime_ns
+        for path in first.config_root.rglob("*")
+        if path.is_file()
     }
     runner = RecordingRunner()
 
@@ -749,8 +808,8 @@ def _swap_for_a_link(root: Path) -> str:
 def _swap_a_script_for_a_link_to_the_same_bytes(root: Path) -> str:
     """A link whose permission bits and whose target's bytes are the file's own.
 
-    Where a link carries the permission bits of an executable file, only the kind of the entry
-    tells it from the file, so the check of the kind cannot be dropped.
+    Where a link carries the permission bits of an executable file, only the kind of the
+    entry tells it from the file, so the check of the kind cannot be dropped.
     """
     path = root / CONFIG / "run.sh"
     twin = root.parent / "twin-of-run.sh"
@@ -784,7 +843,9 @@ def test_a_cached_entry_that_was_changed_names_the_file_and_the_folder_to_delete
     assert message == changed_export(cache, commit, path)
 
 
-def test_a_cached_entry_that_was_deleted_is_made_again(origin: Origin, cache: Path) -> None:
+def test_a_cached_entry_that_was_deleted_is_made_again(
+    origin: Origin, cache: Path
+) -> None:
     commit = new_release(origin)
     root = resolve(origin.url, RELEASE, cache).config_root
     shutil.rmtree(root)
@@ -809,7 +870,9 @@ def test_a_password_in_an_https_origin_is_refused_before_git_runs_and_is_in_no_o
     message = refusal(lambda: resolve(url, RELEASE, cache, runner=runner))
 
     assert message == PASSWORD_REFUSAL
-    assert runner.calls == [], "no process is started for an origin that holds a password"
+    assert runner.calls == [], (
+        "no process is started for an origin that holds a password"
+    )
     assert list(cache.iterdir()) == [], "and the cache is not touched"
     assert user not in message and secret not in message
 
@@ -817,8 +880,9 @@ def test_a_password_in_an_https_origin_is_refused_before_git_runs_and_is_in_no_o
 def test_a_user_name_is_given_to_git_in_a_private_file_that_is_gone_when_the_call_ends(
     cache: Path,
 ) -> None:
-    """The user name of an https origin is no argument. It is in a file only this user can read,
-    which git is told the path of, and the file is removed when the call ends."""
+    """The user name of an https origin is no argument. It is in a file only this user
+    can read, which git is told the path of, and the file is removed when the call
+    ends."""
     name = secret_text()
     port = unused_port()
     seen: list[tuple[str, int, str]] = []
@@ -829,7 +893,11 @@ def test_a_user_name_is_given_to_git_in_a_private_file_that_is_gone_when_the_cal
             if word.startswith("include.path="):
                 config = Path(word.removeprefix("include.path="))
                 seen.append(
-                    (config.read_text(encoding="utf-8"), config.stat().st_mode, str(config))
+                    (
+                        config.read_text(encoding="utf-8"),
+                        config.stat().st_mode,
+                        str(config),
+                    )
                 )
 
     runner = RecordingRunner(before=snapshot)
@@ -837,9 +905,13 @@ def test_a_user_name_is_given_to_git_in_a_private_file_that_is_gone_when_the_cal
 
     message = refusal(lambda: resolve(url, RELEASE, cache, runner=runner))
 
-    assert message.startswith(f"ERROR: cannot read origin (https://127.0.0.1:{port}/repo.git): ")
+    assert message.startswith(
+        f"ERROR: cannot read origin (https://127.0.0.1:{port}/repo.git): "
+    )
     assert name not in message
-    assert all(name not in word for word in runner.words()), "the name is in no argument"
+    assert all(name not in word for word in runner.words()), (
+        "the name is in no argument"
+    )
     assert seen, "git was told the name by a file"
     for content, mode, config in seen:
         assert name in content
@@ -847,18 +919,22 @@ def test_a_user_name_is_given_to_git_in_a_private_file_that_is_gone_when_the_cal
         assert not Path(config).exists(), "it is removed when the call ends"
 
 
-def test_a_token_as_the_user_name_is_in_no_argument_and_no_message_even_when_git_quotes_it(
+def test_a_token_as_user_name_is_in_no_argument_and_no_message_even_if_git_quotes_it(
     cache: Path,
 ) -> None:
-    """A stand-in git answers as git does when it has no way to read the password of the user it
-    was told: with the user name in the address it names."""
+    """A stand-in git answers as git does when it has no way to read the password of the
+    user it was told: with the user name in the address it names."""
     token = secret_text()
     port = unused_port()
     url = f"https://{token}@127.0.0.1:{port}/repo.git"
     configs: list[str] = []
 
-    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-        assert all(token not in word for word in argv), "a user name that is a token is no argument"
+    def runner(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        assert all(token not in word for word in argv), (
+            "a user name that is a token is no argument"
+        )
         configs.extend(
             Path(word.removeprefix("include.path=")).read_text(encoding="utf-8")
             for word in argv
@@ -872,7 +948,9 @@ def test_a_token_as_the_user_name_is_in_no_argument_and_no_message_even_when_git
 
     message = refusal(lambda: resolve(url, RELEASE, cache, runner=runner))
 
-    assert configs, "git is told the user name by a file, which lets it ask for the password"
+    assert configs, (
+        "git is told the user name by a file, which lets it ask for the password"
+    )
     assert all(token in text for text in configs)
     assert token not in message
     assert message == (
@@ -891,23 +969,34 @@ def test_a_password_in_a_file_url_is_refused_and_origin_is_not_asked(
 
     message = refusal(
         lambda: resolve(
-            f"file://user:{secret}@localhost{origin.bare}", RELEASE, cache, runner=runner
+            f"file://user:{secret}@localhost{origin.bare}",
+            RELEASE,
+            cache,
+            runner=runner,
         )
     )
 
     assert message == PASSWORD_REFUSAL
-    assert runner.calls == [], "a scheme with no password to hand git is refused as well"
+    assert runner.calls == [], (
+        "a scheme with no password to hand git is refused as well"
+    )
     assert secret not in message
 
 
-def test_the_resolver_holds_nothing_of_the_password_branch_a_refusal_made_dead() -> None:
-    """A password is refused before anything is made, so no store file is written for one: the
-    `credentials` field of `Remote` and the options that point git at a store are gone."""
+def test_the_resolver_holds_nothing_of_the_password_branch_a_refusal_made_dead() -> (
+    None
+):
+    """A password is refused before anything is made, so no store file is written for
+    one: the `credentials` field of `Remote` and the options that point git at a store
+    are gone."""
     module = tool_ref_module()
 
-    assert "credentials" not in {field.name for field in dataclasses.fields(module.Remote)}
+    assert "credentials" not in {
+        field.name for field in dataclasses.fields(module.Remote)
+    }
     assert "credential.helper" not in inspect.getsource(module), (
-        "the options of a store file, and the empty value that dropped the machine's helpers"
+        "the options of a store file, and the empty value that dropped the machine's "
+        "helpers"
     )
 
 
@@ -952,16 +1041,34 @@ def test_an_origin_is_split_into_what_git_is_given_and_what_is_shown(
 
     assert origin.url == git_url.format(**fill)
     assert origin.display == shown.format(**fill)
-    assert origin.username_config is None, "no user name here is for git to ask a helper about"
+    assert origin.username_config is None, (
+        "no user name here is for git to ask a helper about"
+    )
 
 
 @pytest.mark.parametrize(
     ("text", "context", "written"),
     [
-        ("http://{secret}@github.com:8080/owner/repo.git", "http://github.com:8080", "{secret}"),
-        ("https://azuser@dev.azure.com/org/project/_git/repo", "https://dev.azure.com", "azuser"),
-        ("https://azuser:@dev.azure.com/org/project/_git/repo", "https://dev.azure.com", "azuser"),
-        ("https://first%20last%40example.com@host/repo", "https://host", "first last@example.com"),
+        (
+            "http://{secret}@github.com:8080/owner/repo.git",
+            "http://github.com:8080",
+            "{secret}",
+        ),
+        (
+            "https://azuser@dev.azure.com/org/project/_git/repo",
+            "https://dev.azure.com",
+            "azuser",
+        ),
+        (
+            "https://azuser:@dev.azure.com/org/project/_git/repo",
+            "https://dev.azure.com",
+            "azuser",
+        ),
+        (
+            "https://first%20last%40example.com@host/repo",
+            "https://host",
+            "first last@example.com",
+        ),
         ("https://a%22b%5Cc@host/repo", "https://host", 'a\\"b\\\\c'),
     ],
     ids=[
@@ -980,7 +1087,9 @@ def test_a_user_name_with_no_password_is_in_no_url_and_is_given_to_git_by_a_conf
 
     origin = tool_ref_module().parse_origin(text.format(**fill))
 
-    assert origin.url == origin.display, "git is given the address with no user-info at all"
+    assert origin.url == origin.display, (
+        "git is given the address with no user-info at all"
+    )
     assert "@" not in origin.url
     assert secret not in origin.url
     assert origin.username_config == (
@@ -988,9 +1097,13 @@ def test_a_user_name_with_no_password_is_in_no_url_and_is_given_to_git_by_a_conf
     ), "the user name is what git reads for the host, decoded and quoted"
 
 
-def test_a_user_name_is_taken_out_of_what_git_prints_however_the_url_encoded_it() -> None:
+def test_a_user_name_is_taken_out_of_what_git_prints_however_the_url_encoded_it() -> (
+    None
+):
     secret = secret_text()
-    origin = tool_ref_module().parse_origin(f"https://{secret}%2dx%40y@github.com/owner/repo.git")
+    origin = tool_ref_module().parse_origin(
+        f"https://{secret}%2dx%40y@github.com/owner/repo.git"
+    )
     printed = (
         f"fatal: could not read Password for 'https://{secret}-x%40y@github.com': "
         "terminal prompts disabled"
@@ -1017,7 +1130,8 @@ def test_a_user_name_is_taken_out_of_what_git_prints_however_the_url_encoded_it(
         ("https://github.com:80x/owner/repo.git", PORT_REFUSAL),
         (
             "https://one%0atwo@github.com/owner/repo.git",
-            "ERROR: the URL of origin is not usable: its user name holds a control character",
+            "ERROR: the URL of origin is not usable: its user name holds a control "
+            "character",
         ),
         (
             "https://one%ffone@github.com/owner/repo.git",
@@ -1045,7 +1159,9 @@ def test_an_origin_that_is_empty_or_unsafe_is_refused_before_git_runs(
 # ---------------------------------------------------------------------------
 
 
-def test_an_origin_that_cannot_be_read_says_what_git_said(tmp_path: Path, cache: Path) -> None:
+def test_an_origin_that_cannot_be_read_says_what_git_said(
+    tmp_path: Path, cache: Path
+) -> None:
     missing = tmp_path / "no-such-origin.git"
 
     message = refusal(lambda: resolve(str(missing), RELEASE, cache))
@@ -1063,13 +1179,16 @@ def test_an_empty_ref_is_refused(origin: Origin, cache: Path) -> None:
 
     assert message == (
         "ERROR: tool_ref is empty\n"
-        "A profile that sets no tool_ref builds from this checkout and has nothing to resolve."
+        "A profile that sets no tool_ref builds from this checkout and has nothing to "
+        "resolve."
     )
     assert runner.calls == []
 
 
 @pytest.mark.parametrize("folder", ["", "relative/cache"])
-def test_a_cache_folder_that_is_not_absolute_is_refused(origin: Origin, folder: str) -> None:
+def test_a_cache_folder_that_is_not_absolute_is_refused(
+    origin: Origin, folder: str
+) -> None:
     message = refusal(lambda: resolve(origin.url, RELEASE, Path(folder)))
 
     assert message == (
@@ -1079,7 +1198,9 @@ def test_a_cache_folder_that_is_not_absolute_is_refused(origin: Origin, folder: 
 
 
 def test_a_cache_folder_with_a_control_character_is_refused(origin: Origin) -> None:
-    message = refusal(lambda: resolve(origin.url, RELEASE, Path("/cache/with\nnewline")))
+    message = refusal(
+        lambda: resolve(origin.url, RELEASE, Path("/cache/with\nnewline"))
+    )
 
     assert message == (
         "ERROR: the tool cache folder holds a control character\n"
@@ -1097,7 +1218,9 @@ def test_a_cache_folder_that_cannot_be_used_is_refused_naming_it(
     message = refusal(lambda: resolve(origin.url, RELEASE, blocked))
 
     assert message.startswith(f"ERROR: cannot use the tool cache ({blocked}): ")
-    assert message.endswith("\nSet TOOL_CACHE_DIR to a folder this user can read and write.")
+    assert message.endswith(
+        "\nSet TOOL_CACHE_DIR to a folder this user can read and write."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1107,10 +1230,10 @@ def test_a_cache_folder_that_cannot_be_used_is_refused_naming_it(
 
 def writable_by_others(folder: Path, mode: int) -> str:
     return (
-        f"ERROR: the tool cache folder {folder} can be written by its group or by others "
-        f"(mode {mode:04o})\n"
-        "A build runs what the cache holds as root, so only the user who runs the build may "
-        "write it.\n"
+        f"ERROR: the tool cache folder {folder} can be written by its group or by "
+        f"others (mode {mode:04o})\n"
+        "A build runs what the cache holds as root, so only the user who runs the "
+        "build may write it.\n"
         f"Remove that access:  chmod go-w {shlex.quote(str(folder))}"
     )
 
@@ -1153,7 +1276,9 @@ def test_a_cache_folder_that_group_or_others_can_write_is_refused_naming_it(
     message = refusal(lambda: resolve(origin.url, FLOOR, cache, runner=runner))
 
     assert message == writable_by_others(cache, mode)
-    assert "fetch" not in runner.subcommands(), "nothing is fetched into a folder not to be trusted"
+    assert "fetch" not in runner.subcommands(), (
+        "nothing is fetched into a folder not to be trusted"
+    )
 
 
 @pytest.mark.parametrize("mode", [0o700, 0o750, 0o755], ids=oct)
@@ -1182,7 +1307,8 @@ def test_a_folder_inside_the_cache_that_others_can_write_is_refused_naming_it(
 def test_a_cache_folder_owned_by_another_user_is_refused_naming_it(
     origin: Origin, cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """This process cannot make a file that another user owns, so it is told it is another user."""
+    """This process cannot make a file that another user owns, so it is told it is
+    another user."""
     owner = cache.stat().st_uid
     monkeypatch.setattr(os, "geteuid", lambda: owner + 1)
 
@@ -1190,16 +1316,21 @@ def test_a_cache_folder_owned_by_another_user_is_refused_naming_it(
 
     assert message == (
         f"ERROR: the tool cache folder {cache} is owned by another user\n"
-        "A build runs what the cache holds as root, so only the user who runs the build may "
-        "own it.\n"
+        "A build runs what the cache holds as root, so only the user who runs the "
+        "build may own it.\n"
         "Set TOOL_CACHE_DIR to a folder this user owns."
     )
 
 
-def test_a_git_that_cannot_be_started_is_a_named_failure(origin: Origin, cache: Path) -> None:
-    """A stand-in refuses to start git, which cannot be arranged here without changing the host."""
+def test_a_git_that_cannot_be_started_is_a_named_failure(
+    origin: Origin, cache: Path
+) -> None:
+    """A stand-in refuses to start git, which cannot be arranged here without changing
+    the host."""
 
-    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def runner(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         raise PermissionError("denied")
 
     message = refusal(lambda: resolve(origin.url, RELEASE, cache, runner=runner))
@@ -1226,39 +1357,56 @@ def test_git_that_is_not_installed_is_a_named_failure(
 def test_a_git_command_that_fails_after_its_objects_were_found_is_reported_by_name(
     origin: Origin, cache: Path, command: str, status: int
 ) -> None:
-    """A stand-in fails one command, since git holds every object the command asks about.
+    """A stand-in fails one command, since git holds every object the command asks
+    about.
 
-    Git cannot be made to fail a check of ancestry, a listing of a tree, a pin or an unpack of
-    objects it holds, so the runner stands in for that one command and passes every other to git.
-    Only `merge-base` may answer 1 (it means "not an ancestor"); for every other command a status
-    that is not 0 is a failure, whatever the number is.
+    Git cannot be made to fail a check of ancestry, a listing of a tree, a pin or an
+    unpack of objects it holds, so the runner stands in for that one command and passes
+    every other to git. Only `merge-base` may answer 1 (it means "not an ancestor"); for
+    every other command a status that is not 0 is a failure, whatever the number is.
     """
     new_release(origin)
 
-    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def runner(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         if subcommand(argv) == command:
             return subprocess.CompletedProcess(
-                list(argv), status, "", "fatal: the object database is damaged\nsecond line"
+                list(argv),
+                status,
+                "",
+                "fatal: the object database is damaged\nsecond line",
             )
         return subprocess_runner(argv, stdin)
 
     message = refusal(lambda: resolve(origin.url, RELEASE, cache, runner=runner))
 
-    assert message == f"ERROR: git {command} failed: fatal: the object database is damaged"
+    assert (
+        message == f"ERROR: git {command} failed: fatal: the object database is damaged"
+    )
 
 
-def test_a_failed_fetch_is_reported_as_an_unreadable_origin(origin: Origin, cache: Path) -> None:
-    """A stand-in fails the `fetch`, which a bare repository on disk never refuses to serve."""
+def test_a_failed_fetch_is_reported_as_an_unreadable_origin(
+    origin: Origin, cache: Path
+) -> None:
+    """A stand-in fails the `fetch`, which a bare repository on disk never refuses to
+    serve."""
     new_release(origin)
 
-    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def runner(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         if subcommand(argv) == "fetch":
-            return subprocess.CompletedProcess(list(argv), 128, "", "fatal: early EOF\nmore")
+            return subprocess.CompletedProcess(
+                list(argv), 128, "", "fatal: early EOF\nmore"
+            )
         return subprocess_runner(argv, stdin)
 
     message = refusal(lambda: resolve(origin.url, RELEASE, cache, runner=runner))
 
-    assert message == f"ERROR: cannot read origin ({origin.url}): fatal: early EOF\n{ORIGIN_REMEDY}"
+    assert message == (
+        f"ERROR: cannot read origin ({origin.url}): fatal: early EOF\n{ORIGIN_REMEDY}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1318,11 +1466,17 @@ def test_the_floor_is_the_release_the_validator_names() -> None:
 # the setting
 # ---------------------------------------------------------------------------
 
-_CONFIG_ENV = Path(__file__).resolve().parents[1] / ".devcontainer" / "remote-docker" / "config.env"
+_CONFIG_ENV = (
+    Path(__file__).resolve().parents[1]
+    / ".devcontainer"
+    / "remote-docker"
+    / "config.env"
+)
 
 
 def sourced_setting(name: str, home: Path, environment: Mapping[str, str]) -> str:
-    """What `name` is once `config.env` has been sourced, as a script of the repo does."""
+    """What `name` is once `config.env` has been sourced, as a script of the repo
+    does."""
     done = subprocess.run(
         ["bash", "-c", '. "$1" && printf %s "${!2}"', "bash", str(_CONFIG_ENV), name],
         capture_output=True,
@@ -1347,14 +1501,20 @@ def test_config_env_gives_a_resolve_timeout_the_build_accepts_and_the_docs_state
     text = (root / "docs" / "environment-files.md").read_text(encoding="utf-8")
 
     default = sourced_setting("TOOL_RESOLVE_TIMEOUT", home, {})
-    chosen = sourced_setting("TOOL_RESOLVE_TIMEOUT", home, {"TOOL_RESOLVE_TIMEOUT": "7"})
+    chosen = sourced_setting(
+        "TOOL_RESOLVE_TIMEOUT", home, {"TOOL_RESOLVE_TIMEOUT": "7"}
+    )
 
-    assert default.isdecimal() and default == str(int(default)) and int(default) >= 1, default
+    assert default.isdecimal() and default == str(int(default)) and int(default) >= 1, (
+        default
+    )
     assert chosen == "7"
     assert f"`TOOL_RESOLVE_TIMEOUT`: `{default}` seconds" in text
 
 
-def test_config_env_puts_the_cache_under_home_unless_the_variable_is_set(tmp_path: Path) -> None:
+def test_config_env_puts_the_cache_under_home_unless_the_variable_is_set(
+    tmp_path: Path,
+) -> None:
     home = generated_root(tmp_path)
     elsewhere = str(generated_root(tmp_path))
 
@@ -1377,7 +1537,9 @@ def test_the_cache_setting_and_its_rule_are_documented_once() -> None:
     assert mentions == ["docs/environment-files.md"]
 
 
-def test_the_documented_default_and_layout_are_the_ones_the_code_makes(tmp_path: Path) -> None:
+def test_the_documented_default_and_layout_are_the_ones_the_code_makes(
+    tmp_path: Path,
+) -> None:
     module = tool_ref_module()
     root = Path(__file__).resolve().parents[1]
     text = (root / "docs" / "environment-files.md").read_text(encoding="utf-8")

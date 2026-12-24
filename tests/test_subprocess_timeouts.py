@@ -1,13 +1,14 @@
-"""Every process a shell or Makefile test starts is started with a timeout read from configuration.
+"""Every process a shell or Makefile test starts is started with a timeout read from
+configuration.
 
-A test that starts a process and waits for it with no bound can hang a whole run on one stuck
-`make` or `docker` stand-in, and a bound written into the call is a number no environment can
-change. The convention of this repository is a timeout read from an environment variable through
-`read_positive_seconds`, and the shell and Makefile suites take theirs from one place,
-`docker_stub.command_timeout`.
+A test that starts a process and waits for it with no bound can hang a whole run on one
+stuck `make` or `docker` stand-in, and a bound written into the call is a number no
+environment can change. The convention of this repository is a timeout read from an
+environment variable through `read_positive_seconds`, and the shell and Makefile suites
+take theirs from one place, `docker_stub.command_timeout`.
 
-The cases read the source of the test modules of those suites and fail on a `subprocess` call that
-has no `timeout`, or has one that is a number written into the call.
+The cases read the source of the test modules of those suites and fail on a `subprocess`
+call that has no `timeout`, or has one that is a number written into the call.
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ import pytest
 
 _TESTS = Path(__file__).resolve().parent
 
-# The modules of the suites that run `make`, `container.sh` and the scripts around them, and the
-# support modules they share.
+# The modules of the suites that run `make`, `container.sh` and the scripts around them,
+# and the support modules they share.
 GUARDED_MODULES = (
     "build_support.py",
     "docker_stub.py",
@@ -61,7 +62,8 @@ def _subprocess_calls(source: str) -> list[ast.Call]:
 
 
 def _timeout_problem(call: ast.Call) -> str | None:
-    """What is wrong with the timeout of `call`, or `None` when it is read from configuration."""
+    """What is wrong with the timeout of `call`, or `None` when it is read from
+    configuration."""
     given = [keyword for keyword in call.keywords if keyword.arg == "timeout"]
     if not given:
         return "has no timeout"
@@ -84,7 +86,9 @@ def _problems(source: str) -> list[str]:
 
 
 @pytest.mark.parametrize("name", GUARDED_MODULES)
-def test_every_process_a_guarded_module_starts_has_a_configured_timeout(name: str) -> None:
+def test_every_process_a_guarded_module_starts_has_a_configured_timeout(
+    name: str,
+) -> None:
     source = (_TESTS / name).read_text(encoding="utf-8")
 
     assert _problems(source) == []
@@ -111,4 +115,6 @@ def test_the_guarded_modules_start_processes_for_the_guard_to_read() -> None:
         for name in GUARDED_MODULES
     )
 
-    assert total > 0, "the modules guarded here start no process, so the guard reads nothing"
+    assert total > 0, (
+        "the modules guarded here start no process, so the guard reads nothing"
+    )

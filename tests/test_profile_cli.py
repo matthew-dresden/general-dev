@@ -1,11 +1,12 @@
-"""`python3 -m gd_kit.profile validate <profile.json>`: approve a profile or list every problem.
+"""`python3 -m gd_kit.profile validate <profile.json>`: approve a profile or list every
+problem.
 
-A profiles repository runs this in CI over each profile it holds, so the command is the contract:
-exit 0 and one `approved: <name>` line when the profile is valid, exit 1 and one `ERROR:` line per
-problem when it is not, and exit 2 when the command cannot run: a command line that is wrong
-(argparse's own code), a path the environment does not supply, or a file that cannot be read.
-A file that is read and is not valid, JSON that does not parse included, is a profile with a
-problem and exits 1.
+A profiles repository runs this in CI over each profile it holds, so the command is the
+contract: exit 0 and one `approved: <name>` line when the profile is valid, exit 1 and
+one `ERROR:` line per problem when it is not, and exit 2 when the command cannot run: a
+command line that is wrong (argparse's own code), a path the environment does not
+supply, or a file that cannot be read. A file that is read and is not valid, JSON that
+does not parse included, is a profile with a problem and exits 1.
 """
 
 from __future__ import annotations
@@ -47,7 +48,8 @@ def test_a_valid_profile_prints_approved_with_its_name_and_exits_zero(
 def test_the_approval_line_is_one_function_a_caller_that_adds_checks_prints_too(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`profile-validate` checks this machine as well and prints the same line when all is well."""
+    """`profile-validate` checks this machine as well and prints the same line when all
+    is well."""
     profile = profile_module().load_profile(FIXTURE)
     cli = profile_module("cli")
 
@@ -240,7 +242,9 @@ def test_the_documented_command_works_in_a_fresh_interpreter() -> None:
 def test_the_documented_command_exits_one_on_an_invalid_profile_in_a_fresh_interpreter(
     tmp_path: Path,
 ) -> None:
-    done = _python_m(write_profile(tmp_path, changed(fixture_document(), (("schema",), 2))))
+    done = _python_m(
+        write_profile(tmp_path, changed(fixture_document(), (("schema",), 2)))
+    )
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -261,7 +265,9 @@ def test_the_path_can_come_from_an_environment_variable(
 ) -> None:
     name = _variable()
 
-    code = profile_module("cli").main(["validate", "--path-env", name], env={name: str(FIXTURE)})
+    code = profile_module("cli").main(
+        ["validate", "--path-env", name], env={name: str(FIXTURE)}
+    )
 
     assert code == 0
     assert capsys.readouterr().out == f"approved: {FIXTURE_NAME}\n"
@@ -286,7 +292,9 @@ def test_a_variable_that_is_empty_is_exit_two_and_named(
 ) -> None:
     name = _variable()
 
-    code = profile_module("cli").main(["validate", "--path-env", name], env={name: value})
+    code = profile_module("cli").main(
+        ["validate", "--path-env", name], env={name: value}
+    )
 
     captured = capsys.readouterr()
     assert code == 2
@@ -299,7 +307,9 @@ def test_a_variable_that_names_a_missing_file_is_exit_two(
     name = _variable()
     path = tmp_path / "demo" / "profile.json"
 
-    code = profile_module("cli").main(["validate", "--path-env", name], env={name: str(path)})
+    code = profile_module("cli").main(
+        ["validate", "--path-env", name], env={name: str(path)}
+    )
 
     assert code == 2
     assert "cannot read the file" in capsys.readouterr().err

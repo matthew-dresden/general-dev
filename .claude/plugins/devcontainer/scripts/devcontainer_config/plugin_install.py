@@ -63,7 +63,9 @@ SIGNING_KEY_FINGERPRINT: str = "7959637124CE093AD501D47A2C4D4AFF6F6757EE"
 # currently calls "latest" (no version segment). This project never pins a
 # plugin version; the signature check against SIGNING_KEY_FINGERPRINT is the
 # control, not a frozen URL.
-DOWNLOAD_BASE_URL: str = "https://s3.amazonaws.com/session-manager-downloads/plugin/latest"
+DOWNLOAD_BASE_URL: str = (
+    "https://s3.amazonaws.com/session-manager-downloads/plugin/latest"
+)
 
 # The installer package and its detached-signature sibling, named exactly as
 # AWS publishes them alongside each architecture directory below.
@@ -179,7 +181,9 @@ def _key_material_findings(block: str) -> list[Finding]:
         block,
         SIGNING_KEY_ID,
         check="signing key ID declared",
-        prevents="a build-time key import from being tied to the key AWS actually signs with",
+        prevents="a build-time key import from being tied to the key AWS actually "
+        "signs "
+        "with",
         remedy=f"Reference gpg key ID {SIGNING_KEY_ID} in the install step.",
     )
     if key_id_finding:
@@ -201,10 +205,12 @@ def _key_material_findings(block: str) -> list[Finding]:
         PUBLIC_KEY_BLOCK_MARKER,
         check="public key material embedded",
         prevents=(
-            "the fingerprint pin from meaning anything: without the key material embedded "
-            "in the reviewed Dockerfile, a build-time key fetch could be substituted by an attacker"
+            "the fingerprint pin from meaning anything: without the key material "
+            "embedded in the reviewed Dockerfile, a build-time key fetch could be "
+            "substituted by an attacker"
         ),
-        remedy="Embed AWS's published PGP public key block directly in the install step.",
+        remedy="Embed AWS's published PGP public key block directly in the install "
+        "step.",
     )
     if public_key_finding:
         findings.append(public_key_finding)
@@ -212,7 +218,8 @@ def _key_material_findings(block: str) -> list[Finding]:
 
 
 def _download_findings(block: str) -> list[Finding]:
-    """The package must be fetched from the pinned host, for every known architecture, fail-fast."""
+    """The package must be fetched from the pinned host, for every known architecture,
+    fail-fast."""
     findings: list[Finding] = []
     base_url_finding = _substring_finding(
         block,
@@ -236,7 +243,8 @@ def _download_findings(block: str) -> list[Finding]:
         block,
         SIGNATURE_SUFFIX,
         check="detached signature file referenced",
-        prevents="AC-FUNC-002's signature verification from having anything to verify against",
+        prevents="AC-FUNC-002's signature verification from having anything to verify "
+        "against",
         remedy=f"Fetch the sibling {SIGNATURE_SUFFIX} file alongside the package.",
     )
     if signature_finding:
@@ -246,7 +254,9 @@ def _download_findings(block: str) -> list[Finding]:
             block,
             package_dir,
             check=f"architecture directory declared: {dpkg_arch}",
-            prevents=f"a build on a dpkg {dpkg_arch!r} host from finding any package to install",
+            prevents=f"a build on a dpkg {dpkg_arch!r} host from finding any package "
+            "to "
+            "install",
             remedy=(
                 f"Select the {package_dir!r} S3 directory when dpkg reports "
                 f"architecture {dpkg_arch!r}."
@@ -260,8 +270,9 @@ def _download_findings(block: str) -> list[Finding]:
             Finding(
                 check="fetches fail fast on a non-2xx response",
                 found=(
-                    f"'{_CURL_FAIL_FLAG}' appears {fail_flag_count} time(s) in the install "
-                    "step, expected at least 2 (package fetch and signature fetch)"
+                    f"'{_CURL_FAIL_FLAG}' appears {fail_flag_count} time(s) in the "
+                    "install step, expected at least 2 (package fetch and signature "
+                    "fetch)"
                 ),
                 prevents=(
                     "a 404 or S3 error page from being silently written to the package "
@@ -287,7 +298,9 @@ def _ordering_findings(block: str) -> list[Finding]:
                 check="signature verification invoked",
                 found=f"'{_GPG_VERIFY_MARKER}' not found in the install step",
                 prevents="AC-FUNC-002's signature check from ever running at all",
-                remedy=f"Invoke {_GPG_VERIFY_MARKER} against the downloaded signature and package.",
+                remedy=f"Invoke {_GPG_VERIFY_MARKER} against the downloaded signature "
+                "and "
+                "package.",
             )
         )
     if install_index == -1:
@@ -296,7 +309,8 @@ def _ordering_findings(block: str) -> list[Finding]:
                 check="package installation invoked",
                 found=f"'{_DPKG_INSTALL_MARKER}' not found in the install step",
                 prevents=(
-                    "the plugin from ever being installed even after a successful verification"
+                    "the plugin from ever being installed even after a successful "
+                    "verification"
                 ),
                 remedy=f"Invoke {_DPKG_INSTALL_MARKER} against the downloaded package.",
             )
@@ -305,11 +319,14 @@ def _ordering_findings(block: str) -> list[Finding]:
         findings.append(
             Finding(
                 check="verification precedes installation",
-                found="'dpkg --install' appears before 'gpg --batch --verify' in the install step",
+                found="'dpkg --install' appears before 'gpg --batch --verify' in the "
+                "install step",
                 prevents=(
-                    "an unverified binary from being rejected before dpkg installs it (AC-FUNC-002)"
+                    "an unverified binary from being rejected before dpkg installs it "
+                    "(AC-FUNC-002)"
                 ),
-                remedy="Move the gpg --batch --verify call before the dpkg --install call.",
+                remedy="Move the gpg --batch --verify call before the dpkg --install "
+                "call.",
             )
         )
     return findings
@@ -325,9 +342,11 @@ def _fail_fast_shell_findings(block: str) -> list[Finding]:
                 found=f"'{_FAIL_FAST_SHELL_MARKER}' not found in the install step",
                 prevents=(
                     "a failed download, import, fingerprint mismatch, or signature "
-                    "verification from aborting the build (it would instead be silently ignored)"
+                    "verification from aborting the build (it would instead be "
+                    "silently ignored)"
                 ),
-                remedy=f"Start the install step's script body with {_FAIL_FAST_SHELL_MARKER}.",
+                remedy="Start the install step's script body with "
+                f"{_FAIL_FAST_SHELL_MARKER}.",
             )
         )
     for marker in _SILENT_CONTINUATION_MARKERS:
@@ -336,7 +355,8 @@ def _fail_fast_shell_findings(block: str) -> list[Finding]:
                 Finding(
                     check="no silent continuation past a failed command",
                     found=f"'{marker}' found in the install step",
-                    prevents="a failed verification or download from being treated as success",
+                    prevents="a failed verification or download from being treated as "
+                    "success",
                     remedy=f"Remove '{marker}' from the install step.",
                 )
             )
@@ -344,7 +364,8 @@ def _fail_fast_shell_findings(block: str) -> list[Finding]:
 
 
 def dockerfile_findings(dockerfile_text: str) -> list[Finding]:
-    """Every way `dockerfile_text` fails to declare a load-bearing, pinned plugin install.
+    """Every way `dockerfile_text` fails to declare a load-bearing, pinned plugin
+    install.
 
     Returns every finding rather than the first, mirroring
     `devcontainer_config.verify.verify_all`'s discipline: one pass over the
@@ -378,11 +399,14 @@ def postcreate_findings(postcreate_script_text: str) -> list[Finding]:
             check="plugin not installed by a lifecycle script",
             found="'session-manager-plugin' appears in the postCreate script",
             prevents=(
-                "the plugin from being present in the immutable image; a postCreateCommand install "
-                "would instead re-run, and could silently fail, on every container start"
+                "the plugin from being present in the immutable image; a "
+                "postCreateCommand install "
+                "would instead re-run, and could silently fail, on every container "
+                "start"
             ),
             remedy=(
-                "Remove the session-manager-plugin reference from the postCreate script; "
+                "Remove the session-manager-plugin reference from the postCreate "
+                "script; "
                 "install it in the Dockerfile only."
             ),
         )

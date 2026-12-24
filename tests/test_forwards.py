@@ -33,11 +33,14 @@ from devcontainer_config import forwards, instances
 from devcontainer_config.forwards import ForwardError, ForwardRecord
 from devcontainer_config.hostprobe import CommandResult
 
-READINESS_LINE = f"{forwards.READINESS_MARKER} docker context 'ctx' -> i-abc over SSM.\n"
+READINESS_LINE = (
+    f"{forwards.READINESS_MARKER} docker context 'ctx' -> i-abc over SSM.\n"
+)
 
-# A pid no process can hold, for the records and fake daemons whose pid the stop path probes with
-# a real `os.kill(pid, 0)`. A small invented pid can belong to a real process on the machine that
-# runs the suite, which then looks like a daemon that refuses to stop.
+# A pid no process can hold, for the records and fake daemons whose pid the stop path
+# probes with a real `os.kill(pid, 0)`. A small invented pid can belong to a real
+# process on the machine that runs the suite, which then looks like a daemon that
+# refuses to stop.
 _NO_SUCH_PID = 999_999_999
 
 
@@ -209,9 +212,13 @@ def test_no_fake_pid_names_a_live_process_on_this_machine() -> None:
     """The invented pids are unreal by construction, so the real liveness probe the
     lifecycle runs on a recorded pid answers dead for every one of them."""
     alive = [
-        ordinal for ordinal in _FAKE_PID_ORDINALS if forwards.process_alive(_fake_pid(ordinal))
+        ordinal
+        for ordinal in _FAKE_PID_ORDINALS
+        if forwards.process_alive(_fake_pid(ordinal))
     ]
-    assert not alive, f"fake pids for ordinals {alive} name live processes on this machine"
+    assert not alive, (
+        f"fake pids for ordinals {alive} name live processes on this machine"
+    )
 
 
 def test_open_spawns_the_transport_confirms_and_records(tmp_path: Path) -> None:
@@ -222,7 +229,8 @@ def test_open_spawns_the_transport_confirms_and_records(tmp_path: Path) -> None:
     def runner(command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
         port_probe_calls.append(" ".join(str(part) for part in command))
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -257,7 +265,8 @@ def test_open_polls_until_the_readiness_marker_arrives(tmp_path: Path) -> None:
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     def write_marker_later(_seconds: float) -> None:
@@ -312,7 +321,8 @@ def test_open_replaces_a_stale_record_and_says_so(tmp_path: Path) -> None:
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -332,7 +342,9 @@ def test_open_replaces_a_stale_record_and_says_so(tmp_path: Path) -> None:
     assert f"pid {_fake_pid(4242)}" in message
 
 
-def test_open_raises_with_the_log_tail_when_the_child_dies_first(tmp_path: Path) -> None:
+def test_open_raises_with_the_log_tail_when_the_child_dies_first(
+    tmp_path: Path,
+) -> None:
     tmp_path = _git_root(tmp_path)
     log = tmp_path / "log-will-be-created-by-spawner"
 
@@ -360,7 +372,9 @@ def test_open_raises_with_the_log_tail_when_the_child_dies_first(tmp_path: Path)
     assert "expired SSO session" in str(exc_info.value)
 
 
-def test_open_stops_the_child_and_raises_when_the_limit_is_exhausted(tmp_path: Path) -> None:
+def test_open_stops_the_child_and_raises_when_the_limit_is_exhausted(
+    tmp_path: Path,
+) -> None:
     tmp_path = _git_root(tmp_path)
     spawner = _Spawner(announce=False)
 
@@ -489,7 +503,9 @@ def test_iap_open_uses_the_larger_budget_and_names_the_env_var_on_exhaustion(
         "the iap kind runs the 600-poll (300s) default, not the generic 60s one"
     )
     assert forwards.OPEN_TIMEOUT_ENV_VAR in str(exc_info.value)
-    assert spawner.process.terminated, "a hung spawn must still be stopped, never orphaned"
+    assert spawner.process.terminated, (
+        "a hung spawn must still be stopped, never orphaned"
+    )
 
 
 def test_ssm_open_exhausts_at_the_default_budget(
@@ -545,7 +561,9 @@ def test_relay_open_uses_the_relay_budget_and_names_the_env_var_on_exhaustion(
         "the relay kind runs the 600-poll (300s) default, not the generic 60s one"
     )
     assert forwards.OPEN_TIMEOUT_ENV_VAR in str(exc_info.value)
-    assert spawner.process.terminated, "a hung spawn must still be stopped, never orphaned"
+    assert spawner.process.terminated, (
+        "a hung spawn must still be stopped, never orphaned"
+    )
 
 
 def test_an_env_override_wins_over_every_kind_default(
@@ -580,7 +598,8 @@ def test_refresh_takes_the_relay_budget_from_the_recorded_engine_kind(
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -604,11 +623,12 @@ def test_refresh_takes_the_relay_budget_from_the_recorded_engine_kind(
     monkeypatch.delenv(forwards.OPEN_TIMEOUT_ENV_VAR, raising=False)
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(forwards, "_context_port_runner", runner)
-        # The refresh first stops the recorded daemon, and the stop checks that its port is closed
-        # with a real connection to 127.0.0.1. The recorded port is an invented one, and anything on
-        # the machine that happens to answer there, or a connection that reaches itself on an
-        # ephemeral port, adds a poll and breaks the exact count below. The stop is not what this
-        # test measures, so it finds the port closed.
+        # The refresh first stops the recorded daemon, and the stop checks that its port
+        # is closed with a real connection to 127.0.0.1. The recorded port is an
+        # invented one, and anything on the machine that happens to answer there, or a
+        # connection that reaches itself on an ephemeral port, adds a poll and breaks
+        # the exact count below. The stop is not what this test measures, so it finds
+        # the port closed.
         mp.setattr(forwards, "port_listening", lambda _port: False)
         with pytest.raises(ForwardError, match="announced no readiness"):
             forwards.refresh_forward(
@@ -684,7 +704,9 @@ def test_stop_child_treats_a_vanished_group_as_already_stopped(
 
     forwards._stop_child(_Child())
 
-    assert sent == [(5, signal.SIGINT)], "only the first signal is sent before the exit wins"
+    assert sent == [(5, signal.SIGINT)], (
+        "only the first signal is sent before the exit wins"
+    )
     assert waits == [None], "the vanished group reaps the child and returns"
 
 
@@ -700,7 +722,8 @@ def test_stop_child_treats_a_vanished_group_as_already_stopped(
 
 
 def _context_port_stub(_command: object, _timeout: float | None) -> CommandResult:
-    """The port read the regression tests drive: a context carrying tcp://127.0.0.1:51368."""
+    """The port read the regression tests drive: a context carrying
+    tcp://127.0.0.1:51368."""
     return CommandResult(
         exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
     )
@@ -735,7 +758,9 @@ def test_open_is_never_satisfied_by_a_stale_logs_readiness_line(tmp_path: Path) 
             )
 
 
-def test_second_open_is_satisfied_only_by_the_new_attempts_own_line(tmp_path: Path) -> None:
+def test_second_open_is_satisfied_only_by_the_new_attempts_own_line(
+    tmp_path: Path,
+) -> None:
     """Truncate semantics across two opens of one instance.
 
     The first daemon's readiness line survives its stop in the log; the
@@ -808,7 +833,9 @@ def test_refresh_is_satisfied_only_by_the_new_attempts_own_line(tmp_path: Path) 
     assert new_attempt_wrote, "the refresh must wait for the new attempt's own line"
 
 
-def test_open_fails_when_the_port_never_answers_despite_the_marker(tmp_path: Path) -> None:
+def test_open_fails_when_the_port_never_answers_despite_the_marker(
+    tmp_path: Path,
+) -> None:
     """The belt behind the belt: even a fresh, current-attempt readiness line
     cannot declare a port that refuses connections open. The daemon is
     stopped (never orphaned) and no record is written."""
@@ -829,7 +856,9 @@ def test_open_fails_when_the_port_never_answers_despite_the_marker(tmp_path: Pat
                 port_probe=lambda _port: False,
             )
 
-    assert spawner.process.terminated, "a port that never answers must not orphan the daemon"
+    assert spawner.process.terminated, (
+        "a port that never answers must not orphan the daemon"
+    )
     assert forwards.read_record("x") is None, "a failed open writes no record"
 
 
@@ -862,7 +891,9 @@ def test_status_reports_a_stale_record_when_the_process_is_gone(tmp_path: Path) 
     assert status.port_listening is None, "the port is not probed for a dead daemon"
 
 
-def test_list_covers_every_discovered_instance_in_discover_order(tmp_path: Path) -> None:
+def test_list_covers_every_discovered_instance_in_discover_order(
+    tmp_path: Path,
+) -> None:
     (tmp_path / "remote-instances" / "beta").mkdir(parents=True)
     (tmp_path / "remote-instances" / "alpha").mkdir(parents=True)
     statuses = forwards.list_forwards(tmp_path)
@@ -896,7 +927,9 @@ def test_stop_sends_sigint_first_then_verifies_the_port_closed(tmp_path: Path) -
     assert forwards.read_record("x") is None
 
 
-def test_stop_escalates_sigint_sigterm_sigkill_until_the_process_dies(tmp_path: Path) -> None:
+def test_stop_escalates_sigint_sigterm_sigkill_until_the_process_dies(
+    tmp_path: Path,
+) -> None:
     _record(tmp_path, "x", pid=_fake_pid(4242), port=51368)
     sent: list[tuple[int, int]] = []
     alive = {"value": True}
@@ -915,7 +948,11 @@ def test_stop_escalates_sigint_sigterm_sigkill_until_the_process_dies(tmp_path: 
     )
 
     assert "stopped forward" in message
-    assert [sig for _pid, sig in sent] == [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
+    assert [sig for _pid, sig in sent] == [
+        signal.SIGINT,
+        signal.SIGTERM,
+        signal.SIGKILL,
+    ]
 
 
 def test_stop_reports_nothing_to_stop_without_a_record(tmp_path: Path) -> None:
@@ -923,7 +960,9 @@ def test_stop_reports_nothing_to_stop_without_a_record(tmp_path: Path) -> None:
     assert "nothing to stop" in message
 
 
-def test_stop_signals_a_stale_records_group_to_catch_orphaned_members(tmp_path: Path) -> None:
+def test_stop_signals_a_stale_records_group_to_catch_orphaned_members(
+    tmp_path: Path,
+) -> None:
     """A dead wrapper does not mean a dead tunnel: the group is signalled anyway.
 
     The wrapper can die while its session-manager-plugin -- still inside the
@@ -962,8 +1001,8 @@ def test_stop_raises_when_the_port_never_closes(tmp_path: Path) -> None:
 
     assert "lsof" in str(exc_info.value)
     assert forwards.read_record("x") is not None, (
-        "a stop that could not verify the tunnel closed must leave the record in place: "
-        "the failure is the report, and the record is what a retry works from"
+        "a stop that could not verify the tunnel closed must leave the record in "
+        "place: the failure is the report, and the record is what a retry works from"
     )
 
 
@@ -1016,7 +1055,8 @@ def test_refresh_respawns_the_recorded_command_and_re_records(tmp_path: Path) ->
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -1074,7 +1114,8 @@ def test_main_open_prints_the_message_and_exits_zero(
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     monkeypatch.setattr(forwards, "_context_port_runner", runner)
@@ -1159,7 +1200,8 @@ def test_main_list_exits_zero_for_a_known_down_forward_and_one_for_a_failed_prob
     _record(root, "x", pid=_NO_SUCH_PID, port=51368)
     monkeypatch.setattr(forwards, "port_listening", lambda _port: None)
     assert forwards.main(["list"]) == 0, (
-        "a stale record's port is never probed, so it is a valid answer, not a probe failure"
+        "a stale record's port is never probed, so it is a valid answer, not a probe "
+        "failure"
     )
     assert "port probe failed" not in capsys.readouterr().out
 
@@ -1234,12 +1276,17 @@ def test_child_argv_ssh_form_builds_the_transport_ssh_connect_command() -> None:
 
 def test_child_argv_ssm_form_is_unchanged_by_the_kind_parameter() -> None:
     """The default kind builds the byte-identical ssm vector it always built."""
-    assert forwards.child_argv("i-abc", "general-dev-x", "profile", "us-east-1") == _child_argv()
+    assert (
+        forwards.child_argv("i-abc", "general-dev-x", "profile", "us-east-1")
+        == _child_argv()
+    )
 
 
 def test_child_argv_ssh_requires_the_engine_values() -> None:
     with pytest.raises(ForwardError, match="engine manifest values"):
-        forwards.child_argv("x", "general-dev-x", "", "", kind=instances.ENGINE_KIND_SSH)
+        forwards.child_argv(
+            "x", "general-dev-x", "", "", kind=instances.ENGINE_KIND_SSH
+        )
 
 
 def test_record_round_trips_engine_kind_and_defaults_old_records_to_ssm() -> None:
@@ -1265,13 +1312,16 @@ def test_record_round_trips_engine_kind_and_defaults_old_records_to_ssm() -> Non
     )
 
 
-def test_open_forward_ssh_kind_records_the_endpoint_and_engine_kind(tmp_path: Path) -> None:
+def test_open_forward_ssh_kind_records_the_endpoint_and_engine_kind(
+    tmp_path: Path,
+) -> None:
     tmp_path = _git_root(tmp_path)
     spawner = _Spawner(pid=_fake_pid(778))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -1309,7 +1359,8 @@ def test_open_forward_ssh_kind_reads_the_manifest_when_no_values_are_given(
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -1356,7 +1407,8 @@ def test_main_open_accepts_the_ssh_flag_form(
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     monkeypatch.setattr(forwards, "_context_port_runner", runner)
@@ -1484,7 +1536,9 @@ def test_child_argv_relay_form_builds_the_transport_azure_connect_command() -> N
     assert argv[1:3] == ("-u", "-m")
     assert argv[3:5] == ("devcontainer_config.transport_azure", "connect")
     assert argv[5:] == ("--name", "x", "--context", "general-dev-x")
-    assert "--instance-id" not in argv, "the relay route must never carry the ssm form's id"
+    assert "--instance-id" not in argv, (
+        "the relay route must never carry the ssm form's id"
+    )
 
 
 def test_open_forward_relay_kind_records_the_relay_pair_and_engine_kind(
@@ -1496,7 +1550,8 @@ def test_open_forward_relay_kind_records_the_relay_pair_and_engine_kind(
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -1551,7 +1606,9 @@ def test_open_forward_relay_kind_fails_fast_without_the_address_record(
 
 
 def test_parse_open_flags_identifies_the_relay_form_by_name_without_host() -> None:
-    values, kind = forwards._parse_open_flags(["--name", "x", "--context", "general-dev-x"])
+    values, kind = forwards._parse_open_flags(
+        ["--name", "x", "--context", "general-dev-x"]
+    )
     assert kind == forwards.KIND_RELAY
     assert values == {"name": "x", "context": "general-dev-x"}
 
@@ -1578,7 +1635,9 @@ def test_parse_open_flags_keeps_the_ssh_form_when_host_is_present() -> None:
 
 def test_parse_open_flags_refuses_relay_form_carrying_another_forms_flags() -> None:
     with pytest.raises(ForwardError, match="the relay form takes only"):
-        forwards._parse_open_flags(["--name", "x", "--context", "general-dev-x", "--port", "22"])
+        forwards._parse_open_flags(
+            ["--name", "x", "--context", "general-dev-x", "--port", "22"]
+        )
 
 
 def test_parse_open_flags_refuses_mixed_or_unidentified_forms() -> None:
@@ -1606,7 +1665,8 @@ def test_main_open_accepts_the_relay_flag_form(
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     monkeypatch.setattr(forwards, "_context_port_runner", runner)
@@ -1696,7 +1756,9 @@ def test_child_argv_iap_form_builds_the_transport_gcp_connect_command() -> None:
     assert argv[1:3] == ("-u", "-m")
     assert argv[3:5] == ("devcontainer_config.transport_gcp", "connect")
     assert argv[5:] == ("--name", "x", "--context", "general-dev-x")
-    assert "--instance-id" not in argv, "the iap route must never carry the ssm form's id"
+    assert "--instance-id" not in argv, (
+        "the iap route must never carry the ssm form's id"
+    )
     assert "--zone" not in argv, (
         "the zone lives in the engine address record the transport reads; "
         "the --zone flag only distinguishes the form at the CLI"
@@ -1712,7 +1774,8 @@ def test_open_forward_iap_kind_records_the_triple_and_engine_kind(
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -1832,14 +1895,32 @@ def test_parse_open_flags_refuses_a_vector_carrying_both_identifying_flags() -> 
     fires, never a quiet pick of whichever branch is checked first."""
     with pytest.raises(ForwardError, match="exactly one transport form"):
         forwards._parse_open_flags(
-            ["--name", "x", "--zone", _GCP_ZONE, "--context", "general-dev-x", "--host", "h"]
+            [
+                "--name",
+                "x",
+                "--zone",
+                _GCP_ZONE,
+                "--context",
+                "general-dev-x",
+                "--host",
+                "h",
+            ]
         )
 
 
 def test_parse_open_flags_refuses_iap_form_carrying_a_stray_flag() -> None:
     with pytest.raises(ForwardError, match="the iap form takes only"):
         forwards._parse_open_flags(
-            ["--name", "x", "--zone", _GCP_ZONE, "--context", "general-dev-x", "--port", "22"]
+            [
+                "--name",
+                "x",
+                "--zone",
+                _GCP_ZONE,
+                "--context",
+                "general-dev-x",
+                "--port",
+                "22",
+            ]
         )
 
 
@@ -1859,7 +1940,8 @@ def test_main_open_accepts_the_iap_flag_form(
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
-            exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
+            exit_code=0,
+            stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}}),
         )
 
     monkeypatch.setattr(forwards, "_context_port_runner", runner)

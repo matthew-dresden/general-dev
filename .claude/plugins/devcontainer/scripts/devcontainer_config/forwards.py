@@ -180,7 +180,8 @@ class ForwardError(RuntimeError):
 
 
 class StoppableChild(Protocol):
-    """What stopping a spawned daemon uses of its handle: the pid to signal and a bounded wait.
+    """What stopping a spawned daemon uses of its handle: the pid to signal and a
+    bounded wait.
 
     `subprocess.Popen` satisfies it, and so does a double that has no process behind it.
     """
@@ -253,7 +254,8 @@ class ForwardRecord:
             payload: object = json.loads(text)
         except json.JSONDecodeError as exc:
             raise ForwardError(
-                "the forward record is not valid JSON; delete it and re-open the forward"
+                "the forward record is not valid JSON; delete it and re-open the "
+                "forward"
             ) from exc
         if not isinstance(payload, dict):
             raise ForwardError("the forward record is not a JSON object")
@@ -288,7 +290,9 @@ class ForwardStatus:
     @property
     def listening(self) -> bool:
         """The state an operator and automation both want: the tunnel answers."""
-        return self.record is not None and self.process_alive and bool(self.port_listening)
+        return (
+            self.record is not None and self.process_alive and bool(self.port_listening)
+        )
 
 
 def child_argv(
@@ -355,7 +359,9 @@ def child_argv(
             context,
         )
     if kind in (KIND_RELAY, KIND_IAP):
-        module = _TRANSPORT_AZURE_MODULE if kind == KIND_RELAY else _TRANSPORT_GCP_MODULE
+        module = (
+            _TRANSPORT_AZURE_MODULE if kind == KIND_RELAY else _TRANSPORT_GCP_MODULE
+        )
         return (
             python or sys.executable,
             "-u",
@@ -453,7 +459,11 @@ def _log_tail(log_file: Path) -> str:
     except OSError as exc:
         return f"(the daemon log {log_file} could not be read: {exc})"
     stripped = [line for line in text.splitlines() if line.strip()]
-    return "\n".join(stripped[-_LOG_TAIL_LINES:]) if stripped else "(the daemon log is empty)"
+    return (
+        "\n".join(stripped[-_LOG_TAIL_LINES:])
+        if stripped
+        else "(the daemon log is empty)"
+    )
 
 
 def _default_spawner(argv: Sequence[str], log_file: Path) -> subprocess.Popen[bytes]:
@@ -519,7 +529,9 @@ def _poll_open(
             poll_clock(poll_seconds)
             continue
         except OSError as exc:
-            raise ForwardError(f"could not read the daemon log {log_file}: {exc}") from exc
+            raise ForwardError(
+                f"could not read the daemon log {log_file}: {exc}"
+            ) from exc
         if READINESS_MARKER in text:
             return
         poll_clock(poll_seconds)
@@ -588,7 +600,11 @@ def _spawn_until_ready(
     log_file.write_bytes(b"")
     process = spawner(argv, log_file)
     _poll_open(
-        process, log_file, poll_clock=poll_clock, poll_seconds=poll_seconds, poll_limit=poll_limit
+        process,
+        log_file,
+        poll_clock=poll_clock,
+        poll_seconds=poll_seconds,
+        poll_limit=poll_limit,
     )
     return process
 
@@ -602,7 +618,9 @@ def instance_from_context_name(root: Path, context: str) -> str:
     return transport.instance_from_context_name(root, context)
 
 
-def _context_port_runner(command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+def _context_port_runner(
+    command: Sequence[str], timeout_seconds: float | None
+) -> CommandResult:
     """The production port-probe runner: transport's own bounded runner.
 
     Kept as this module's own name so a test can substitute it without
@@ -618,7 +636,8 @@ def _recorded_port(root: Path, instance: str, runner: CommandRunner | None) -> i
         return instances.forwarded_port(root, instance, probe)
     except instances.InstancesError as exc:
         raise ForwardError(
-            "the forward daemon announced readiness, but the forwarded port could not be "
+            "the forward daemon announced readiness, but the forwarded port could not "
+            "be "
             f"read from the docker context: {exc}"
         ) from exc
 
@@ -661,8 +680,10 @@ def _verify_port_ready(
     _stop_child(process)
     raise ForwardError(
         f"the forward daemon announced readiness, but the forwarded port {port} never "
-        f"accepted a connection within {_PORT_VERIFY_POLL_LIMIT} probes at {poll_seconds}s "
-        f"intervals; the daemon was stopped. Its log, {log_file}:\n{_log_tail(log_file)}"
+        f"accepted a connection within {_PORT_VERIFY_POLL_LIMIT} probes at "
+        f"{poll_seconds}s "
+        "intervals; the daemon was stopped. Its log, "
+        f"{log_file}:\n{_log_tail(log_file)}"
     )
 
 
@@ -736,7 +757,9 @@ def open_forward(
             f"INSTANCE={instance}"
         )
     if kind == instances.ENGINE_KIND_SSH:
-        values = engine if engine is not None else instances.engine_manifest(root, instance)
+        values = (
+            engine if engine is not None else instances.engine_manifest(root, instance)
+        )
         try:
             validated = instances.validate_engine_values(
                 {
@@ -762,7 +785,9 @@ def open_forward(
         # the same file itself when it runs.
         try:
             address = instances.engine_address(root, instance)
-            namespace, hybrid_connection = transport_azure.relay_values(address, instance=instance)
+            namespace, hybrid_connection = transport_azure.relay_values(
+                address, instance=instance
+            )
         except (instances.InstancesError, transport_azure.RelayTransportError) as exc:
             raise ForwardError(f"the relay address record is unusable: {exc}") from exc
         identifier = f"relay://{namespace}/{hybrid_connection}"
@@ -784,7 +809,9 @@ def open_forward(
             )
         try:
             address = instances.engine_address(root, instance)
-            instance_name, zone, project_id = transport_gcp.gcp_values(address, instance=instance)
+            instance_name, zone, project_id = transport_gcp.gcp_values(
+                address, instance=instance
+            )
         except (instances.InstancesError, transport_gcp.GCPTransportError) as exc:
             raise ForwardError(f"the engine address record is unusable: {exc}") from exc
         if str(engine["zone"]) != zone:
@@ -815,7 +842,12 @@ def open_forward(
     )
     port = _recorded_port(root, instance, runner)
     _verify_port_ready(
-        port, process, log_file, probe=verify, poll_clock=poll_clock, poll_seconds=poll_seconds
+        port,
+        process,
+        log_file,
+        probe=verify,
+        poll_clock=poll_clock,
+        poll_seconds=poll_seconds,
     )
     record = ForwardRecord(
         pid=process.pid,
@@ -955,7 +987,8 @@ def _send_to_group_quietly(pid: int, send: SignalSender, sig: int) -> None:
 
 
 def _alive_quiet(pid: int, alive: AliveProbe) -> bool:
-    """The injected aliveness probe, treating a probe that cannot answer as still alive."""
+    """The injected aliveness probe, treating a probe that cannot answer as still
+    alive."""
     try:
         return alive(pid)
     except OSError:
@@ -976,13 +1009,14 @@ def _verify_port_closed(
             return
         if state is None:
             raise ForwardError(
-                f"the forwarded port {port} could not be probed after stopping the daemon; "
+                f"the forwarded port {port} could not be probed after stopping the "
+                "daemon; "
                 "whether the tunnel is closed is unknown"
             )
         poll_clock(poll_seconds)
     raise ForwardError(
-        f"the forward daemon's port {port} is still listening after the stop; the tunnel "
-        f"is not closed. Find the holding process: lsof -i :{port}"
+        f"the forward daemon's port {port} is still listening after the stop; the "
+        f"tunnel is not closed. Find the holding process: lsof -i :{port}"
     )
 
 
@@ -1020,10 +1054,13 @@ def refresh_forward(
     record = read_record(instance)
     if record is None:
         raise ForwardError(
-            f"no forward for {instance!r} to refresh; open one with: make connect-start "
+            f"no forward for {instance!r} to refresh; open one with: make "
+            "connect-start "
             f"INSTANCE={instance}"
         )
-    stop_message = stop_forward(instance, poll_clock=poll_clock, poll_seconds=poll_seconds)
+    stop_message = stop_forward(
+        instance, poll_clock=poll_clock, poll_seconds=poll_seconds
+    )
     argv = list(record.argv)
     log_file = log_path(instance)
     spawn = spawner if spawner is not None else _default_spawner
@@ -1038,18 +1075,25 @@ def refresh_forward(
             open_poll_limit
             if open_poll_limit is not None
             else _open_poll_limit(
-                relay=record.engine_kind == KIND_RELAY, iap=record.engine_kind == KIND_IAP
+                relay=record.engine_kind == KIND_RELAY,
+                iap=record.engine_kind == KIND_IAP,
             )
         ),
     )
     port = _recorded_port(root, instance, runner)
     _verify_port_ready(
-        port, process, log_file, probe=verify, poll_clock=poll_clock, poll_seconds=poll_seconds
+        port,
+        process,
+        log_file,
+        probe=verify,
+        poll_clock=poll_clock,
+        poll_seconds=poll_seconds,
     )
     fresh = dataclasses.replace(record, pid=process.pid, port=port, started_at=_now())
     _write_record(fresh)
     return (
-        f"refreshed forward for {instance!r}: {stop_message}; new daemon pid {fresh.pid}, "
+        f"refreshed forward for {instance!r}: {stop_message}; new daemon pid "
+        f"{fresh.pid}, "
         f"127.0.0.1:{port} -> {record.instance_id}, log {log_file}"
     )
 
@@ -1078,7 +1122,9 @@ def _open_poll_limit(*, relay: bool = False, iap: bool = False) -> int:
         ForwardError: the variable is set to something that is not a
             finite positive number of seconds.
     """
-    default_limit = _OPEN_POLL_LIMIT_RELAY_DEFAULT if (relay or iap) else _OPEN_POLL_LIMIT_DEFAULT
+    default_limit = (
+        _OPEN_POLL_LIMIT_RELAY_DEFAULT if (relay or iap) else _OPEN_POLL_LIMIT_DEFAULT
+    )
     try:
         timeout = read_positive_seconds(
             OPEN_TIMEOUT_ENV_VAR, float(default_limit * OPEN_POLL_SECONDS)
@@ -1191,7 +1237,8 @@ def _parse_open_flags(rest: Sequence[str]) -> tuple[dict[str, str], str]:
         flag = rest[index]
         if flag not in known or index + 1 >= len(rest):
             raise ForwardError(
-                f"open takes only {'/'.join(sorted(known))} each with a value; got {flag!r}"
+                f"open takes only {'/'.join(sorted(known))} "
+                f"each with a value; got {flag!r}"
             )
         values[flag[2:]] = rest[index + 1]
         index += 2
@@ -1228,7 +1275,9 @@ def _parse_open_flags(rest: Sequence[str]) -> tuple[dict[str, str], str]:
         # The iap form: `--name` + `--zone` + `--context`. The zone is the
         # form's identifying flag, and any other form's flag inside it is
         # another form's value slipping in; the refusal names which.
-        unexpected = sorted(f"--{key}" for key in values if key not in ("name", "zone", "context"))
+        unexpected = sorted(
+            f"--{key}" for key in values if key not in ("name", "zone", "context")
+        )
         if unexpected:
             raise ForwardError(
                 "the iap form takes only "
@@ -1242,7 +1291,9 @@ def _parse_open_flags(rest: Sequence[str]) -> tuple[dict[str, str], str]:
         # flag inside it is another form's value slipping in, and the
         # refusal names which, so the operator can see the form they
         # actually wanted.
-        unexpected = sorted(f"--{key}" for key in values if key not in ("name", "context"))
+        unexpected = sorted(
+            f"--{key}" for key in values if key not in ("name", "context")
+        )
         if unexpected:
             raise ForwardError(
                 "the relay form takes only "
@@ -1316,7 +1367,11 @@ def _run_open(rest: Sequence[str]) -> int:
         return 0
     print(
         open_forward(
-            values["instance-id"], values["context"], values["profile"], values["region"], root
+            values["instance-id"],
+            values["context"],
+            values["profile"],
+            values["region"],
+            root,
         )
     )
     return 0
@@ -1357,7 +1412,9 @@ def _run_list(rest: Sequence[str]) -> int:
     # probe on a LIVE daemon that could not answer leaves the state unknown,
     # and that fails. A stale record's port is never probed at all.
     probe_failed = any(
-        status.record is not None and status.process_alive and status.port_listening is None
+        status.record is not None
+        and status.process_alive
+        and status.port_listening is None
         for status in statuses
     )
     return 1 if probe_failed else 0

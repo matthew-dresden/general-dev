@@ -1,10 +1,11 @@
 """`python3 -m gd_kit.secrets_scan`: the staged and range scans as a command.
 
-A repository that uses the kit should not write glue to call the scanner. `staged` scans what is
-staged for the next commit and `range <a>..<b>` scans the commits in a range, each with every
-generic detector the kit ships, printing the kit's own report. An exit of 0 is clean, 1 is a
-finding, and 2 is a scan that could not run, such as a range that does not resolve or a directory
-that is not a repository. Every case runs against a real, disposable repository.
+A repository that uses the kit should not write glue to call the scanner. `staged` scans
+what is staged for the next commit and `range <a>..<b>` scans the commits in a range,
+each with every generic detector the kit ships, printing the kit's own report. An exit
+of 0 is clean, 1 is a finding, and 2 is a scan that could not run, such as a range that
+does not resolve or a directory that is not a repository. Every case runs against a
+real, disposable repository.
 """
 
 from __future__ import annotations
@@ -215,7 +216,9 @@ def test_main_reads_the_process_arguments_when_given_none(
 ) -> None:
     secrets_scan = import_secrets_scan()
     root = _repository(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["gd_kit.secrets_scan", "staged", "--root", str(root)])
+    monkeypatch.setattr(
+        sys, "argv", ["gd_kit.secrets_scan", "staged", "--root", str(root)]
+    )
 
     assert secrets_scan.main() == 0
     assert "staged paths scanned: 0" in capsys.readouterr().out
@@ -225,9 +228,12 @@ def test_running_the_module_as_a_program_runs_the_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = _repository(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["gd_kit.secrets_scan", "staged", "--root", str(root)])
+    monkeypatch.setattr(
+        sys, "argv", ["gd_kit.secrets_scan", "staged", "--root", str(root)]
+    )
 
-    # runpy warns when the module is already imported; running it as a program is a fresh run.
+    # runpy warns when the module is already imported; running it as a program is a
+    # fresh run.
     monkeypatch.delitem(sys.modules, "gd_kit.secrets_scan")
     with pytest.raises(SystemExit) as raised:
         runpy.run_module("gd_kit.secrets_scan", run_name="__main__")

@@ -1,22 +1,25 @@
 """What a profile owns in a container, and the checks that prove it is there.
 
-`declared_files` is the one list of the files a profile owns, each with the item name a report
-uses, its path, its mode and, where the push creates one, the mode of its directory.
-`rendered_texts` is the text of each file that holds no secret. The push writes from these lists
-and the checks below read the same lists, so the two cannot disagree about a mode.
+`declared_files` is the one list of the files a profile owns, each with the item name a
+report uses, its path, its mode and, where the push creates one, the mode of its
+directory. `rendered_texts` is the text of each file that holds no secret. The push
+writes from these lists and the checks below read the same lists, so the two cannot
+disagree about a mode.
 
-A check is one question put to the container, answered with None when it holds or with a sentence
-that says what is wrong. A sentence names a mode, a state or a missing thing and never a value, so
-a report built from findings can be printed. `declared_checks` is every check a profile asks for:
-each file by its mode and, when it has rendered text, by that text; the git store answering for
-each account with no VS Code attached; `gh` signed in as each account with the default active; and
-the identity include being the last thing in `~/.gitconfig`.
+A check is one question put to the container, answered with None when it holds or with a
+sentence that says what is wrong. A sentence names a mode, a state or a missing thing
+and never a value, so a report built from findings can be printed. `declared_checks` is
+every check a profile asks for: each file by its mode and, when it has rendered text, by
+that text; the git store answering for each account with no VS Code attached; `gh`
+signed in as each account with the default active; and the identity include being the
+last thing in `~/.gitconfig`.
 
-`bundle_checks` is the probe of what the container holds, apart from what it records: one check for
-each bundle, which looks for the bundle's commands in the container user's login shell and expects
-them present when the profile selects the bundle and absent when it does not. It is not part of
-`declared_checks`, which a push runs over what it wrote: a push cannot install a tool, so a
-container that lacks one is pushed to like any other, and the verification is what says so.
+`bundle_checks` is the probe of what the container holds, apart from what it records:
+one check for each bundle, which looks for the bundle's commands in the container user's
+login shell and expects them present when the profile selects the bundle and absent when
+it does not. It is not part of `declared_checks`, which a push runs over what it wrote:
+a push cannot install a tool, so a container that lacks one is pushed to like any other,
+and the verification is what says so.
 
 Nothing here writes to the container.
 """
@@ -72,8 +75,8 @@ ITEM_GH_ACTIVE = "gh active account"
 ITEM_AWS_CONFIG = "aws config"
 ITEM_SETTINGS = "claude managed settings"
 
-# What `FileCheck`'s script exits with, and what each exit says is wrong with the file. They are
-# the script's own numbers, so no other failure can read as one of them.
+# What `FileCheck`'s script exits with, and what each exit says is wrong with the file.
+# They are the script's own numbers, so no other failure can read as one of them.
 _FILE_PROBLEMS: Mapping[int, str] = {
     11: "is missing",
     12: "is empty",
@@ -82,8 +85,8 @@ _FILE_PROBLEMS: Mapping[int, str] = {
     15: "differs from what the profile renders",
 }
 
-# `find -maxdepth 0 -perm` and `cmp -s` are in every `find` and `cmp`, so the same script runs
-# against the container whichever libc it has.
+# `find -maxdepth 0 -perm` and `cmp -s` are in every `find` and `cmp`, so the same
+# script runs against the container whichever libc it has.
 _CHECK_FILE_SCRIPT = (
     TARGET_PRELUDE
     + r"""
@@ -96,16 +99,17 @@ fi
 if [ "$4" = "text" ]; then cmp -s - "$target" || exit 15; fi
 """
 )
-# What `BundleCheck`'s script exits with when the container user has no login shell to run the
-# probe in: its own number, so no other failure can read as it.
+# What `BundleCheck`'s script exits with when the container user has no login shell to
+# run the probe in: its own number, so no other failure can read as it.
 _NO_LOGIN_SHELL = 21
 
-# The container user's login shell is the shell of the user's passwd entry. A login shell is what
-# the node feature's PATH is set up for, so the global npm tools are on it and are not on the PATH
-# of a plain exec, which is why the probe does not run `command -v` in the exec's own shell. The
-# arguments are the commands. Each one found is printed as `found <command>`, and only such a line
-# is read, so a message of the day or a notice that a profile script prints is never taken for
-# a command. `command -v` is in every POSIX shell, so the same script works under bash and zsh.
+# The container user's login shell is the shell of the user's passwd entry. A login
+# shell is what the node feature's PATH is set up for, so the global npm tools are on it
+# and are not on the PATH of a plain exec, which is why the probe does not run `command
+# -v` in the exec's own shell. The arguments are the commands. Each one found is printed
+# as `found <command>`, and only such a line is read, so a message of the day or a
+# notice that a profile script prints is never taken for a command. `command -v` is in
+# every POSIX shell, so the same script works under bash and zsh.
 _BUNDLE_PROBE_SCRIPT = r"""
 shell="$(getent passwd "$(id -un)" | cut -d: -f7)"
 [ -n "$shell" ] || exit @NO_LOGIN_SHELL@
@@ -115,11 +119,13 @@ done' probe "$@"
 """.replace("@NO_LOGIN_SHELL@", str(_NO_LOGIN_SHELL))
 _FOUND = "found "
 _GH_SCRIPT = f'awk "$2" "$HOME/{GH_HOSTS_PATH}" | grep -Fqx -- "$1"'
-# One `git credential fill` inside the container, with the extension's socket variable removed
-# and prompting off, which is how a process with no VS Code attached sees git. Only its exit
-# status leaves the container: the answer, which holds the password, stops at `grep`.
+# One `git credential fill` inside the container, with the extension's socket variable
+# removed and prompting off, which is how a process with no VS Code attached sees git.
+# Only its exit status leaves the container: the answer, which holds the password, stops
+# at `grep`.
 _GIT_STORE_SCRIPT = (
-    'env -u REMOTE_CONTAINERS_IPC GIT_TERMINAL_PROMPT=0 git credential fill | grep -q "^password=."'
+    "env -u REMOTE_CONTAINERS_IPC GIT_TERMINAL_PROMPT=0 git credential fill | grep -q "
+    '"^password=."'
 )
 
 
@@ -127,8 +133,8 @@ _GIT_STORE_SCRIPT = (
 class Finding:
     """One thing that is wrong: the item and a sentence that names it, never a value.
 
-    `rebuild` is True for an item that a push cannot fix and only a rebuild does: the person is
-    told which command to run from it.
+    `rebuild` is True for an item that a push cannot fix and only a rebuild does: the
+    person is told which command to run from it.
     """
 
     item: str
@@ -149,7 +155,8 @@ class Check(Protocol):
 
 @dataclass(frozen=True)
 class FileSpec:
-    """A file a profile owns in the container: where, how private, and whether root writes it."""
+    """A file a profile owns in the container: where, how private, and whether root
+    writes it."""
 
     item: str
     path: str
@@ -184,13 +191,15 @@ def fragment_path(filename: str) -> str:
 
 
 def git_usernames(profile: Profile) -> tuple[str, ...]:
-    """The accounts that get a credential: the default, then each account a route names."""
+    """The accounts that get a credential: the default, then each account a route
+    names."""
     default = profile.github.default
     return (default, *(name for name in routed_accounts(profile) if name != default))
 
 
 def item_of_path(path: str) -> str:
-    """The item name of a managed file, for one the container holds and the profile dropped.
+    """The item name of a managed file, for one the container holds and the profile
+    dropped.
 
     Raises:
         ValueError: the path is not one a profile manages.
@@ -237,14 +246,23 @@ def declared_files(profile: Profile) -> tuple[FileSpec, ...]:
         ),
         FileSpec(ITEM_GIT_CREDENTIALS, CREDENTIALS_PATH, PRIVATE_FILE),
         FileSpec(ITEM_GIT_CONFIG, CREDENTIAL_CONFIG_PATH, PRIVATE_FILE),
-        *(FileSpec(item_of_path(path), path, PRIVATE_FILE) for path in identity_paths(profile)),
+        *(
+            FileSpec(item_of_path(path), path, PRIVATE_FILE)
+            for path in identity_paths(profile)
+        ),
     ]
     if profile.github.gh:
         files.append(FileSpec(ITEM_GH_HOSTS, GH_HOSTS_PATH, PRIVATE_FILE))
     if profile.aws.profiles:
         files.append(FileSpec(ITEM_AWS_CONFIG, AWS_CONFIG_PATH, PRIVATE_FILE))
     files.append(
-        FileSpec(ITEM_SETTINGS, CLAUDE_SETTINGS_PATH, SHARED_FILE, SHARED_DIRECTORY, root=True)
+        FileSpec(
+            ITEM_SETTINGS,
+            CLAUDE_SETTINGS_PATH,
+            SHARED_FILE,
+            SHARED_DIRECTORY,
+            root=True,
+        )
     )
     return tuple(files)
 
@@ -267,7 +285,8 @@ def rendered_texts(profile: Profile, settings_text: str) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class FileCheck:
-    """A file exists, is not empty, has its mode and its directory's, and holds its text."""
+    """A file exists, is not empty, has its mode and its directory's, and holds its
+    text."""
 
     item: str
     path: str
@@ -292,7 +311,8 @@ class FileCheck:
         if done.returncode == 0:
             return None
         return _FILE_PROBLEMS.get(
-            done.returncode, f"could not be checked (the check exited {done.returncode})"
+            done.returncode,
+            f"could not be checked (the check exited {done.returncode})",
         )
 
 
@@ -320,7 +340,11 @@ class GitStoreCheck:
     def run(self, container: ContainerRunner) -> str | None:
         query = f"protocol=https\nhost={self.host}\nusername={self.username}\n\n"
         done = container(["sh", "-c", _GIT_STORE_SCRIPT], query)
-        return None if done.returncode == 0 else "is not answered by the container's git store"
+        return (
+            None
+            if done.returncode == 0
+            else "is not answered by the container's git store"
+        )
 
 
 @dataclass(frozen=True)
@@ -344,11 +368,12 @@ class GitconfigCheck:
 
 @dataclass(frozen=True)
 class BundleCheck:
-    """The commands of one bundle are in the container exactly when the profile selects it.
+    """The commands of one bundle are in the container exactly when the profile selects
+    it.
 
-    The item says which: `bundle <name>` for a selected bundle, whose commands are expected, and
-    `no bundle <name>` for one that is not, whose commands are expected to be absent. A problem
-    names each command that is not as expected.
+    The item says which: `bundle <name>` for a selected bundle, whose commands are
+    expected, and `no bundle <name>` for one that is not, whose commands are expected to
+    be absent. A problem names each command that is not as expected.
     """
 
     name: str
@@ -370,21 +395,31 @@ class BundleCheck:
             for line in done.stdout.splitlines()
             if line.startswith(_FOUND)
         }
-        wrong = tuple(command for command in self.commands if (command in found) != self.selected)
+        wrong = tuple(
+            command for command in self.commands if (command in found) != self.selected
+        )
         if not wrong:
             return None
         quoted = ", ".join(f"'{command}'" for command in wrong)
         verb = "is" if len(wrong) == 1 else "are"
         if self.selected:
-            return f"{quoted} {verb} not in the container and the profile selects the bundle"
-        return f"{quoted} {verb} in the container and the profile does not select the bundle"
+            return (
+                f"{quoted} {verb} not in the container and the profile selects the "
+                "bundle"
+            )
+        return (
+            f"{quoted} {verb} in the container and the profile does not select the "
+            "bundle"
+        )
 
 
 def bundle_checks(profile: Profile) -> tuple[Check, ...]:
-    """The probe of every bundle, in the canonical order: the selected ones for their commands to
-    be there and the rest for theirs to be absent. Every bundle is asked whole."""
+    """The probe of every bundle, in the canonical order: the selected ones for their
+    commands to be there and the rest for theirs to be absent. Every bundle is asked
+    whole."""
     return tuple(
-        BundleCheck(name, BUNDLE_COMMANDS[name], name in profile.bundles) for name in BUNDLES
+        BundleCheck(name, BUNDLE_COMMANDS[name], name in profile.bundles)
+        for name in BUNDLES
     )
 
 
@@ -408,7 +443,9 @@ def declared_checks(profile: Profile, settings_text: str) -> tuple[Check, ...]:
     if profile.github.gh:
         checks += [
             GhCheck(
-                gh_sign_in_item(account.username), f"gh-account {account.username}", "is missing"
+                gh_sign_in_item(account.username),
+                f"gh-account {account.username}",
+                "is missing",
             )
             for account in profile.github.accounts
         ]
@@ -425,7 +462,8 @@ def declared_checks(profile: Profile, settings_text: str) -> tuple[Check, ...]:
 def run_checks(
     checks: tuple[Check, ...], container: ContainerRunner
 ) -> tuple[tuple[str, ...], tuple[Finding, ...]]:
-    """The items that passed and the findings of those that did not, each in the order given."""
+    """The items that passed and the findings of those that did not, each in the order
+    given."""
     passed: list[str] = []
     findings: list[Finding] = []
     for check in checks:

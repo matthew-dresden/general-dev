@@ -1,23 +1,21 @@
 """What the host a skill is running on actually looks like (spec Section 4.5).
 
 `gd-instance-list` (spec Section 4.2.1) defines the validation contract
-`gd-env-setup-local`, `gd-env-setup-remote`, `gd-container-local` and
-`gd-env-doctor` all reuse. Its local check list is made
-of host facts: docker CLI present and a context selected; whether a named
-context exists; the engine answering; disk headroom; the two files
-complete and consistent; `HOST_PROXY` agreeing with a reachable proxy; and,
-for the remote path, the AWS identity behind a profile. This module answers
-the host-fact subset of that list that this task owns: operating system,
-tool presence and version, docker contexts, and AWS identity. The
-two-files-consistency check is `verify`'s. Disk headroom and `HOST_PROXY`
-reachability are host facts this module does not probe, and neither is
-answered by `verify` either: no E1 unit owns them yet. None of the checks
-this module does answer are judgments -- they are questions with one
-correct, mechanically-derived answer -- so this module answers them in
-tested Python instead of a skill's prose, returning a `ProbeResult` per
-check that a caller renders into the `gd-instance-list` verdict table, the `gd-env-doctor`
-findings list, or the `gd-env-setup-local` prerequisite report, all from the same
-data rather than each deriving its own.
+`gd-env-setup-local`, `gd-env-setup-remote`, `gd-container-local` and `gd-env-doctor`
+all reuse. Its local check list is made of host facts: docker CLI present and a context
+selected; whether a named context exists; the engine answering; disk headroom; the two
+files complete and consistent; `HOST_PROXY` agreeing with a reachable proxy; and, for
+the remote path, the AWS identity behind a profile. This module answers the host-fact
+subset of that list that this task owns: operating system, tool presence and version,
+docker contexts, and AWS identity. The two-files-consistency check is `verify`'s. Disk
+headroom and `HOST_PROXY` reachability are host facts this module does not probe, and
+neither is answered by `verify` either: no E1 unit owns them yet. None of the checks
+this module does answer are judgments -- they are questions with one correct,
+mechanically-derived answer -- so this module answers them in tested Python instead of a
+skill's prose, returning a `ProbeResult` per check that a caller renders into the
+`gd-instance-list` verdict table, the `gd-env-doctor` findings list, or the
+`gd-env-setup-local` prerequisite report, all from the same data rather than each
+deriving its own.
 
 Every external command a probe needs is issued through a `CommandRunner`
 passed in as a parameter, never through a direct `subprocess` call in this
@@ -180,7 +178,8 @@ class ProbeResult:
 def _command_failed_result(
     check: str, prevents: str, command: Sequence[str], result: CommandResult
 ) -> ProbeResult:
-    """The 'the command ran, on PATH, and exited non-zero' finding, built once for every site.
+    """The 'the command ran, on PATH, and exited non-zero' finding, built once for every
+    site.
 
     `probe_operating_system` (both `uname -r` and `uname -s`),
     `_probe_one_tool`, `_probe_context_list` and `_probe_selected_context`
@@ -223,7 +222,8 @@ def probe_operating_system(runner: CommandRunner) -> ProbeResult:
             found="uname is not on PATH",
             ok=False,
             prevents=prevents,
-            remedy="hostprobe requires 'uname' on PATH; this host is not supported without it.",
+            remedy="hostprobe requires 'uname' on PATH; this host is not supported "
+            "without it.",
         )
     if kernel.exit_code != 0:
         return _command_failed_result(check, prevents, uname_r_command, kernel)
@@ -239,7 +239,8 @@ def probe_operating_system(runner: CommandRunner) -> ProbeResult:
     if family is None:
         return ProbeResult(
             check=check,
-            found=f"uname -s reported {reported!r}, which is not a recognized host family",
+            found=f"uname -s reported {reported!r}, which is not a recognized host "
+            "family",
             ok=False,
             prevents=prevents,
             remedy=(
@@ -252,7 +253,8 @@ def probe_operating_system(runner: CommandRunner) -> ProbeResult:
 
 @dataclass(frozen=True)
 class _ToolSpec:
-    """One prerequisite tool: how to invoke it, how to parse its version, how to install it."""
+    """One prerequisite tool: how to invoke it, how to parse its version, how to install
+    it."""
 
     name: str
     command: tuple[str, ...]
@@ -364,7 +366,8 @@ def _probe_one_tool(runner: CommandRunner, spec: _ToolSpec) -> ProbeResult:
     if match is None:
         return ProbeResult(
             check=check,
-            found=f"{spec.name} produced unparsable version output: {result.stdout.strip()!r}",
+            found=f"{spec.name} produced unparsable version output: "
+            f"{result.stdout.strip()!r}",
             ok=False,
             prevents=prevents,
             remedy=(
@@ -399,7 +402,8 @@ def probe_tools(runner: CommandRunner) -> list[ProbeResult]:
 
 
 def _docker_absent_result(check: str, prevents: str) -> ProbeResult:
-    """The 'docker CLI is not on PATH' finding, built once for every call site that reports it.
+    """The 'docker CLI is not on PATH' finding, built once for every call site that
+    reports it.
 
     `_probe_context_list`, `_probe_selected_context` and
     `_probe_docker_handshake` each detect the same condition
@@ -417,7 +421,8 @@ def _docker_absent_result(check: str, prevents: str) -> ProbeResult:
 
 
 def read_positive_seconds(env_var: str, default_seconds: float) -> float:
-    """Read `env_var` as a finite, positive number of seconds, or `default_seconds` if unset.
+    """Read `env_var` as a finite, positive number of seconds, or `default_seconds` if
+    unset.
 
     The one place this repository parses and validates a "positive number
     of seconds" environment variable (AC-FUNC-007's "read in exactly one
@@ -476,8 +481,11 @@ def _docker_handshake_timeout_seconds() -> float:
 _TCP_ENDPOINT_PATTERN = re.compile(r"^tcp://(?P<host>[^:/]+):(?P<port>\d+)$")
 
 
-def docker_context_endpoint_host(runner: CommandRunner, context_name: str) -> str | None:
-    """The raw docker endpoint host `context_name` is recorded with, or `None` if absent.
+def docker_context_endpoint_host(
+    runner: CommandRunner, context_name: str
+) -> str | None:
+    """The raw docker endpoint host `context_name` is recorded with, or `None` if
+    absent.
 
     `None` is returned ONLY for a positively identified absence: docker's
     own `context "<name>": context not found` stderr, naming this exact
@@ -492,11 +500,19 @@ def docker_context_endpoint_host(runner: CommandRunner, context_name: str) -> st
     here and re-raises it as its own exception type, the same convention
     `read_positive_seconds` documents.
     """
-    command = ("docker", "context", "inspect", context_name, "--format", "{{json .Endpoints}}")
+    command = (
+        "docker",
+        "context",
+        "inspect",
+        context_name,
+        "--format",
+        "{{json .Endpoints}}",
+    )
     result = runner(command, None)
     if result.binary_missing:
         raise HostProbeError(
-            "docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then retry."
+            "docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then "
+            "retry."
         )
     if result.exit_code != 0:
         if f'context "{context_name}": context not found' in result.stderr:
@@ -518,8 +534,11 @@ def docker_context_endpoint_host(runner: CommandRunner, context_name: str) -> st
         ) from exc
 
 
-def docker_context_forwarded_port(runner: CommandRunner, context_name: str) -> int | None:
-    """The local TCP port already recorded in `context_name`'s docker endpoint, or `None`.
+def docker_context_forwarded_port(
+    runner: CommandRunner, context_name: str
+) -> int | None:
+    """The local TCP port already recorded in `context_name`'s docker endpoint, or
+    `None`.
 
     A context that DOES exist but whose endpoint `docker_context_endpoint_host`
     reports cannot be parsed as `tcp://<host>:<port>` is a distinct, louder
@@ -541,7 +560,8 @@ def docker_context_forwarded_port(runner: CommandRunner, context_name: str) -> i
 
 
 def _probe_context_list(runner: CommandRunner) -> tuple[ProbeResult | None, list[str]]:
-    """The docker CLI's own presence, whether it answered, and the context names it reports.
+    """The docker CLI's own presence, whether it answered, and the context names it
+    reports.
 
     Returns a `ProbeResult` in the first slot whenever the context list
     itself could not be established -- the CLI is absent, or `docker
@@ -563,7 +583,10 @@ def _probe_context_list(runner: CommandRunner) -> tuple[ProbeResult | None, list
     if listing.exit_code != 0:
         return (
             _command_failed_result(
-                "docker: context list", _DOCKER_CONTEXT_LIST_PREVENTS, context_ls_command, listing
+                "docker: context list",
+                _DOCKER_CONTEXT_LIST_PREVENTS,
+                context_ls_command,
+                listing,
             ),
             [],
         )
@@ -600,24 +623,29 @@ def _probe_selected_context(runner: CommandRunner) -> ProbeResult:
 
 
 def _probe_named_context(requested_context: str, contexts: list[str]) -> ProbeResult:
-    """Whether `requested_context` is among the docker contexts this host actually has configured.
+    """Whether `requested_context` is among the docker contexts this host actually has
+    configured.
 
-    A failure here prevents `gd-env-setup-local`/`gd-env-setup-remote` from selecting the
-    engine `LOCAL_DOCKER_CONTEXT` or `REMOTE_DOCKER_CONTEXT` names to. Both
+    A failure here prevents `gd-env-setup-local`/`gd-env-setup-remote` from selecting
+    the engine `LOCAL_DOCKER_CONTEXT` or `REMOTE_DOCKER_CONTEXT` names to. Both
     variables live in `.devcontainer/remote-docker/config.env`
-    (`docs/environment-files.md`'s "The local docker context" section, and
-    the identical disconnect error in `Makefile`'s `disconnect` target), not
-    `shell.env` -- `shell.env.example` carries no context variable at all --
-    so the remedy names that file, never `shell.env`.
+    (`docs/environment-files.md`'s "The local docker context" section, and the identical
+    disconnect error in `Makefile`'s `disconnect` target), not `shell.env` --
+    `shell.env.example` carries no context variable at all -- so the remedy names that
+    file, never `shell.env`.
     """
     check = f"docker: context '{requested_context}' exists"
     prevents = (
-        "gd-env-setup-local/gd-env-setup-remote from selecting the engine LOCAL_DOCKER_CONTEXT or "
+        "gd-env-setup-local/gd-env-setup-remote from selecting the engine "
+        "LOCAL_DOCKER_CONTEXT or "
         "REMOTE_DOCKER_CONTEXT names"
     )
     if requested_context in contexts:
         return ProbeResult(
-            check=check, found=f"{requested_context} is configured", ok=True, prevents=prevents
+            check=check,
+            found=f"{requested_context} is configured",
+            ok=True,
+            prevents=prevents,
         )
     listed = ", ".join(contexts)
     return ProbeResult(
@@ -633,7 +661,8 @@ def _probe_named_context(requested_context: str, contexts: list[str]) -> ProbeRe
 
 
 def _probe_docker_handshake(runner: CommandRunner) -> ProbeResult:
-    """Whether the daemon behind the active docker context actually answers `docker version`.
+    """Whether the daemon behind the active docker context actually answers `docker
+    version`.
 
     A failure here -- docker absent, no response within
     `DOCKER_HANDSHAKE_TIMEOUT`, or the command itself failing -- prevents
@@ -641,7 +670,10 @@ def _probe_docker_handshake(runner: CommandRunner) -> ProbeResult:
     exec, status.
     """
     check = "docker: engine answers"
-    prevents = "every command that needs the docker daemon to be reachable: build, exec, status"
+    prevents = (
+        "every command that needs the docker daemon to be reachable: build, exec, "
+        "status"
+    )
     timeout = _docker_handshake_timeout_seconds()
     result = runner(("docker", "version", "--format", "{{.Server.Version}}"), timeout)
     if result.binary_missing:
@@ -649,12 +681,14 @@ def _probe_docker_handshake(runner: CommandRunner) -> ProbeResult:
     if result.timed_out:
         return ProbeResult(
             check=check,
-            found=f"no response within {timeout:g}s ({DOCKER_HANDSHAKE_TIMEOUT_ENV_VAR})",
+            found=f"no response within {timeout:g}s "
+            f"({DOCKER_HANDSHAKE_TIMEOUT_ENV_VAR})",
             ok=False,
             prevents=prevents,
             remedy=(
                 "Confirm the engine behind the active docker context is running, then "
-                f"retry. {DOCKER_HANDSHAKE_TIMEOUT_ENV_VAR} controls how long this waits."
+                f"retry. {DOCKER_HANDSHAKE_TIMEOUT_ENV_VAR} controls how long this "
+                "waits."
             ),
         )
     if result.exit_code != 0:
@@ -663,14 +697,18 @@ def _probe_docker_handshake(runner: CommandRunner) -> ProbeResult:
             found=f"docker version failed: {result.stderr.strip()}",
             ok=False,
             prevents=prevents,
-            remedy="Confirm the engine behind the active docker context is running, then retry.",
+            remedy="Confirm the engine behind the active docker context is running, "
+            "then "
+            "retry.",
         )
     return ProbeResult(
         check=check, found=f"server {result.stdout.strip()}", ok=True, prevents=prevents
     )
 
 
-def probe_docker(runner: CommandRunner, requested_context: str | None = None) -> list[ProbeResult]:
+def probe_docker(
+    runner: CommandRunner, requested_context: str | None = None
+) -> list[ProbeResult]:
     """Every docker-context fact a skill needs before choosing an engine.
 
     `rdc_backend` (spec Section 1.1) derives local against remote purely
@@ -763,22 +801,23 @@ def probe_aws_identity(runner: CommandRunner, profile: str) -> ProbeResult:
                 ok=False,
                 prevents=prevents,
                 remedy=(
-                    f"Run {' '.join(identity_command)} manually and investigate why its "
-                    "output is not valid JSON."
+                    f"Run {' '.join(identity_command)} manually and investigate "
+                    "why its output is not valid JSON."
                 ),
             )
         if not isinstance(parsed, dict):
             return ProbeResult(
                 check=check,
                 found=(
-                    "aws sts get-caller-identity produced valid JSON that is not a JSON "
+                    "aws sts get-caller-identity produced valid JSON that is not a "
+                    "JSON "
                     f"object: {result.stdout.strip()!r}"
                 ),
                 ok=False,
                 prevents=prevents,
                 remedy=(
-                    f"Run {' '.join(identity_command)} manually and investigate why its "
-                    "output is not a JSON object."
+                    f"Run {' '.join(identity_command)} manually and investigate "
+                    "why its output is not a JSON object."
                 ),
             )
         identity: dict[str, Any] = parsed
@@ -792,11 +831,13 @@ def probe_aws_identity(runner: CommandRunner, profile: str) -> ProbeResult:
                 ok=False,
                 prevents=prevents,
                 remedy=(
-                    f"Run {' '.join(identity_command)} manually and investigate why its "
-                    "output has no Arn field."
+                    f"Run {' '.join(identity_command)} manually and investigate "
+                    "why its output has no Arn field."
                 ),
             )
-        return ProbeResult(check=check, found=str(identity["Arn"]), ok=True, prevents=prevents)
+        return ProbeResult(
+            check=check, found=str(identity["Arn"]), ok=True, prevents=prevents
+        )
 
     stderr = result.stderr
     if any(marker in stderr for marker in _AWS_EXPIRED_SESSION_MARKERS):

@@ -1,22 +1,26 @@
-"""Every acting target takes `PROFILE`, and the profile says which container and which engine.
+"""Every acting target takes `PROFILE`, and the profile says which container and which
+engine.
 
-A container is built from one profile, so a target that acts on a container is told which: `PROFILE`
-names it, `GD_PROFILES_DIR` says where the profiles repository is, and `profile-resolve` turns the
-two (and `ENGINE`) into the keys the container script reads. These cases run the real `make` over
-the real Makefile and `container.sh`, with stand-ins for `docker`, `devcontainer` and `code` first
-on PATH (`tests/docker_stub.py`), so what they observe is what a target does and which docker calls
-it makes, in what order, aimed at which engine.
+A container is built from one profile, so a target that acts on a container is told
+which: `PROFILE` names it, `GD_PROFILES_DIR` says where the profiles repository is, and
+`profile-resolve` turns the two (and `ENGINE`) into the keys the container script reads.
+These cases run the real `make` over the real Makefile and `container.sh`, with
+stand-ins for `docker`, `devcontainer` and `code` first on PATH
+(`tests/docker_stub.py`), so what they observe is what a target does and which docker
+calls it makes, in what order, aimed at which engine.
 
 Four doors are used, each one that exists without the unit's code:
 
-- `make <target>` with no `PROFILE`, to see the refusal and that no docker call preceded it.
-- `make <target> PROFILE=<name>` with `CONTAINER_SH` pointed at a script that prints the environment
-  it was given, to see what the Makefile exports to `container.sh` without running it.
+- `make <target>` with no `PROFILE`, to see the refusal and that no docker call preceded
+  it.
+- `make <target> PROFILE=<name>` with `CONTAINER_SH` pointed at a script that prints the
+  environment it was given, to see what the Makefile exports to `container.sh` without
+  running it.
 - The same with the real `container.sh`, to see the docker calls that selection makes.
 - `make help` and the text of the two scripts, for what is no longer there.
 
-`status` and `list-containers` are the two targets that need no profile: they list every container
-the project label owns, whatever profile built it.
+`status` and `list-containers` are the two targets that need no profile: they list every
+container the project label owns, whatever profile built it.
 """
 
 from __future__ import annotations
@@ -29,19 +33,26 @@ from pathlib import Path
 import pytest
 from build_support import answer_a_build, checkout, make_in
 from docker_stub import StubKit, run
-from profile_select_support import PROFILE, profile_file, profiles_repo, pushed, valid_documents
+from profile_select_support import (
+    PROFILE,
+    profile_file,
+    profiles_repo,
+    pushed,
+    valid_documents,
+)
 from superseded_terms import assigned_variable, hits_in, made_target
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 
-# The label every container of this project carries, and the one a profile's container carries as
-# well. The project label is the one pinned name, not the name of the folder a checkout sits in.
+# The label every container of this project carries, and the one a profile's container
+# carries as well. The project label is the one pinned name, not the name of the folder
+# a checkout sits in.
 PROJECT_LABEL = "label=devcontainer.project=general-dev"
 PROFILE_LABEL_PREFIX = "label=devcontainer.profile="
 
-# The docker template `container.sh status` reads a container's profile label with. It is docker's
-# own template language, so the stand-in answers it by its text.
+# The docker template `container.sh status` reads a container's profile label with. It
+# is docker's own template language, so the stand-in answers it by its text.
 PROFILE_LABEL_TEMPLATE = '{{index .Config.Labels "devcontainer.profile"}}'
 
 # Every target that acts on one profile's container, as the plan lists them.
@@ -68,12 +79,13 @@ ACTING_TARGETS = (
 # The targets that also take `ALL=1`, the fleet form that acts on every engine.
 FLEET_TARGETS = ("status", "start", "stop", "restart", "check", "clean")
 
-# The local engine's context in these runs: set here so a developer's own configuration cannot
-# decide it, and so a call aimed at the local engine can be told from one that follows whichever
-# context is active.
+# The local engine's context in these runs: set here so a developer's own configuration
+# cannot decide it, and so a call aimed at the local engine can be told from one that
+# follows whichever context is active.
 LOCAL_CONTEXT = "stub-local"
 
-# What the script that stands in for `container.sh` prints about the environment it was given.
+# What the script that stands in for `container.sh` prints about the environment it was
+# given.
 DUMPED = (
     "PROJECT_NAME",
     "PROFILE",
@@ -102,19 +114,27 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 def _make(
     kit: StubKit, tmp_path: Path, *arguments: str, **env: str
 ) -> subprocess.CompletedProcess[str]:
-    """`make <arguments>` over this repository, in an environment that holds only what is given."""
+    """`make <arguments>` over this repository, in an environment that holds only what
+    is given."""
     make = shutil.which("make")
-    assert make is not None, "make must be installed on the machine running this test suite"
+    assert make is not None, (
+        "make must be installed on the machine running this test suite"
+    )
     environment = kit.environment(
         LOCAL_DOCKER_CONTEXT=LOCAL_CONTEXT,
         REPO_SHELL_ENV=str(tmp_path / "no-shell.env"),
         **env,
     )
-    return run([make, "--no-print-directory", "-C", str(_ROOT), *arguments], environment, cwd=_ROOT)
+    return run(
+        [make, "--no-print-directory", "-C", str(_ROOT), *arguments],
+        environment,
+        cwd=_ROOT,
+    )
 
 
 def _never_called(kit: StubKit) -> list[str]:
-    """Every call any stand-in recorded: empty when a target stopped before it touched an engine."""
+    """Every call any stand-in recorded: empty when a target stopped before it touched
+    an engine."""
     return [
         f"{stub.name} {line}"
         for stub in (kit.docker, kit.devcontainer, kit.code)
@@ -127,7 +147,8 @@ def _plain(text: str) -> str:
 
 
 def _profiles(tmp_path: Path, *names: str, engine: object = "local") -> Path:
-    """A committed and pushed profiles repository holding a valid profile for each of `names`."""
+    """A committed and pushed profiles repository holding a valid profile for each of
+    `names`."""
     return pushed(profiles_repo(tmp_path, valid_documents(*names, engine=engine)))
 
 
@@ -137,10 +158,12 @@ def _profiles(tmp_path: Path, *names: str, engine: object = "local") -> Path:
 
 
 def _dumping_script(tmp_path: Path) -> Path:
-    """A script that prints the arguments and the selection keys it was given, one run per block.
+    """A script that prints the arguments and the selection keys it was given, one run
+    per block.
 
-    Passed to make as `CONTAINER_SH`, it shows what the Makefile hands `container.sh` without
-    running the real one, so a case about the Makefile does not depend on docker at all.
+    Passed to make as `CONTAINER_SH`, it shows what the Makefile hands `container.sh`
+    without running the real one, so a case about the Makefile does not depend on docker
+    at all.
     """
     lines = ["#!/bin/sh", 'printf "ARGS=%s\\n" "$*"']
     lines += [f'printf "{name}=%s\\n" "${{{name}-{UNSET}}}"' for name in DUMPED]
@@ -169,7 +192,9 @@ def _runs_of(stdout: str) -> list[dict[str, str]]:
 
 
 @pytest.mark.parametrize("target", ACTING_TARGETS)
-def test_every_acting_target_refuses_without_profile(tmp_path: Path, target: str) -> None:
+def test_every_acting_target_refuses_without_profile(
+    tmp_path: Path, target: str
+) -> None:
     kit = StubKit(tmp_path)
 
     done = _make(kit, tmp_path, target)
@@ -207,13 +232,16 @@ LISTED = (
 
 
 def _two_labeled_containers(kit: StubKit) -> None:
-    """`docker ps` reports two containers of this project, one for each of two profiles."""
+    """`docker ps` reports two containers of this project, one for each of two
+    profiles."""
     kit.docker.answer("ps", "-aq", stdout="".join(f"{ident}\n" for ident, *_ in LISTED))
     for ident, name, profile, _ in LISTED:
         kit.docker.answer("inspect", ident, "{{.Name}}", stdout=f"/{name}\n")
         kit.docker.answer("inspect", ident, "{{.State.Status}}", stdout="running\n")
         kit.docker.answer("inspect", ident, "{{.Config.Image}}", stdout="image:1\n")
-        kit.docker.answer("inspect", ident, PROFILE_LABEL_TEMPLATE, stdout=f"{profile}\n")
+        kit.docker.answer(
+            "inspect", ident, PROFILE_LABEL_TEMPLATE, stdout=f"{profile}\n"
+        )
     kit.docker.answer(
         "ps",
         "-a",
@@ -229,7 +257,9 @@ def _ps_calls(kit: StubKit) -> list[tuple[str, ...]]:
     return [call.argv for call in kit.docker.calls() if "ps" in call.argv]
 
 
-def test_status_and_list_containers_need_no_profile_and_list_by_label(tmp_path: Path) -> None:
+def test_status_and_list_containers_need_no_profile_and_list_by_label(
+    tmp_path: Path,
+) -> None:
     kit = StubKit(tmp_path)
     _two_labeled_containers(kit)
 
@@ -237,14 +267,22 @@ def test_status_and_list_containers_need_no_profile_and_list_by_label(tmp_path: 
     listing = _make(kit, tmp_path, "list-containers")
     pinned = _make(kit, tmp_path, "status", "ENGINE=local")
 
-    for name, done in (("status", status), ("list-containers", listing), ("status ENGINE", pinned)):
-        assert done.returncode == 0, f"make {name} needs no profile: {done.stderr[-400:]!r}"
+    for name, done in (
+        ("status", status),
+        ("list-containers", listing),
+        ("status ENGINE", pinned),
+    ):
+        assert done.returncode == 0, (
+            f"make {name} needs no profile: {done.stderr[-400:]!r}"
+        )
         for _, container, profile, _ in LISTED:
             assert container in done.stdout, f"make {name} omitted {container}"
-            assert profile in _plain(done.stdout), f"make {name} omitted the profile {profile}"
-    assert [argv for argv in _ps_calls(kit) if "-aq" in argv and PROJECT_LABEL not in argv] == [], (
-        "status selects by the one pinned project label, whatever folder this is"
-    )
+            assert profile in _plain(done.stdout), (
+                f"make {name} omitted the profile {profile}"
+            )
+    assert [
+        argv for argv in _ps_calls(kit) if "-aq" in argv and PROJECT_LABEL not in argv
+    ] == [], "status selects by the one pinned project label, whatever folder this is"
     for argv in _ps_calls(kit):
         assert not any(token.startswith(PROFILE_LABEL_PREFIX) for token in argv), (
             "with no profile named, the listing is not narrowed to one"
@@ -279,8 +317,12 @@ def test_the_selection_reaches_container_sh_as_exported_keys(tmp_path: Path) -> 
     assert seen["PROFILE"] == PROFILE
     assert seen["PROFILE_FILE"] == str(profile_file(root))
     assert seen["PROFILE_REF"] != UNSET
-    assert seen["TOOL_REF"] == "", "a profile with no tool_ref hands the script the key, empty"
-    assert seen["DEV"] == UNSET, "DEV is the caller's to give, and nothing in a selection sets it"
+    assert seen["TOOL_REF"] == "", (
+        "a profile with no tool_ref hands the script the key, empty"
+    )
+    assert seen["DEV"] == UNSET, (
+        "DEV is the caller's to give, and nothing in a selection sets it"
+    )
     assert seen["ENGINE"] == "local"
     assert seen["CONTAINER_NAME"] == f"general-dev-{PROFILE}"
     assert seen["WORKSPACE_VOLUME"] == f"general-dev-{PROFILE}"
@@ -288,7 +330,8 @@ def test_the_selection_reaches_container_sh_as_exported_keys(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
-    ("target", "subcommand"), [("build-no-cache", "build"), ("rebuild-no-cache", "rebuild")]
+    ("target", "subcommand"),
+    [("build-no-cache", "build"), ("rebuild-no-cache", "rebuild")],
 )
 def test_a_no_cache_target_keeps_its_own_variable_beside_the_selection(
     tmp_path: Path, target: str, subcommand: str
@@ -308,11 +351,17 @@ def test_a_no_cache_target_keeps_its_own_variable_beside_the_selection(
 
     assert done.returncode == 0, done.stderr
     (seen,) = _runs_of(done.stdout)
-    assert (seen["ARGS"], seen["NO_CACHE"], seen["PROFILE"]) == (subcommand, "1", PROFILE)
+    assert (seen["ARGS"], seen["NO_CACHE"], seen["PROFILE"]) == (
+        subcommand,
+        "1",
+        PROFILE,
+    )
 
 
 @pytest.mark.parametrize("target", ["build", "rebuild", "up"])
-def test_dev_reaches_container_sh_as_the_caller_gave_it(tmp_path: Path, target: str) -> None:
+def test_dev_reaches_container_sh_as_the_caller_gave_it(
+    tmp_path: Path, target: str
+) -> None:
     kit = StubKit(tmp_path)
     root = _profiles(tmp_path, PROFILE)
     dump = _dumping_script(tmp_path)
@@ -329,7 +378,9 @@ def test_dev_reaches_container_sh_as_the_caller_gave_it(tmp_path: Path, target: 
 
     assert done.returncode == 0, done.stderr
     (seen,) = _runs_of(done.stdout)
-    assert seen["DEV"] == "1", "the script reads DEV from its environment, as it reads FORCE"
+    assert seen["DEV"] == "1", (
+        "the script reads DEV from its environment, as it reads FORCE"
+    )
 
 
 def test_an_instance_profile_sets_the_engine_to_its_instance(tmp_path: Path) -> None:
@@ -363,7 +414,8 @@ def test_docker_is_aimed_at_the_engine_the_profile_names(tmp_path: Path) -> None
     queries = _ps_calls(kit)
     assert queries, "the container lookup is a docker ps"
     assert queries[0][:2] == ("--context", LOCAL_CONTEXT), (
-        "no ENGINE was given, so the engine is the profile's, and every docker call says which"
+        "no ENGINE was given, so the engine is the profile's, and every docker call "
+        "says which"
     )
 
 
@@ -372,7 +424,9 @@ def test_docker_is_aimed_at_the_engine_the_profile_names(tmp_path: Path) -> None
     [
         pytest.param("local", "ci", ("local", "ci"), id="local-profile-on-ci"),
         pytest.param({"instance": "a"}, "b", ("a", "b"), id="instance-a-on-b"),
-        pytest.param({"instance": "a"}, "local", ("a", "local"), id="instance-a-on-local"),
+        pytest.param(
+            {"instance": "a"}, "local", ("a", "local"), id="instance-a-on-local"
+        ),
     ],
 )
 def test_a_disagreeing_engine_fails_and_names_both(
@@ -418,14 +472,22 @@ def test_an_engine_that_agrees_with_the_profile_is_accepted(tmp_path: Path) -> N
     assert seen["ENGINE"] == "local"
 
 
-def test_an_instance_that_names_another_engine_than_the_profile_fails(tmp_path: Path) -> None:
-    """`INSTANCE` is the other spelling of the engine, and the script already refuses a pair that
-    names two. The Makefile must not overwrite it with the profile's answer and hide the pair."""
+def test_an_instance_that_names_another_engine_than_the_profile_fails(
+    tmp_path: Path,
+) -> None:
+    """`INSTANCE` is the other spelling of the engine, and the script already refuses a
+    pair that names two. The Makefile must not overwrite it with the profile's answer
+    and hide the pair."""
     kit = StubKit(tmp_path)
     root = _profiles(tmp_path, PROFILE)
 
     done = _make(
-        kit, tmp_path, "stop", f"PROFILE={PROFILE}", "INSTANCE=elsewhere", GD_PROFILES_DIR=str(root)
+        kit,
+        tmp_path,
+        "stop",
+        f"PROFILE={PROFILE}",
+        "INSTANCE=elsewhere",
+        GD_PROFILES_DIR=str(root),
     )
 
     assert done.returncode != 0
@@ -439,16 +501,21 @@ def test_an_instance_that_names_another_engine_than_the_profile_fails(tmp_path: 
 # ---------------------------------------------------------------------------
 
 
-def test_a_build_gives_the_container_the_labels_selection_finds_it_by(tmp_path: Path) -> None:
-    """The container a build creates is selected by the targets after it, so it carries the labels.
+def test_a_build_gives_the_container_the_labels_selection_finds_it_by(
+    tmp_path: Path,
+) -> None:
+    """The container a build creates is selected by the targets after it, so it carries
+    the labels.
 
     `devcontainer up` is told both id-labels. The build runs over a disposable checkout
-    (`tests/build_support.py`) and the stand-in refuses `up`, which ends the run before anything
-    after it, and what `up` was given is what is asserted.
+    (`tests/build_support.py`) and the stand-in refuses `up`, which ends the run before
+    anything after it, and what `up` was given is what is asserted.
     """
     kit = StubKit(tmp_path)
     answer_a_build(kit)
-    kit.devcontainer.answer("up", returncode=1, stderr="the stand-in refuses to build\n")
+    kit.devcontainer.answer(
+        "up", returncode=1, stderr="the stand-in refuses to build\n"
+    )
     profiles = _profiles(tmp_path, PROFILE)
 
     make_in(
@@ -460,7 +527,9 @@ def test_a_build_gives_the_container_the_labels_selection_finds_it_by(tmp_path: 
     )
 
     (up,) = [call.argv for call in kit.devcontainer.calls() if call.argv[:1] == ("up",)]
-    labels = [up[position + 1] for position, token in enumerate(up) if token == "--id-label"]
+    labels = [
+        up[position + 1] for position, token in enumerate(up) if token == "--id-label"
+    ]
     assert PROJECT_LABEL.removeprefix("label=") in labels
     assert f"{PROFILE_LABEL_PREFIX.removeprefix('label=')}{PROFILE}" in labels
 
@@ -480,7 +549,9 @@ def test_container_selection_filters_on_project_and_profile_labels(
     root = _profiles(tmp_path, "alpha", "beta")
     _one_container(kit)
 
-    done = _make(kit, tmp_path, target, "PROFILE=beta", "FORCE=1", GD_PROFILES_DIR=str(root))
+    done = _make(
+        kit, tmp_path, target, "PROFILE=beta", "FORCE=1", GD_PROFILES_DIR=str(root)
+    )
 
     assert done.returncode == 0, f"make {target}: {done.stderr[-400:]!r}"
     first = _ps_calls(kit)[0]
@@ -500,7 +571,8 @@ def test_container_selection_filters_on_project_and_profile_labels(
 def test_a_profile_with_no_container_fails_with_the_command_that_builds_one(
     tmp_path: Path, target: str
 ) -> None:
-    """The refusal ends the run non-zero, naming the profile and the build that would fix it."""
+    """The refusal ends the run non-zero, naming the profile and the build that would
+    fix it."""
     kit = StubKit(tmp_path)
     root = _profiles(tmp_path, PROFILE)
 
@@ -515,7 +587,8 @@ def test_a_profile_with_no_container_fails_with_the_command_that_builds_one(
 def test_more_than_one_container_of_a_profile_is_refused_before_any_is_acted_on(
     tmp_path: Path,
 ) -> None:
-    """A profile owns one container on an engine; a second one is not guessed between."""
+    """A profile owns one container on an engine; a second one is not guessed
+    between."""
     kit = StubKit(tmp_path)
     root = _profiles(tmp_path, PROFILE)
     kit.docker.answer("ps", "-aq", stdout="id-1\nid-2\n")
@@ -532,8 +605,9 @@ def test_more_than_one_container_of_a_profile_is_refused_before_any_is_acted_on(
 def test_a_target_that_only_acts_on_a_container_does_not_mind_an_unsaved_profile(
     tmp_path: Path,
 ) -> None:
-    """The refusal of a profile with uncommitted changes protects the ref a build records. A target
-    that stops, starts or opens a container that exists reads nothing from the file."""
+    """The refusal of a profile with uncommitted changes protects the ref a build
+    records. A target that stops, starts or opens a container that exists reads nothing
+    from the file."""
     kit = StubKit(tmp_path)
     root = _profiles(tmp_path, PROFILE)
     path = profile_file(root)
@@ -546,7 +620,9 @@ def test_a_target_that_only_acts_on_a_container_does_not_mind_an_unsaved_profile
     assert f"{PROFILE_LABEL_PREFIX}{PROFILE}" in _ps_calls(kit)[0]
 
 
-@pytest.mark.parametrize("target", ["build", "build-no-cache", "rebuild", "up", "push-creds"])
+@pytest.mark.parametrize(
+    "target", ["build", "build-no-cache", "rebuild", "up", "push-creds"]
+)
 def test_a_target_that_builds_or_pushes_refuses_an_unsaved_profile_unless_forced(
     tmp_path: Path, target: str
 ) -> None:
@@ -576,7 +652,8 @@ def test_a_target_that_builds_or_pushes_refuses_an_unsaved_profile_unless_forced
 def test_the_removed_target_has_no_rule_and_container_sh_has_no_such_command(
     tmp_path: Path,
 ) -> None:
-    """The target and the variable are read from `tests/data/superseded-references.txt`."""
+    """The target and the variable are read from
+    `tests/data/superseded-references.txt`."""
     kit = StubKit(tmp_path)
     removed = made_target("make-rename-target")
     variable = assigned_variable("build-time-name-placeholder")
@@ -614,7 +691,9 @@ def test_help_rows_for_container_and_name_variables_are_gone(tmp_path: Path) -> 
     assert done.returncode == 0, done.stderr
     text = _plain(done.stdout)
     assert hits_in(text) == [], "the help offers nothing a profile superseded"
-    assert "PROFILE=<name>" in text, "the options say how a target is told which profile"
+    assert "PROFILE=<name>" in text, (
+        "the options say how a target is told which profile"
+    )
     assert "GD_PROFILES_DIR" in text, "and where the profiles repository is"
 
 
@@ -624,7 +703,9 @@ def test_help_rows_for_container_and_name_variables_are_gone(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize("target", FLEET_TARGETS)
-def test_all_runs_the_fleet_loop_with_rdc_all_and_no_profile(tmp_path: Path, target: str) -> None:
+def test_all_runs_the_fleet_loop_with_rdc_all_and_no_profile(
+    tmp_path: Path, target: str
+) -> None:
     kit = StubKit(tmp_path)
     dump = _dumping_script(tmp_path)
     arguments = [target, "ALL=1", f"CONTAINER_SH={dump}"]
@@ -667,8 +748,11 @@ def test_all_is_refused_together_with_a_profile(tmp_path: Path, target: str) -> 
     assert _never_called(kit) == []
 
 
-def test_container_sh_refuses_a_profile_together_with_the_fleet_form(tmp_path: Path) -> None:
-    """The script keeps the rule the Makefile states, for a caller that runs it directly."""
+def test_container_sh_refuses_a_profile_together_with_the_fleet_form(
+    tmp_path: Path,
+) -> None:
+    """The script keeps the rule the Makefile states, for a caller that runs it
+    directly."""
     kit = StubKit(tmp_path)
 
     done = run(

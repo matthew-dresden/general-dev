@@ -276,7 +276,9 @@ def default_process_launcher(command: Sequence[str]) -> subprocess.Popen[bytes]:
     wedge the tunnel with nothing listening yet -- so the launcher hands
     both back and `_StderrTail` below owns the drain.
     """
-    return subprocess.Popen(list(command), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return subprocess.Popen(
+        list(command), stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
 
 
 class _StderrTail:
@@ -293,13 +295,17 @@ class _StderrTail:
     """
 
     def __init__(self, stream: IO[bytes]) -> None:
-        self._lines: collections.deque[str] = collections.deque(maxlen=_STDERR_TAIL_LINES)
+        self._lines: collections.deque[str] = collections.deque(
+            maxlen=_STDERR_TAIL_LINES
+        )
         self._thread = threading.Thread(target=self._drain, args=(stream,), daemon=True)
         self._thread.start()
 
     def _drain(self, stream: IO[bytes]) -> None:
         for raw_line in iter(stream.readline, b""):
-            line = _REDACT_PATTERN.sub(r"\1***", raw_line.decode("utf-8", errors="replace"))
+            line = _REDACT_PATTERN.sub(
+                r"\1***", raw_line.decode("utf-8", errors="replace")
+            )
             self._lines.append(line)
             sys.stderr.write(line)
             sys.stderr.flush()
@@ -473,7 +479,8 @@ GcloudRunner = Callable[..., "subprocess.CompletedProcess[str]"]
 def gcp_material_record_values(
     record: dict[str, object], *, instance: str
 ) -> tuple[str, str, str, str]:
-    """The `(instance_name, zone, project_id, secrets_prefix)` quadruple the record carries.
+    """The `(instance_name, zone, project_id, secrets_prefix)` quadruple the record
+    carries.
 
     `gcp_values` validates the triple the tunnel dials by; this extends the
     same record with `SECRETS_PREFIX_KEY`, the prefix the VM's startup
@@ -546,7 +553,9 @@ def build_guest_attribute_argv(
     ]
 
 
-def build_instance_status_argv(*, instance_name: str, zone: str, project_id: str) -> list[str]:
+def build_instance_status_argv(
+    *, instance_name: str, zone: str, project_id: str
+) -> list[str]:
     """The `gcloud compute instances describe` argv answering the status alone."""
     return [
         GCLOUD_BINARY,
@@ -603,7 +612,9 @@ def read_guest_attribute(
             instance is not found where the record says it is.
         GCPTransportError: the read failed for any other reason.
     """
-    instance_name, zone, project_id, _ = gcp_material_record_values(record, instance=instance)
+    instance_name, zone, project_id, _ = gcp_material_record_values(
+        record, instance=instance
+    )
     argv = build_guest_attribute_argv(
         instance_name=instance_name, zone=zone, project_id=project_id, key=key
     )
@@ -626,7 +637,8 @@ def read_guest_attribute(
 def read_published_checksum(
     record: dict[str, object], runner: GcloudRunner, *, instance: str
 ) -> str:
-    """The checksum secret's value, exactly as `certs.publish_to_secret_manager` wrote it.
+    """The checksum secret's value, exactly as `certs.publish_to_secret_manager` wrote
+    it.
 
     `versions access latest` prints the stored bytes raw (verified live);
     both sides of the applied comparison are hex digests, so whitespace
@@ -720,7 +732,9 @@ def _auth_failure_cannot_wait(diagnostic: str) -> bool:
     return any(marker in diagnostic.lower() for marker in _AUTH_FAILURE_MARKERS)
 
 
-def _last_error_attribute(record: dict[str, object], runner: GcloudRunner, *, instance: str) -> str:
+def _last_error_attribute(
+    record: dict[str, object], runner: GcloudRunner, *, instance: str
+) -> str:
     """The VM's `general-dev/error` diagnostic, or a placeholder when unreadable.
 
     Best-effort by design: the wait's failure message is more useful with
@@ -735,7 +749,9 @@ def _last_error_attribute(record: dict[str, object], runner: GcloudRunner, *, in
     """
     try:
         value = (
-            read_guest_attribute(record, runner, instance=instance, key=_GUEST_ATTRIBUTE_ERROR_KEY)
+            read_guest_attribute(
+                record, runner, instance=instance, key=_GUEST_ATTRIBUTE_ERROR_KEY
+            )
             or "(the VM recorded no error attribute)"
         )
     except GCPTransportError:
@@ -795,9 +811,10 @@ def wait_applied_checksum(
             raise GCPTransportError(
                 f"ERROR: instance {instance!r} did not apply the published TLS "
                 f"material within {deadline_seconds:g}s\n"
-                f"The last observed {GUEST_ATTRIBUTE_NAMESPACE}/"
-                f"{GUEST_ATTRIBUTE_CHECKSUM_KEY} was {observed!r}; the VM's own "
-                f"diagnostic: {_last_error_attribute(record, runner, instance=instance)!r}\n"
+                "The last observed "
+                f"{GUEST_ATTRIBUTE_NAMESPACE}/{GUEST_ATTRIBUTE_CHECKSUM_KEY} was "
+                f"{observed!r}; the VM's own diagnostic: "
+                f"{_last_error_attribute(record, runner, instance=instance)!r}\n"
                 f"Raise {MATERIAL_APPLY_TIMEOUT_ENV_VAR} if this instance is simply "
                 "slow, and read the startup script's own log on the VM "
                 "(serial console output) for its fetch and apply steps."
@@ -908,7 +925,9 @@ def _handshake_timeout_seconds() -> float:
 # ---------------------------------------------------------------------------
 
 
-def diagnose_tunnel_exit(returncode: int | None, stderr_tail: str, *, instance: str) -> str:
+def diagnose_tunnel_exit(
+    returncode: int | None, stderr_tail: str, *, instance: str
+) -> str:
     """The child-exit diagnosis: the tail, classified into cause and remedy.
 
     The module's one statement of the three causes a tunnel exit can have,
@@ -938,7 +957,8 @@ def diagnose_tunnel_exit(returncode: int | None, stderr_tail: str, *, instance: 
             f"{tail}\n"
             f"IAP could not reach the VM. If it is deallocated, start it first: "
             f"make instance-start INSTANCE={instance}\n"
-            f"Then retry, or refresh the forward: make connect-refresh INSTANCE=" + instance
+            f"Then retry, or refresh the forward: make connect-refresh INSTANCE="
+            + instance
         )
     return (
         f"ERROR: the IAP tunnel for instance {instance!r} exited "
@@ -996,18 +1016,23 @@ def wait_tunnel_ready(
     while True:
         if process.poll() is not None:
             raise GAPTunnelError(
-                diagnose_tunnel_exit(process.returncode, tail.snapshot(), instance=instance)
+                diagnose_tunnel_exit(
+                    process.returncode, tail.snapshot(), instance=instance
+                )
             )
         remaining = deadline - clock()
         if remaining <= 0:
             transport.stop_forward(process)
+            stderr_text = (
+                tail.snapshot().strip() or "(the tunnel child wrote nothing to stderr)"
+            )
             raise GAPTunnelError(
                 f"ERROR: the IAP tunnel's local port {_LOCALHOST}:{port} never "
                 f"accepted a connection within "
                 f"{_TUNNEL_CONNECT_TIMEOUT_ENV_VAR}={timeout:g}s\n"
-                f"{tail.snapshot().strip() or '(the tunnel child wrote nothing to stderr)'}\n"
-                f"Raise {_TUNNEL_CONNECT_TIMEOUT_ENV_VAR} if this machine or network is "
-                f"simply slow; the tunnel child was stopped."
+                f"{stderr_text}\n"
+                f"Raise {_TUNNEL_CONNECT_TIMEOUT_ENV_VAR} if this machine or network "
+                "is simply slow; the tunnel child was stopped."
             )
         if probe(remaining):
             return
@@ -1096,18 +1121,21 @@ def _use_context(runner: CommandRunner, context_name: str) -> None:
     result = runner(("docker", "context", "use", context_name), None)
     if result.binary_missing:
         raise GCPTransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then retry."
+            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
+            "then retry."
         )
     if result.exit_code != 0:
         raise GCPTransportError(
             f"ERROR: docker context use {context_name!r} failed\n"
             f"{result.stderr.strip()}\n"
-            "The context was created or updated successfully; only activating it failed. "
-            f"Run 'docker context use {context_name}' by hand, then retry."
+            "The context was created or updated successfully; only activating it "
+            f"failed. Run 'docker context use {context_name}' by hand, then retry."
         )
 
 
-def _common_setup(name: str, context_name: str) -> tuple[str, str, str, int, CommandRunner]:
+def _common_setup(
+    name: str, context_name: str
+) -> tuple[str, str, str, int, CommandRunner]:
     """Steps 1-4 of the connect flow: the record, the checks, the port, the context.
 
     Shared by `connect` and `verify` (DRY): load the engine address record,
@@ -1220,7 +1248,9 @@ def _run_until_interrupted(
             # unexpected bearer-shaped line from reaching the daemon log
             # through the stdout echo either.
             for raw_line in process.stdout:
-                line = _REDACT_PATTERN.sub(r"\1***", raw_line.decode("utf-8", errors="replace"))
+                line = _REDACT_PATTERN.sub(
+                    r"\1***", raw_line.decode("utf-8", errors="replace")
+                )
                 sys.stdout.buffer.write(line.encode("utf-8", errors="replace"))
                 sys.stdout.buffer.flush()
         process.wait()
@@ -1261,7 +1291,9 @@ def _run_connect(args: argparse.Namespace) -> int:
     and the backstop is a no-op, so the child is never terminated twice
     and never left behind.
     """
-    instance_name, zone, project_id, local_port, runner = _common_setup(args.name, args.context)
+    instance_name, zone, project_id, local_port, runner = _common_setup(
+        args.name, args.context
+    )
     _use_context(runner, args.context)
 
     def _raise_stop(signum: int, frame: object) -> NoReturn:
@@ -1291,8 +1323,9 @@ def _run_connect(args: argparse.Namespace) -> int:
                 break
             except GAPTunnelError:
                 attempts -= 1
-                still_refusing = process.poll() is not None and _tunnel_exit_is_backend_refusal(
-                    tail.snapshot()
+                still_refusing = (
+                    process.poll() is not None
+                    and _tunnel_exit_is_backend_refusal(tail.snapshot())
                 )
                 if process.poll() is None or attempts <= 0 or not still_refusing:
                     raise
@@ -1304,7 +1337,8 @@ def _run_connect(args: argparse.Namespace) -> int:
                 )
                 _pace(5.0)
         print(
-            f"Connected: docker context {args.context!r} -> {args.name} over iap (zone {zone}).",
+            f"Connected: docker context {args.context!r} -> {args.name} over iap (zone "
+            f"{zone}).",
             flush=True,
         )
         _run_until_interrupted(process, tail, instance=args.name, port=local_port)
@@ -1336,8 +1370,8 @@ def _parse_server_payload(stdout: str, context_name: str) -> str:
         raise GCPTransportError(
             f"ERROR: docker version for context {context_name!r} produced unparsable "
             f"output: {stdout.strip()!r}\n"
-            "Run the command manually and investigate why its output does not match the "
-            "expected shape."
+            "Run the command manually and investigate why its output does not match "
+            "the expected shape."
         ) from exc
 
 
@@ -1355,7 +1389,9 @@ def _run_verify(args: argparse.Namespace) -> int:
     transport's verify applies. The child is torn down on every path out,
     and nothing is left listening.
     """
-    instance_name, zone, project_id, local_port, runner = _common_setup(args.name, args.context)
+    instance_name, zone, project_id, local_port, runner = _common_setup(
+        args.name, args.context
+    )
     process, tail = _spawn_tunnel(
         default_process_launcher,
         build_tunnel_argv(
@@ -1416,9 +1452,13 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     connect_parser.add_argument(
-        "--name", required=True, help="The instance name (the remote-instances/<name> directory)."
+        "--name",
+        required=True,
+        help="The instance name (the remote-instances/<name> directory).",
     )
-    connect_parser.add_argument("--context", required=True, help="The docker context name.")
+    connect_parser.add_argument(
+        "--context", required=True, help="The docker context name."
+    )
     connect_parser.set_defaults(handler=_run_connect)
 
     verify_parser = subparsers.add_parser(
@@ -1429,9 +1469,13 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     verify_parser.add_argument(
-        "--name", required=True, help="The instance name (the remote-instances/<name> directory)."
+        "--name",
+        required=True,
+        help="The instance name (the remote-instances/<name> directory).",
     )
-    verify_parser.add_argument("--context", required=True, help="The docker context name.")
+    verify_parser.add_argument(
+        "--context", required=True, help="The docker context name."
+    )
     verify_parser.set_defaults(handler=_run_verify)
 
     return parser

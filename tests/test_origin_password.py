@@ -1,11 +1,12 @@
 """The rule that refuses an unsafe URL of origin, once in Python and once in shell.
 
-The resolver (`devcontainer_config.tool_ref.parse_origin`) and every command of `container.sh` that
-reads origin (`rdc_refuse_origin`) apply one rule each, since a language cannot call the other's
-function. Each is held to the table of `tests/origin_password_cases.py` on its own, and one case
-says that the two give the same answer to every row, which is what keeps them from drifting. A
-URL is refused for a password, for white space or a control character, or for a port that is not
-a number. A refusal names the problem and the fix and holds no part of the user-info: not the user
+The resolver (`devcontainer_config.tool_ref.parse_origin`) and every command of
+`container.sh` that reads origin (`rdc_refuse_origin`) apply one rule each, since a
+language cannot call the other's function. Each is held to the table of
+`tests/origin_password_cases.py` on its own, and one case says that the two give the
+same answer to every row, which is what keeps them from drifting. A URL is refused for a
+password, for white space or a control character, or for a port that is not a number. A
+refusal names the problem and the fix and holds no part of the user-info: not the user
 name, not the password, not a percent-encoded form, not a digest of either.
 """
 
@@ -37,12 +38,13 @@ _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 _LIB_SH = _ROOT / ".devcontainer" / "remote-docker" / "lib.sh"
 
 # The one entry of the rule in shell, and the functions it is made of: every function of
-# `container.sh` that is about the URL of an address or refuses one. They are defined together, so
-# a helper that the rule gains is in the run without this file naming it.
+# `container.sh` that is about the URL of an address or refuses one. They are defined
+# together, so a helper that the rule gains is in the run without this file naming it.
 _RULE = "rdc_refuse_origin"
 _RULE_FUNCTION = re.compile(r"^(rdc_(?:url|refuse)_\w+)\(\)\s*\{", re.MULTILINE)
 
-# What the brief of the decision names: each of these has a row, so no row can be dropped quietly.
+# What the brief of the decision names: each of these has a row, so no row can be
+# dropped quietly.
 _NAMED_CLASSES = (
     "a password that holds an at sign",
     "a password that ends in a colon",
@@ -82,8 +84,9 @@ def _python_verdict(url: str) -> tuple[Refusal, str]:
 
 
 def _shell_rule_script(tmp_path: Path) -> Path:
-    """A script that defines the functions of the rule, taken from `container.sh`, and runs the
-    rule over its first argument. It is a file, so nothing a case writes can stall on a pipe."""
+    """A script that defines the functions of the rule, taken from `container.sh`, and
+    runs the rule over its first argument. It is a file, so nothing a case writes can
+    stall on a pipe."""
     text = _CONTAINER_SH.read_text(encoding="utf-8")
     definitions = "".join(
         f"{name}() {{\n{_function_body(name, text)}\n}}\n"
@@ -91,7 +94,8 @@ def _shell_rule_script(tmp_path: Path) -> Path:
     )
     script = tmp_path / "rule.sh"
     script.write_text(
-        f'set -euo pipefail\nsource "{_LIB_SH}"\n{definitions}{_RULE} "$1"\n', encoding="utf-8"
+        f'set -euo pipefail\nsource "{_LIB_SH}"\n{definitions}{_RULE} "$1"\n',
+        encoding="utf-8",
     )
     return script
 
@@ -99,7 +103,8 @@ def _shell_rule_script(tmp_path: Path) -> Path:
 def _shell_rule(tmp_path: Path, url: str) -> subprocess.CompletedProcess[str]:
     """`rdc_refuse_origin` of `container.sh` run alone over `url`.
 
-    The child's standard input is none. Exit status 0 is "not refused" and 1 is a refusal.
+    The child's standard input is none. Exit status 0 is "not refused" and 1 is a
+    refusal.
     """
     return subprocess.run(
         [shutil.which("bash") or "bash", str(_shell_rule_script(tmp_path)), url],
@@ -125,8 +130,12 @@ def _shell_verdict(done: subprocess.CompletedProcess[str]) -> Refusal:
 def test_the_table_has_a_row_for_every_class_the_decision_names() -> None:
     names = {case.name for case in CASES}
 
-    assert set(_NAMED_CLASSES) <= names, f"rows are missing: {set(_NAMED_CLASSES) - names}"
-    assert {case.refusal for case in CASES} == set(Refusal), "a kind of refusal has no row"
+    assert set(_NAMED_CLASSES) <= names, (
+        f"rows are missing: {set(_NAMED_CLASSES) - names}"
+    )
+    assert {case.refusal for case in CASES} == set(Refusal), (
+        "a kind of refusal has no row"
+    )
 
 
 def test_every_row_has_its_own_name() -> None:
@@ -166,7 +175,8 @@ def test_the_shell_rule_refuses_what_the_table_says_and_nothing_else(
 
 
 def test_the_two_rules_agree_on_every_row_of_the_table(tmp_path: Path) -> None:
-    """Both languages answer each row alike, and both name the problem and the fix alike."""
+    """Both languages answer each row alike, and both name the problem and the fix
+    alike."""
     user, secret = made_for_the_run()
     disagreements: list[str] = []
     for case in CASES:
@@ -175,12 +185,16 @@ def test_the_two_rules_agree_on_every_row_of_the_table(tmp_path: Path) -> None:
         done = _shell_rule(tmp_path, url)
         shell_refusal = _shell_verdict(done)
         if python_refusal is not shell_refusal:
-            disagreements.append(f"{case.name}: python {python_refusal}, shell {shell_refusal}")
+            disagreements.append(
+                f"{case.name}: python {python_refusal}, shell {shell_refusal}"
+            )
         if python_refusal is not Refusal.NONE and python_refusal is shell_refusal:
-            assert python_refusal.value in message and python_refusal.value in done.stderr, (
+            assert (
+                python_refusal.value in message and python_refusal.value in done.stderr
+            ), case.name
+            assert FIX in message and FIX in done.stderr, case.name
+            assert (INSTEAD_OF_LINE in message) == (INSTEAD_OF_LINE in done.stderr), (
                 case.name
             )
-            assert FIX in message and FIX in done.stderr, case.name
-            assert (INSTEAD_OF_LINE in message) == (INSTEAD_OF_LINE in done.stderr), case.name
 
     assert disagreements == []

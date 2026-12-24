@@ -1,18 +1,18 @@
-"""The documents quote the lines `make profile-diff` and `make verify-container` print, and the code
-prints those lines.
+"""The documents quote the lines `make profile-diff` and `make verify-container` print,
+and the code prints those lines.
 
-The two profile skills, the profiles page and the upgrade note of the runbook describe the output of
-`make profile-diff`, which an operator reads before a push, and of `make verify-container`, which
-they read after one. A
-description that is written from memory drifts: one skill said an empty result means the container
-matches, and the command prints one line that says so; another said the lines name a `remove` or a
-`change`, and the command marks them `+`, `~` and `-`.
+The two profile skills, the profiles page and the upgrade note of the runbook describe
+the output of `make profile-diff`, which an operator reads before a push, and of `make
+verify-container`, which they read after one. A description that is written from memory
+drifts: one skill said an empty result means the container matches, and the command
+prints one line that says so; another said the lines name a `remove` or a `change`, and
+the command marks them `+`, `~` and `-`.
 
-Each diff line quoted below is made by `diff_lines`, the function the command prints through, from a
-difference built here, and each verification line is made by `verify` over a container in a folder,
-the function and the container the command checks. The test fails when a document does not hold the
-line. A reword in the producer fails the documents that quote it, and a document that stops quoting
-it fails here.
+Each diff line quoted below is made by `diff_lines`, the function the command prints
+through, from a difference built here, and each verification line is made by `verify`
+over a container in a folder, the function and the container the command checks. The
+test fails when a document does not hold the line. A reword in the producer fails the
+documents that quote it, and a document that stops quoting it fails here.
 """
 
 from __future__ import annotations
@@ -34,7 +34,13 @@ from gd_kit.profile.state import (
     Entry,
 )
 from markdown_blocks import collapse
-from profile_push_support import FakeContainer, a_container, a_mac, profile_of, verify_profile
+from profile_push_support import (
+    FakeContainer,
+    a_container,
+    a_mac,
+    profile_of,
+    verify_profile,
+)
 
 _ROOT = find_root(Path(__file__).resolve().parent)
 
@@ -52,7 +58,8 @@ REMOVED_BUNDLE = "azure"
 
 
 def _line(difference: Diff) -> str:
-    """The one line `diff_lines` prints for a difference that holds one entry or none."""
+    """The one line `diff_lines` prints for a difference that holds one entry or
+    none."""
     (line,) = profile_push.diff_lines(NAME, difference)
     return line
 
@@ -86,11 +93,15 @@ QUOTES = [
 ]
 
 
-@pytest.mark.parametrize(("relative", "line"), QUOTES, ids=[f"{d}: {q[:40]}" for d, q in QUOTES])
+@pytest.mark.parametrize(
+    ("relative", "line"), QUOTES, ids=[f"{d}: {q[:40]}" for d, q in QUOTES]
+)
 def test_a_document_quotes_a_line_the_command_prints(relative: str, line: str) -> None:
     text = collapse((_ROOT / relative).read_text(encoding="utf-8"))
 
-    assert line in text, f"{relative} does not quote the line the command prints: {line!r}"
+    assert line in text, (
+        f"{relative} does not quote the line the command prints: {line!r}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -110,8 +121,9 @@ def _failure(
     tool_ref: str = "",
     wants_ref: str | None = None,
 ) -> str:
-    """The one line `verify` prints that starts with `FAIL <prefix>` for a container built with
-    `bundles` that holds `installed`, checked against a profile that selects `selects`."""
+    """The one line `verify` prints that starts with `FAIL <prefix>` for a container
+    built with `bundles` that holds `installed`, checked against a profile that selects
+    `selects`."""
     _, values = a_mac()
     container: FakeContainer = a_container(
         tmp_path, values, bundles=bundles, installed=installed, tool_ref=tool_ref
@@ -123,7 +135,9 @@ def _failure(
         edits.append((("tool_ref",), wants_ref))
     lines = verify_profile(profile_of(*edits), container).lines()
     found = [line for line in lines if line.startswith(f"FAIL {prefix}")]
-    assert len(found) == 1, f"the verification printed {len(found)} lines that start FAIL {prefix}"
+    assert len(found) == 1, (
+        f"the verification printed {len(found)} lines that start FAIL {prefix}"
+    )
     return found[0]
 
 
@@ -199,4 +213,6 @@ def test_a_document_quotes_a_line_the_verification_prints(
     line = maker(tmp_path)
     text = collapse((_ROOT / relative).read_text(encoding="utf-8"))
 
-    assert line in text, f"{relative} does not quote the line the command prints: {line!r}"
+    assert line in text, (
+        f"{relative} does not quote the line the command prints: {line!r}"
+    )

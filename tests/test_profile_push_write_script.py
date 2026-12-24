@@ -1,18 +1,20 @@
 """`WRITE_SCRIPT`: how the push puts one file in a container, run for real through `sh`.
 
-The push writes every file with one script, which takes the path, the mode of the file, the mode
-of its directory and an umask, and the text on stdin. What it promises is what keeps a credential
-private, so each promise is pinned by running the script in a temporary home:
+The push writes every file with one script, which takes the path, the mode of the file,
+the mode of its directory and an umask, and the text on stdin. What it promises is what
+keeps a credential private, so each promise is pinned by running the script in a
+temporary home:
 
-- the file and its directory get the modes the push asks for, whatever umask the caller left
-  behind (the zero umask of an `exec` is the case that widens a file), and a folder made for the
-  file that no mode names is made under the umask of the push itself;
-- a directory that was already there, and loose, is tightened on every write and not only when it
-  is made;
+- the file and its directory get the modes the push asks for, whatever umask the caller
+  left behind (the zero umask of an `exec` is the case that widens a file), and a folder
+  made for the file that no mode names is made under the umask of the push itself;
+- a directory that was already there, and loose, is tightened on every write and not
+  only when it is made;
 - the temporary file the text goes to is given its mode too, so a loose one left by an
   interrupted write is not moved into place as it is;
-- the text goes to a temporary file that is renamed into place, so a write that stops half way
-  leaves the file that was there, whole, with its mode, and no partial one or temporary one.
+- the text goes to a temporary file that is renamed into place, so a write that stops
+  half way leaves the file that was there, whole, with its mode, and no partial one or
+  temporary one.
 
 The step is made by `WriteFile.prepare`, so its argv is the one the push runs.
 """
@@ -50,13 +52,16 @@ def _nobody(*arguments: object, **options: object) -> subprocess.CompletedProces
 
 
 def _step(spec: FileSpec, text: str) -> Step:
-    return WriteFile(spec, Literal(text)).prepare(Context(mac=_nobody, container=_nobody))
+    return WriteFile(spec, Literal(text)).prepare(
+        Context(mac=_nobody, container=_nobody)
+    )
 
 
 def _write(
     home: Path, step: Step, *, stubs: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """`step` run in `home` by a caller whose umask is zero, with `stubs` ahead of the tools."""
+    """`step` run in `home` by a caller whose umask is zero, with `stubs` ahead of the
+    tools."""
     path = SYSTEM_PATH if stubs is None else f"{stubs}:{SYSTEM_PATH}"
     return run(
         ["sh", "-c", f'umask {CALLER_UMASK}; exec "$0" "$@"', *step.argv],
@@ -105,10 +110,11 @@ def test_a_shared_file_and_its_directory_get_the_shared_modes(tmp_path: Path) ->
     assert (_mode(path), _mode(path.parent)) == (SHARED_FILE, SHARED_DIRECTORY)
 
 
-def test_the_folders_made_for_a_private_file_are_private_whatever_the_umask_of_the_caller(
+def test_the_folders_made_for_a_private_file_are_private_whatever_the_callers_umask(
     tmp_path: Path,
 ) -> None:
-    """The script sets the push's own umask, so a folder that no mode names is made under that."""
+    """The script sets the push's own umask, so a folder that no mode names is made
+    under that."""
     home = _home(tmp_path)
     spec = FileSpec(ITEM, ".config/outer/inner/EXAMPLE.env", PRIVATE_FILE)
 
@@ -119,7 +125,9 @@ def test_the_folders_made_for_a_private_file_are_private_whatever_the_umask_of_t
     assert [_mode(folder) for folder in folders] == [PRIVATE_DIRECTORY] * len(folders)
 
 
-def test_a_directory_that_was_already_there_and_loose_is_tightened(tmp_path: Path) -> None:
+def test_a_directory_that_was_already_there_and_loose_is_tightened(
+    tmp_path: Path,
+) -> None:
     home = _home(tmp_path)
     folder = home / ".hostcreds"
     folder.mkdir()

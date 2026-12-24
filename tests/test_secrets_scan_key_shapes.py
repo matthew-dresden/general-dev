@@ -1,13 +1,15 @@
 """The scanner knows the shape of an Anthropic API key and of an OpenRouter API key.
 
-Both are credentials a profile names and never holds, and both are what a person pastes into the
-wrong field, so `gd_kit.secrets_scan` has a detector for each, and the profile validator, which
-runs every detector that finds a credential, refuses and redacts them with no change of its own.
+Both are credentials a profile names and never holds, and both are what a person pastes
+into the wrong field, so `gd_kit.secrets_scan` has a detector for each, and the profile
+validator, which runs every detector that finds a credential, refuses and redacts them
+with no change of its own.
 
-The prefix of each shape is declared once, in `SAMPLE_PREFIXES`, which the compiled pattern is
-built from. A sample is built here from that prefix and a generated body, in memory, because a
-key-shaped literal in a test would be a finding of this repository's own scan. The module is
-imported inside the cases, not at the top, for the reason `tests/test_secrets_scan.py` gives.
+The prefix of each shape is declared once, in `SAMPLE_PREFIXES`, which the compiled
+pattern is built from. A sample is built here from that prefix and a generated body, in
+memory, because a key-shaped literal in a test would be a finding of this repository's
+own scan. The module is imported inside the cases, not at the top, for the reason
+`tests/test_secrets_scan.py` gives.
 """
 
 from __future__ import annotations
@@ -80,7 +82,13 @@ def test_a_key_is_found_wherever_it_sits_in_a_line(detector_id: str) -> None:
     _detector(detector_id)
     (sample,) = _samples(detector_id)[:1]
 
-    for line in (sample, f"export KEY={sample}", f'"{sample}"', f"({sample})", f"x {sample} y"):
+    for line in (
+        sample,
+        f"export KEY={sample}",
+        f'"{sample}"',
+        f"({sample})",
+        f"x {sample} y",
+    ):
         findings = scan.scan_lines([(1, line)], scan.select_detectors([detector_id]))
         assert len(findings) == 1, line
 
@@ -99,26 +107,32 @@ def test_text_that_only_resembles_the_shape_is_not_a_finding(detector_id: str) -
     ]
 
     for line in resembling:
-        assert scan.scan_lines([(1, line)], scan.select_detectors([detector_id])) == (), line
+        assert (
+            scan.scan_lines([(1, line)], scan.select_detectors([detector_id])) == ()
+        ), line
 
 
 @pytest.mark.parametrize("detector_id", _SHAPES)
-def test_the_prefix_is_declared_once_and_the_pattern_is_built_from_it(detector_id: str) -> None:
+def test_the_prefix_is_declared_once_and_the_pattern_is_built_from_it(
+    detector_id: str,
+) -> None:
     scan = _scan()
     (prefix,) = _prefixes(detector_id)
     assert scan.__file__ is not None
     tree = ast.parse(Path(scan.__file__).read_text(encoding="utf-8"))
     declarations = [
-        node for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == prefix
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and node.value == prefix
     ]
 
     assert len(declarations) == 1
     assert _detector(detector_id).find(f"{prefix}{_body()}") is not None
 
 
-# The pattern opens with `\b`, so a prefix that is the tail of a longer word is not a key. These
-# are the words a person writes (`desk-ant-...`, `task-or-...`), and the other characters a word is
-# made of, in front of a valid prefix and a valid tail.
+# The pattern opens with `\b`, so a prefix that is the tail of a longer word is not a
+# key. These are the words a person writes (`desk-ant-...`, `task-or-...`), and the
+# other characters a word is made of, in front of a valid prefix and a valid tail.
 _WORD_BEFORE = {"anthropic-key": "de", "openrouter-key": "ta"}
 _WORD_CHARACTERS = ["a", "Z", "0", "9", "_"]
 
@@ -161,7 +175,9 @@ def test_a_prefix_at_the_start_of_a_line_is_a_finding(detector_id: str) -> None:
     _detector(detector_id)
     (prefix,) = _prefixes(detector_id)
 
-    findings = scan.scan_lines([(1, f"{prefix}{_body()}")], scan.select_detectors([detector_id]))
+    findings = scan.scan_lines(
+        [(1, f"{prefix}{_body()}")], scan.select_detectors([detector_id])
+    )
 
     assert [finding.detector_id for finding in findings] == [detector_id]
 
@@ -170,6 +186,6 @@ def test_the_other_detectors_still_find_what_they_found() -> None:
     scan = _scan()
     github = f"{scan.SAMPLE_PREFIXES['github-token'][0]}{_body()}"
 
-    assert [f.detector_id for f in scan.scan_lines([(1, github)], scan.select_detectors())] == [
-        "github-token"
-    ]
+    assert [
+        f.detector_id for f in scan.scan_lines([(1, github)], scan.select_detectors())
+    ] == ["github-token"]

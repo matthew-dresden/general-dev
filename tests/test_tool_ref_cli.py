@@ -1,10 +1,12 @@
-"""`tool-resolve`, the command a build runs to learn where a pinned tool ref is exported.
+"""`tool-resolve`, the command a build runs to learn where a pinned tool ref is
+exported.
 
-`devcontainer_config.tool_ref` holds the decisions (`tests/test_tool_ref.py`). These cases run the
-command as make does, with the URL of origin on standard input, and read what it printed: four
-`KEY=VALUE` lines on standard output and nothing else when it succeeds, and an `ERROR:` message on
-standard error, exit status 1 and nothing on standard output when it does not. Origin is a real bare
-repository, so what the command prints is what git answered.
+`devcontainer_config.tool_ref` holds the decisions (`tests/test_tool_ref.py`). These
+cases run the command as make does, with the URL of origin on standard input, and read
+what it printed: four `KEY=VALUE` lines on standard output and nothing else when it
+succeeds, and an `ERROR:` message on standard error, exit status 1 and nothing on
+standard output when it does not. Origin is a real bare repository, so what the command
+prints is what git answered.
 """
 
 from __future__ import annotations
@@ -35,8 +37,8 @@ from tool_ref_support import (
 
 KEYS = ("TOOL_REF", "TOOL_KIND", "TOOL_COMMIT", "TOOL_CONFIG_ROOT")
 
-# What the command says of standard input that is not text, which has no row in the table of
-# `tests/origin_password_cases.py`: both languages are handed a string there.
+# What the command says of standard input that is not text, which has no row in the
+# table of `tests/origin_password_cases.py`: both languages are handed a string there.
 NOT_UTF8_REFUSAL = (
     "ERROR: the URL of origin is not usable: it is not UTF-8 text\n"
     f"Write it as ASCII, with percent-encoding for any other byte:  {FIX}"
@@ -60,7 +62,8 @@ def a_release(origin: Origin, tag: str = RELEASE) -> str:
 
 
 def lines_of(text: str) -> dict[str, str]:
-    """The `KEY=VALUE` lines of `text`, in order; a line that is not one fails the case."""
+    """The `KEY=VALUE` lines of `text`, in order; a line that is not one fails the
+    case."""
     pairs = [line.partition("=") for line in text.splitlines()]
     assert all(separator for _, separator, _ in pairs), text
     return {key: value for key, _, value in pairs}
@@ -147,7 +150,8 @@ def test_dev_is_a_flag_that_takes_no_value_and_a_commit_resolves_with_it(
 
 
 def failing_cases(origin: Origin) -> list[tuple[str, str, str]]:
-    """(name, ref, a fragment of the message) for each way a resolve fails, made on `origin`."""
+    """(name, ref, a fragment of the message) for each way a resolve fails, made on
+    `origin`."""
     a_release(origin)
     origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "tip"}\n'})
     origin.branch("feature/x")
@@ -155,9 +159,21 @@ def failing_cases(origin: Origin) -> list[tuple[str, str, str]]:
     origin.tag("devcontainer--v0.9.0", at=old)
     return [
         ("a ref that is not on origin", "devcontainer--v9.9.9", "is not on origin"),
-        ("a branch without dev", "feature/x", "is a branch on origin, and a branch moves"),
-        ("a commit without dev", origin.rev("HEAD"), "is a commit, and only a release tag"),
-        ("a ref older than the floor", "devcontainer--v0.9.0", f"is older than {FLOOR}"),
+        (
+            "a branch without dev",
+            "feature/x",
+            "is a branch on origin, and a branch moves",
+        ),
+        (
+            "a commit without dev",
+            origin.rev("HEAD"),
+            "is a commit, and only a release tag",
+        ),
+        (
+            "a ref older than the floor",
+            "devcontainer--v0.9.0",
+            f"is older than {FLOOR}",
+        ),
     ]
 
 
@@ -234,7 +250,10 @@ def test_an_empty_ref_or_cache_folder_exits_one(
     folder = "" if empty == "cache folder" else str(cache)
 
     run = run_cli(
-        capsys, monkeypatch, ["tool-resolve", "--ref", ref, "--cache-dir", folder], origin.url
+        capsys,
+        monkeypatch,
+        ["tool-resolve", "--ref", ref, "--cache-dir", folder],
+        origin.url,
     )
 
     assert (run.code, run.stdout) == (1, "")
@@ -277,14 +296,17 @@ def test_an_empty_standard_input_exits_one_saying_origin_is_needed(
         "a second line",
     ],
 )
-def test_only_the_line_end_that_ends_the_line_is_dropped_and_other_white_space_is_refused(
+def test_only_the_line_end_that_ends_the_line_is_dropped_other_white_space_is_refused(
     cache: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     stdin: str,
 ) -> None:
     run = run_cli(
-        capsys, monkeypatch, ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)], stdin
+        capsys,
+        monkeypatch,
+        ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)],
+        stdin,
     )
 
     assert (run.code, run.stdout) == (1, "")
@@ -292,7 +314,7 @@ def test_only_the_line_end_that_ends_the_line_is_dropped_and_other_white_space_i
     assert list(cache.iterdir()) == [], "the cache was not touched"
 
 
-def test_a_byte_that_is_not_utf_8_on_standard_input_exits_one_with_a_message_and_no_traceback(
+def test_a_byte_that_is_not_utf_8_on_stdin_exits_one_with_a_message_and_no_traceback(
     cache: Path, tmp_path: Path
 ) -> None:
     given = tmp_path / "origin-url"

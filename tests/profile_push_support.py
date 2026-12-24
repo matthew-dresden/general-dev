@@ -1,33 +1,37 @@
-"""Fakes for the profile push suites: a container that runs for real, a Mac that answers.
+"""Fakes for the profile push suites: a container that runs for real, a Mac that
+answers.
 
-The push talks to two machines through two injected runners, and these are the doubles for both.
+The push talks to two machines through two injected runners, and these are the doubles
+for both.
 
-`FakeContainer` is a container in a folder. It runs every command the push hands it as a real
-process, with a home folder, a `/etc` and a `PATH` inside the folder, so the scripts the push
-writes are the ones that run: a mode, an umask or a glob that a recorder would not notice is
-checked by the file system. Only `gh` is a stand-in, since signing in needs GitHub: it takes the
-token on stdin, learns whose it is from a table, and keeps `hosts.yml` in the shape `gh` does. It
-signs out as `gh auth logout` does: unless `--no-revoke` is given the token is revoked on GitHub,
-which `FakeGitHub` records and `FakeMac.token_is_valid` reads, and either way the host's saved
-credentials leave `~/.git-credentials`. Every call is recorded with its argv, its stdin, its
-stdout and its exit status.
+`FakeContainer` is a container in a folder. It runs every command the push hands it as a
+real process, with a home folder, a `/etc` and a `PATH` inside the folder, so the
+scripts the push writes are the ones that run: a mode, an umask or a glob that a
+recorder would not notice is checked by the file system. Only `gh` is a stand-in, since
+signing in needs GitHub: it takes the token on stdin, learns whose it is from a table,
+and keeps `hosts.yml` in the shape `gh` does. It signs out as `gh auth logout` does:
+unless `--no-revoke` is given the token is revoked on GitHub, which `FakeGitHub` records
+and `FakeMac.token_is_valid` reads, and either way the host's saved credentials leave
+`~/.git-credentials`. Every call is recorded with its argv, its stdin, its stdout and
+its exit status.
 
-The commands of the bundles are stand-ins too, and they are kept apart on purpose. `login_commands`
-are installed where a login shell finds them: the folder `login-bin`, which is the whole PATH of the
-stand-in login shell (`getent passwd` names it as the container user's shell, as it does in a real
-container). `exec_commands` are installed where a plain `docker exec` finds them and a login shell
-does not, which is where the global npm tools sit when the node feature's PATH is not set for an
-exec. The PATH of the stand-in login shell is `login-bin` alone, so a bundle's command is absent to
-the probe unless a case installs it, whatever the machine running the suite carries.
+The commands of the bundles are stand-ins too, and they are kept apart on purpose.
+`login_commands` are installed where a login shell finds them: the folder `login-bin`,
+which is the whole PATH of the stand-in login shell (`getent passwd` names it as the
+container user's shell, as it does in a real container). `exec_commands` are installed
+where a plain `docker exec` finds them and a login shell does not, which is where the
+global npm tools sit when the node feature's PATH is not set for an exec. The PATH of
+the stand-in login shell is `login-bin` alone, so a bundle's command is absent to the
+probe unless a case installs it, whatever the machine running the suite carries.
 
-`FakeMac` answers the four commands that run on the Mac: `git credential fill`, `gh auth token`,
-`security find-generic-password` and `aws configure export-credentials`. Each answer is a
-sentinel, a value generated for the run, so a test can plant a value and then ask where it
-appears. It records argv, stdin and the environment of every call.
+`FakeMac` answers the four commands that run on the Mac: `git credential fill`, `gh auth
+token`, `security find-generic-password` and `aws configure export-credentials`. Each
+answer is a sentinel, a value generated for the run, so a test can plant a value and
+then ask where it appears. It records argv, stdin and the environment of every call.
 
-`module` imports a module of `devcontainer_config` when a case runs and fails the case, naming the
-module, when it does not exist yet, so a suite written before the module is an explicit failure
-and never a collection error.
+`module` imports a module of `devcontainer_config` when a case runs and fails the case,
+naming the module, when it does not exist yet, so a suite written before the module is
+an explicit failure and never a collection error.
 
 Subprocess timeouts come from `hostprobe.read_positive_seconds`, as every suite does.
 """
@@ -52,7 +56,12 @@ from typing import Protocol
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.profile import Profile
-from gd_kit.profile.bundles import BUNDLE_COMMANDS, BUNDLES_ENV, DEFAULT_BUNDLES, TOOL_REF_ENV
+from gd_kit.profile.bundles import (
+    BUNDLE_COMMANDS,
+    BUNDLES_ENV,
+    DEFAULT_BUNDLES,
+    TOOL_REF_ENV,
+)
 from profile_support import TEMPLATES, changed, fixture_document, profile_module
 
 _TIMEOUT_ENV_VAR = "PROFILE_PUSH_TEST_TIMEOUT_SECONDS"
@@ -65,15 +74,24 @@ EXPIRY = "2099-01-01T00:00:00+00:00"
 # One change to the fixture profile: the path to a key, and what it is set to.
 Edit = tuple[tuple[str, ...], object]
 
+# Python removes a trailing backslash and its newline inside this string, so the script
+# text has no line break where a line below ends in a backslash.
 _GH_STUB = '''#!@PYTHON@
-"""A stand-in for gh: sign in with a token on stdin, sign out, keep hosts.yml in gh's shape.
+"""A stand-in for gh: sign in with a token on stdin, sign out, keep hosts.yml in \
+gh's shape.
 
-A sign-out has the two effects of `gh auth logout` that a push has to live with. Unless it is given
-`--no-revoke` it revokes the token of the account on GitHub, which is the file GH_STUB_GITHUB names:
-a token the host handed to the container is the host's own token, so the host's stand-in reads the
-same file. Every sign-out, with the flag or without it, also removes the host's saved credentials
-from git's store, `~/.git-credentials`, as `git credential reject` does for the whole host. A flag
-named in GH_STUB_UNKNOWN_FLAGS is one this gh does not have, and gh answers it as cobra does.
+A sign-out has the two effects of `gh auth logout` that a push has to live with. \
+Unless it is given
+`--no-revoke` it revokes the token of the account on GitHub, which is the file \
+GH_STUB_GITHUB names:
+a token the host handed to the container is the host's own token, so the host's \
+stand-in reads the
+same file. Every sign-out, with the flag or without it, also removes the host's \
+saved credentials
+from git's store, `~/.git-credentials`, as `git credential reject` does for \
+the whole host. A flag
+named in GH_STUB_UNKNOWN_FLAGS is one this gh does not have, and gh \
+answers it as cobra does.
 """
 
 import json
@@ -111,7 +129,8 @@ def forget_credentials(host):
     with open(credentials, encoding="utf-8") as handle:
         lines = handle.read().splitlines()
     with open(credentials, "w", encoding="utf-8") as handle:
-        handle.write("".join(line + "\\n" for line in lines if urlsplit(line).hostname != host))
+        handle.write("".join(line + "\\n" for line in lines \
+if urlsplit(line).hostname != host))
 
 
 def load():
@@ -132,7 +151,8 @@ def save(data):
     lines = ["github.com:", "    git_protocol: https", "    users:"]
     for user, token in data["users"].items():
         lines += ["        " + user + ":", "            oauth_token: " + token]
-    lines += ["    oauth_token: " + data["users"][data["active"]], "    user: " + data["active"]]
+    lines += ["    oauth_token: " + data["users"][data["active"]], \
+"    user: " + data["active"]]
     with open(hosts, "w", encoding="utf-8") as handle:
         handle.write("\\n".join(lines) + "\\n")
 
@@ -140,7 +160,8 @@ def save(data):
 args = sys.argv[1:]
 for unknown in filter(None, os.environ.get("GH_STUB_UNKNOWN_FLAGS", "").split(",")):
     if unknown in args:
-        sys.exit("unknown flag: " + unknown + "\\n\\nUsage:  gh " + " ".join(args[:2]) + " [flags]")
+        sys.exit("unknown flag: " + unknown + "\\n\\nUsage:  gh " + \
+" ".join(args[:2]) + " [flags]")
 if args[:2] == ["auth", "login"]:
     if "--with-token" not in args or "--insecure-storage" not in args:
         sys.exit("gh stub: login needs --with-token and --insecure-storage")
@@ -169,16 +190,17 @@ else:
     sys.exit("gh stub: unsupported command")
 '''
 
-# `getent passwd <user>` as the container answers it: the user's line, whose last field is the
-# login shell, here the stand-in below.
+# `getent passwd <user>` as the container answers it: the user's line, whose last field
+# is the login shell, here the stand-in below.
 _GETENT_STUB = """#!/bin/sh
 [ "$1" = passwd ] || exit 2
 printf '%s:x:1000:1000::/home/%s:@SHELL@\\n' "$2" "$2"
 """
 
-# A login shell: given `-lc` and a script, as every shell is, it runs the script with the PATH a
-# login sets up, which here is the folder of the commands installed for a login shell. A login
-# prints what the profile scripts print (a message of the day, a notice), which LOGIN_BANNER is.
+# A login shell: given `-lc` and a script, as every shell is, it runs the script with
+# the PATH a login sets up, which here is the folder of the commands installed for a
+# login shell. A login prints what the profile scripts print (a message of the day, a
+# notice), which LOGIN_BANNER is.
 _LOGIN_SHELL_STUB = """#!/bin/sh
 [ "$1" = -lc ] || { echo "login shell stand-in: expected -lc" >&2; exit 2; }
 script=$2
@@ -231,7 +253,8 @@ class VerifyReported(Protocol):
 
 
 def module(name: str) -> ModuleType:
-    """`devcontainer_config.<name>`, or an explicit failure naming it when it does not exist."""
+    """`devcontainer_config.<name>`, or an explicit failure naming it when it does not
+    exist."""
     qualified = f"devcontainer_config.{name}"
     try:
         return importlib.import_module(qualified)
@@ -248,16 +271,18 @@ def sentinel(label: str) -> str:
 
 def profile_of(*edits: Edit, name: str = "demo") -> Profile:
     """The fixture profile with each edit made, parsed."""
-    parsed: Profile = profile_module().parse_profile(changed(fixture_document(), *edits), name=name)
+    parsed: Profile = profile_module().parse_profile(
+        changed(fixture_document(), *edits), name=name
+    )
     return parsed
 
 
 class FakeGitHub:
     """What github.com says about a token: valid until a sign-out revokes it.
 
-    The state is one file of the revoked tokens. The `gh` stand-in in the container writes it, and
-    `FakeMac.token_is_valid` reads it, so a token the Mac handed to the container is the Mac's own,
-    and a revocation in the container is seen on the Mac.
+    The state is one file of the revoked tokens. The `gh` stand-in in the container
+    writes it, and `FakeMac.token_is_valid` reads it, so a token the Mac handed to the
+    container is the Mac's own, and a revocation in the container is seen on the Mac.
     """
 
     def __init__(self, path: Path) -> None:
@@ -299,7 +324,11 @@ class FakeMac:
         self.calls: list[MacCall] = []
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)
         self.calls.append(MacCall(command, stdin, env))
@@ -311,9 +340,13 @@ class FakeMac:
             return self._keychain(command)
         if command[:3] == ("aws", "configure", "export-credentials"):
             return self._aws(command)
-        raise AssertionError(f"the Mac was asked something this fake does not answer: {command}")
+        raise AssertionError(
+            f"the Mac was asked something this fake does not answer: {command}"
+        )
 
-    def _fill(self, argv: tuple[str, ...], stdin: str) -> subprocess.CompletedProcess[str]:
+    def _fill(
+        self, argv: tuple[str, ...], stdin: str
+    ) -> subprocess.CompletedProcess[str]:
         asked = dict(line.split("=", 1) for line in stdin.splitlines() if "=" in line)
         user = asked.get("username", "")
         if user not in self.git:
@@ -321,7 +354,8 @@ class FakeMac:
                 argv, 128, "", "fatal: no credential for that user\n"
             )
         answer = (
-            f"protocol=https\nhost={asked['host']}\nusername={user}\npassword={self.git[user]}\n"
+            f"protocol=https\nhost={asked['host']}\nusername={user}\n"
+            f"password={self.git[user]}\n"
         )
         return subprocess.CompletedProcess(argv, 0, answer, "")
 
@@ -341,7 +375,9 @@ class FakeMac:
     def _aws(self, argv: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
         profile = argv[argv.index("--profile") + 1]
         if profile not in self.aws:
-            return subprocess.CompletedProcess(argv, 255, "", "the profile could not be found\n")
+            return subprocess.CompletedProcess(
+                argv, 255, "", "the profile could not be found\n"
+            )
         key, secret, token = self.aws[profile]
         document = {
             "Version": 1,
@@ -379,7 +415,8 @@ class ContainerCall:
 
 @dataclass
 class FakeContainer:
-    """A container in a folder: every command runs for real against a home and an `/etc` in it."""
+    """A container in a folder: every command runs for real against a home and an `/etc`
+    in it."""
 
     root: Path
     gh_tokens: Mapping[str, str] = field(default_factory=dict)
@@ -406,7 +443,8 @@ class FakeContainer:
         login_shell = self.root / "bin" / "login-shell"
         self._install("getent", _GETENT_STUB.replace("@SHELL@", str(login_shell)))
         self._install(
-            login_shell.name, _LOGIN_SHELL_STUB.replace("@LOGIN_BIN@", str(self.login_bin))
+            login_shell.name,
+            _LOGIN_SHELL_STUB.replace("@LOGIN_BIN@", str(self.login_bin)),
         )
         for name in self.exec_commands:
             self._install(name, _COMMAND_STUB)
@@ -414,7 +452,8 @@ class FakeContainer:
             self._install(name, _COMMAND_STUB, folder=self.login_bin)
 
     def _install(self, name: str, text: str, *, folder: Path | None = None) -> None:
-        """An executable `name` holding `text`, in `folder` or else in the exec PATH's `bin`."""
+        """An executable `name` holding `text`, in `folder` or else in the exec PATH's
+        `bin`."""
         target = (self.root / "bin" if folder is None else folder) / name
         target.write_text(text, encoding="utf-8")
         target.chmod(stat.S_IRWXU)
@@ -432,8 +471,11 @@ class FakeContainer:
         return self.root / "etc"
 
     def path(self, name: str) -> Path:
-        """`name` as a file of the container: absolute names live under `etc`, others in home."""
-        return self.root / name.lstrip("/") if name.startswith("/") else self.home / name
+        """`name` as a file of the container: absolute names live under `etc`, others in
+        home."""
+        return (
+            self.root / name.lstrip("/") if name.startswith("/") else self.home / name
+        )
 
     def _environment(self) -> dict[str, str]:
         git = shutil.which("git")
@@ -450,15 +492,20 @@ class FakeContainer:
         }
 
     def _translate(self, argument: str) -> str:
-        return str(self.root / argument.lstrip("/")) if argument.startswith("/etc/") else argument
+        return (
+            str(self.root / argument.lstrip("/"))
+            if argument.startswith("/etc/")
+            else argument
+        )
 
     def __call__(
         self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
     ) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)
         translated = [self._translate(part) for part in command]
-        # The text is the command's standard input as a file, not through a pipe this process
-        # writes, for the reason `tests/test_profile_build.py::_seeded_clone` gives.
+        # The text is the command's standard input as a file, not through a pipe this
+        # process writes, for the reason `tests/test_profile_build.py::_seeded_clone`
+        # gives.
         with tempfile.TemporaryFile() as given:
             given.write(("" if stdin is None else stdin).encode("utf-8"))
             given.seek(0)
@@ -470,9 +517,13 @@ class FakeContainer:
                 env=self._environment(),
                 cwd=self.root,
                 check=False,
-                timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+                timeout=read_positive_seconds(
+                    _TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS
+                ),
             )
-        self.calls.append(ContainerCall(command, stdin, root, done.returncode, done.stdout))
+        self.calls.append(
+            ContainerCall(command, stdin, root, done.returncode, done.stdout)
+        )
         return done
 
     def mode(self, name: str) -> int:
@@ -506,8 +557,8 @@ def a_mac(
 ) -> tuple[FakeMac, Mapping[str, str]]:
     """A Mac that answers for the fixture profile, and the sentinels it answers with.
 
-    `accounts` names GitHub accounts beyond the fixture's two, each answered for by git and by
-    `gh` under the keys `git-<account>` and `gh-<account>`.
+    `accounts` names GitHub accounts beyond the fixture's two, each answered for by git
+    and by `gh` under the keys `git-<account>` and `gh-<account>`.
     """
     values = {
         "git-personal-user": sentinel("git-personal"),
@@ -528,24 +579,35 @@ def a_mac(
         git={user: values[f"git-{user}"] for user in users},
         gh={user: values[f"gh-{user}"] for user in users},
         keychain={
-            f"devcontainer/{keychain_project}/EXAMPLE_API_TOKEN": values["keychain-token"],
+            f"devcontainer/{keychain_project}/EXAMPLE_API_TOKEN": values[
+                "keychain-token"
+            ],
             "example-service": values["keychain-zai"],
         },
-        aws={"example-dev": (values["aws-key"], values["aws-secret"], values["aws-session"])},
+        aws={
+            "example-dev": (
+                values["aws-key"],
+                values["aws-secret"],
+                values["aws-session"],
+            )
+        },
         keychain_for_any_service=with_any_service,
     )
     return mac, values
 
 
-def recorded(bundles: Sequence[str] = DEFAULT_BUNDLES, tool_ref: str = "") -> dict[str, str]:
-    """The two variables a build records in the container's environment, as the override writes
-    them: the canonical comma list of the bundles, present and empty for none, and the profile's
-    ref text, empty when it has none."""
+def recorded(
+    bundles: Sequence[str] = DEFAULT_BUNDLES, tool_ref: str = ""
+) -> dict[str, str]:
+    """The two variables a build records in the container's environment, as the override
+    writes them: the canonical comma list of the bundles, present and empty for none,
+    and the profile's ref text, empty when it has none."""
     return {BUNDLES_ENV: ",".join(bundles), TOOL_REF_ENV: tool_ref}
 
 
 def commands_of(bundles: Sequence[str]) -> tuple[str, ...]:
-    """The commands the bundles put on the path, in the order `BUNDLE_COMMANDS` lists them."""
+    """The commands the bundles put on the path, in the order `BUNDLE_COMMANDS` lists
+    them."""
     return tuple(command for name in bundles for command in BUNDLE_COMMANDS[name])
 
 
@@ -564,20 +626,23 @@ def a_container(
 ) -> FakeContainer:
     """A container that knows the tokens `a_mac` answers with, and runs under `umask`.
 
-    It is built with `bundles` and `tool_ref`, which it records in its environment beside whatever
-    `environment` adds (and `environment` never replaces the record), and the commands of the
-    bundles named in `installed` are on its login shell's PATH. `installed` is `bundles` unless
-    a case says otherwise, so the container holds what it recorded. `bundles=None` is a container
-    built before the record existed: it records nothing, and `installed` has to say what it holds.
-    `holding` names the commands on the login shell's PATH one by one in place of
-    those of `installed`, for a container whose contents are not a set of bundles, such as one with
-    a stray command. The commands of the bundles in `exec_only` are on the PATH of a plain exec and
-    not on the login shell's, and a login that prints `login_banner` before it runs what it was
-    given.
+    It is built with `bundles` and `tool_ref`, which it records in its environment
+    beside whatever `environment` adds (and `environment` never replaces the record),
+    and the commands of the bundles named in `installed` are on its login shell's PATH.
+    `installed` is `bundles` unless a case says otherwise, so the container holds what
+    it recorded. `bundles=None` is a container built before the record existed: it
+    records nothing, and `installed` has to say what it holds. `holding` names the
+    commands on the login shell's PATH one by one in place of those of `installed`, for
+    a container whose contents are not a set of bundles, such as one with a stray
+    command. The commands of the bundles in `exec_only` are on the PATH of a plain exec
+    and not on the login shell's, and a login that prints `login_banner` before it runs
+    what it was given.
     """
     prefix = "gh-"
     tokens = {
-        value: key.removeprefix(prefix) for key, value in values.items() if key.startswith(prefix)
+        value: key.removeprefix(prefix)
+        for key, value in values.items()
+        if key.startswith(prefix)
     }
     record = {} if bundles is None else recorded(bundles, tool_ref)
     held = (bundles or ()) if installed is None else installed
@@ -623,9 +688,9 @@ def verify_profile(
 def nothing_observed() -> object:
     """The state of a container that holds nothing a push writes.
 
-    It was built with the bundles the fixture profile selects and no ref, as `a_container` builds
-    one: a build records those and a push neither adds nor removes them, so a plan against this
-    state has nothing to report as needing a rebuild.
+    It was built with the bundles the fixture profile selects and no ref, as
+    `a_container` builds one: a build records those and a push neither adds nor removes
+    them, so a plan against this state has nothing to report as needing a rebuild.
     """
     return profile_module().State(
         secrets=frozenset(),

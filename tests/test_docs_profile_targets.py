@@ -1,18 +1,18 @@
 """A document names the profile an acting `make` command acts on, and no removed form.
 
 Every container belongs to one profile, so the targets that act on a container need
-`PROFILE=<name>`. A document that shows `make build` alone teaches a command that fails, and a
-reader cannot tell a stale page from a wrong invocation. This module reads every tracked Markdown
-file except the skills and the skill roster (the skills have their own file,
-`tests/test_skills_profile_targets.py`) for:
+`PROFILE=<name>`. A document that shows `make build` alone teaches a command that fails,
+and a reader cannot tell a stale page from a wrong invocation. This module reads every
+tracked Markdown file except the skills and the skill roster (the skills have their own
+file, `tests/test_skills_profile_targets.py`) for:
 
-- an acting `make` command that names no container. What a command is, and which targets act on a
-  container or on a profile, is `acting_targets`, which the test over the skills shares: a command
-  names `PROFILE=<name>`, or `ALL=1` on the fleet forms that take it, in the `NAME=value` words
-  beside it, and `PROFILE_FILE=` does not count;
+- an acting `make` command that names no container. What a command is, and which targets
+  act on a container or on a profile, is `acting_targets`, which the test over the
+  skills shares: a command names `PROFILE=<name>`, or `ALL=1` on the fleet forms that
+  take it, in the `NAME=value` words beside it, and `PROFILE_FILE=` does not count;
 - a command that names a profile and the fleet together, which the target refuses;
-- the forms the profile flow removed, which `tests/data/superseded-references.txt` lists and
-  `superseded_terms` reads, so this module names none of them.
+- the forms the profile flow removed, which `tests/data/superseded-references.txt` lists
+  and `superseded_terms` reads, so this module names none of them.
 
 The module reads files and runs nothing.
 """
@@ -58,16 +58,21 @@ def test_the_scope_is_every_document_but_the_skills_and_the_roster() -> None:
 
 @pytest.mark.parametrize("name", _documents())
 def test_no_document_runs_an_acting_target_without_a_profile(name: str) -> None:
-    found = [f"{name}:{command.line}: {command.text}" for command in unselected(_read(name))]
+    found = [
+        f"{name}:{command.line}: {command.text}" for command in unselected(_read(name))
+    ]
     assert not found, (
-        f"{name} shows an acting command that names no container: PROFILE=<name>, or ALL=1 "
+        f"{name} shows an acting command that names no container: PROFILE=<name>, or "
+        "ALL=1 "
         "on a fleet form:\n" + "\n".join(found)
     )
 
 
 @pytest.mark.parametrize("name", _documents())
 def test_no_document_names_a_profile_beside_the_fleet(name: str) -> None:
-    found = [f"{name}:{command.line}: {command.text}" for command in refused(_read(name))]
+    found = [
+        f"{name}:{command.line}: {command.text}" for command in refused(_read(name))
+    ]
     assert not found, (
         f"{name} shows a command with PROFILE and ALL=1, which the target refuses:\n"
         + "\n".join(found)
@@ -77,7 +82,9 @@ def test_no_document_names_a_profile_beside_the_fleet(name: str) -> None:
 def test_the_documents_show_the_acting_commands_the_reader_finds() -> None:
     """A reader that found no command at all would pass on nothing."""
     carried = [name for name in _documents() if commands(_read(name))]
-    assert len(carried) >= 5, f"only {carried} show an acting command; the scan may be stale"
+    assert len(carried) >= 5, (
+        f"only {carried} show an acting command; the scan may be stale"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +108,8 @@ def test_no_document_names_a_removed_form(name: str) -> None:
         "Rename the session with tm-session-rename.\n",
         "The PROFILE_NAME= variable and GD_PROFILES_DIR=x stay.\n",
         "The container is built with CONTAINER_SHELL set to bash.\n",
-        "The engine manifest is engine.json, and its filename is a constant of its own.\n",
+        "The engine manifest is engine.json, and its filename is a constant of its "
+        "own.\n",
     ],
     ids=[
         "resource-monitor",

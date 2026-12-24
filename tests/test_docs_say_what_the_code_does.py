@@ -1,21 +1,25 @@
-"""A document says what the code does, says each fact in one place, and links to that place.
+"""A document says what the code does, says each fact in one place, and links to that
+place.
 
-A judge read the documents against the code and found three kinds of defect that no other test
-could see, because none of them names a removed token or a make target that does not exist:
+A judge read the documents against the code and found three kinds of defect that no
+other test could see, because none of them names a removed token or a make target that
+does not exist:
 
-- A sentence that was true before a change and is false after it, such as "nothing else is
-  required" for a clone that needs a profile, or an install command that the Makefile replaced.
-  `STALE` lists each such sentence with the file it was in, and fails when it comes back.
-- A section a reader needs and no document had, such as the first profile of a new profiles
-  repository or the upgrade from a release before profiles. `REQUIRED` lists the heading each
-  one lives under and the files that must link to it.
-- A fact written in five places, whose copies then disagree, as the reserved credential names did
-  (six in one document, eight in another). `HOMES` lists each fact with the one document that
-  states it, and fails when another document states it again, so the rest of them link.
+- A sentence that was true before a change and is false after it, such as "nothing else
+  is required" for a clone that needs a profile, or an install command that the Makefile
+  replaced. `STALE` lists each such sentence with the file it was in, and fails when it
+  comes back.
+- A section a reader needs and no document had, such as the first profile of a new
+  profiles repository or the upgrade from a release before profiles. `REQUIRED` lists
+  the heading each one lives under and the files that must link to it.
+- A fact written in five places, whose copies then disagree, as the reserved credential
+  names did (six in one document, eight in another). `HOMES` lists each fact with the
+  one document that states it, and fails when another document states it again, so the
+  rest of them link.
 
-The skills are not read for `HOMES`: a skill is read alone by an agent, so it repeats what it
-needs. Every sentence is read with its line breaks collapsed, because a Markdown file wraps at 80
-columns and a fact can fall across the break.
+The skills are not read for `HOMES`: a skill is read alone by an agent, so it repeats
+what it needs. Every sentence is read with its line breaks collapsed, because a Markdown
+file wraps at 80 columns and a fact can fall across the break.
 """
 
 from __future__ import annotations
@@ -51,7 +55,8 @@ def _collapsed(relative: str) -> str:
 
 @cache
 def _documents() -> tuple[str, ...]:
-    """Every tracked Markdown file but the skills, which repeat what they need on purpose."""
+    """Every tracked Markdown file but the skills, which repeat what they need on
+    purpose."""
     timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
     return tuple(
         name
@@ -61,7 +66,8 @@ def _documents() -> tuple[str, ...]:
 
 
 def _slug(heading: str) -> str:
-    """The anchor GitHub gives a heading: lower case, punctuation dropped, spaces as hyphens."""
+    """The anchor GitHub gives a heading: lower case, punctuation dropped, spaces as
+    hyphens."""
     words = re.sub(r"[^\w\- ]", "", heading.lower().replace("`", ""))
     return words.strip().replace(" ", "-")
 
@@ -76,51 +82,72 @@ def _anchors(relative: str) -> set[str]:
 # ---------------------------------------------------------------------------
 
 INSTALL_LINE = "npm install -g @devcontainers/cli"
-GUARDS_WHY = "the guard runs in a container, and with none the volumes it left are looked at"
-INSTALL_WHY = "`make devcontainer-cli` installs the CLI at the version the Makefile pins"
-SEED_WHY = "the local seed carries the checked-out branch only, and no other local branch"
-CLEANUP_WHY = "a build that ends before a container exists removes the volume, whatever ended it"
+GUARDS_WHY = (
+    "the guard runs in a container, and with none the volumes it left are looked at"
+)
+INSTALL_WHY = (
+    "`make devcontainer-cli` installs the CLI at the version the Makefile pins"
+)
+SEED_WHY = (
+    "the local seed carries the checked-out branch only, and no other local branch"
+)
+CLEANUP_WHY = (
+    "a build that ends before a container exists removes the volume, whatever ended it"
+)
 LOGIN_WHY = "the Claude volume holds Claude's login and its history, not only the login"
 JQ_WHY = (
-    "a build needs the CLI, git and python3 and no jq; up and reopen read the workspace with jq"
+    "a build needs the CLI, git and python3 and no jq; up and reopen read the "
+    "workspace with jq"
 )
-FRAGMENT_WHY = "verify-container does not read a secret fragment or prove that a shell exports it"
+FRAGMENT_WHY = (
+    "verify-container does not read a secret fragment or prove that a shell exports it"
+)
 STORES_AS_IT_GOES = (
-    "creds-init stores each missing secret as it goes, so a refused read stops it with the "
+    "creds-init stores each missing secret as it goes, so a refused read stops it with "
+    "the "
     "secrets before it stored"
 )
 EMPTY_ITEM_ELSEWHERE_WHY = (
-    "the run names an empty item under another account only when the read that follows the store "
-    "still finds it, and it says the secret was stored"
+    "the run names an empty item under another account only when the read that follows "
+    "the store still finds it, and it says the secret was stored"
 )
 PUSH_WRITES_WHEN = (
     "the third step of a push only resolves values, and the first write is the fourth"
 )
 DEFAULT_WHY = (
-    "releases 1.0.0 and 1.0.1 installed gcloud and eleven Python tools in every container, and the "
+    "releases 1.0.0 and 1.0.1 installed gcloud and eleven Python tools in every "
+    "container, and the "
     "default bundles do not carry them over"
 )
 VERSIONS_WHY = (
-    "the base and Node are the latest LTS, which is not always the newest release, and the build "
-    "log shows Yarn Classic from npm for a Node that ships no Corepack"
+    "the base and Node are the latest LTS, which is not always the newest release, and "
+    "the build log shows Yarn Classic from npm for a Node that ships no Corepack"
 )
-OWNERSHIP_WHY = "docs/devcontainer.md lists what the ownership tests fail, and says it once"
+OWNERSHIP_WHY = (
+    "docs/devcontainer.md lists what the ownership tests fail, and says it once"
+)
 FORMATTER_WHY = (
-    "a profile with no `python` bundle has no Ruff, so Ruff formats only where that bundle is"
+    "a profile with no `python` bundle has no Ruff, so Ruff formats only where that "
+    "bundle is"
 )
 CLAUDE_LINK_WHY = (
-    "only release 0.1.0 made the link in the skill folder of Claude Code, and the releases from "
+    "only release 0.1.0 made the link in the skill folder of Claude Code, and the "
+    "releases from "
     "0.2.0 on print that Claude Code installs the roster from the plugin"
 )
-HISTORY_WHY = "a reference page says what is, and a release's past or a `now` is history"
+HISTORY_WHY = (
+    "a reference page says what is, and a release's past or a `now` is history"
+)
 
 # (file, the sentence as it read, why it is false now)
 STALE: list[tuple[str, str, str]] = [
     (
         "docs/environment-files.md",
-        "Nothing else is required; placeholders are the only thing standing between a fresh "
+        "Nothing else is required; placeholders are the only thing standing between a "
+        "fresh "
         "clone and a working container.",
-        "a container also needs a profile, a profiles repository and the keychain items it names",
+        "a container also needs a profile, a profiles repository and the keychain "
+        "items it names",
     ),
     (
         "docs/environment-setup.md",
@@ -140,7 +167,8 @@ STALE: list[tuple[str, str, str]] = [
     (
         "docs/environment-setup.md",
         "pushes it again after a rotation.",
-        "a push sends what the keychain holds, so it follows the replacement of the item",
+        "a push sends what the keychain holds, so it follows the replacement of the "
+        "item",
     ),
     (
         "docs/devcontainer.md",
@@ -154,8 +182,10 @@ STALE: list[tuple[str, str, str]] = [
     ),
     (
         "docs/devcontainer.md",
-        "Remote mode: a remote build clones origin into the volume, so it has no gitignored files.",
-        "the local build seeds shell.env into its volume, and only an EC2 build fetches it",
+        "Remote mode: a remote build clones origin into the volume, so it has no "
+        "gitignored files.",
+        "the local build seeds shell.env into its volume, and only an EC2 build "
+        "fetches it",
     ),
     (
         "docs/devcontainer.md",
@@ -175,7 +205,8 @@ STALE: list[tuple[str, str, str]] = [
     (
         ".devcontainer/remote-docker/README.md",
         "It refuses to start, before touching anything, when:",
-        "a build also makes a volume and an image, and the checks name shell.env and origin",
+        "a build also makes a volume and an image, and the checks name shell.env and "
+        "origin",
     ),
     (
         ".devcontainer/remote-docker/README.md",
@@ -195,7 +226,8 @@ STALE: list[tuple[str, str, str]] = [
     (
         "docs/profiles.md",
         "ends by removing what `ci-ssh` built on it",
-        "the SSH job builds nothing on the instance, and CONFIRM=destroy is read only with ALL=1",
+        "the SSH job builds nothing on the instance, and CONFIRM=destroy is read only "
+        "with ALL=1",
     ),
     (
         "docs/profiles.md",
@@ -221,13 +253,21 @@ STALE: list[tuple[str, str, str]] = [
     ("docs/environment-setup.md", INSTALL_LINE, INSTALL_WHY),
     ("docs/environment-files.md", INSTALL_LINE, INSTALL_WHY),
     (".devcontainer/remote-docker/README.md", INSTALL_LINE, INSTALL_WHY),
-    ("README.md", "Every local branch of this checkout is a branch of the clone", SEED_WHY),
+    (
+        "README.md",
+        "Every local branch of this checkout is a branch of the clone",
+        SEED_WHY,
+    ),
     (
         "docs/devcontainer.md",
         "Every local branch of the checkout is a branch of the clone",
         SEED_WHY,
     ),
-    ("docs/environment-setup.md", "every local branch of it is a branch of the clone", SEED_WHY),
+    (
+        "docs/environment-setup.md",
+        "every local branch of it is a branch of the clone",
+        SEED_WHY,
+    ),
     (
         ".devcontainer/remote-docker/README.md",
         "every local branch of it is a branch of the clone",
@@ -251,7 +291,8 @@ STALE: list[tuple[str, str, str]] = [
     ),
     (
         "docs/devcontainer.md",
-        "It does not remove a volume whose `devcontainer.persist` label is not the one expected.",
+        "It does not remove a volume whose `devcontainer.persist` label is not the one "
+        "expected.",
         "only a run with no container checks the label of a volume it removes",
     ),
     ("README.md", "installs at the version the Makefile pins, and `jq`.", JQ_WHY),
@@ -270,7 +311,11 @@ STALE: list[tuple[str, str, str]] = [
         "creates the two private files from their examples, which a local build seeds",
         "a local build seeds shell.env only, and no build reads the environment file",
     ),
-    (".agents/skills/gd-creds-rotate/SKILL.md", "Each file's mode and content", FRAGMENT_WHY),
+    (
+        ".agents/skills/gd-creds-rotate/SKILL.md",
+        "Each file's mode and content",
+        FRAGMENT_WHY,
+    ),
     (
         ".agents/skills/gd-creds-rotate/SKILL.md",
         "the container exports the rotated value",
@@ -286,7 +331,11 @@ STALE: list[tuple[str, str, str]] = [
         "confirms the item exists and the container exports it",
         FRAGMENT_WHY,
     ),
-    (".agents/skills/gd-env-doctor/SKILL.md", "each file's mode and content", FRAGMENT_WHY),
+    (
+        ".agents/skills/gd-env-doctor/SKILL.md",
+        "each file's mode and content",
+        FRAGMENT_WHY,
+    ),
     (
         ".github/workflows/integration.yml",
         "seeds shell.env and the environment file",
@@ -295,15 +344,24 @@ STALE: list[tuple[str, str, str]] = [
     (
         "docs/environment-setup.md",
         "A container that an earlier release built from a folder not named",
-        "a checkout in the default folder has an old container that the lookup finds as well",
+        "a checkout in the default folder has an old container that the lookup finds "
+        "as well",
     ),
     (
         "docs/environment-files.md",
         "and stores nothing, so the update never replaces",
         STORES_AS_IT_GOES,
     ),
-    ("docs/environment-files.md", "does not call the secret stored", EMPTY_ITEM_ELSEWHERE_WHY),
-    ("docs/profiles.md", "and names an empty one under another account", EMPTY_ITEM_ELSEWHERE_WHY),
+    (
+        "docs/environment-files.md",
+        "does not call the secret stored",
+        EMPTY_ITEM_ELSEWHERE_WHY,
+    ),
+    (
+        "docs/profiles.md",
+        "and names an empty one under another account",
+        EMPTY_ITEM_ELSEWHERE_WHY,
+    ),
     (
         ".agents/skills/gd-profile-doctor/SKILL.md",
         "and names one under another account",
@@ -320,7 +378,11 @@ STALE: list[tuple[str, str, str]] = [
         PUSH_WRITES_WHEN,
     ),
     ("docs/profiles.md", "asks for what it always got", DEFAULT_WHY),
-    ("docs/adr/0004-bundles-and-tool-ref.md", "asks for what it always got", DEFAULT_WHY),
+    (
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "asks for what it always got",
+        DEFAULT_WHY,
+    ),
     ("docs/environment-setup.md", "gets what those releases installed", DEFAULT_WHY),
     (
         "packages/gd-kit/src/gd_kit/profile/bundles.py",
@@ -352,7 +414,11 @@ STALE: list[tuple[str, str, str]] = [
         "Everything the container installs is the latest at build time",
         VERSIONS_WHY,
     ),
-    ("docs/devcontainer.md", "It is the one version that is not the latest.", VERSIONS_WHY),
+    (
+        "docs/devcontainer.md",
+        "It is the one version that is not the latest.",
+        VERSIONS_WHY,
+    ),
     (
         "docs/devcontainer.md",
         "through Corepack, with the npm fallback the feature documents",
@@ -361,7 +427,8 @@ STALE: list[tuple[str, str, str]] = [
     (
         "docs/devcontainer.md",
         "and which extensions it adds, is in `tests/data/feature-contents.json`",
-        "the file records the extensions that a source excludes, and not every one a feature adds",
+        "the file records the extensions that a source excludes, and not every one a "
+        "feature adds",
     ),
     (
         "docs/devcontainer.md",
@@ -394,7 +461,9 @@ STALE: list[tuple[str, str, str]] = [
 
 
 @pytest.mark.parametrize(
-    ("relative", "phrase", "why"), STALE, ids=[f"{row[0]}: {row[1][:40]}" for row in STALE]
+    ("relative", "phrase", "why"),
+    STALE,
+    ids=[f"{row[0]}: {row[1][:40]}" for row in STALE],
 )
 def test_a_sentence_that_is_false_now_is_not_in_the_document(
     relative: str, phrase: str, why: str
@@ -405,17 +474,21 @@ def test_a_sentence_that_is_false_now_is_not_in_the_document(
 
 
 def _holds(phrase: str, text: str) -> bool:
-    """Whether `text` holds `phrase` whatever the case of either: a phrase that starts in lower
-    case is the same sentence once it opens a sentence of its own, capitalized."""
+    """Whether `text` holds `phrase` whatever the case of either: a phrase that starts
+    in lower case is the same sentence once it opens a sentence of its own,
+    capitalized."""
     return phrase.casefold() in text.casefold()
 
 
 def _says(pattern: str, text: str) -> bool:
-    """Whether the regular expression `pattern` finds a sentence in `text`, whatever its case."""
+    """Whether the regular expression `pattern` finds a sentence in `text`, whatever its
+    case."""
     return re.search(pattern, text, re.IGNORECASE) is not None
 
 
-def test_a_phrase_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> None:
+def test_a_phrase_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> (
+    None
+):
     sentence = "One. The settings are merged key by key. Two."
 
     assert _holds("the settings are merged key by key", sentence)
@@ -423,7 +496,9 @@ def test_a_phrase_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence(
     assert not _holds("the settings are merged whole", sentence)
 
 
-def test_a_pattern_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> None:
+def test_a_pattern_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> (
+    None
+):
     sentence = "One. Reachable from the checked-out branch, and no other. Two."
 
     assert _says(r"reachable from the checked-out branch", sentence)
@@ -431,12 +506,17 @@ def test_a_pattern_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence
 
 
 # ---------------------------------------------------------------------------
-# A section a reader needs is there, and the documents that send the reader to it link to it
+# A section a reader needs is there, and the documents that send the reader to it
+# link to it
 # ---------------------------------------------------------------------------
 
 # (the file that holds the section, its heading, the files that must link to it)
 REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
-    ("docs/profiles.md", "The first profile", ("README.md", "docs/environment-setup.md")),
+    (
+        "docs/profiles.md",
+        "The first profile",
+        ("README.md", "docs/environment-setup.md"),
+    ),
     (
         "docs/environment-setup.md",
         "Upgrading from before profiles",
@@ -455,7 +535,11 @@ REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
     (
         "docs/devcontainer.md",
         "A volume with no container",
-        ("README.md", "docs/environment-setup.md", ".devcontainer/remote-docker/README.md"),
+        (
+            "README.md",
+            "docs/environment-setup.md",
+            ".devcontainer/remote-docker/README.md",
+        ),
     ),
     (
         "docs/devcontainer.md",
@@ -476,7 +560,9 @@ REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
 
 
 @pytest.mark.parametrize(
-    ("home", "heading", "linkers"), REQUIRED, ids=[f"{row[0]}: {row[1]}" for row in REQUIRED]
+    ("home", "heading", "linkers"),
+    REQUIRED,
+    ids=[f"{row[0]}: {row[1]}" for row in REQUIRED],
 )
 def test_a_section_is_in_its_document_and_the_others_link_to_it(
     home: str, heading: str, linkers: tuple[str, ...]
@@ -498,7 +584,9 @@ def test_a_section_is_in_its_document_and_the_others_link_to_it(
             }
         if anchor not in targets:
             missing.append(linker)
-    assert not missing, f"these documents do not link to {home}#{anchor}: {', '.join(missing)}"
+    assert not missing, (
+        f"these documents do not link to {home}#{anchor}: {', '.join(missing)}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +599,8 @@ LOGIN = r"Claude(?: Code)?'s login and (?:its )?history"
 BARE = r"look at it by hand"
 FORCE_GUARD = r"`FORCE=1` skips the guard"
 
-# (file, a regex that finds the sentence in the file read with its line breaks collapsed)
+# (file, a regex that finds the sentence in the file read with its line breaks
+# collapsed)
 SAYS: list[tuple[str, str]] = [
     ("README.md", SEED),
     ("docs/devcontainer.md", SEED),
@@ -521,49 +610,79 @@ SAYS: list[tuple[str, str]] = [
     (".devcontainer/remote-docker/README.md", NOT_FLAGGED),
     (".agents/skills/gd-container-lifecycle/SKILL.md", NOT_FLAGGED),
     ("docs/devcontainer.md", r"`devcontainer up` failed or the run was interrupted"),
-    ("docs/devcontainer.md", r"When a container of the profile exists, the volume is kept"),
+    (
+        "docs/devcontainer.md",
+        r"When a container of the profile exists, the volume is kept",
+    ),
     (
         "docs/devcontainer.md",
         r"the engine cannot say whether a container exists, the volume is left",
     ),
     ("docs/devcontainer.md", r"refused and never removed"),
-    (".devcontainer/remote-docker/README.md", r"ends before a container exists removes the volume"),
+    (
+        ".devcontainer/remote-docker/README.md",
+        r"ends before a container exists removes the volume",
+    ),
     ("docs/devcontainer.md", LOGIN),
     (".agents/skills/gd-container-lifecycle/SKILL.md", LOGIN),
-    ("docs/devcontainer.md", r"lacks the label is refused by a build before it is kept"),
+    (
+        "docs/devcontainer.md",
+        r"lacks the label is refused by a build before it is kept",
+    ),
     (
         ".agents/skills/gd-container-lifecycle/SKILL.md",
-        r"a build refuses a volume with the name of the Claude state volume that lacks the label",
+        r"a build refuses a volume with the name of the Claude state volume that lacks "
+        r"the label",
     ),
     ("docs/devcontainer.md", BARE),
     (".agents/skills/gd-container-lifecycle/SKILL.md", BARE),
     ("docs/devcontainer.md", FORCE_GUARD),
     (".agents/skills/gd-container-lifecycle/SKILL.md", FORCE_GUARD),
-    ("docs/profiles.md", r"first branch pushed to an empty repository is its only branch"),
+    (
+        "docs/profiles.md",
+        r"first branch pushed to an empty repository is its only branch",
+    ),
     (
         "docs/environment-setup.md",
         r"first profile of a new profiles repository has no pull request",
     ),
-    ("README.md", r"first profile of a new profiles repository is saved by pushing its branch"),
+    (
+        "README.md",
+        r"first profile of a new profiles repository is saved by pushing its branch",
+    ),
     ("docs/profiles.md", r"no build reads the other file"),
     ("docs/environment-setup.md", r"built before profiles"),
     ("docs/environment-setup.md", r"`unknown profile`"),
     ("README.md", r"`up` and `reopen` also need `jq`; a build alone does not"),
     ("docs/environment-files.md", r"A build needs no `jq`"),
-    (".devcontainer/remote-docker/README.md", r"also need `jq`, which a build does not"),
-    ("docs/environment-files.md", r"A profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`"),
+    (
+        ".devcontainer/remote-docker/README.md",
+        r"also need `jq`, which a build does not",
+    ),
+    (
+        "docs/environment-files.md",
+        r"A profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`",
+    ),
     ("README.md", r"Claude Code reaches it through the released plugin"),
     ("docs/devcontainer.md", r"the base image and Node are the latest LTS"),
     ("docs/devcontainer.md", r"sets yarn up itself[^.]*Yarn Classic from npm"),
     (
         "docs/devcontainer.md",
-        r"an object value is compared whole, as \[ADR 0004\]\(adr/0004-bundles-and-tool-ref\.md\)",
+        r"an object value is compared whole, as \[ADR "
+        r"0004\]\(adr/0004-bundles-and-tool-ref\.md\)",
     ),
-    ("docs/adr/0004-bundles-and-tool-ref.md", r"a value that is an object is compared whole"),
-    ("docs/devcontainer.md", r"only when its profile selects the bundle that owns them"),
+    (
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        r"a value that is an object is compared whole",
+    ),
     (
         "docs/devcontainer.md",
-        r"Where the `terraform` bundle is selected, the installed Terraform and Terragrunt "
+        r"only when its profile selects the bundle that owns them",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"Where the `terraform` bundle is selected, the installed Terraform and "
+        r"Terragrunt "
         r"versions",
     ),
     ("docs/profiles.md", r"leaves `bundles` out installs no Python formatter"),
@@ -573,28 +692,35 @@ SAYS: list[tuple[str, str]] = [
     ),
     (
         "docs/devcontainer.md",
-        r"`UNSURE`: kept[^.]*\. No key has this class now\. The class is kept for the next "
-        r"audit[^.]*count stays 0 until a person decides",
+        r"`UNSURE`: kept[^.]*\. No key has this class now\. The class is kept for the "
+        r"next audit[^.]*count stays 0 until a person decides",
     ),
     (
         "docs/devcontainer.md",
-        r"`chat\.allowAnonymousAccess` is registered with the window scope and `included: false`",
+        r"`chat\.allowAnonymousAccess` is registered with the window scope and "
+        r"`included: false`",
     ),
     (
         "docs/adr/0006-remove-the-skills-targets.md",
-        r"Release 0\.1\.0 made a link in the skill folder of Claude Code when its `skills-install` "
+        r"Release 0\.1\.0 made a link in the skill folder of Claude Code when its "
+        r"`skills-install` "
         r"ran",
     ),
     ("docs/environment-setup.md", r"Release 0\.1\.0 made it for Claude Code"),
-    ("docs/profiles.md", r"The probe is separate from the records of the bundles and the ref"),
     (
         "docs/profiles.md",
-        r"A config with no `bundles` folder cannot be built, whatever the profile selects: every "
+        r"The probe is separate from the records of the bundles and the ref",
+    ),
+    (
+        "docs/profiles.md",
+        r"A config with no `bundles` folder cannot be built, whatever the profile "
+        r"selects: every "
         r"build reads the bundle files of its config",
     ),
     (
         "docs/devcontainer.md",
-        r"A config folder with no `bundles` folder cannot be built, because every build reads the "
+        r"A config folder with no `bundles` folder cannot be built, because every "
+        r"build reads the "
         r"bundle files of its config",
     ),
     (
@@ -604,17 +730,20 @@ SAYS: list[tuple[str, str]] = [
     ),
     (
         "docs/environment-setup.md",
-        r"A profile that holds the section for the second agent, which a gd-kit before 2\.0\.0 "
+        r"A profile that holds the section for the second agent, which a gd-kit before "
+        r"2\.0\.0 "
         r"requires, fails as an unknown key",
     ),
     (
         "docs/environment-setup.md",
-        r"The target `verify-container` does not resolve the ref, and now fails that container "
+        r"The target `verify-container` does not resolve the ref, and now fails that "
+        r"container "
         r"with a `FAIL no bundle <name>` line",
     ),
     (
         "docs/environment-setup.md",
-        r"must raise the range to include 3\.x, since a new major does not arrive through a range",
+        r"must raise the range to include 3\.x, since a new major does not arrive "
+        r"through a range",
     ),
 ]
 
@@ -632,7 +761,8 @@ def test_a_sentence_that_is_true_now_is_in_the_document_that_has_to_say_it(
 # A fact has one home
 # ---------------------------------------------------------------------------
 
-# (what the fact is, a regex that finds a statement of it, the documents that may hold one)
+# (what the fact is, a regex that finds a statement of it, the documents that may hold
+# one)
 HOMES: list[tuple[str, str, tuple[str, ...]]] = [
     (
         "the credential name grammar",
@@ -661,7 +791,8 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         ("docs/devcontainer.md",),
     ),
     (
-        "how the seed clones a pinned ref and detaches it at the commit the resolver found",
+        "how the seed clones a pinned ref and detaches it at the commit the resolver "
+        "found",
         r"(?i)(?:detaches the clone|is then detached) at the commit the resolver found",
         ("docs/devcontainer.md",),
     ),
@@ -673,7 +804,9 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
 ]
 
 
-@pytest.mark.parametrize(("fact", "pattern", "homes"), HOMES, ids=[row[0] for row in HOMES])
+@pytest.mark.parametrize(
+    ("fact", "pattern", "homes"), HOMES, ids=[row[0] for row in HOMES]
+)
 def test_a_fact_is_stated_in_its_home_and_nowhere_else(
     fact: str, pattern: str, homes: tuple[str, ...]
 ) -> None:
@@ -681,7 +814,8 @@ def test_a_fact_is_stated_in_its_home_and_nowhere_else(
     holders = sorted(name for name in _documents() if found.search(_collapsed(name)))
 
     assert set(holders) == set(homes), (
-        f"{fact} is stated in {holders}, and its home is {list(homes)}. State it once, there, "
+        f"{fact} is stated in {holders}, and its home is {list(homes)}. State it once, "
+        "there, "
         "and link to it from the rest."
     )
 
@@ -696,6 +830,12 @@ def test_the_scan_reads_documents_and_not_nothing() -> None:
 
 def test_an_anchor_is_made_the_way_github_makes_it() -> None:
     assert _slug("Upgrading from before profiles") == "upgrading-from-before-profiles"
-    assert _slug("What a push writes, for every account") == "what-a-push-writes-for-every-account"
+    assert (
+        _slug("What a push writes, for every account")
+        == "what-a-push-writes-for-every-account"
+    )
     assert _slug("`~/.gitconfig`") == "gitconfig"
-    assert _slug("Credential names and keychain items") == "credential-names-and-keychain-items"
+    assert (
+        _slug("Credential names and keychain items")
+        == "credential-names-and-keychain-items"
+    )

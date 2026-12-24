@@ -39,7 +39,9 @@ def test_crlf_endings_are_rewritten_to_lf(script: ModuleType, tmp_path: Path) ->
     assert _counts(script) == (1, 0, 0)
 
 
-def test_a_lone_carriage_return_is_not_a_line_ending(script: ModuleType, tmp_path: Path) -> None:
+def test_a_lone_carriage_return_is_not_a_line_ending(
+    script: ModuleType, tmp_path: Path
+) -> None:
     path = tmp_path / "mixed.txt"
     path.write_bytes(b"a\rb\r\nc\n")
     assert script.convert_file(path) is True
@@ -73,7 +75,8 @@ def test_a_file_that_cannot_be_read_is_reported_and_counted_as_an_error(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        f"Error processing {missing}: [Errno 2] No such file or directory: '{missing}'\n"
+        f"Error processing {missing}: [Errno 2] No such file or directory: "
+        f"'{missing}'\n"
     )
 
 
@@ -163,7 +166,9 @@ def test_main_reports_an_unexpected_failure_and_counts_it_as_an_error(
         script.main()
     assert raised.value.code == 1
     captured = capsys.readouterr()
-    assert captured.err == f"Unexpected error processing {Path.cwd() / 'one.txt'}: boom\n"
+    assert (
+        captured.err == f"Unexpected error processing {Path.cwd() / 'one.txt'}: boom\n"
+    )
     assert captured.out.endswith("  Skipped: 0 files\n  Errors: 1 files\n")
 
 

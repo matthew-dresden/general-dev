@@ -154,11 +154,13 @@ class SSHForwardTimeoutError(SSHForwardError):
 
 
 class DockerVersionFloorError(SSHTransportError):
-    """The daemon behind the ssh-forwarded context reports an API version below the floor."""
+    """The daemon behind the ssh-forwarded context reports an API version below the
+    floor."""
 
 
 class DockerHandshakeTimeoutError(SSHTransportError):
-    """The docker version call behind the ssh-forwarded context never answered in time."""
+    """The docker version call behind the ssh-forwarded context never answered in
+    time."""
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +273,9 @@ def build_forward_argv(
         SSHTransportError: any value `instances.validate_engine_values`
             would refuse.
     """
-    validated = validated_engine_values(host=host, user=user, port=port, docker_addr=docker_addr)
+    validated = validated_engine_values(
+        host=host, user=user, port=port, docker_addr=docker_addr
+    )
     return _forward_argv_for(validated, local_port)
 
 
@@ -350,7 +354,8 @@ def _diagnose_handshake_failure(
     certificate-bearing context would suggest.
     """
     return (
-        f"ERROR: docker version handshake for context {context_name!r} {failure_summary}\n"
+        f"ERROR: docker version handshake for context {context_name!r} "
+        f"{failure_summary}\n"
         + (f"{stderr.strip()}\n" if stderr.strip() else "")
         + "Confirm the ssh forward is still established and the daemon behind the "
         "docker_addr is running, then retry."
@@ -387,7 +392,8 @@ def _forward_timeout_seconds() -> float:
 
 
 def _handshake_timeout_seconds() -> float:
-    """`DOCKER_HANDSHAKE_TIMEOUT`, read through the same shared reader the ssm transport uses.
+    """`DOCKER_HANDSHAKE_TIMEOUT`, read through the same shared reader the ssm transport
+    uses.
 
     The variable's name, default and validation live in `hostprobe`; this
     module reads it the way `transport._handshake_timeout_seconds` does
@@ -511,7 +517,9 @@ def wait_ready(
                 )
             )
         if stream_live:
-            line = _readline_with_deadline(forward_output, min(remaining, _FORWARD_POLL_SECONDS))
+            line = _readline_with_deadline(
+                forward_output, min(remaining, _FORWARD_POLL_SECONDS)
+            )
             if line is None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -582,7 +590,8 @@ def ensure_context(runner: CommandRunner, *, context_name: str, port: int) -> st
     result = runner(tuple(argv), None)
     if result.binary_missing:
         raise SSHTransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then retry."
+            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
+            "then retry."
         )
     if result.exit_code != 0:
         raise SSHTransportError(
@@ -609,14 +618,15 @@ def use_context(runner: CommandRunner, context_name: str) -> None:
     result = runner(("docker", "context", "use", context_name), None)
     if result.binary_missing:
         raise SSHTransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then retry."
+            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
+            "then retry."
         )
     if result.exit_code != 0:
         raise SSHTransportError(
             f"ERROR: docker context use {context_name!r} failed\n"
             f"{result.stderr.strip()}\n"
-            f"The context was created or updated successfully; only activating it failed. "
-            f"Run 'docker context use {context_name}' by hand, then retry."
+            "The context was created or updated successfully; only activating it "
+            f"failed. Run 'docker context use {context_name}' by hand, then retry."
         )
 
 
@@ -630,13 +640,15 @@ class HandshakeResult:
 
 
 def _api_version_tuple(value: str) -> tuple[int, ...]:
-    """The API version as a tuple of integers, so "1.9" < "1.44" compares numerically."""
+    """The API version as a tuple of integers, so "1.9" < "1.44" compares
+    numerically."""
     try:
         return tuple(int(part) for part in value.split("."))
     except ValueError as exc:
         raise SSHTransportError(
             f"ERROR: docker reported an unparsable API version {value!r}\n"
-            "Confirm the daemon behind this context is a genuine docker engine, then retry."
+            "Confirm the daemon behind this context is a genuine docker engine, then "
+            "retry."
         ) from exc
 
 
@@ -662,33 +674,46 @@ def _parse_server_payload(stdout: str, context_name: str) -> dict[str, str]:
     """The `docker version --format {{json .Server}}` payload's two fields."""
     try:
         payload = json.loads(stdout)
-        return {"Version": str(payload["Version"]), "ApiVersion": str(payload["ApiVersion"])}
+        return {
+            "Version": str(payload["Version"]),
+            "ApiVersion": str(payload["ApiVersion"]),
+        }
     except (json.JSONDecodeError, KeyError, TypeError) as exc:
         raise SSHTransportError(
             f"ERROR: docker version for context {context_name!r} produced unparsable "
             f"output: {stdout.strip()!r}\n"
-            "Run the command manually and investigate why its output does not match the "
-            "expected shape."
+            "Run the command manually and investigate why its output does not match "
+            "the expected shape."
         ) from exc
 
 
-def _probe_rootless(runner: CommandRunner, context_name: str, *, timeout_seconds: float) -> bool:
+def _probe_rootless(
+    runner: CommandRunner, context_name: str, *, timeout_seconds: float
+) -> bool:
     """Whether the daemon behind `context_name` reports running rootless.
 
     Called only after the version call has already answered, so a failure
     here is its own distinct error rather than a readiness condition to
     retry: the daemon is already known reachable.
     """
-    command = ("docker", "--context", context_name, "info", "--format", "{{json .SecurityOptions}}")
+    command = (
+        "docker",
+        "--context",
+        context_name,
+        "info",
+        "--format",
+        "{{json .SecurityOptions}}",
+    )
     result = runner(command, timeout_seconds)
     if result.binary_missing:
         raise SSHTransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then retry."
+            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
+            "then retry."
         )
     if result.exit_code != 0:
         raise SSHTransportError(
-            f"ERROR: docker info for context {context_name!r} failed after a successful "
-            "version handshake\n"
+            f"ERROR: docker info for context {context_name!r} failed after a "
+            "successful version handshake\n"
             f"{result.stderr.strip()}\n"
             "Confirm the daemon behind this context is still reachable, then retry."
         )
@@ -698,13 +723,15 @@ def _probe_rootless(runner: CommandRunner, context_name: str, *, timeout_seconds
         raise SSHTransportError(
             f"ERROR: docker info for context {context_name!r} produced unparsable "
             f"security options: {result.stdout.strip()!r}\n"
-            "Run the command manually and investigate why its output does not match the "
-            "expected shape."
+            "Run the command manually and investigate why its output does not match "
+            "the expected shape."
         ) from exc
     return _ROOTLESS_SECURITY_OPTION in (options or [])
 
 
-def _raise_handshake_timeout(last_stderr: str, *, context_name: str, timeout: float) -> NoReturn:
+def _raise_handshake_timeout(
+    last_stderr: str, *, context_name: str, timeout: float
+) -> NoReturn:
     """The one construction site for the handshake-deadline error."""
     raise DockerHandshakeTimeoutError(
         _diagnose_handshake_failure(
@@ -753,20 +780,26 @@ def handshake(runner: CommandRunner, *, context_name: str) -> HandshakeResult:
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            _raise_handshake_timeout(last_stderr, context_name=context_name, timeout=timeout)
+            _raise_handshake_timeout(
+                last_stderr, context_name=context_name, timeout=timeout
+            )
         result = runner(version_command, remaining)
         if result.binary_missing:
             raise SSHTransportError(
-                "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
-                "then retry."
+                "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker "
+                "CLI, then retry."
             )
         if result.exit_code == 0:
             server = _parse_server_payload(result.stdout, context_name)
             _ensure_api_version_floor(server["ApiVersion"], context_name)
             rootless_budget = deadline - time.monotonic()
             if rootless_budget <= 0:
-                _raise_handshake_timeout(last_stderr, context_name=context_name, timeout=timeout)
-            rootless = _probe_rootless(runner, context_name, timeout_seconds=rootless_budget)
+                _raise_handshake_timeout(
+                    last_stderr, context_name=context_name, timeout=timeout
+                )
+            rootless = _probe_rootless(
+                runner, context_name, timeout_seconds=rootless_budget
+            )
             return HandshakeResult(
                 server_version=server["Version"],
                 api_version=server["ApiVersion"],
@@ -817,13 +850,17 @@ def _establish_forward(
         SSHTransportError: the launched process was not given a readable
             stdout pipe (a `transport.default_process_launcher` bug).
     """
-    local_port = transport.allocate_local_port(transport.subprocess_command_runner, context_name)
-    process = transport.default_process_launcher(_forward_argv_for(validated, local_port))
+    local_port = transport.allocate_local_port(
+        transport.subprocess_command_runner, context_name
+    )
+    process = transport.default_process_launcher(
+        _forward_argv_for(validated, local_port)
+    )
     if process.stdout is None:
         raise SSHTransportError(
             "ERROR: the forward process was launched without a readable stdout pipe\n"
-            "This is a bug in transport.default_process_launcher, which must always pipe "
-            "stdout so wait_ready can react to the child's exit."
+            "This is a bug in transport.default_process_launcher, which must always "
+            "pipe stdout so wait_ready can react to the child's exit."
         )
     forward_output: IO[bytes] = process.stdout
     try:
@@ -998,11 +1035,17 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     connect_parser.add_argument(
-        "--name", required=True, help="The instance name (the remote-instances/<name> directory)."
+        "--name",
+        required=True,
+        help="The instance name (the remote-instances/<name> directory).",
     )
     connect_parser.add_argument("--host", required=True, help="The engine's SSH host.")
-    connect_parser.add_argument("--port", type=int, required=True, help="The engine's SSH port.")
-    connect_parser.add_argument("--user", required=True, help="The user the engine is reached as.")
+    connect_parser.add_argument(
+        "--port", type=int, required=True, help="The engine's SSH port."
+    )
+    connect_parser.add_argument(
+        "--user", required=True, help="The user the engine is reached as."
+    )
     connect_parser.add_argument(
         "--docker-addr",
         required=True,
@@ -1011,7 +1054,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "'tcp://<host>:<port>' (the only form a Windows endpoint can forward to)."
         ),
     )
-    connect_parser.add_argument("--context", required=True, help="The docker context name.")
+    connect_parser.add_argument(
+        "--context", required=True, help="The docker context name."
+    )
     connect_parser.set_defaults(handler=_run_connect)
 
     verify_parser = subparsers.add_parser(
@@ -1022,11 +1067,17 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     verify_parser.add_argument(
-        "--name", required=True, help="The instance name (the remote-instances/<name> directory)."
+        "--name",
+        required=True,
+        help="The instance name (the remote-instances/<name> directory).",
     )
     verify_parser.add_argument("--host", required=True, help="The engine's SSH host.")
-    verify_parser.add_argument("--port", type=int, required=True, help="The engine's SSH port.")
-    verify_parser.add_argument("--user", required=True, help="The user the engine is reached as.")
+    verify_parser.add_argument(
+        "--port", type=int, required=True, help="The engine's SSH port."
+    )
+    verify_parser.add_argument(
+        "--user", required=True, help="The user the engine is reached as."
+    )
     verify_parser.add_argument(
         "--docker-addr",
         required=True,
@@ -1035,7 +1086,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "'tcp://<host>:<port>' (the only form a Windows endpoint can forward to)."
         ),
     )
-    verify_parser.add_argument("--context", required=True, help="The docker context name.")
+    verify_parser.add_argument(
+        "--context", required=True, help="The docker context name."
+    )
     verify_parser.set_defaults(handler=_run_verify)
 
     return parser

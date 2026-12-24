@@ -138,7 +138,9 @@ _REQUIRED_ADVERTISED_TARGETS: frozenset[str] = frozenset(
         "hooks-install",
     }
 )
-_REQUIRED_DECLARED_TARGETS: frozenset[str] = frozenset({"help", "hooks-uninstall", "shell"})
+_REQUIRED_DECLARED_TARGETS: frozenset[str] = frozenset(
+    {"help", "hooks-uninstall", "shell"}
+)
 
 # Stands in for the machine-dependent docker context names
 # `_normalize_make_help_output` substitutes over. This module's target
@@ -228,7 +230,9 @@ def check_invocation_map_headings(skill_bodies: dict[str, str]) -> list[str]:
     """
     findings: list[str] = []
     for name, body in sorted(skill_bodies.items()):
-        count = len(re.findall(rf"^{re.escape(_INVOCATION_HEADING)}\s*$", body, re.MULTILINE))
+        count = len(
+            re.findall(rf"^{re.escape(_INVOCATION_HEADING)}\s*$", body, re.MULTILINE)
+        )
         if count != 1:
             findings.append(
                 f"{SKILLS_RELATIVE}/{name}/SKILL.md: has {count} "
@@ -237,7 +241,9 @@ def check_invocation_map_headings(skill_bodies: dict[str, str]) -> list[str]:
     return findings
 
 
-def _flows_rows(docs_skills_path: Path, docs_text: str) -> tuple[list[dict[str, str]], list[str]]:
+def _flows_rows(
+    docs_skills_path: Path, docs_text: str
+) -> tuple[list[dict[str, str]], list[str]]:
     """`(rows, findings)` for `docs_text`'s Flows table, plus a section check.
 
     A missing `## Flows` section is its own finding (the roster side of
@@ -247,7 +253,9 @@ def _flows_rows(docs_skills_path: Path, docs_text: str) -> tuple[list[dict[str, 
     """
     if not re.search(rf"^{re.escape(_FLOWS_HEADING)}\s*$", docs_text, re.MULTILINE):
         return [], [f"{docs_skills_path}: has no {_FLOWS_HEADING!r} section"]
-    rows, findings = _parse_markdown_table(docs_skills_path, docs_text, _FLOWS_TABLE_HEADER)
+    rows, findings = _parse_markdown_table(
+        docs_skills_path, docs_text, _FLOWS_TABLE_HEADER
+    )
     return rows, findings
 
 
@@ -274,7 +282,8 @@ def check_flows(
     roster_flows = {row["Flow"].strip("`") for row in rows if row.get("Flow")}
     for flow in sorted(set(EXPECTED_FLOWS) - roster_flows):
         findings.append(
-            f"{docs_skills_path}: the {_FLOWS_HEADING!r} section is missing flow '{flow}'"
+            f"{docs_skills_path}: the {_FLOWS_HEADING!r} section is missing flow "
+            f"'{flow}'"
         )
     for flow in sorted(roster_flows - set(EXPECTED_FLOWS)):
         findings.append(
@@ -363,7 +372,9 @@ def declared_targets() -> set[str]:
 
 
 @pytest.fixture(scope="module")
-def surface_targets(advertised_targets: set[str], declared_targets: set[str]) -> set[str]:
+def surface_targets(
+    advertised_targets: set[str], declared_targets: set[str]
+) -> set[str]:
     """The union every skill must cover: advertised plus declared-unadvertised.
 
     These are the same two sources `tests/test_help_snapshot.py`'s
@@ -417,9 +428,9 @@ def test_every_make_target_is_referenced_by_at_least_one_skill(
     assert not findings, "\n".join(findings)
 
 
-# What release 2.0.0 removed (docs/adr/0006-remove-the-skills-targets.md): Claude Code gets the
-# roster from the released plugin, so no target wires, removes or lists anything, and the three
-# skills that drove those targets went with them.
+# What release 2.0.0 removed (docs/adr/0006-remove-the-skills-targets.md): Claude Code
+# gets the roster from the released plugin, so no target wires, removes or lists
+# anything, and the three skills that drove those targets went with them.
 _REMOVED_MAKE_TARGETS = ("skills-install", "skills-remove", "skills-list")
 _REMOVED_SKILL_PREFIX = "gd-skills-"
 
@@ -430,16 +441,20 @@ def test_the_removed_skills_targets_and_the_skills_that_drove_them_do_not_come_b
     makefile_text = _makefile_text()
     declared = _defined_targets(makefile_text) | _phony_targets(makefile_text)
     targets_back = sorted(declared & set(_REMOVED_MAKE_TARGETS))
-    skills_back = sorted(name for name in roster_names if name.startswith(_REMOVED_SKILL_PREFIX))
+    skills_back = sorted(
+        name for name in roster_names if name.startswith(_REMOVED_SKILL_PREFIX)
+    )
     assert (targets_back, skills_back) == ([], []), (
-        f"the Makefile defines {targets_back} and {SKILLS_RELATIVE} holds {skills_back}; "
-        "Claude Code gets the roster from the released plugin, so neither belongs here"
+        f"the Makefile defines {targets_back} and {SKILLS_RELATIVE} holds "
+        f"{skills_back}; Claude Code gets the roster from the released plugin, so "
+        "neither belongs here"
     )
 
 
-# The module behind the three subcommands the removed targets ran, and the statements of the
-# Makefile that declare a target phony. `_phony_targets` reads only the first statement, so a
-# second `.PHONY:` line naming a removed target would be read by nothing else.
+# The module behind the three subcommands the removed targets ran, and the statements of
+# the Makefile that declare a target phony. `_phony_targets` reads only the first
+# statement, so a second `.PHONY:` line naming a removed target would be read by nothing
+# else.
 _REMOVED_MODULE = (
     Path(".claude")
     / "plugins"
@@ -452,7 +467,8 @@ _PHONY_STATEMENT = re.compile(r"^\.PHONY:(.*?)(?=^\S|\Z)", re.MULTILINE | re.DOT
 
 
 def _every_phony_target(makefile_text: str) -> set[str]:
-    """The targets of every `.PHONY:` statement of the Makefile, whichever line it is on."""
+    """The targets of every `.PHONY:` statement of the Makefile, whichever line it is
+    on."""
     return {
         target
         for statement in _PHONY_STATEMENT.findall(makefile_text)
@@ -460,15 +476,19 @@ def _every_phony_target(makefile_text: str) -> set[str]:
     }
 
 
-def test_the_module_behind_the_removed_targets_is_gone_and_no_phony_statement_names_a_skills_one(
+def test_the_removed_targets_module_is_gone_and_no_phony_names_a_skills_target(
     repo_root: Path,
 ) -> None:
     named = sorted(
-        target for target in _every_phony_target(_makefile_text()) if target.startswith("skills-")
+        target
+        for target in _every_phony_target(_makefile_text())
+        if target.startswith("skills-")
     )
 
     assert not (repo_root / _REMOVED_MODULE).exists(), f"{_REMOVED_MODULE} is back"
-    assert named == [], f"a .PHONY statement of the Makefile names {named}, which are removed"
+    assert named == [], (
+        f"a .PHONY statement of the Makefile names {named}, which are removed"
+    )
 
 
 def test_a_phony_statement_anywhere_in_the_makefile_is_read() -> None:
@@ -513,8 +533,12 @@ def test_every_roster_flow_is_referenced_by_every_covering_skill(
     roster_names: set[str],
 ) -> None:
     """Forward direction: roster flows appear by name in the skills that cover them."""
-    findings = check_flows(docs_skills_path, docs_skills_text, skill_bodies, roster_names)
-    forward_only = [finding for finding in findings if "never carries the reference" in finding]
+    findings = check_flows(
+        docs_skills_path, docs_skills_text, skill_bodies, roster_names
+    )
+    forward_only = [
+        finding for finding in findings if "never carries the reference" in finding
+    ]
     assert not forward_only, "\n".join(forward_only)
 
 
@@ -525,7 +549,9 @@ def test_no_skill_names_a_flow_the_roster_does_not_list(
     roster_names: set[str],
 ) -> None:
     """Reverse direction: a skill inventing a flow fails, so the sides match."""
-    findings = check_flows(docs_skills_path, docs_skills_text, skill_bodies, roster_names)
+    findings = check_flows(
+        docs_skills_path, docs_skills_text, skill_bodies, roster_names
+    )
     reverse_only = [finding for finding in findings if "does not list" in finding]
     assert not reverse_only, "\n".join(reverse_only)
 
@@ -580,7 +606,9 @@ def test_bare_target_name_in_the_invocation_map_is_a_reference() -> None:
 
 def test_missing_invocation_map_heading_is_a_finding() -> None:
     """A skill body without the pinned heading is named by the structure rule."""
-    findings = check_invocation_map_headings({"gd-sample": "# gd-sample\n\nNo map here.\n"})
+    findings = check_invocation_map_headings(
+        {"gd-sample": "# gd-sample\n\nNo map here.\n"}
+    )
     assert len(findings) == 1
     assert "gd-sample" in findings[0]
     assert "expected exactly 1" in findings[0]
@@ -602,13 +630,17 @@ def _flows_docs_text(flows: list[str]) -> str:
     flow's marker, so a mutation breaks exactly one rule and the finding
     list isolates it.
     """
-    rows = "\n".join(f"| `{flow}` | gd-covering-{index} |" for index, flow in enumerate(flows))
+    rows = "\n".join(
+        f"| `{flow}` | gd-covering-{index} |" for index, flow in enumerate(flows)
+    )
     return f"{_FLOWS_HEADING}\n\n{_FLOWS_TABLE_HEADER}\n|---|---|\n{rows}\n"
 
 
 def _flows_marker_bodies(flows: list[str]) -> dict[str, str]:
     """`{skill name: body}` pairing each `_flows_docs_text` row with its marker."""
-    return {f"gd-covering-{index}": f"`flow: {flow}`\n" for index, flow in enumerate(flows)}
+    return {
+        f"gd-covering-{index}": f"`flow: {flow}`\n" for index, flow in enumerate(flows)
+    }
 
 
 def test_missing_flows_section_is_a_finding(docs_skills_path: Path) -> None:
@@ -619,7 +651,9 @@ def test_missing_flows_section_is_a_finding(docs_skills_path: Path) -> None:
     once, the same contract `tests/test_skill_lint.py`'s `check_plugin`
     uses.
     """
-    findings = check_flows(docs_skills_path, "# Skills\n\nroster table only\n", {}, {"gd-sample"})
+    findings = check_flows(
+        docs_skills_path, "# Skills\n\nroster table only\n", {}, {"gd-sample"}
+    )
     assert len(findings) == len(EXPECTED_FLOWS) + 1
     assert f"has no {_FLOWS_HEADING!r} section" in findings[0]
 
@@ -645,7 +679,8 @@ def test_flows_drift_is_a_finding_in_both_directions(docs_skills_path: Path) -> 
     assert len(findings) == 3
     assert any(f"missing flow '{dropped}'" in finding for finding in findings)
     assert any(
-        f"lists '{added}', which is not one of the pinned flows" in finding for finding in findings
+        f"lists '{added}', which is not one of the pinned flows" in finding
+        for finding in findings
     )
     assert any(
         "references flow 'an invented flow'" in finding and "does not list" in finding

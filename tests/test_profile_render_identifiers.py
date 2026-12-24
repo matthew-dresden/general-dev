@@ -1,13 +1,16 @@
-"""A renderer re-checks every identifier it writes with the rules the loader checks it by.
+"""A renderer re-checks every identifier it writes with the rules the loader checks it
+by.
 
-`Profile` is a plain frozen record that anything can build, so a renderer cannot take for granted
-that the loader ran. A newline is not the only way to write something that is not a name: an
-organization called `x"] helper = !echo INJECTED #` closes the `[credential "..."]` header it is put
-in and adds a line of its own, and an account called `x/../../../.bashrc` is written into a path.
-So each renderer asks the loader's own format rules (`gd_kit.profile.fields`) about each name before
-it writes it, and refuses one that fails with `RenderError`, naming the field and never the value.
-Free text, which the loader accepts as one printable line, is refused when it holds any character
-that does not print, a control character or a line separator or a space that is not a space.
+`Profile` is a plain frozen record that anything can build, so a renderer cannot take
+for granted that the loader ran. A newline is not the only way to write something that
+is not a name: an organization called `x"] helper = !echo INJECTED #` closes the
+`[credential "..."]` header it is put in and adds a line of its own, and an account
+called `x/../../../.bashrc` is written into a path. So each renderer asks the loader's
+own format rules (`gd_kit.profile.fields`) about each name before it writes it, and
+refuses one that fails with `RenderError`, naming the field and never the value. Free
+text, which the loader accepts as one printable line, is refused when it holds any
+character that does not print, a control character or a line separator or a space that
+is not a space.
 
 Every case builds the record directly, with no loader in front of the renderer.
 """
@@ -38,16 +41,22 @@ def _with_orgs(profile: Any, org: str, account: str | None = None) -> Any:
         org=org,
         account=profile.github.orgs[0].account if account is None else account,
     )
-    return dataclasses.replace(profile, github=dataclasses.replace(profile.github, orgs=(route,)))
+    return dataclasses.replace(
+        profile, github=dataclasses.replace(profile.github, orgs=(route,))
+    )
 
 
 def _with_account(profile: Any, **changes: str) -> Any:
     github = profile.github
     accounts = tuple(
-        dataclasses.replace(account, **changes) if account.username == "work-user" else account
+        dataclasses.replace(account, **changes)
+        if account.username == "work-user"
+        else account
         for account in github.accounts
     )
-    return dataclasses.replace(profile, github=dataclasses.replace(github, accounts=accounts))
+    return dataclasses.replace(
+        profile, github=dataclasses.replace(github, accounts=accounts)
+    )
 
 
 def _with_aws(profile: Any, **changes: str) -> Any:
@@ -70,7 +79,9 @@ _BAD_ORGANIZATIONS = [
 
 
 @pytest.mark.parametrize("org", _BAD_ORGANIZATIONS, ids=repr)
-def test_an_organization_that_is_not_an_organization_name_is_not_rendered(org: str) -> None:
+def test_an_organization_that_is_not_an_organization_name_is_not_rendered(
+    org: str,
+) -> None:
     git = profile_module("render_git")
     profile = _with_orgs(_profile(), org)
 
@@ -125,7 +136,9 @@ def test_an_account_whose_name_is_a_path_is_not_written_into_one() -> None:
     profile = _with_account(_profile(), username="x/../../../.bashrc")
     github = profile.github
     route = dataclasses.replace(github.orgs[0], account="x/../../../.bashrc")
-    profile = dataclasses.replace(profile, github=dataclasses.replace(github, orgs=(route,)))
+    profile = dataclasses.replace(
+        profile, github=dataclasses.replace(github, orgs=(route,))
+    )
 
     with pytest.raises(_error()):
         profile_module("render_git").render_identity(profile)
@@ -142,7 +155,9 @@ def test_the_path_of_an_identity_file_is_not_made_for_a_name_that_is_not_a_user_
     assert "../" not in str(raised.value)
 
 
-def test_the_paths_a_profile_renders_are_not_listed_for_a_route_to_a_bad_account() -> None:
+def test_the_paths_a_profile_renders_are_not_listed_for_a_route_to_a_bad_account() -> (
+    None
+):
     profile = _with_orgs(_profile(), "example-org", "x/../../../.bashrc")
 
     with pytest.raises(_error()):
@@ -200,8 +215,12 @@ _BAD_AWS_FIELDS = [
 ]
 
 
-@pytest.mark.parametrize(("field", "value"), _BAD_AWS_FIELDS, ids=lambda item: repr(item))
-def test_an_aws_field_that_fails_the_loaders_format_is_not_rendered(field: str, value: str) -> None:
+@pytest.mark.parametrize(
+    ("field", "value"), _BAD_AWS_FIELDS, ids=lambda item: repr(item)
+)
+def test_an_aws_field_that_fails_the_loaders_format_is_not_rendered(
+    field: str, value: str
+) -> None:
     profile = _with_aws(_profile(), **{field: value})
 
     with pytest.raises(_error()) as raised:
@@ -222,9 +241,13 @@ def test_an_aws_account_name_with_any_character_that_does_not_print_is_not_rende
 
 
 @pytest.mark.parametrize("output", ["xml", "JSON", "", "json\nregion = evil"])
-def test_an_output_format_that_is_not_one_of_the_formats_is_not_rendered(output: str) -> None:
+def test_an_output_format_that_is_not_one_of_the_formats_is_not_rendered(
+    output: str,
+) -> None:
     profile = _profile()
-    profile = dataclasses.replace(profile, aws=dataclasses.replace(profile.aws, output=output))
+    profile = dataclasses.replace(
+        profile, aws=dataclasses.replace(profile.aws, output=output)
+    )
 
     with pytest.raises(_error()) as raised:
         profile_module("render_aws").render_aws_config(profile)
@@ -241,7 +264,9 @@ def test_an_aws_profile_with_no_output_format_is_refused_without_repeating_its_n
     name: str,
 ) -> None:
     profile = _with_aws(_profile(), name=name)
-    profile = dataclasses.replace(profile, aws=dataclasses.replace(profile.aws, output=None))
+    profile = dataclasses.replace(
+        profile, aws=dataclasses.replace(profile.aws, output=None)
+    )
 
     with pytest.raises(_error(), match="aws.output") as raised:
         profile_module("render_aws").render_aws_config(profile)

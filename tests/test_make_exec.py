@@ -58,7 +58,8 @@ def _recipe(target: str) -> str:
 
 
 def test_make_shell_reports_its_removal_and_exits_non_zero() -> None:
-    """The observable behaviour, run for real: a specific message, not make's default."""
+    """The observable behaviour, run for real: a specific message, not make's
+    default."""
     result = subprocess.run(
         ["make", "shell"],
         cwd=_REPO_ROOT,
@@ -69,28 +70,37 @@ def test_make_shell_reports_its_removal_and_exits_non_zero() -> None:
     assert result.returncode != 0, "make shell must fail; the capability is gone"
     combined = result.stdout + result.stderr
     assert "No rule to make target" not in combined, (
-        "the target must exist and explain itself, not fall through to make's default error"
+        "the target must exist and explain itself, not fall through to make's default "
+        "error"
     )
     assert "make exec" in combined, "the notice must point at the replacement"
     for token in ("SSH", "SSM"):
-        assert token in combined, f"the notice should say why: expected {token!r} in the message"
+        assert token in combined, (
+            f"the notice should say why: expected {token!r} in the message"
+        )
 
 
 @pytest.mark.parametrize("target", ["exec", "shell"])
 def test_target_is_declared_phony(target: str) -> None:
-    phony = re.search(r"^\.PHONY:(.*?)(?<!\\)\n", _makefile_text(), re.MULTILINE | re.DOTALL)
+    phony = re.search(
+        r"^\.PHONY:(.*?)(?<!\\)\n", _makefile_text(), re.MULTILINE | re.DOTALL
+    )
     assert phony is not None, "no .PHONY declaration found"
-    assert target in phony.group(1).split(), f"{target} must be .PHONY; it produces no file"
+    assert target in phony.group(1).split(), (
+        f"{target} must be .PHONY; it produces no file"
+    )
 
 
 def test_exec_target_delegates_to_container_sh() -> None:
     assert "$(call CONTAINER_FOR_PROFILE,exec," in _recipe("exec"), (
-        "make exec must delegate to container.sh rather than duplicating docker exec logic"
+        "make exec must delegate to container.sh rather than duplicating docker exec "
+        "logic"
     )
 
 
 def test_container_sh_dispatches_exec_to_a_distinct_helper() -> None:
-    """`exec` dispatches to rdc_exec_shell, not the non-interactive rdc_exec_probe helper.
+    """`exec` dispatches to rdc_exec_shell, not the non-interactive rdc_exec_probe
+    helper.
 
     rdc_exec_probe is what the verify and seed steps use to run one command and
     capture its output. Reusing that name would have silently replaced it, so the
@@ -98,14 +108,16 @@ def test_container_sh_dispatches_exec_to_a_distinct_helper() -> None:
     """
     text = _CONTAINER_SH.read_text(encoding="utf-8")
     assert "rdc_exec_shell()" in text
-    assert re.search(r"^\s*exec\)\s+rdc_require_docker && rdc_exec_shell ;;", text, re.MULTILINE), (
-        "the exec case must dispatch to rdc_exec_shell"
-    )
+    assert re.search(
+        r"^\s*exec\)\s+rdc_require_docker && rdc_exec_shell ;;", text, re.MULTILINE
+    ), "the exec case must dispatch to rdc_exec_shell"
     assert re.search(r"^rdc_exec_probe\(\) \{", text, re.MULTILINE), (
-        "the non-interactive helper must survive; the verify and seed steps depend on it"
+        "the non-interactive helper must survive; the verify and seed steps depend on "
+        "it"
     )
     assert not re.search(r"^rdc_exec\(\) \{", text, re.MULTILINE), (
-        "rdc_exec had one caller, the unpushed-work check, which now runs the guard instead"
+        "rdc_exec had one caller, the unpushed-work check, which now runs the guard "
+        "instead"
     )
 
 
@@ -118,8 +130,12 @@ def test_the_shell_is_an_input_not_a_literal() -> None:
     text = _CONTAINER_SH.read_text(encoding="utf-8")
     body = re.search(r"rdc_exec_shell\(\) \{(.*?)\n\}", text, re.DOTALL)
     assert body is not None
-    assert "$CONTAINER_SHELL" in body.group(1), "rdc_exec_shell must honour CONTAINER_SHELL"
-    assert "/bin/zsh" not in body.group(1), "the shell must not be hardcoded in the function body"
+    assert "$CONTAINER_SHELL" in body.group(1), (
+        "rdc_exec_shell must honour CONTAINER_SHELL"
+    )
+    assert "/bin/zsh" not in body.group(1), (
+        "the shell must not be hardcoded in the function body"
+    )
 
 
 def test_exec_is_advertised_and_shell_is_declared_unadvertised() -> None:
@@ -142,14 +158,17 @@ def test_no_recipe_reintroduces_a_host_shell_path() -> None:
     """
     for target in ("exec", "shell"):
         commands = [
-            line for line in _recipe(target).splitlines() if line.strip() and "printf" not in line
+            line
+            for line in _recipe(target).splitlines()
+            if line.strip() and "printf" not in line
         ]
         remainder = "\n".join(commands)
         assert not re.search(r"(^|[\s;|&])ssh\b", remainder), (
             f"{target} must not invoke ssh; the host has no interactive path"
         )
         assert "start-session" not in remainder, (
-            f"{target} must not open an SSM session to the host; the container is the boundary"
+            f"{target} must not open an SSM session to the host; the container is the "
+            "boundary"
         )
 
 
@@ -172,16 +191,28 @@ def test_the_shell_notice_explains_itself_in_prose() -> None:
 
 
 def test_exec_opens_the_shell_as_the_container_user(tmp_path: Path) -> None:
-    """The base image's default user is root, and a root shell writes root-owned files into the
-    volumes the container user owns, so the shell is opened as the user every other call uses."""
+    """The base image's default user is root, and a root shell writes root-owned files
+    into the volumes the container user owns, so the shell is opened as the user every
+    other call uses."""
     build = Build(tmp_path)
     build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
 
-    done = build.make("exec", CONTAINER_SHELL="/usr/bin/the-shell", CONTAINER_USER="the-user")
+    done = build.make(
+        "exec", CONTAINER_SHELL="/usr/bin/the-shell", CONTAINER_USER="the-user"
+    )
 
     assert done.returncode == 0, done.stderr[-600:]
-    (opened,) = [call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)]
-    assert opened.argv == ("exec", "-it", "-u", "the-user", CONTAINER, "/usr/bin/the-shell")
+    (opened,) = [
+        call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)
+    ]
+    assert opened.argv == (
+        "exec",
+        "-it",
+        "-u",
+        "the-user",
+        CONTAINER,
+        "/usr/bin/the-shell",
+    )
 
 
 def test_exec_runs_as_vscode_unless_told_otherwise(tmp_path: Path) -> None:
@@ -191,7 +222,9 @@ def test_exec_runs_as_vscode_unless_told_otherwise(tmp_path: Path) -> None:
     done = build.make("exec")
 
     assert done.returncode == 0, done.stderr[-600:]
-    (opened,) = [call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)]
+    (opened,) = [
+        call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)
+    ]
     assert opened.argv[:5] == ("exec", "-it", "-u", "vscode", CONTAINER)
 
 
@@ -199,9 +232,13 @@ def test_every_docker_exec_of_container_sh_names_the_user_it_runs_as() -> None:
     """No call reaches into the container as whoever the image makes the default."""
     calls = [
         (number, line.strip())
-        for number, line in enumerate(_CONTAINER_SH.read_text(encoding="utf-8").splitlines(), 1)
+        for number, line in enumerate(
+            _CONTAINER_SH.read_text(encoding="utf-8").splitlines(), 1
+        )
         if re.search(r"\bdocker exec\b", line) and not line.lstrip().startswith("#")
     ]
     assert calls, "container.sh runs commands in the container through docker exec"
-    without = [(number, line) for number, line in calls if '-u "$CONTAINER_USER"' not in line]
+    without = [
+        (number, line) for number, line in calls if '-u "$CONTAINER_USER"' not in line
+    ]
     assert without == [], f"docker exec without -u in container.sh: {without}"

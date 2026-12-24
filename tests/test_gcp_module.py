@@ -145,7 +145,8 @@ def test_no_access_config_exists_anywhere() -> None:
             f"{tf_file} carries an access_config; the instance gets no external address"
         )
         assert "nat_ip" not in text or "nat_ip_allocate_option" in text, (
-            f"{tf_file} names a static NAT address; addresses are allocated automatically"
+            f"{tf_file} names a static NAT address; addresses are allocated "
+            "automatically"
         )
 
 
@@ -154,7 +155,9 @@ def test_the_iap_firewall_is_the_single_ingress_rule() -> None:
     firewall_files = [
         path
         for path in sorted(_GCP.rglob("*.tf"))
-        if re.search(r'^resource "google_compute_firewall"', _read_code(path), re.MULTILINE)
+        if re.search(
+            r'^resource "google_compute_firewall"', _read_code(path), re.MULTILINE
+        )
     ]
     assert len(firewall_files) == 1, (
         f"the composition declares {len(firewall_files)} firewall resources; "
@@ -201,14 +204,20 @@ def test_the_network_module_declares_no_tags_input() -> None:
         _GCP / "modules" / "network" / "variables.tf"
     ), "the module's variables file states why no labels input exists"
     composition_text = _read_code(_GCP / "remote-gcp-vm.tf")
-    network_block = re.search(r'module "network" \{(.*?)\n\}', composition_text, re.DOTALL)
+    network_block = re.search(
+        r'module "network" \{(.*?)\n\}', composition_text, re.DOTALL
+    )
     assert network_block is not None
-    assert "tags" not in network_block.group(1), "the root wires no tags into the network module"
+    assert "tags" not in network_block.group(1), (
+        "the root wires no tags into the network module"
+    )
     # The README's labels entry is scoped to the resources that do expose
     # labels, naming the network module's exemption.
     readme = _read(_GCP / "README.md")
     inputs_section = readme.split("## Inputs", 1)[1].split("## Outputs", 1)[0]
-    tags_entry = next(record for record in records(inputs_section) if record.first == "`tags`")
+    tags_entry = next(
+        record for record in records(inputs_section) if record.first == "`tags`"
+    )
     tags_text = " ".join(tags_entry.fields.values())
     assert "network" in tags_text and "expose none" in tags_text, (
         "the README's tags entry must scope the labels to instance/disk/secrets "
@@ -268,7 +277,9 @@ def test_the_instance_assumes_the_account_with_cloud_platform_scope() -> None:
 
 def test_the_instance_tags_carry_the_firewall_target() -> None:
     text = _read_code(_COMPUTE_MAIN)
-    match = re.search(r"resource \"google_compute_instance\" \"this\" \{(.*?)\n\}", text, re.DOTALL)
+    match = re.search(
+        r"resource \"google_compute_instance\" \"this\" \{(.*?)\n\}", text, re.DOTALL
+    )
     assert match is not None, "no google_compute_instance resource found"
     assert "tags = [local.instance_tag]" in match.group(1), (
         "the instance's network tag must be exactly the local the root "
@@ -280,7 +291,9 @@ def test_the_instance_tags_carry_the_firewall_target() -> None:
 def test_the_data_disk_carries_the_labels_the_variables_document() -> None:
     """var.tags' documented contract covers the instance AND its data disk."""
     text = _read_code(_COMPUTE_MAIN)
-    match = re.search(r"resource \"google_compute_disk\" \"data\" \{(.*?)\n\}", text, re.DOTALL)
+    match = re.search(
+        r"resource \"google_compute_disk\" \"data\" \{(.*?)\n\}", text, re.DOTALL
+    )
     assert match is not None, "no google_compute_disk data resource found"
     assert "labels = var.tags" in match.group(1), (
         "the data disk must carry the same labels the instance carries: "
@@ -305,12 +318,12 @@ def test_the_instance_updates_metadata_in_place() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_cloud_init_disables_the_rootful_daemon_and_enables_but_never_starts_the_rootless_one() -> (
-    None
-):
+def test_cloud_init_disables_rootful_and_enables_but_never_starts_rootless() -> None:
     text = _read(_CLOUD_INIT)
     assert "systemctl disable --now docker.service docker.socket" in text
-    assert "FATAL: docker.service/docker.socket (rootful) still active or enabled" in text
+    assert (
+        "FATAL: docker.service/docker.socket (rootful) still active or enabled" in text
+    )
     assert "systemctl --user enable docker.service" in text
     # The setup tool starts the user service it generates; provisioning
     # stops it again. Provisioning itself never starts the user service.
@@ -321,14 +334,19 @@ def test_cloud_init_disables_the_rootful_daemon_and_enables_but_never_starts_the
 def test_cloud_init_writes_the_marker_last() -> None:
     """The provisioning marker is the LAST runcmd entry, and only there."""
     text = _read_code(_CLOUD_INIT)
-    marker_writes = [match.start() for match in re.finditer(r"/etc/general-dev-provisioned", text)]
+    marker_writes = [
+        match.start() for match in re.finditer(r"/etc/general-dev-provisioned", text)
+    ]
     assert marker_writes, "the cloud-init writes no provisioning marker"
     # Exactly one write, in the final runcmd entry: nothing may follow it.
     assert len(marker_writes) == 1, (
-        "the marker path must appear exactly once in executable content -- the last runcmd entry"
+        "the marker path must appear exactly once in executable content -- the last "
+        "runcmd entry"
     )
     marker_line_start = text.rfind("\n", 0, marker_writes[0]) + 1
-    write_line = text[marker_line_start : marker_writes[0] + len("/etc/general-dev-provisioned")]
+    write_line = text[
+        marker_line_start : marker_writes[0] + len("/etc/general-dev-provisioned")
+    ]
     assert "date -u" in write_line, (
         "the marker carries the provisioning timestamp, written in one statement"
     )
@@ -349,8 +367,8 @@ def test_cloud_init_binds_the_interface_address_with_tls_verify() -> None:
     assert match is not None, "no daemon.json heredoc in the cloud-init"
     daemon_json = match.group(1)
     assert (
-        '"hosts": ["unix:///run/user/$(id -u ${daemon_user})/docker.sock", "tcp://${tls_listen_address}:${tls_listen_port}"]'
-        in daemon_json
+        '"hosts": ["unix:///run/user/$(id -u ${daemon_user})/docker.sock", '
+        '"tcp://${tls_listen_address}:${tls_listen_port}"]' in daemon_json
     )
     assert '"tls": true' in daemon_json
     assert '"tlsverify": true' in daemon_json, (
@@ -395,7 +413,9 @@ def test_cloud_init_disables_ssh_without_purging_it() -> None:
     # assert is what turns a failed disable of an existing unit into a
     # FATAL instead of a silent listener.
     assert re.search(
-        r"is-active --quiet ssh\.socket.*is-enabled --quiet ssh\.socket", text, re.DOTALL
+        r"is-active --quiet ssh\.socket.*is-enabled --quiet ssh\.socket",
+        text,
+        re.DOTALL,
     ), "the ssh post-condition assert must cover ssh.socket, not the service alone"
     assert "FATAL: ssh.service/ssh.socket still active or enabled" in text
 
@@ -411,9 +431,10 @@ def test_cloud_init_pins_the_rootlesskit_detach_netns_drop_in() -> None:
     user, declared before the unit is enabled.
     """
     text = _read(_CLOUD_INIT)
-    assert "/home/${daemon_user}/.config/systemd/user/docker.service.d/rootlesskit.conf" in text, (
-        "the drop-in lives beside the generated unit, in the daemon user's own config"
-    )
+    assert (
+        "/home/${daemon_user}/.config/systemd/user/docker.service.d/rootlesskit.conf"
+        in text
+    ), "the drop-in lives beside the generated unit, in the daemon user's own config"
     assert "DOCKERD_ROOTLESS_ROOTLESSKIT_DETACH_NETNS=true" in text, (
         "the environment the listener's nic0 reachability depends on is "
         "declared, never inherited from the installed rootlesskit's default"
@@ -482,7 +503,9 @@ def test_the_startup_script_implements_the_boot_applied_contract() -> None:
         "the first boot the guest agent can run it before cloud-init finishes"
     )
     # The token passes through stdin, never argv.
-    assert "-H @-" in text, "the OAuth token reaches the Secret Manager call through stdin (-H @-)"
+    assert "-H @-" in text, (
+        "the OAuth token reaches the Secret Manager call through stdin (-H @-)"
+    )
     assert '-H "Authorization' not in text and "-H 'Authorization" not in text, (
         "no Authorization header may be built as an argv element: it would be "
         "readable from the process table for the length of the call"
@@ -491,7 +514,9 @@ def test_the_startup_script_implements_the_boot_applied_contract() -> None:
     # apply+restart), provisioned (every success path), error (any
     # failure, cleared on every success).
     assert re.search(r"put_attribute \"\$CHECKSUM_KEY\" \"\$CHECKSUM\"", text)
-    assert re.search(r"put_attribute \"\$PROVISIONED_KEY\" \"\$PROVISIONED_VALUE\"", text)
+    assert re.search(
+        r"put_attribute \"\$PROVISIONED_KEY\" \"\$PROVISIONED_VALUE\"", text
+    )
     assert "$ERROR_KEY" in text
     # The drift guard trusts the root-owned state file, never the VM-
     # writable guest attribute: a planted attribute value must not be able
@@ -596,7 +621,8 @@ def _deploy_required_outputs() -> list[str]:
     assert required_lists, "the Makefile carries no required=[...] deploy lists"
     gcp_lists = [entry for entry in required_lists if "'zone'" in entry]
     assert len(gcp_lists) == 1, (
-        f"expected exactly one gcp required-output list in the Makefile, found {len(gcp_lists)}"
+        "expected exactly one gcp required-output list in the Makefile, found "
+        f"{len(gcp_lists)}"
     )
     names = re.findall(r"'([^']+)'", gcp_lists[0])
     assert names, "the Makefile's gcp required-output list parsed to nothing"
@@ -613,7 +639,9 @@ def test_the_root_outputs_carry_the_deploy_flows_required_names() -> None:
     outputs_text = _read(_GCP / "outputs.tf")
     declared = set(re.findall(r'^output "([^"]+)"', outputs_text, re.MULTILINE))
     missing = [name for name in makefile_required if name not in declared]
-    assert not missing, f"provider/gcp/outputs.tf is missing the deploy-required outputs: {missing}"
+    assert not missing, (
+        f"provider/gcp/outputs.tf is missing the deploy-required outputs: {missing}"
+    )
 
 
 def test_the_deploy_side_state_bucket_mirrors_the_state_store_composition() -> None:
@@ -686,7 +714,8 @@ def test_gcp_root_composes_a_deterministic_legal_bucket_name() -> None:
 
 
 def test_gcp_root_declares_what_state_store_gcp_parses() -> None:
-    """The two declarations the parser needs are the committed file's only naming truth."""
+    """The two declarations the parser needs are the committed file's only naming
+    truth."""
     text = _committed_gcp_root()
     assert state_store_gcp.declared_template(text) == "gdstate-${local.instance_name}"
     assert state_store_gcp.declared_suffix(text) == "q4m7zk"
@@ -708,7 +737,9 @@ def test_gcp_root_reads_the_sidecar_the_state_store_writes() -> None:
     text = _committed_gcp_root()
     assert 'backend = "gcs"' in text
     assert (
-        'bucket = jsondecode(file("${get_terragrunt_dir()}/.state-store.json"))["bucket"]' in text
+        "bucket = "
+        'jsondecode(file("${get_terragrunt_dir()}/.state-store.json"))["bucket"]'
+        in text
     )
     assert 'prefix = "${path_relative_to_include()}/terraform.tfstate"' in text
     # The side-car is written beside terragrunt.hcl, the path the root reads.
@@ -757,7 +788,9 @@ def test_the_gcp_envcommon_sources_the_gcp_module_and_pins_the_conventions() -> 
         'docker_repo_base_url      = "https://download.docker.com/linux/ubuntu"',
         'docker_repo_channel       = "stable"',
     ):
-        assert fragment in text, f"the gcp envcommon is missing the convention: {fragment!r}"
+        assert fragment in text, (
+            f"the gcp envcommon is missing the convention: {fragment!r}"
+        )
     assert "find_in_parent_folders" not in text, (
         "the envcommon is included by path, never found by search"
     )
@@ -806,8 +839,12 @@ def test_the_committed_gcp_root_and_envcommon_exist_for_the_scaffold() -> None:
 def test_the_root_composition_is_exactly_three_module_blocks() -> None:
     """No resource block of any kind in the root; the azure twin's composition shape."""
     text = _read(_GCP / "remote-gcp-vm.tf")
-    blocks = re.findall(r"^(module|resource|data|variable|output|locals)\b", text, re.MULTILINE)
-    assert blocks.count("module") == 3, f"the root declares {blocks.count('module')} modules, not 3"
+    blocks = re.findall(
+        r"^(module|resource|data|variable|output|locals)\b", text, re.MULTILINE
+    )
+    assert blocks.count("module") == 3, (
+        f"the root declares {blocks.count('module')} modules, not 3"
+    )
     assert "resource" not in blocks, "the root owns no resource of its own"
     assert "data" not in blocks, "the root resolves nothing through a data source"
     for name in ("network", "platform", "compute"):
@@ -861,7 +898,9 @@ def test_every_submodule_declares_the_version_floors() -> None:
         _GCP / "modules" / "compute" / "versions.tf",
     ):
         text = _read(versions_file)
-        assert 'required_version = ">= 1.10"' in text, f"{versions_file} lacks the engine floor"
+        assert 'required_version = ">= 1.10"' in text, (
+            f"{versions_file} lacks the engine floor"
+        )
         assert '"~> 6.0"' in text, f"{versions_file} lacks the google floor"
         assert 'source  = "hashicorp/google"' in text
 
@@ -888,7 +927,8 @@ def test_the_root_variables_carry_the_composition_validations() -> None:
         "against a leading hyphen"
     )
     assert 'can(regex("^[a-z0-9][a-z0-9-]*-[a-z]$", var.zone))' in text, (
-        "the zone shape must mirror instances.ZONE_PATTERN, anchored against a leading hyphen"
+        "the zone shape must mirror instances.ZONE_PATTERN, anchored against a leading "
+        "hyphen"
     )
     assert 'can(regex("^[a-z0-9-]+$", var.region))' in text
     assert 'can(regex("^[a-z][a-z0-9-]{2,26}[a-z0-9]$", var.name_prefix))' in text
@@ -902,7 +942,9 @@ def test_the_compute_module_validates_its_own_doctrine_address() -> None:
         "must bind the interface address, and the azure twin's loopback "
         "validation is the wrong shape to inherit"
     )
-    assert "var.docker_tls_listen_port > 0 && var.docker_tls_listen_port <= 65535" in text
+    assert (
+        "var.docker_tls_listen_port > 0 && var.docker_tls_listen_port <= 65535" in text
+    )
 
 
 def test_the_root_declares_and_passes_the_marker_timeout() -> None:
@@ -918,15 +960,17 @@ def test_the_root_declares_and_passes_the_marker_timeout() -> None:
     match = re.search(
         r'variable "boot_marker_timeout" .*?default\s+= 600', variables_text, re.DOTALL
     )
-    assert match is not None, "the root declares boot_marker_timeout with the 600 default"
+    assert match is not None, (
+        "the root declares boot_marker_timeout with the 600 default"
+    )
     assert "GCP_PROVISIONED_TIMEOUT" in variables_text, (
         "the root variable's description names the laptop-side budget it "
         "must not be confused with, and which of the two waits longer"
     )
     composition_text = _read_code(_GCP / "remote-gcp-vm.tf")
-    assert re.search(r"boot_marker_timeout\s+= var\.boot_marker_timeout", composition_text), (
-        "the root passes the marker timeout through to the compute submodule"
-    )
+    assert re.search(
+        r"boot_marker_timeout\s+= var\.boot_marker_timeout", composition_text
+    ), "the root passes the marker timeout through to the compute submodule"
 
 
 # ---------------------------------------------------------------------------

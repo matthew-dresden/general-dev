@@ -1,15 +1,16 @@
 """No text says that a make target exits 1: make turns any failed recipe into exit 2.
 
-`docs/gd-kit.md#commands` states the rule once: the module command behind a target has the exit
-code, 0, 1 or 2, and the target tells success from failure only. So a help row, a comment above a
-target or a documentation block that says a make target "exits 1" says what is not true. What may
-say it is a statement about a module command, which names the module.
+`docs/gd-kit.md#commands` states the rule once: the module command behind a target has
+the exit code, 0, 1 or 2, and the target tells success from failure only. So a help row,
+a comment above a target or a documentation block that says a make target "exits 1" says
+what is not true. What may say it is a statement about a module command, which names the
+module.
 
 The scan reads three kinds of text and flags the same phrase in each:
 
 - a `make help` row, which is always about a make target;
-- a comment above a target in the Makefile, sentence by sentence, unless the sentence is about a
-  module command;
+- a comment above a target in the Makefile, sentence by sentence, unless the sentence is
+  about a module command;
 - a block of documentation or a skill (a paragraph or a list item with its
   sub-items) that names `make` and says "exit 1", unless it is about a module command.
 """
@@ -59,7 +60,9 @@ def _documents(root: Path) -> list[Path]:
 
 
 def _says_a_make_target_exits_one(block: str) -> bool:
-    return bool(_EXIT_ONE.search(block) and _MAKE.search(block) and _MODULE not in block)
+    return bool(
+        _EXIT_ONE.search(block) and _MAKE.search(block) and _MODULE not in block
+    )
 
 
 def test_no_help_row_says_a_make_target_exits_one() -> None:
@@ -74,7 +77,7 @@ def test_no_help_row_says_a_make_target_exits_one() -> None:
     assert rows == []
 
 
-def test_no_comment_in_the_makefile_says_a_target_exits_one_unless_it_is_about_a_module() -> None:
+def test_no_makefile_comment_says_a_target_exits_one_unless_about_a_module() -> None:
     makefile = (_root() / "Makefile").read_text(encoding="utf-8")
 
     found = [
@@ -86,7 +89,7 @@ def test_no_comment_in_the_makefile_says_a_target_exits_one_unless_it_is_about_a
     assert found == []
 
 
-def test_no_document_or_skill_says_a_make_target_exits_one_unless_it_is_about_a_module() -> None:
+def test_no_doc_or_skill_says_a_make_target_exits_one_unless_about_a_module() -> None:
     root = _root()
 
     found = [
@@ -99,30 +102,40 @@ def test_no_document_or_skill_says_a_make_target_exits_one_unless_it_is_about_a_
     assert found == []
 
 
-# The scan has to be able to find what it is for, so each of these is a statement it must flag.
+# The scan has to be able to find what it is for, so each of these is a statement it
+# must flag.
 
 _MAKE_TARGET_EXITS_ONE = [
-    "- `make push-creds` resolves every entry and aborts with exit 1, naming the credential.",
-    "- Ambiguity fails naming `make <target> INSTANCE=<name>`, with exit code 1, and no work.",
-    '- **`make instance-destroy ALL=1` refuses.**\n  - Symptom: exit 1 with "confirm it".',
+    "- `make push-creds` resolves every entry and aborts with exit 1, naming the "
+    "credential.",
+    "- Ambiguity fails naming `make <target> INSTANCE=<name>`, with exit code 1, and "
+    "no work.",
+    '- **`make instance-destroy ALL=1` refuses.**\n  - Symptom: exit 1 with "confirm '
+    'it".',
     "`make lint-secrets` exits 1 on any finding.",
 ]
 
 
 @pytest.mark.parametrize("statement", _MAKE_TARGET_EXITS_ONE)
-def test_the_scan_flags_a_statement_that_a_make_target_exits_one(statement: str) -> None:
+def test_the_scan_flags_a_statement_that_a_make_target_exits_one(
+    statement: str,
+) -> None:
     found = blocks(statement)
 
     assert any(_says_a_make_target_exits_one(block) for block in found), found
 
 
 _NOT_ABOUT_A_MAKE_TARGET = [
-    "The module command, `python3 -m gd_kit.githooks check`, exits 1 when a hook drifted.",
+    "The module command, `python3 -m gd_kit.githooks check`, exits 1 when a hook "
+    "drifted.",
     "`make` turns the failure of any recipe into its own exit status of 2.",
-    "- `resolve-instance` prints nothing to stdout and exits 1 on any resolution failure.",
+    "- `resolve-instance` prints nothing to stdout and exits 1 on any resolution "
+    "failure.",
 ]
 
 
 @pytest.mark.parametrize("statement", _NOT_ABOUT_A_MAKE_TARGET)
-def test_the_scan_leaves_a_statement_about_a_module_or_about_make_itself(statement: str) -> None:
+def test_the_scan_leaves_a_statement_about_a_module_or_about_make_itself(
+    statement: str,
+) -> None:
     assert not any(_says_a_make_target_exits_one(block) for block in blocks(statement))

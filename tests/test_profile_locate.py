@@ -1,11 +1,12 @@
 """`profile_select.locate`: the profile a variable names, read as its file stands.
 
-`resolve` starts from `locate` and adds what a build must not start without: an engine that agrees
-with the profile and a profile folder that is committed and pushed. The two commands that only read
-the file, `profile-validate` and the copy `profile-init` makes, stop at `locate`, so an edit that is
-not yet committed is checked and copied as it is. These cases pin that `locate` asks git about the
-repository and about nothing else, what it says when a variable is not usable and which variable it
-names, and that `resolve` still refuses everything it refused before.
+`resolve` starts from `locate` and adds what a build must not start without: an engine
+that agrees with the profile and a profile folder that is committed and pushed. The two
+commands that only read the file, `profile-validate` and the copy `profile-init` makes,
+stop at `locate`, so an edit that is not yet committed is checked and copied as it is.
+These cases pin that `locate` asks git about the repository and about nothing else, what
+it says when a variable is not usable and which variable it names, and that `resolve`
+still refuses everything it refused before.
 """
 
 from __future__ import annotations
@@ -73,11 +74,15 @@ def test_locate_reads_a_profile_with_changes_that_are_not_committed_or_pushed(
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     edited = changed(fixture_document(), (("github", "gh"), False))
     profile_file(root).write_text(json.dumps(edited, indent=2) + "\n", encoding="utf-8")
-    dirty = FakeGit(status=completed(" M profiles/demo/profile.json\n"), ahead=completed("abc\n"))
+    dirty = FakeGit(
+        status=completed(" M profiles/demo/profile.json\n"), ahead=completed("abc\n")
+    )
 
     located = _locate(root, runner=dirty)
 
-    assert located.profile.github.gh is False, "the file as it stands, not as it was committed"
+    assert located.profile.github.gh is False, (
+        "the file as it stands, not as it was committed"
+    )
     assert dirty.ran("status") == []
     assert dirty.ran("log") == []
 
@@ -86,9 +91,15 @@ def test_resolve_still_refuses_what_locate_reads(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     dirty = FakeGit(status=completed(" M profiles/demo/profile.json\n"))
 
-    with pytest.raises(profile_select.ProfileSelectError, match="has uncommitted changes"):
+    with pytest.raises(
+        profile_select.ProfileSelectError, match="has uncommitted changes"
+    ):
         profile_select.resolve(
-            profiles_dir=str(root), profile=PROFILE, engine=None, force=False, runner=dirty
+            profiles_dir=str(root),
+            profile=PROFILE,
+            engine=None,
+            force=False,
+            runner=dirty,
         )
 
     assert _locate(root, runner=dirty).profile.name == PROFILE
@@ -97,9 +108,17 @@ def test_resolve_still_refuses_what_locate_reads(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("variable", "purpose", "hint"),
     [
-        ("PROFILE", profile_select.PURPOSE_ACT_ON, "Name the profile to act on: PROFILE=<name>"),
+        (
+            "PROFILE",
+            profile_select.PURPOSE_ACT_ON,
+            "Name the profile to act on: PROFILE=<name>",
+        ),
         ("FROM", profile_select.PURPOSE_COPY, "Name the profile to copy: FROM=<name>"),
-        ("PROFILE", profile_select.PURPOSE_CREATE, "Name the profile to create: PROFILE=<name>"),
+        (
+            "PROFILE",
+            profile_select.PURPOSE_CREATE,
+            "Name the profile to create: PROFILE=<name>",
+        ),
     ],
 )
 def test_a_name_that_is_not_set_names_its_variable_and_what_it_is_for(
@@ -128,24 +147,37 @@ def test_every_problem_with_the_name_and_the_directory_is_in_the_one_failure() -
 def test_locate_refuses_a_directory_that_is_not_a_repository(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    with pytest.raises(profile_select.ProfileSelectError, match="is not inside a git repository"):
+    with pytest.raises(
+        profile_select.ProfileSelectError, match="is not inside a git repository"
+    ):
         _locate(
-            root, runner=FakeGit(toplevel=completed("", GIT_FATAL, "fatal: not a git repository"))
+            root,
+            runner=FakeGit(
+                toplevel=completed("", GIT_FATAL, "fatal: not a git repository")
+            ),
         )
 
 
 def test_locate_refuses_a_profile_that_is_not_valid(tmp_path: Path) -> None:
-    root = profiles_repo(tmp_path, {PROFILE: changed(fixture_document(), (("schema",), 2))})
+    root = profiles_repo(
+        tmp_path, {PROFILE: changed(fixture_document(), (("schema",), 2))}
+    )
 
     with pytest.raises(ProfileError, match="schema"):
         _locate(root)
 
 
-def test_locate_refuses_a_folder_that_holds_a_profile_of_another_name(tmp_path: Path) -> None:
+def test_locate_refuses_a_folder_that_holds_a_profile_of_another_name(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents("real"))
-    (root / "profiles" / PROFILE).symlink_to(root / "profiles" / "real", target_is_directory=True)
+    (root / "profiles" / PROFILE).symlink_to(
+        root / "profiles" / "real", target_is_directory=True
+    )
 
-    with pytest.raises(profile_select.ProfileSelectError, match="holds a profile called"):
+    with pytest.raises(
+        profile_select.ProfileSelectError, match="holds a profile called"
+    ):
         _locate(root)
 
 

@@ -100,7 +100,9 @@ def test_certs_sh_refuses_ssh_once_after_resolution_and_allows_azure() -> None:
         "the ssh refusal must sit after resolution, so the diagnosis names a "
         "resolved instance rather than a guess"
     )
-    assert "no TLS material exists for ssh engines" in text, "the refusal message is load-bearing"
+    assert "no TLS material exists for ssh engines" in text, (
+        "the refusal message is load-bearing"
+    )
     assert 'rd_require_engine_kind ec2 "no TLS material' not in text, (
         "the guard must refuse ssh alone; an azure engine keeps all four subcommands"
     )
@@ -122,8 +124,8 @@ def test_certs_sh_azure_publish_runs_without_any_aws_session() -> None:
     assert "rd_check_aws_auth" not in azure_arm
     # The ec2 arm keeps its exact shape.
     assert (
-        'AWS_PROFILE="$REMOTE_AWS_PROFILE" run_certs publish --region "$REMOTE_AWS_REGION"'
-        in ec2_arm
+        'AWS_PROFILE="$REMOTE_AWS_PROFILE" run_certs publish --region '
+        '"$REMOTE_AWS_REGION"' in ec2_arm
     )
     assert "rd_check_aws_auth" in ec2_arm
 
@@ -158,7 +160,9 @@ def test_push_secrets_azure_branch_sits_between_ssh_and_the_ec2_publish() -> Non
     azure_branch_at = text.index('if [ "${KIND:-}" = "azure" ]')
     azure_exit_at = text.index("exit 0", azure_branch_at)
     ssm_prefix_at = text.index('SSM_PREFIX="${PARAMETER_PREFIX%/}"')
-    assert ssh_branch_at < ssh_exit_at < azure_branch_at, "the ssh branch must exit first"
+    assert ssh_branch_at < ssh_exit_at < azure_branch_at, (
+        "the ssh branch must exit first"
+    )
     assert azure_branch_at < azure_exit_at < ssm_prefix_at, (
         "the azure branch must exit before the EC2-only SSM_PREFIX dereference, "
         "which would end an azure run under set -u"
@@ -173,16 +177,29 @@ def test_push_secrets_azure_publish_is_file_only_and_names_the_remedies() -> Non
     )
     assert 'az keyvault secret set --vault-name "$vault" --name shell-env' in azure_fn
     joined = re.sub(r"\\\n\s*", " ", azure_fn)
-    set_lines = [line.strip() for line in joined.splitlines() if "az keyvault secret set" in line]
-    assert len(set_lines) == 1, f"one secret set for the one payload file expected; got {set_lines}"
+    set_lines = [
+        line.strip() for line in joined.splitlines() if "az keyvault secret set" in line
+    ]
+    assert len(set_lines) == 1, (
+        f"one secret set for the one payload file expected; got {set_lines}"
+    )
     for line in set_lines:
-        assert "--file" in line, f"each value travels in a --file, never an argument: {line}"
+        assert "--file" in line, (
+            f"each value travels in a --file, never an argument: {line}"
+        )
     assert "--value" not in azure_fn
-    assert "az login" in azure_fn, "an authentication failure must name the sign-in remedy"
+    assert "az login" in azure_fn, (
+        "an authentication failure must name the sign-in remedy"
+    )
     assert "secrets-vault" in azure_fn, "the vault comes from the record's one reader"
-    assert "make instance-deploy" in azure_fn, "a missing record names the deploy that writes it"
-    assert "umask 077" in azure_fn and "trap 'rm -rf \"$RD_PUT_DIR\"' EXIT" in azure_fn, (
-        "the payload directory is 0700 and trap-cleaned, the EC2 publish's own discipline"
+    assert "make instance-deploy" in azure_fn, (
+        "a missing record names the deploy that writes it"
+    )
+    assert (
+        "umask 077" in azure_fn and "trap 'rm -rf \"$RD_PUT_DIR\"' EXIT" in azure_fn
+    ), (
+        "the payload directory is 0700 and trap-cleaned, the EC2 publish's own "
+        "discipline"
     )
 
 
@@ -342,13 +359,17 @@ def test_push_secrets_azure_delivery_publishes_the_shared_transform(
     )
 
     calls = az_log.read_text(encoding="utf-8").splitlines()
-    assert len(calls) == 1, f"one keyvault secret set expected for the one file; got {calls}"
+    assert len(calls) == 1, (
+        f"one keyvault secret set expected for the one file; got {calls}"
+    )
     for call in calls:
         assert call.startswith("keyvault secret set"), f"unexpected az call: {call}"
         assert f"--vault-name {_RESOLVER_VAULT}" in call
     assert "--name shell-env" in calls[0]
     for call in calls:
-        assert "BEGIN" not in call and "export " not in call, f"no value may ride the argv: {call}"
+        assert "BEGIN" not in call and "export " not in call, (
+            f"no value may ride the argv: {call}"
+        )
 
     reference = _run_write_shell_env_payload(tmp_path)
     stored = {path.read_text(encoding="utf-8") for path in sorted(az_capture.iterdir())}
@@ -384,41 +405,54 @@ def test_container_prelude_clears_the_prefix_and_sets_the_azure_pair() -> None:
     )
     azure_arm = dispatch[azure_arm_at:ec2_arm_at]
     assert "unset DEVCONTAINER_SSM_PREFIX" in azure_arm, (
-        "no EC2 value may survive for an azure engine, the same rule the ssh arm applies"
+        "no EC2 value may survive for an azure engine, the same rule the ssh arm "
+        "applies"
     )
     assert "DEVCONTAINER_ENGINE_KIND=azure" in azure_arm
     assert "export DEVCONTAINER_ENGINE_KIND" in azure_arm
     assert "secrets-vault" in azure_arm, "the vault comes from the record's one reader"
     assert "DEVCONTAINER_VAULT_NAME" in azure_arm
     assert "export DEVCONTAINER_VAULT_NAME" in azure_arm
-    assert "make instance-deploy" in azure_arm, "a missing record names the deploy that writes it"
+    assert "make instance-deploy" in azure_arm, (
+        "a missing record names the deploy that writes it"
+    )
     # The ec2 arm keeps its exact shape.
     assert 'DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX%/}"' in dispatch[ec2_arm_at:]
     assert "export DEVCONTAINER_SSM_PREFIX" in dispatch[ec2_arm_at:]
 
 
-def test_container_build_override_hands_the_azure_vault_to_the_override_command() -> None:
-    """The resolved kind picks what the override command is told; the patch is the command's.
+def test_container_build_override_hands_the_azure_vault_to_the_override_command() -> (
+    None
+):
+    """The resolved kind picks what the override command is told; the patch is the
+    command's.
 
-    What the azure patch contains, and that a missing vault is refused naming the deploy that
-    writes the record, are `tests/test_override_config.py`'s cases. Here the build is pinned to
-    hand it the engine's kind and the vault the dispatch prelude resolved, and nothing of ec2's.
+    What the azure patch contains, and that a missing vault is refused naming the deploy
+    that writes the record, are `tests/test_override_config.py`'s cases. Here the build
+    is pinned to hand it the engine's kind and the vault the dispatch prelude resolved,
+    and nothing of ec2's.
     """
     body = _sh_function_body("rdc_write_override_config", _container_text())
     azure_arm = body[body.index("azure)") : body.index("gcp)")]
     assert '"DEVCONTAINER_VAULT_NAME=${DEVCONTAINER_VAULT_NAME:-}"' in azure_arm
-    assert "SSM_PREFIX" not in azure_arm, "no ec2 value is handed to an azure engine's build"
+    assert "SSM_PREFIX" not in azure_arm, (
+        "no ec2 value is handed to an azure engine's build"
+    )
     assert '"ENGINE_KIND=${kind}"' in body
     assert "profile-override" in body, "the patch is made by the one override command"
-    assert "jq" not in body, "there is no second generator of the override beside the command"
+    assert "jq" not in body, (
+        "there is no second generator of the override beside the command"
+    )
 
 
-def test_container_staleness_probe_reads_the_vault_timestamp_into_the_shared_comparison() -> None:
+def test_staleness_probe_reads_the_vault_timestamp_into_the_shared_comparison() -> None:
     body = _sh_function_body("rdc_ensure_secrets_current", _container_text())
     assert body.count('rd_engine_kind)" = "azure"') == 1
     azure_at = body.index('rd_engine_kind)" = "azure"')
     aws_at = body.index("rd_require_cmd aws")
-    assert azure_at < aws_at, "the azure arm must run before the ec2 arm's aws requirement"
+    assert azure_at < aws_at, (
+        "the azure arm must run before the ec2 arm's aws requirement"
+    )
     assert "az keyvault secret show --vault-name" in body
     assert "--query attributes.updated" in body
     assert "--name shell-env" in body, (
@@ -434,9 +468,12 @@ def test_container_staleness_probe_reads_the_vault_timestamp_into_the_shared_com
     assert "published >= local_mtime" in body
     assert '"${RD_DIR}/push-secrets.sh"' in body
     assert "PROJECT_NAME=" not in body, (
-        "the publish pins the project name itself (rd_set_project_name), so it is not passed"
+        "the publish pins the project name itself (rd_set_project_name), so it is not "
+        "passed"
     )
-    assert "store_label" in body, "the store's name in the verdict line follows the kind"
+    assert "store_label" in body, (
+        "the store's name in the verdict line follows the kind"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -448,7 +485,9 @@ def test_postcreate_selects_azure_before_the_aws_bootstrap() -> None:
     body = _sh_function_body("bootstrap_secrets", _postcreate_text())
     file_present_at = body.index('if [ -f "${SHELL_ENV}" ]')
     azure_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "azure" ]')
-    aws_at = body.index('log_info "shell.env not found, bootstrapping from Parameter Store')
+    aws_at = body.index(
+        'log_info "shell.env not found, bootstrapping from Parameter Store'
+    )
     assert file_present_at < azure_at < aws_at, (
         "the file-present branch wins first, azure next, and the aws arm runs only "
         "when neither applied -- its IMDS variables stay untouched for azure"
@@ -467,25 +506,38 @@ def test_postcreate_azure_bootstrap_pulls_through_the_managed_identity() -> None
     )
 
     fetch_body = _sh_function_body("fetch_key_vault_secret", _postcreate_text())
-    assert "https://${DEVCONTAINER_VAULT_NAME}.vault.azure.net/secrets/${secret}" in fetch_body
+    assert (
+        "https://${DEVCONTAINER_VAULT_NAME}.vault.azure.net/secrets/${secret}"
+        in fetch_body
+    )
     assert "api-version=${DEVCONTAINER_KEYVAULT_API_VERSION}" in fetch_body
     assert "printf 'Authorization: Bearer %s\\n' \"${token}\"" in fetch_body
     assert "-H @-" in fetch_body, (
         "the bearer header reaches curl through stdin (`-H @-`), never as an argv word"
     )
-    command_lines = [line for line in fetch_body.splitlines() if not line.strip().startswith("#")]
+    command_lines = [
+        line for line in fetch_body.splitlines() if not line.strip().startswith("#")
+    ]
     assert all('-H "Authorization: Bearer' not in line for line in command_lines), (
         "a shell-expanded Authorization header sits in the process table for the "
         "whole fetch, readable by anything that can list processes"
     )
-    assert '["value"]' in fetch_body, "the Key Vault answer is JSON; the secret value is extracted"
+    assert '["value"]' in fetch_body, (
+        "the Key Vault answer is JSON; the secret value is extracted"
+    )
     assert "was 'make push-secrets' run for this project?" in fetch_body, (
         "the remedy discipline the aws arm applies is the azure arm's too"
     )
-    assert '[ -s "${destination}" ]' in fetch_body, "an empty fetch is a failure, never a success"
+    assert '[ -s "${destination}" ]' in fetch_body, (
+        "an empty fetch is a failure, never a success"
+    )
 
-    bootstrap_body = _sh_function_body("bootstrap_secrets_from_key_vault", _postcreate_text())
-    assert 'fetch_key_vault_secret "${token}" "shell-env" "${SHELL_ENV}"' in bootstrap_body
+    bootstrap_body = _sh_function_body(
+        "bootstrap_secrets_from_key_vault", _postcreate_text()
+    )
+    assert (
+        'fetch_key_vault_secret "${token}" "shell-env" "${SHELL_ENV}"' in bootstrap_body
+    )
     assert 'umask "${DEVCONTAINER_SECRET_UMASK}"' in bootstrap_body
     assert "DEVCONTAINER_VAULT_NAME is not set" in bootstrap_body, (
         "a missing vault fails with the variable that must carry it"
@@ -497,7 +549,10 @@ def test_postcreate_aws_bootstrap_keeps_its_own_imds_variables() -> None:
     assert 'curl -sf -X PUT "${DEVCONTAINER_IMDS_ENDPOINT}/latest/api/token"' in text, (
         "the aws IMDSv2 PUT is untouched"
     )
-    assert "X-aws-ec2-metadata-token-ttl-seconds: ${DEVCONTAINER_IMDS_TOKEN_TTL_SECONDS}" in text
+    assert (
+        "X-aws-ec2-metadata-token-ttl-seconds: ${DEVCONTAINER_IMDS_TOKEN_TTL_SECONDS}"
+        in text
+    )
     assert '"${DEVCONTAINER_SSM_PREFIX}/${name}"' in text, (
         "the aws arm fetches the same Parameter Store prefix it always did"
     )
@@ -507,7 +562,9 @@ def test_postcreate_aws_bootstrap_keeps_its_own_imds_variables() -> None:
         "DEVCONTAINER_KEYVAULT_RESOURCE",
         "DEVCONTAINER_KEYVAULT_API_VERSION",
     ):
-        assert azure_var in text, f"the azure bootstrap's own knob {azure_var} is declared"
+        assert azure_var in text, (
+            f"the azure bootstrap's own knob {azure_var} is declared"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -515,16 +572,22 @@ def test_postcreate_aws_bootstrap_keeps_its_own_imds_variables() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_azure_cli_feature_is_the_azure_bundle_and_comes_after_the_aws_cli_feature() -> None:
-    """The two bundles are files of their own, each the one place its feature is written, and a
-    profile that leaves `bundles` out installs both, the azure one after the aws one."""
+def test_azure_cli_feature_is_azure_bundle_and_follows_the_aws_cli_feature() -> None:
+    """The two bundles are files of their own, each the one place its feature is
+    written, and a profile that leaves `bundles` out installs both, the azure one after
+    the aws one."""
     aws = bundle_features("aws")
     azure = bundle_features("azure")
     assert len(aws) == 1 and len(azure) == 1, "each of the two CLIs is one feature"
-    assert not set(azure) & set(static_features()), "the core does not carry the azure CLI too"
+    assert not set(azure) & set(static_features()), (
+        "the core does not carry the azure CLI too"
+    )
 
     default = [feature for name in DEFAULT_BUNDLES for feature in bundle_features(name)]
-    assert {*aws, *azure} <= set(default), "a profile that leaves `bundles` out installs both"
+    assert {*aws, *azure} <= set(default), (
+        "a profile that leaves `bundles` out installs both"
+    )
     assert default.index(next(iter(aws))) < default.index(next(iter(azure))), (
-        "and the azure CLI is declared after the aws one, as it was beside it in release 1.0.0"
+        "and the azure CLI is declared after the aws one, as it was beside it in "
+        "release 1.0.0"
     )

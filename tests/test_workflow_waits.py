@@ -60,7 +60,9 @@ def test_no_run_step_calls_sleep(name: str) -> None:
         for line in _commands(step["run"])
         if _SLEEP_COMMAND.search(line)
     ]
-    assert not offending, f"{name} pauses on a clock instead of detecting readiness: {offending}"
+    assert not offending, (
+        f"{name} pauses on a clock instead of detecting readiness: {offending}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -97,7 +99,9 @@ def test_the_sleep_pattern_ignores_words_that_merely_contain_it(line: str) -> No
 _INTEGRATION = "integration.yml"
 _SSH_STEP = "Wait for the ssh port and trust the host key"
 _LISTENING = "Server listening on 0.0.0.0 port 22."
-_HOST_KEY = "[127.0.0.1]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleHostKeyForTheTest"
+_HOST_KEY = (
+    "[127.0.0.1]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleHostKeyForTheTest"
+)
 
 _DOCKER_STUB = """\
 echo "docker $*" >> "$STUB_LOG"
@@ -119,7 +123,8 @@ exit "${STUB_KEYSCAN_EXIT:-0}"
 
 
 class _SshFixture:
-    """A temp HOME, stub `docker` and `ssh-keyscan`, and the files their answers come from."""
+    """A temp HOME, stub `docker` and `ssh-keyscan`, and the files their answers come
+    from."""
 
     def __init__(self, root: Path, *, stream: str, keys: str) -> None:
         self.home = root / "home"
@@ -131,7 +136,9 @@ class _SshFixture:
         (root / "keys").write_text(keys, encoding="utf-8")
         write_stub(self.stubs, "docker", _DOCKER_STUB)
         write_stub(self.stubs, "ssh-keyscan", _KEYSCAN_STUB)
-        if not link_real_tool(self.stubs, "timeout") and not _link_gnu_timeout(self.stubs):
+        if not link_real_tool(self.stubs, "timeout") and not _link_gnu_timeout(
+            self.stubs
+        ):
             pytest.skip("GNU timeout is not installed, and the step under test runs it")
         self.env = {
             "STUB_LOG": str(self.log),
@@ -149,11 +156,14 @@ class _SshFixture:
 
     def run(self, **env: str) -> subprocess.CompletedProcess[str]:
         step = step_named(_INTEGRATION, _SSH_STEP)
-        return run_script(step, stubs=self.stubs, home=self.home, env={**self.env, **env})
+        return run_script(
+            step, stubs=self.stubs, home=self.home, env={**self.env, **env}
+        )
 
 
 def _link_gnu_timeout(stubs: Path) -> bool:
-    """On a machine that installs GNU coreutils with a `g` prefix, link it as `timeout`."""
+    """On a machine that installs GNU coreutils with a `g` prefix, link it as
+    `timeout`."""
     found = shutil.which("gtimeout")
     if found is None:
         return False
@@ -170,7 +180,9 @@ def ssh(tmp_path: Path) -> _SshFixture:
     )
 
 
-def test_the_ssh_step_trusts_the_host_key_once_sshd_reports_listening(ssh: _SshFixture) -> None:
+def test_the_ssh_step_trusts_the_host_key_once_sshd_reports_listening(
+    ssh: _SshFixture,
+) -> None:
     done = ssh.run()
     assert done.returncode == 0, done.stderr
     assert done.stdout == "ssh port ready\n"
@@ -184,7 +196,10 @@ def test_the_ssh_step_trusts_the_host_key_once_sshd_reports_listening(ssh: _SshF
 def test_the_ssh_step_adds_to_the_known_hosts_it_finds(ssh: _SshFixture) -> None:
     ssh.known_hosts.write_text("existing host key\n", encoding="utf-8")
     assert ssh.run().returncode == 0
-    assert ssh.known_hosts.read_text(encoding="utf-8") == f"existing host key\n{_HOST_KEY}\n"
+    assert (
+        ssh.known_hosts.read_text(encoding="utf-8")
+        == f"existing host key\n{_HOST_KEY}\n"
+    )
 
 
 def test_the_ssh_step_fails_with_the_fixtures_state_when_the_log_ends_without_listening(
@@ -194,7 +209,8 @@ def test_the_ssh_step_fails_with_the_fixtures_state_when_the_log_ends_without_li
     done = ssh.run()
     assert done.returncode == 1
     assert done.stderr == (
-        "the sshd container did not report listening within 60s, or its log ended first\n"
+        "the sshd container did not report listening within 60s, or its log ended "
+        "first\n"
     )
     assert "STATE-OF-THE-CONTAINERS" in done.stdout
     assert "LOGS-OF-THE-CONTAINER" in done.stdout
@@ -289,7 +305,10 @@ class _AzureFixture:
     def run(self, **env: str) -> subprocess.CompletedProcess[str]:
         step = step_named(_AZURE, _AZURE_STEP)
         return run_script(
-            step, stubs=self.stubs, home=self.home, env={"STUB_LOG": str(self.log), **env}
+            step,
+            stubs=self.stubs,
+            home=self.home,
+            env={"STUB_LOG": str(self.log), **env},
         )
 
 
@@ -311,7 +330,9 @@ def test_the_azure_step_registers_waits_for_and_reads_back_every_provider(
     count = len(calls) // 3
     assert count > 0 and len(calls) == 3 * count
     asked, waited, read = calls[:count], calls[count : 2 * count], calls[2 * count :]
-    assert all(call.endswith("--output none") and "--wait" not in call for call in asked)
+    assert all(
+        call.endswith("--output none") and "--wait" not in call for call in asked
+    )
     assert all(call.endswith("--wait --output none") for call in waited)
     assert all(
         call.startswith("az provider show ")
@@ -322,14 +343,17 @@ def test_the_azure_step_registers_waits_for_and_reads_back_every_provider(
     assert len(set(providers)) == count
     assert [_namespace(call) for call in waited] == providers
     assert [_namespace(call) for call in read] == providers
-    assert done.stdout.splitlines() == [f"{provider}: Registered" for provider in providers]
+    assert done.stdout.splitlines() == [
+        f"{provider}: Registered" for provider in providers
+    ]
 
 
 def test_the_azure_step_fails_naming_each_provider_that_is_not_registered(
     azure: _AzureFixture,
 ) -> None:
     done = azure.run(
-        STUB_STATE_Microsoft_Compute="Registering", STUB_STATE_Microsoft_Relay="NotRegistered"
+        STUB_STATE_Microsoft_Compute="Registering",
+        STUB_STATE_Microsoft_Relay="NotRegistered",
     )
     assert done.returncode == 1
     assert "Microsoft.Compute: Registering" in done.stdout
@@ -343,19 +367,23 @@ def test_the_azure_step_stops_at_once_when_a_wait_fails(azure: _AzureFixture) ->
     assert not any(call.startswith("az provider show") for call in azure.calls())
 
 
-# The stubs above prove what the step does with the answers `az` gives. They cannot show that
-# the arguments are ones `az` accepts, which only the real CLI knows, and the live workflow runs
-# against a subscription on manual dispatch only. So each distinct `az` command the step issues
-# is also handed to the installed CLI, logged out and in an empty config, and the check is that
-# the CLI gets as far as wanting a login: an argument error ends `az` with status 2, a missing
-# login with status 1. The step otherwise runs against the stub, so it completes.
+# The stubs above prove what the step does with the answers `az` gives. They cannot show
+# that the arguments are ones `az` accepts, which only the real CLI knows, and the live
+# workflow runs against a subscription on manual dispatch only. So each distinct `az`
+# command the step issues is also handed to the installed CLI, logged out and in an
+# empty config, and the check is that the CLI gets as far as wanting a login: an
+# argument error ends `az` with status 2, a missing login with status 1. The step
+# otherwise runs against the stub, so it completes.
 _AZ_TIMEOUT_ENV_VAR = "AZURE_STEP_TEST_TIMEOUT_SECONDS"
 _AZ_DEFAULT_TIMEOUT_SECONDS = 120.0
 _AZ_ARGUMENT_ERROR_STATUS = 2
 
-_AZ_PARSE_SHIM = """\
+_AZ_PARSE_SHIM = (
+    """\
 echo "az $*" >> "$STUB_LOG"
-shape="$(printf '%s ' "$@" | sed -E 's/--namespace [^ ]+/--namespace NS/' | cksum | cut -d' ' -f1)"
+shape="$(printf '%s ' "$@" | sed -E 's/--namespace [^ ]+/--namespace NS/' """
+    # The two literals are one text: the second starts in the middle of the line above.
+    """| cksum | cut -d' ' -f1)"
 if [ ! -e "$STUB_SHAPES/$shape" ]; then
   status=0
   "$REAL_AZ" "$@" > "$STUB_LOG.real" 2>&1 || status=$?
@@ -368,12 +396,15 @@ if [ ! -e "$STUB_SHAPES/$shape" ]; then
 fi
 if [ "$1 $2" = "provider show" ]; then echo Registered; fi
 """
+)
 
 
 def _real_az() -> str:
     found = shutil.which("az")
     if found is None:
-        pytest.skip("the az CLI is not installed, and this check hands it the step's commands")
+        pytest.skip(
+            "the az CLI is not installed, and this check hands it the step's commands"
+        )
     return found
 
 
@@ -381,11 +412,18 @@ def _az_timeout() -> float:
     return read_positive_seconds(_AZ_TIMEOUT_ENV_VAR, _AZ_DEFAULT_TIMEOUT_SECONDS)
 
 
-def test_the_installed_az_rejects_an_unknown_flag_with_the_status_the_parse_check_relies_on(
+def test_the_installed_az_rejects_an_unknown_flag_with_the_parse_check_status(
     tmp_path: Path,
 ) -> None:
     done = subprocess.run(
-        [_real_az(), "provider", "register", "--namespace", "Microsoft.Storage", "--no-such-flag"],
+        [
+            _real_az(),
+            "provider",
+            "register",
+            "--namespace",
+            "Microsoft.Storage",
+            "--no-such-flag",
+        ],
         env={**os.environ, "AZURE_CONFIG_DIR": str(tmp_path)},
         capture_output=True,
         text=True,
@@ -421,11 +459,14 @@ def test_every_az_command_the_azure_step_issues_parses_under_the_installed_cli(
         deadline_seconds=_az_timeout(),
     )
     assert done.returncode == 0, done.stderr
-    # register, register --wait, and the read-back: three shapes of command, each parsed once.
+    # register, register --wait, and the read-back: three shapes of command, each parsed
+    # once.
     assert len(list(shapes.iterdir())) == 3, log.read_text(encoding="utf-8")
 
 
-def test_the_azure_step_is_bounded_by_a_deadline_a_repository_variable_can_change() -> None:
+def test_the_azure_step_is_bounded_by_a_deadline_a_repository_variable_can_change() -> (
+    None
+):
     step = step_named(_AZURE, _AZURE_STEP)
     assert step["timeout-minutes"] == (
         "${{ fromJSON(vars.AZURE_PROVIDER_REGISTRATION_TIMEOUT_MINUTES || '15') }}"

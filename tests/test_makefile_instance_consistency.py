@@ -1,4 +1,5 @@
-"""AC-4.8: the set of instance-scoped targets and the set accepting `INSTANCE` are equal.
+"""AC-4.8: the set of instance-scoped targets and the set accepting `INSTANCE` are
+equal.
 
 "Instance-scoped" is read off the Makefile as "dispatches through one of the
 instance-aware entry scripts" -- the scripts that call `rd_resolve_instance` and
@@ -116,7 +117,9 @@ def _targets_accepting_instance() -> set[str]:
 def test_the_parse_finds_targets_at_all() -> None:
     """Guard: a broken parser would make every assertion below vacuous."""
     recipes = _target_recipes()
-    assert len(recipes) >= 15, f"parsed only {len(recipes)} targets; the parser has drifted"
+    assert len(recipes) >= 15, (
+        f"parsed only {len(recipes)} targets; the parser has drifted"
+    )
 
 
 def test_the_parse_finds_the_known_remote_targets() -> None:
@@ -124,8 +127,8 @@ def test_the_parse_finds_the_known_remote_targets() -> None:
     found = _targets_reaching_the_remote_engine()
     missing = sorted(_KNOWN_REMOTE_TARGETS - found)
     assert not missing, (
-        f"these targets are known to reach the remote engine but were not parsed as such: "
-        f"{missing}. The parser, not the Makefile, is likely wrong."
+        "these targets are known to reach the remote engine but were not parsed as "
+        f"such: {missing}. The parser, not the Makefile, is likely wrong."
     )
 
 
@@ -137,10 +140,13 @@ def test_both_sets_are_non_empty() -> None:
 
 def test_every_remote_target_accepts_instance() -> None:
     """Forward: nothing reaches the remote engine without an instance."""
-    missing = sorted(_targets_reaching_the_remote_engine() - _targets_accepting_instance())
+    missing = sorted(
+        _targets_reaching_the_remote_engine() - _targets_accepting_instance()
+    )
     assert not missing, (
         f"these targets reach the remote engine but do not accept INSTANCE, so "
-        f"`INSTANCE=<name> make <target>` would silently act on something else: {missing}"
+        "`INSTANCE=<name> make <target>` would silently act on something else: "
+        f"{missing}"
     )
 
 
@@ -150,9 +156,12 @@ def test_every_instance_accepting_target_is_remote() -> None:
     A target that accepts an instance it cannot act on is a false promise: the
     caller believes it selected something, and nothing downstream reads it.
     """
-    extra = sorted(_targets_accepting_instance() - _targets_reaching_the_remote_engine())
+    extra = sorted(
+        _targets_accepting_instance() - _targets_reaching_the_remote_engine()
+    )
     assert not extra, (
-        f"these targets accept INSTANCE but never reach the remote engine, so the value is "
+        "these targets accept INSTANCE but never reach the remote engine, so the value "
+        "is "
         f"silently ignored: {extra}"
     )
 

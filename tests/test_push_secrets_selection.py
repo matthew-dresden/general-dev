@@ -1,16 +1,19 @@
-"""`push-secrets.sh` on an ssh engine writes into the project's running containers, by profile.
+"""`push-secrets.sh` on an ssh engine writes into the project's running containers, by
+profile.
 
-An ssh engine has no store behind it, so `make push-secrets` writes the configuration payload into
-the container itself. Containers used to be told apart by a variable the operator gave, named for
-the container, and a second running container of the project was a refusal that asked for it.
-Several profiles now keep a container each on one engine, all labeled with the one pinned project
-name, and the payload is the same for every one of them: the engine's `shell.env` is not a
-profile's. So the script writes it into every running container of the project, and `PROFILE`,
-when it is set, narrows the set to the one container that profile owns. A container is selected by
-its labels and by nothing else.
+An ssh engine has no store behind it, so `make push-secrets` writes the configuration
+payload into the container itself. Containers used to be told apart by a variable the
+operator gave, named for the container, and a second running container of the project
+was a refusal that asked for it. Several profiles now keep a container each on one
+engine, all labeled with the one pinned project name, and the payload is the same for
+every one of them: the engine's `shell.env` is not a profile's. So the script writes it
+into every running container of the project, and `PROFILE`, when it is set, narrows the
+set to the one container that profile owns. A container is selected by its labels and by
+nothing else.
 
-The cases run the real script against the stand-in resolver (an ssh engine) and the stand-ins in
-`tests/docker_stub.py`, which capture what each `exec -i` was given on its standard input.
+The cases run the real script against the stand-in resolver (an ssh engine) and the
+stand-ins in `tests/docker_stub.py`, which capture what each `exec -i` was given on its
+standard input.
 """
 
 from __future__ import annotations
@@ -33,7 +36,8 @@ WORKSPACE = "/workspaces/general-dev"
 
 
 def _resolver_bin(tmp_path: Path) -> Path:
-    """A directory whose python3 answers `resolve-instance` with an ssh engine and runs the rest."""
+    """A directory whose python3 answers `resolve-instance` with an ssh engine and runs
+    the rest."""
     real_python = shutil.which("python3")
     assert real_python is not None, "python3 must be installed to run this suite"
     certs = tmp_path / "certs"
@@ -68,11 +72,18 @@ def _resolver_bin(tmp_path: Path) -> Path:
     return bin_dir
 
 
-def _push(tmp_path: Path, kit: StubKit, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
-    """`push-secrets.sh` on the ssh engine; the process, and the `shell.env` marker it was given."""
+def _push(
+    tmp_path: Path, kit: StubKit, **env: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """`push-secrets.sh` on the ssh engine; the process, and the `shell.env` marker it
+    was given."""
     marker = f"marker-{uuid.uuid4().hex}"
-    (tmp_path / "shell.env").write_text(f"export CASE_MARKER='{marker}'\n", encoding="utf-8")
-    path = os.pathsep.join([str(kit.bin_dir), str(_resolver_bin(tmp_path)), os.environ["PATH"]])
+    (tmp_path / "shell.env").write_text(
+        f"export CASE_MARKER='{marker}'\n", encoding="utf-8"
+    )
+    path = os.pathsep.join(
+        [str(kit.bin_dir), str(_resolver_bin(tmp_path)), os.environ["PATH"]]
+    )
     environment = kit.environment(
         PATH=path,
         SHELL_ENV_SOURCE=str(tmp_path / "shell.env"),
@@ -90,7 +101,9 @@ def _exec_calls(kit: StubKit) -> list[tuple[str, ...]]:
     return [call.argv for call in kit.docker.calls() if call.argv[:1] == ("exec",)]
 
 
-def test_every_running_container_of_the_project_receives_the_payload(tmp_path: Path) -> None:
+def test_every_running_container_of_the_project_receives_the_payload(
+    tmp_path: Path,
+) -> None:
     kit = StubKit(tmp_path)
     kit.docker.answer("ps", "-aq", stdout="id-alpha\nid-beta\n")
 
@@ -113,7 +126,9 @@ def test_every_running_container_of_the_project_receives_the_payload(tmp_path: P
     assert marker not in " ".join(" ".join(argv) for argv in executed), "never in argv"
 
 
-def test_a_profile_narrows_the_receiver_to_the_container_it_owns(tmp_path: Path) -> None:
+def test_a_profile_narrows_the_receiver_to_the_container_it_owns(
+    tmp_path: Path,
+) -> None:
     kit = StubKit(tmp_path)
     kit.docker.answer("ps", "-aq", stdout="id-alpha\n")
 
@@ -140,7 +155,8 @@ def test_a_project_with_no_running_container_is_refused_before_anything_is_writt
 
 
 def test_container_is_not_a_way_to_select_a_receiver(tmp_path: Path) -> None:
-    """A variable of that name selects nothing: the receivers are the ones the labels name."""
+    """A variable of that name selects nothing: the receivers are the ones the labels
+    name."""
     kit = StubKit(tmp_path)
     kit.docker.answer("ps", "-aq", stdout="id-alpha\n")
 

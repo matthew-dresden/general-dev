@@ -1,22 +1,25 @@
-"""The bundle files under `.devcontainer/bundles`, the core in the static file, and the reader.
+"""The bundle files under `.devcontainer/bundles`, the core in the static file, and the
+reader.
 
-A container has the core, the features `.devcontainer/devcontainer.json` holds, and the bundles a
-profile lists on top of it. A bundle is a named set of related tools together with the VS Code
-extensions and settings that exist only because of them, and each is a file of its own,
-`.devcontainer/bundles/<name>.json`, that holds up to three keys and nothing else:
+A container has the core, the features `.devcontainer/devcontainer.json` holds, and the
+bundles a profile lists on top of it. A bundle is a named set of related tools together
+with the VS Code extensions and settings that exist only because of them, and each is a
+file of its own, `.devcontainer/bundles/<name>.json`, that holds up to three keys and
+nothing else:
 
 - `features`: the features that install its tools, as `{"<feature id>": {<options>}}`;
-- `pipx`: the pipx tools it adds, by name and never by version, which the override merges into the
-  tool list of the Python feature;
-- `customizations.vscode`: the `extensions` it owns, where an entry that starts with `-` excludes
-  an extension, and the `settings` that exist only because of its tools.
+- `pipx`: the pipx tools it adds, by name and never by version, which the override
+  merges into the tool list of the Python feature;
+- `customizations.vscode`: the `extensions` it owns, where an entry that starts with `-`
+  excludes an extension, and the `settings` that exist only because of its tools.
 
 A feature id is written in one file and nowhere else.
 
-The first half of this file holds the repository's real files to those rules, and pins what each
-bundle holds. The second half calls the reader, `devcontainer_config.bundles`, on files made for the
-case, and checks that every way a bundle file can be wrong is refused by naming the file. The rules
-that merge bundles are in `tests/test_bundle_merge.py`.
+The first half of this file holds the repository's real files to those rules, and pins
+what each bundle holds. The second half calls the reader, `devcontainer_config.bundles`,
+on files made for the case, and checks that every way a bundle file can be wrong is
+refused by naming the file. The rules that merge bundles are in
+`tests/test_bundle_merge.py`.
 """
 
 from __future__ import annotations
@@ -47,13 +50,13 @@ _BUNDLE_FOLDER = REPO_CONFIG_DIR / "bundles"
 # The three keys a bundle file may hold, and no others.
 _KEYS = ("features", "pipx", "customizations")
 
-# The registry the features of the bundles that have no feature of the devcontainers registry
-# come from.
+# The registry the features of the bundles that have no feature of the devcontainers
+# registry come from.
 _EXTRA_REGISTRY = "ghcr.io/devcontainers-extra/features/"
 
-# What `node` installs, as reviewed: TypeScript and ESLint, each feature at its `latest` tag and
-# each tool at its latest release (`tests/test_latest_versions.py` holds every feature to that).
-# A change to this table is made on purpose.
+# What `node` installs, as reviewed: TypeScript and ESLint, each feature at its `latest`
+# tag and each tool at its latest release (`tests/test_latest_versions.py` holds every
+# feature to that). A change to this table is made on purpose.
 _NODE_FEATURES: dict[str, object] = {
     "ghcr.io/devcontainers-extra/features/npm-package:latest": {
         "package": "eslint",
@@ -62,8 +65,8 @@ _NODE_FEATURES: dict[str, object] = {
     "ghcr.io/devcontainers-extra/features/typescript:latest": {"version": "latest"},
 }
 
-# The gws CLI has no feature of its own, so it is installed from the GitHub release of its
-# repository by the generic `gh-release` feature. Verified by a real arm64 build.
+# The gws CLI has no feature of its own, so it is installed from the GitHub release of
+# its repository by the generic `gh-release` feature. Verified by a real arm64 build.
 _GWS_OPTIONS: dict[str, object] = {
     "repo": "googleworkspace/cli",
     "binaryNames": "gws",
@@ -76,10 +79,10 @@ _ESLINT_ON_SAVE: dict[str, object] = {
     "editor.codeActionsOnSave": {"source.fixAll.eslint": "explicit"}
 }
 
-# What each bundle holds, as the grouping of the container fixes it: the features that install its
-# tools, its pipx tools, the extensions it owns and the settings that exist only because of them.
-# The `-` entry of `aws` excludes the AWS Toolkit, which the `aws-cli` feature adds and nothing here
-# uses.
+# What each bundle holds, as the grouping of the container fixes it: the features that
+# install its tools, its pipx tools, the extensions it owns and the settings that exist
+# only because of them. The `-` entry of `aws` excludes the AWS Toolkit, which the
+# `aws-cli` feature adds and nothing here uses.
 _FEATURES: dict[str, set[str]] = {
     "aws": {"aws-cli"},
     "azure": {"azure-cli"},
@@ -147,7 +150,8 @@ class _Bundle(Protocol):
 
 
 def _reader() -> ModuleType:
-    """`devcontainer_config.bundles`, imported now; the case fails naming what is not there yet."""
+    """`devcontainer_config.bundles`, imported now; the case fails naming what is not
+    there yet."""
     try:
         module = importlib.import_module(_MODULE)
     except ModuleNotFoundError as error:
@@ -213,17 +217,25 @@ def _untagged(feature_id: str) -> str:
 
 def test_there_is_one_file_for_each_bundle_and_no_other() -> None:
     names = (
-        sorted(path.name for path in _BUNDLE_FOLDER.glob("*")) if _BUNDLE_FOLDER.is_dir() else []
+        sorted(path.name for path in _BUNDLE_FOLDER.glob("*"))
+        if _BUNDLE_FOLDER.is_dir()
+        else []
     )
 
     assert names == sorted(f"{name}.json" for name in BUNDLES), (
-        f"{_BUNDLE_FOLDER} holds a file named for each bundle of gd_kit.profile.bundles, and only"
+        f"{_BUNDLE_FOLDER} holds a file named for each bundle of "
+        "gd_kit.profile.bundles, and only"
     )
 
 
 def test_a_feature_id_is_written_in_one_file() -> None:
-    files = [REPO_CONFIG_DIR / "devcontainer.json", *(_bundle_file(name) for name in BUNDLES)]
-    written = Counter(feature_id for path in files for feature_id in read_features(path))
+    files = [
+        REPO_CONFIG_DIR / "devcontainer.json",
+        *(_bundle_file(name) for name in BUNDLES),
+    ]
+    written = Counter(
+        feature_id for path in files for feature_id in read_features(path)
+    )
 
     repeated = sorted(feature_id for feature_id, times in written.items() if times > 1)
     assert repeated == [], f"these feature ids are in more than one file: {repeated}"
@@ -232,7 +244,11 @@ def test_a_feature_id_is_written_in_one_file() -> None:
 
 def test_a_feature_of_the_core_is_not_installed_by_a_bundle_whatever_its_tag() -> None:
     core = {_untagged(feature_id) for feature_id in static_features()}
-    bundled = {_untagged(feature_id) for name in BUNDLES for feature_id in bundle_features(name)}
+    bundled = {
+        _untagged(feature_id)
+        for name in BUNDLES
+        for feature_id in bundle_features(name)
+    }
 
     assert core and bundled
     assert sorted(core & bundled) == [], "a feature is in the core and in a bundle"
@@ -243,12 +259,18 @@ def test_a_bundle_file_holds_only_the_three_keys_in_order(name: str) -> None:
     document = _document_of(name)
     keys = list(document)
 
-    assert [key for key in keys if key not in _KEYS] == [], f"{name}.json holds a key of no kind"
-    assert keys == [key for key in _KEYS if key in keys], f"{name}.json writes its keys in order"
+    assert [key for key in keys if key not in _KEYS] == [], (
+        f"{name}.json holds a key of no kind"
+    )
+    assert keys == [key for key in _KEYS if key in keys], (
+        f"{name}.json writes its keys in order"
+    )
     customizations = document.get("customizations")
     if customizations is not None:
         assert isinstance(customizations, dict)
-        assert list(customizations) == ["vscode"], f"{name}.json holds the customization of a tool"
+        assert list(customizations) == ["vscode"], (
+            f"{name}.json holds the customization of a tool"
+        )
 
 
 @pytest.mark.parametrize("name", BUNDLES)
@@ -261,29 +283,31 @@ def test_a_bundle_file_is_read_by_the_reader_as_it_stands(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", BUNDLES)
-def test_each_bundle_holds_what_the_grouping_of_the_container_gives_it(name: str) -> None:
+def test_each_bundle_holds_what_the_grouping_of_the_container_gives_it(
+    name: str,
+) -> None:
     document = _document_of(name)
     vscode = _vscode_of(name)
 
-    assert {feature_basename(feature_id) for feature_id in read_features(_bundle_file(name))} == (
-        _FEATURES[name]
-    )
+    assert {
+        feature_basename(feature_id) for feature_id in read_features(_bundle_file(name))
+    } == (_FEATURES[name])
     assert sorted(str(tool) for tool in _list_of(document, "pipx")) == _PIPX[name]
     assert {str(entry) for entry in _list_of(vscode, "extensions")} == _EXTENSIONS[name]
     assert vscode.get("settings", {}) == _SETTINGS[name]
 
 
-def test_a_bundle_that_holds_nothing_in_its_file_is_one_a_dockerfile_step_installs() -> None:
-    """The `gcp` bundle is the Google Cloud CLI, which the Dockerfile installs and no feature does,
-    so its file is empty, and an empty file is right for a bundle that has such a step and for no
-    other."""
+def test_bundle_holding_nothing_in_its_file_is_one_a_dockerfile_step_installs() -> None:
+    """The `gcp` bundle is the Google Cloud CLI, which the Dockerfile installs and no
+    feature does, so its file is empty, and an empty file is right for a bundle that has
+    such a step and for no other."""
     empty = [name for name in BUNDLES if not _document_of(name)]
 
     assert empty == ["gcp"]
     assert set(empty) <= set(DOCKERFILE_STEPS)
 
 
-def test_the_gws_cli_is_installed_from_its_github_release_by_the_gh_release_feature() -> None:
+def test_gws_cli_is_installed_from_its_github_release_by_gh_release_feature() -> None:
     ((feature_id, options),) = read_features(_bundle_file("google-workspace")).items()
 
     assert _untagged(feature_id) == f"{_EXTRA_REGISTRY}gh-release"
@@ -316,7 +340,8 @@ def test_node_is_the_typescript_and_eslint_features_of_devcontainers_extra() -> 
         if feature_basename(feature_id) == "npm-package"
     ]
     assert isinstance(npm_package, dict) and npm_package.get("package") == "eslint", (
-        "ESLint has no feature of its own, so it is the npm-package feature asked for eslint"
+        "ESLint has no feature of its own, so it is the npm-package feature asked for "
+        "eslint"
     )
 
 
@@ -330,8 +355,8 @@ def test_node_holds_what_was_reviewed_and_nothing_else() -> None:
 
 
 def _folder(tmp_path: Path, **files: object) -> Path:
-    """A `bundles` folder holding a file for each keyword; text is written as it is, and anything
-    else as JSON."""
+    """A `bundles` folder holding a file for each keyword; text is written as it is, and
+    anything else as JSON."""
     folder = tmp_path / "bundles"
     folder.mkdir()
     for name, content in files.items():
@@ -362,11 +387,17 @@ def test_a_bundle_file_with_every_key_is_read_into_its_parts(tmp_path: Path) -> 
     assert dict(bundle.features) == {"ghcr.io/example/features/a:1": {"option": "x"}}
     assert bundle.pipx == ("tool-one", "tool.two", "tool_three")
     assert bundle.extensions == ("publisher.one", "-publisher.two")
-    assert dict(bundle.settings) == {"editor.tabSize": 2, "[python]": {"editor.rulers": [100]}}
+    assert dict(bundle.settings) == {
+        "editor.tabSize": 2,
+        "[python]": {"editor.rulers": [100]},
+    }
 
 
-def test_an_empty_bundle_file_is_a_bundle_that_holds_nothing_in_it(tmp_path: Path) -> None:
-    """The bundle whose only tool a Dockerfile step installs has nothing to say in its file."""
+def test_an_empty_bundle_file_is_a_bundle_that_holds_nothing_in_it(
+    tmp_path: Path,
+) -> None:
+    """The bundle whose only tool a Dockerfile step installs has nothing to say in its
+    file."""
     folder = _folder(tmp_path, gcp={})
 
     (bundle,) = _read(folder, ["gcp"])
@@ -385,7 +416,9 @@ def test_the_bundles_come_back_in_the_order_asked_for(tmp_path: Path) -> None:
     assert names == ["terraform", "aws", "azure"]
 
 
-def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path) -> None:
+def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(
+    tmp_path: Path,
+) -> None:
     folder = _folder(tmp_path)
 
     message = _refused(folder, ["k8s"])
@@ -396,13 +429,22 @@ def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path)
 @pytest.mark.parametrize(
     "name",
     ["../outside", "evil,aws", "a/b", "AWS", "aws ", "", "ghost"],
-    ids=["a path", "a comma", "a slash", "another case", "a space", "empty", "no such bundle"],
+    ids=[
+        "a path",
+        "a comma",
+        "a slash",
+        "another case",
+        "a space",
+        "empty",
+        "no such bundle",
+    ],
 )
 def test_a_name_that_is_not_a_bundle_is_refused_before_a_file_is_looked_for(
     tmp_path: Path, name: str
 ) -> None:
-    """A name is a path below the folder and, in the record of a build, one entry of a list joined
-    by commas, so only the names of the bundles are read, whatever file a name can reach."""
+    """A name is a path below the folder and, in the record of a build, one entry of a
+    list joined by commas, so only the names of the bundles are read, whatever file a
+    name can reach."""
     folder = _folder(tmp_path)
     (tmp_path / "outside.json").write_text("{}", encoding="utf-8")
     (folder / "evil,aws.json").write_text("{}", encoding="utf-8")
@@ -411,10 +453,14 @@ def test_a_name_that_is_not_a_bundle_is_refused_before_a_file_is_looked_for(
 
     assert "is not the name of a bundle" in message
     assert ".json" not in message, "no file was looked for"
-    assert all(known in message for known in BUNDLES), "the message lists the bundles there are"
+    assert all(known in message for known in BUNDLES), (
+        "the message lists the bundles there are"
+    )
 
 
-def test_a_bundle_file_that_is_not_json_is_refused_naming_the_file(tmp_path: Path) -> None:
+def test_a_bundle_file_that_is_not_json_is_refused_naming_the_file(
+    tmp_path: Path,
+) -> None:
     folder = _folder(tmp_path, aws="{not json")
 
     message = _refused(folder, ["aws"])
@@ -423,7 +469,9 @@ def test_a_bundle_file_that_is_not_json_is_refused_naming_the_file(tmp_path: Pat
     assert "JSON" in message
 
 
-def test_a_bundle_file_that_is_not_utf8_text_is_refused_naming_the_file(tmp_path: Path) -> None:
+def test_a_bundle_file_that_is_not_utf8_text_is_refused_naming_the_file(
+    tmp_path: Path,
+) -> None:
     folder = _folder(tmp_path)
     (folder / "aws.json").write_bytes(b"\xff\xfe\x00")
 
@@ -433,7 +481,9 @@ def test_a_bundle_file_that_is_not_utf8_text_is_refused_naming_the_file(tmp_path
     assert "UTF-8" in message
 
 
-def test_a_bundle_file_that_cannot_be_read_is_refused_naming_the_file(tmp_path: Path) -> None:
+def test_a_bundle_file_that_cannot_be_read_is_refused_naming_the_file(
+    tmp_path: Path,
+) -> None:
     folder = _folder(tmp_path)
     (folder / "aws.json").mkdir()
 

@@ -1,10 +1,11 @@
 """`gd_kit.secrets_scan`: a range endpoint is a revision, never an option to git.
 
-`range <a>..<b>` hands both endpoints to `git rev-list`. An endpoint that starts with `-` is an
-option to that command: `--glob=*..HEAD` made it list nothing and exit clean, and
-`--output=<path>..HEAD` made git write a file. So an endpoint is refused unless it can only be a
-revision, and every call that takes a revision puts `--end-of-options` before it, so that no value
-from a range, a ref or a push line can be read as an option even if the first check were missed.
+`range <a>..<b>` hands both endpoints to `git rev-list`. An endpoint that starts with
+`-` is an option to that command: `--glob=*..HEAD` made it list nothing and exit clean,
+and `--output=<path>..HEAD` made git write a file. So an endpoint is refused unless it
+can only be a revision, and every call that takes a revision puts `--end-of-options`
+before it, so that no value from a range, a ref or a push line can be read as an option
+even if the first check were missed.
 """
 
 from __future__ import annotations
@@ -42,7 +43,8 @@ def _repository(tmp_path: Path) -> Path:
 
 
 def _dashed_ranges(tmp_path: Path) -> list[tuple[str, Path]]:
-    """Ranges that git would read as options, and the file the `--output` one would write."""
+    """Ranges that git would read as options, and the file the `--output` one would
+    write."""
     written = tmp_path / f"pwn-{uuid.uuid4().hex}"
     return [
         ("--glob=*..HEAD", written),
@@ -105,7 +107,8 @@ def test_the_library_refuses_the_same_ranges_before_it_runs_git(
 def test_a_dashed_endpoint_is_not_a_clean_scan_of_zero_commits(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The reported bypass: `--glob=*..HEAD` listed nothing, so a leaked secret scanned clean."""
+    """The reported bypass: `--glob=*..HEAD` listed nothing, so a leaked secret scanned
+    clean."""
     secrets_scan = import_secrets_scan()
     root = _repository(tmp_path)
     commit_text(root, "src/leak.py", credential_line(), "add a credential")
@@ -135,8 +138,11 @@ def test_an_ordinary_range_still_scans_and_finds_what_it_did(
 # ---------------------------------------------------------------------------
 
 
-def _record_git_calls(monkeypatch: pytest.MonkeyPatch, module: ModuleType) -> list[tuple[str, ...]]:
-    """Replace the module's `run_git` with one that records its arguments and then runs git."""
+def _record_git_calls(
+    monkeypatch: pytest.MonkeyPatch, module: ModuleType
+) -> list[tuple[str, ...]]:
+    """Replace the module's `run_git` with one that records its arguments and then runs
+    git."""
     calls: list[tuple[str, ...]] = []
 
     def recording(args: Sequence[str], **kwargs: Any) -> Any:
@@ -148,11 +154,13 @@ def _record_git_calls(monkeypatch: pytest.MonkeyPatch, module: ModuleType) -> li
 
 
 def _revision_calls(calls: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
-    """The calls that take a revision; the staged-index forms take a path, not a revision."""
+    """The calls that take a revision; the staged-index forms take a path, not a
+    revision."""
     return [
         call
         for call in calls
-        if call[0] in _TAKES_A_REVISION and not (call[0] == "show" and call[1].startswith(":"))
+        if call[0] in _TAKES_A_REVISION
+        and not (call[0] == "show" and call[1].startswith(":"))
     ]
 
 
@@ -172,7 +180,9 @@ def test_every_revision_a_range_scan_passes_to_git_follows_the_end_of_options_ma
         assert _END_OF_OPTIONS in call, call
         marker = call.index(_END_OF_OPTIONS)
         assert marker < len(call) - 1, call
-        assert not any(argument.startswith("-") for argument in call[marker + 1 :]), call
+        assert not any(argument.startswith("-") for argument in call[marker + 1 :]), (
+            call
+        )
 
 
 def test_a_binary_file_read_follows_the_marker_too(
@@ -184,7 +194,9 @@ def test_a_binary_file_read_follows_the_marker_too(
     commit_text(root, "README.md", "base\n", "base commit")
     base = rev_parse(root, "HEAD")
     (root / "image.bin").write_bytes(b"\x00\x01\x02 not text")
-    subprocess.run(["git", "-C", str(root), "add", "image.bin"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(root), "add", "image.bin"], check=True, capture_output=True
+    )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "add a binary file"],
         check=True,
@@ -194,7 +206,9 @@ def test_a_binary_file_read_follows_the_marker_too(
 
     secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
 
-    shows = [call for call in calls if call[0] == "show" and not call[1].startswith(":")]
+    shows = [
+        call for call in calls if call[0] == "show" and not call[1].startswith(":")
+    ]
     assert shows
     for call in shows:
         assert call[1] == _END_OF_OPTIONS, call
@@ -220,7 +234,9 @@ def test_the_merge_base_a_push_derives_follows_the_marker(
     )
     calls = _record_git_calls(monkeypatch, githooks)
 
-    githooks.ranges_from_push_refs(f"refs/heads/x {tip} refs/heads/x {'0' * len(tip)}\n", root)
+    githooks.ranges_from_push_refs(
+        f"refs/heads/x {tip} refs/heads/x {'0' * len(tip)}\n", root
+    )
 
     merge_bases = [call for call in calls if call[0] == "merge-base"]
     assert merge_bases

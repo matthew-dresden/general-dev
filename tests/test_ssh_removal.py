@@ -52,8 +52,14 @@ def _tracked_files() -> list[str]:
 
 def _removed_tokens() -> list[str]:
     assert _TOKENS_FILE.is_file(), f"{_TOKENS_FILE} is missing"
-    tokens = [t.strip() for t in _TOKENS_FILE.read_text(encoding="utf-8").splitlines() if t.strip()]
-    assert tokens, "the removed-identifier list is empty, so this scan would pass vacuously"
+    tokens = [
+        t.strip()
+        for t in _TOKENS_FILE.read_text(encoding="utf-8").splitlines()
+        if t.strip()
+    ]
+    assert tokens, (
+        "the removed-identifier list is empty, so this scan would pass vacuously"
+    )
     return tokens
 
 
@@ -77,10 +83,11 @@ def test_no_tracked_file_references_a_removed_identifier(token: str) -> None:
     """AC-4.9: the identifier appears nowhere in the repository at all."""
     offenders = sorted(_files_containing(token))
     assert not offenders, (
-        f"{token!r} was removed by the cutover but is still referenced by: {offenders}. "
-        "Remove the reference. There is no carve-out list any more: a test that must "
-        "assert this identifier's absence reads it from tests/data/removed-ssh-tokens.txt "
-        "through conftest._removed_identifiers rather than spelling it."
+        f"{token!r} was removed by the cutover but is still referenced by: "
+        f"{offenders}. Remove the reference. There is no carve-out list any more: a "
+        "test that must assert this identifier's absence reads it from "
+        "tests/data/removed-ssh-tokens.txt through conftest._removed_identifiers "
+        "rather than spelling it."
     )
 
 
@@ -91,7 +98,9 @@ def test_the_three_deleted_scripts_are_absent_from_disk() -> None:
         ".devcontainer/remote-docker/shell.sh",
         ".devcontainer/remote-docker/ec2-user-data.yaml",
     ):
-        assert not (_REPO_ROOT / relative).exists(), f"{relative} was deleted at cutover but exists"
+        assert not (_REPO_ROOT / relative).exists(), (
+            f"{relative} was deleted at cutover but exists"
+        )
 
 
 def test_container_sh_invokes_no_script_that_is_missing() -> None:
@@ -104,7 +113,9 @@ def test_container_sh_invokes_no_script_that_is_missing() -> None:
     container_sh = rd_dir / "container.sh"
     assert container_sh.is_file(), "container.sh is missing"
     referenced = set(
-        re.findall(r"\$\{RD_DIR\}/([A-Za-z0-9._-]+)", container_sh.read_text(encoding="utf-8"))
+        re.findall(
+            r"\$\{RD_DIR\}/([A-Za-z0-9._-]+)", container_sh.read_text(encoding="utf-8")
+        )
     )
     missing = sorted(name for name in referenced if not (rd_dir / name).exists())
     assert not missing, f"container.sh invokes scripts that do not exist: {missing}"
@@ -112,9 +123,13 @@ def test_container_sh_invokes_no_script_that_is_missing() -> None:
 
 def test_lib_sh_no_longer_installs_ssh_configuration() -> None:
     """`rd_install_ssh_config` wrote into the caller's ~/.ssh/config; it is gone."""
-    lib = (_REPO_ROOT / ".devcontainer" / "remote-docker" / "lib.sh").read_text(encoding="utf-8")
+    lib = (_REPO_ROOT / ".devcontainer" / "remote-docker" / "lib.sh").read_text(
+        encoding="utf-8"
+    )
     assert "rd_install_ssh_config" not in lib
-    assert ".ssh/config" not in lib, "lib.sh must not touch the caller's SSH configuration"
+    assert ".ssh/config" not in lib, (
+        "lib.sh must not touch the caller's SSH configuration"
+    )
 
 
 def test_scanner_detects_a_planted_reference(tmp_path: Path) -> None:

@@ -1,45 +1,50 @@
 """The configuration a build hands `devcontainer up` in place of the repository's own.
 
-Every engine builds the same way (decision D8), so every build runs `devcontainer up` from one
-generated configuration. It starts from what `devcontainer read-configuration` resolved from
-`.devcontainer/devcontainer.json`, which is static and valid on its own, and adds what only a build
-for one profile knows:
+Every engine builds the same way (decision D8), so every build runs `devcontainer up`
+from one generated configuration. It starts from what `devcontainer read-configuration`
+resolved from `.devcontainer/devcontainer.json`, which is static and valid on its own,
+and adds what only a build for one profile knows:
 
-- the workspace is the volume `general-dev-<profile>`, mounted at the workspaces root, and the
-  workspace folder is `/workspaces/general-dev`, whatever the folder of the checkout is called;
-- the container is named `general-dev-<profile>` and carries the labels `devcontainer.project`,
-  `devcontainer.profile` and `devcontainer.profile.ref`, which every selecting target reads;
-- the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the mount point
-  of the profile's `-claude` volume (decision D17), records the profile's bundles and `tool_ref`
-  (under the names `gd_kit.profile.bundles` gives, which only a rebuild changes) and carries what
-  the engine kind's postCreate bootstrap reads;
-- the features are the core, which the base holds, and the bundles the profile lists, from the
-  files of the `bundles` folder of the config. The Dev Containers CLI reads the override in place of
-  `devcontainer.json`, it does not merge the two, so this replaces the base's `features` and a
-  bundle left out is not installed. The pipx tools of the bundles are installed by the Python
-  feature of the core, whose options the override sets, and the extensions and settings the bundles
-  own are merged into the base's `customizations.vscode` (the rules are `bundle_merge`'s). A config
-  folder with no `bundles` folder is refused, naming the folder, since every build reads the bundle
-  files of its config. An `ec2` engine needs the `aws` bundle, because the bootstrap that reads its
-  store runs the AWS CLI;
-- the Dockerfile and its context are made absolute, since the override is read from a temporary
-  file and not from the folder the paths in the base are relative to. The bundles of the profile
-  are also passed to the image build as the build argument `GD_BUNDLES`, which gates the steps of
-  the Dockerfile that install the tools of the bundles no feature installs (`dockerfile_steps`),
-  so a bundle left out has none of its tools, and a Dockerfile that does not gate them as it must
-  is refused;
-- `updateRemoteUserUID` is false, so the container user keeps the uid its image gives it on every
-  host. The build hands the workspace and the Claude volume to that uid, and they are named volumes
-  and not binds of the host's files; the Dev Containers CLI on a Linux host would otherwise change
-  the user's uid to the host user's and leave the user with files it does not own.
+- the workspace is the volume `general-dev-<profile>`, mounted at the workspaces root,
+  and the workspace folder is `/workspaces/general-dev`, whatever the folder of the
+  checkout is called;
+- the container is named `general-dev-<profile>` and carries the labels
+  `devcontainer.project`, `devcontainer.profile` and `devcontainer.profile.ref`, which
+  every selecting target reads;
+- the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the
+  mount point of the profile's `-claude` volume (decision D17), records the profile's
+  bundles and `tool_ref` (under the names `gd_kit.profile.bundles` gives, which only a
+  rebuild changes) and carries what the engine kind's postCreate bootstrap reads;
+- the features are the core, which the base holds, and the bundles the profile lists,
+  from the files of the `bundles` folder of the config. The Dev Containers CLI reads the
+  override in place of `devcontainer.json`, it does not merge the two, so this replaces
+  the base's `features` and a bundle left out is not installed. The pipx tools of the
+  bundles are installed by the Python feature of the core, whose options the override
+  sets, and the extensions and settings the bundles own are merged into the base's
+  `customizations.vscode` (the rules are `bundle_merge`'s). A config folder with no
+  `bundles` folder is refused, naming the folder, since every build reads the bundle
+  files of its config. An `ec2` engine needs the `aws` bundle, because the bootstrap
+  that reads its store runs the AWS CLI;
+- the Dockerfile and its context are made absolute, since the override is read from a
+  temporary file and not from the folder the paths in the base are relative to. The
+  bundles of the profile are also passed to the image build as the build argument
+  `GD_BUNDLES`, which gates the steps of the Dockerfile that install the tools of the
+  bundles no feature installs (`dockerfile_steps`), so a bundle left out has none of its
+  tools, and a Dockerfile that does not gate them as it must is refused;
+- `updateRemoteUserUID` is false, so the container user keeps the uid its image gives it
+  on every host. The build hands the workspace and the Claude volume to that uid, and
+  they are named volumes and not binds of the host's files; the Dev Containers CLI on a
+  Linux host would otherwise change the user's uid to the host user's and leave the user
+  with files it does not own.
 
 The command is `python3 -m devcontainer_config.cli profile-override KEY=VALUE...` with
-`devcontainer read-configuration`'s output on standard input and the override on standard output.
-The settings are `PROFILE_FILE`, `PROFILE_REF`, `ENGINE_KIND`, `CONFIG_DIR` and
-`CONTAINER_WORKSPACES_ROOT`, and the values an engine kind's patch is made from, named as the
-container's own environment names them. `CONTAINER_WORKSPACES_ROOT` is one absolute path with no
-comma, quote or control character, because it is written into the workspace mount. Nothing here
-reads a value: a profile holds names only, and the environment of an engine holds the names of its
+`devcontainer read-configuration`'s output on standard input and the override on
+standard output. The settings are `PROFILE_FILE`, `PROFILE_REF`, `ENGINE_KIND`,
+`CONFIG_DIR` and `CONTAINER_WORKSPACES_ROOT`, and the values an engine kind's patch is
+made from, named as the container's own environment names them.
+`CONTAINER_WORKSPACES_ROOT` is one absolute path with no comma, quote or control
+character, because it is written into the workspace mount. Nothing here reads a value: a
+profile holds names only, and the environment of an engine holds the names of its
 stores.
 """
 
@@ -64,8 +69,9 @@ from devcontainer_config.tool_ref import FLOOR
 
 JsonObject = dict[str, object]
 
-# The engine kinds a build is for: the engine of this machine, and the four kinds of remote engine
-# `rd_engine_kind` names (an EC2 instance is `ec2`, the default of that predicate).
+# The engine kinds a build is for: the engine of this machine, and the four kinds of
+# remote engine `rd_engine_kind` names (an EC2 instance is `ec2`, the default of that
+# predicate).
 KIND_LOCAL = "local"
 KIND_EC2 = "ec2"
 KIND_SSH = "ssh"
@@ -79,9 +85,10 @@ VAULT_NAME_VARIABLE = "DEVCONTAINER_VAULT_NAME"
 GCP_PROJECT_VARIABLE = "DEVCONTAINER_GCP_PROJECT"
 SECRETS_PREFIX_VARIABLE = "DEVCONTAINER_SECRETS_PREFIX"
 
-# What each kind adds to the container's environment: the entries it always has, and the values it
-# needs from the caller, which go in under the names they are given by. An ssh engine has no store,
-# and gets the prefix empty, as it always has: its seed volume carries the files a store would.
+# What each kind adds to the container's environment: the entries it always has, and the
+# values it needs from the caller, which go in under the names they are given by. An ssh
+# engine has no store, and gets the prefix empty, as it always has: its seed volume
+# carries the files a store would.
 _ENGINE_PATCHES: Mapping[str, tuple[Mapping[str, str], tuple[str, ...]]] = {
     KIND_LOCAL: ({}, ()),
     KIND_EC2: ({}, (SSM_PREFIX_VARIABLE,)),
@@ -93,8 +100,8 @@ _ENGINE_PATCHES: Mapping[str, tuple[Mapping[str, str], tuple[str, ...]]] = {
     ),
 }
 
-# The settings the command takes. The first five are required, and an engine's values are optional
-# beyond what its kind needs.
+# The settings the command takes. The first five are required, and an engine's values
+# are optional beyond what its kind needs.
 PROFILE_FILE = "PROFILE_FILE"
 PROFILE_REF = "PROFILE_REF"
 ENGINE_KIND = "ENGINE_KIND"
@@ -110,20 +117,22 @@ _ENGINE_VALUES = (
 
 CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
 
-# What the container records of its profile's selection, which only a rebuild changes, is
-# `BUNDLES_ENV` and `TOOL_REF_ENV`. Both are set on every build, empty when there is nothing to say
-# (no bundles, no `tool_ref`), so a container that has the variable empty differs from one built
-# before the record, which has no variable.
+# What the container records of its profile's selection, which only a rebuild changes,
+# is `BUNDLES_ENV` and `TOOL_REF_ENV`. Both are set on every build, empty when there is
+# nothing to say (no bundles, no `tool_ref`), so a container that has the variable empty
+# differs from one built before the record, which has no variable.
 
-# The bundle that puts the AWS CLI on the path, found by the command and not by its name, which is
-# gd-kit's to say. An `ec2` engine's bootstrap reads its store with `aws`, so a profile on that
-# engine cannot leave it out.
-(AWS_BUNDLE,) = [name for name, commands in BUNDLE_COMMANDS.items() if "aws" in commands]
+# The bundle that puts the AWS CLI on the path, found by the command and not by its
+# name, which is gd-kit's to say. An `ec2` engine's bootstrap reads its store with
+# `aws`, so a profile on that engine cannot leave it out.
+(AWS_BUNDLE,) = [
+    name for name, commands in BUNDLE_COMMANDS.items() if "aws" in commands
+]
 
-# What a workspaces root cannot hold, each with its name for the message. The root is written into
-# `target=<root>` in a `--mount` string and into the workspace folder, and docker reads that string
-# as comma separated fields in which a quote opens a quoted field, so either one in the value would
-# add or change an option the build never set.
+# What a workspaces root cannot hold, each with its name for the message. The root is
+# written into `target=<root>` in a `--mount` string and into the workspace folder, and
+# docker reads that string as comma separated fields in which a quote opens a quoted
+# field, so either one in the value would add or change an option the build never set.
 _MOUNT_SEPARATORS: Mapping[str, str] = {",": "comma", '"': "quote"}
 
 # The labels the build owns, which it replaces in what the base carries in `runArgs`.
@@ -140,7 +149,8 @@ class OverrideConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class EngineEnvironment:
-    """The engine a build is for: its kind, and the values the kind's patch is made from."""
+    """The engine a build is for: its kind, and the values the kind's patch is made
+    from."""
 
     kind: str
     values: Mapping[str, str]
@@ -163,11 +173,13 @@ class Settings:
 
 
 def parse_settings(arguments: Sequence[str]) -> Settings:
-    """The `Settings` that `KEY=VALUE` arguments say, or the failure that lists every problem.
+    """The `Settings` that `KEY=VALUE` arguments say, or the failure that lists every
+    problem.
 
     Raises:
-        OverrideConfigError: an argument is not `KEY=VALUE`, names no setting or names one twice, a
-            required setting is missing or empty, or the engine kind is not one of the kinds.
+        OverrideConfigError: an argument is not `KEY=VALUE`, names no setting or names
+            one twice, a required setting is missing or empty, or the engine kind is not
+            one of the kinds.
     """
     given: dict[str, str] = {}
     problems: list[str] = []
@@ -177,7 +189,9 @@ def parse_settings(arguments: Sequence[str]) -> Settings:
         if not separator:
             problems.append(f"{argument!r} is not KEY=VALUE")
         elif key not in known:
-            problems.append(f"{key} is not a setting; the settings are {', '.join(known)}")
+            problems.append(
+                f"{key} is not a setting; the settings are {', '.join(known)}"
+            )
         elif key in given:
             problems.append(f"{key} is given more than once")
         else:
@@ -213,18 +227,20 @@ def _kinds() -> str:
 
 
 def _workspaces_root_problems(value: str | None) -> list[str]:
-    """What is wrong with the value of `CONTAINER_WORKSPACES_ROOT`, which is one absolute path.
+    """What is wrong with the value of `CONTAINER_WORKSPACES_ROOT`, which is one
+    absolute path.
 
-    A value that is not given or is empty is reported as a missing setting and not here. The value
-    is the user's own environment, so it is checked where it is read: a relative path names no
-    mount target, and a comma, a quote or a control character would change the mount option it is
-    written into.
+    A value that is not given or is empty is reported as a missing setting and not here.
+    The value is the user's own environment, so it is checked where it is read: a
+    relative path names no mount target, and a comma, a quote or a control character
+    would change the mount option it is written into.
     """
     if not value:
         return []
     shown = f"{WORKSPACES_ROOT}={value!r}"
     problems = [
-        f"{shown} holds a {name}, which would add or change a mount option; use a path without it"
+        f"{shown} holds a {name}, which would add or change a mount option; use a path "
+        "without it"
         for separator, name in _MOUNT_SEPARATORS.items()
         if separator in value
     ]
@@ -244,19 +260,23 @@ def configuration_of(read_configuration_output: str) -> JsonObject:
     """The resolved configuration inside what `devcontainer read-configuration` printed.
 
     Raises:
-        OverrideConfigError: the text is not JSON, or is not an object that holds an object under
-            `configuration`.
+        OverrideConfigError: the text is not JSON, or is not an object that holds an
+            object under `configuration`.
     """
     refusal = OverrideConfigError(
         "ERROR: standard input is not what `devcontainer read-configuration` prints\n"
-        "It is a JSON object that holds the resolved config as an object under `configuration`.\n"
-        f"Pipe it in: {_READ_CONFIGURATION} | python3 -m devcontainer_config.cli profile-override"
+        "It is a JSON object that holds the resolved config as an object under "
+        "`configuration`.\n"
+        f"Pipe it in: {_READ_CONFIGURATION} | python3 -m devcontainer_config.cli "
+        "profile-override"
     )
     try:
         document = json.loads(read_configuration_output)
     except json.JSONDecodeError as error:
         raise refusal from error
-    configuration = document.get("configuration") if isinstance(document, dict) else None
+    configuration = (
+        document.get("configuration") if isinstance(document, dict) else None
+    )
     if not isinstance(configuration, dict):
         raise refusal
     return {str(key): value for key, value in configuration.items()}
@@ -267,7 +287,8 @@ def _object_of(
 ) -> JsonObject:
     """The object `configuration` holds under `key`, which is empty when it holds none.
 
-    `field` is the name the refusal gives the key when it is nested, as `customizations.vscode`.
+    `field` is the name the refusal gives the key when it is nested, as
+    `customizations.vscode`.
     """
     value = configuration.get(key)
     if value is None:
@@ -301,27 +322,32 @@ def engine_patch(engine: EngineEnvironment) -> dict[str, str]:
     """What `engine`'s kind adds to the container's environment.
 
     Raises:
-        OverrideConfigError: the kind is not one of the kinds, or a value it needs is empty.
+        OverrideConfigError: the kind is not one of the kinds, or a value it needs is
+            empty.
     """
     if engine.kind not in _ENGINE_PATCHES:
         raise OverrideConfigError(
-            f"ERROR: {ENGINE_KIND}={engine.kind} is not a kind; the kinds are {_kinds()}"
+            f"ERROR: {ENGINE_KIND}={engine.kind} is not a kind; the kinds are "
+            f"{_kinds()}"
         )
     fixed, needed = _ENGINE_PATCHES[engine.kind]
     missing = [name for name in needed if not engine.values.get(name)]
     if missing:
         raise OverrideConfigError(
-            f"ERROR: an {engine.kind} engine needs {', '.join(missing)}, which is empty\n"
-            "The container's postCreate reads it to find the store its configuration is in. It "
-            "comes from the engine's resolved address block; an azure or gcp engine's is in the "
-            "record that `make instance-deploy INSTANCE=<name>` writes.\n"
+            f"ERROR: an {engine.kind} engine needs {', '.join(missing)}, "
+            "which is empty\n"
+            "The container's postCreate reads it to find the store its configuration "
+            "is in. It comes from the engine's resolved address block; an azure or gcp "
+            "engine's is in the record that `make instance-deploy INSTANCE=<name>` "
+            "writes.\n"
             "What is configured:  make list-instances"
         )
     return {**fixed, **{name: engine.values[name] for name in needed}}
 
 
 def _without_owned_arguments(run_args: Sequence[object]) -> list[str]:
-    """`run_args` without a name and without the labels the build sets, whatever their spelling."""
+    """`run_args` without a name and without the labels the build sets, whatever their
+    spelling."""
     words = [str(word) for word in run_args]
     kept: list[str] = []
     position = 0
@@ -336,10 +362,11 @@ def _without_owned_arguments(run_args: Sequence[object]) -> list[str]:
 
 
 def _owned_width(words: Sequence[str], position: int) -> int:
-    """How many words from `position` are a name or a label the build owns; 0 when none are.
+    """How many words from `position` are a name or a label the build owns; 0 when none
+    are.
 
-    A name is `--name <name>` or `--name=<name>`. A label is `--label <k=v>`, `-l <k=v>` or
-    `--label=<k=v>`, and only a key the build sets counts.
+    A name is `--name <name>` or `--name=<name>`. A label is `--label <k=v>`, `-l <k=v>`
+    or `--label=<k=v>`, and only a key the build sets counts.
     """
     word = words[position]
     if word == "--name":
@@ -371,14 +398,16 @@ def _bundled(
     bundles: Sequence[str],
     tool_ref: str | None,
 ) -> JsonObject:
-    """What the bundles the profile lists set in the override, in place of what the base holds.
+    """What the bundles the profile lists set in the override, in place of what the base
+    holds.
 
-    That is the `features` of the core and the bundles, whose Python feature installs their pipx
-    tools, and the `customizations` with their extensions and settings merged in.
+    That is the `features` of the core and the bundles, whose Python feature installs
+    their pipx tools, and the `customizations` with their extensions and settings merged
+    in.
 
     Raises:
-        OverrideConfigError: `config_dir` has no `bundles` folder, a bundle file cannot be used, or
-            the base and a bundle cannot be merged.
+        OverrideConfigError: `config_dir` has no `bundles` folder, a bundle file cannot
+            be used, or the base and a bundle cannot be merged.
     """
     core = _object_of(configuration, "features")
     folder = bundle_files.folder_of(Path(config_dir))
@@ -387,7 +416,8 @@ def _bundled(
     try:
         selected = bundle_files.read_bundles(folder, bundles)
         features = bundle_merge.with_pipx_tools(
-            bundle_merge.merged_features(core, selected), bundle_merge.pipx_tools(selected)
+            bundle_merge.merged_features(core, selected),
+            bundle_merge.pipx_tools(selected),
         )
         customizations = _customizations(configuration, selected)
     except bundle_files.BundleError as error:
@@ -400,16 +430,16 @@ def _customizations(
 ) -> JsonObject:
     """The `customizations` of the container, or nothing when it has none.
 
-    They are the base's, whose `vscode` extensions and settings have those of `bundles` merged in,
-    and whatever else the base holds there is kept. A base with no customizations and bundles that
-    add none gives none.
+    They are the base's, whose `vscode` extensions and settings have those of `bundles`
+    merged in, and whatever else the base holds there is kept. A base with no
+    customizations and bundles that add none gives none.
 
     Raises:
-        OverrideConfigError: the base holds `customizations`, its `vscode`, the `extensions` or the
-            `settings` there in a shape other than an object, an object, a list of strings and an
-            object.
-        bundle_files.BundleError: the core and a bundle, or two bundles, set a setting to different
-            values.
+        OverrideConfigError: the base holds `customizations`, its `vscode`, the
+            `extensions` or the `settings` there in a shape other than an object, an
+            object, a list of strings and an object.
+        bundle_files.BundleError: the core and a bundle, or two bundles, set a setting
+            to different values.
     """
     customizations = _object_of(configuration, "customizations")
     vscode = _object_of(customizations, "vscode", "customizations.vscode")
@@ -417,7 +447,8 @@ def _customizations(
     core_extensions = [entry for entry in listed if isinstance(entry, str)]
     if len(core_extensions) != len(listed):
         raise OverrideConfigError(
-            "ERROR: `customizations.vscode.extensions` in the configuration holds an entry that "
+            "ERROR: `customizations.vscode.extensions` in the configuration holds an "
+            "entry that "
             "is not a string"
         )
     core_settings = _object_of(vscode, "settings", "customizations.vscode.settings")
@@ -433,22 +464,28 @@ def _customizations(
 
 
 def _no_bundles_folder(config_dir: str, tool_ref: str | None) -> str:
-    """The refusal of a config with no `bundles` folder, worded by whether the profile pins a ref.
+    """The refusal of a config with no `bundles` folder, worded by whether the profile
+    pins a ref.
 
-    A profile that pins nothing builds from a checkout, which must hold the bundle files and names
-    no `tool_ref`. A profile that pins one is told the ref it pinned and what a ref must be: the
-    floor, a release after it, or a branch or commit that contains it.
+    A profile that pins nothing builds from a checkout, which must hold the bundle files
+    and names no `tool_ref`. A profile that pins one is told the ref it pinned and what
+    a ref must be: the floor, a release after it, or a branch or commit that contains
+    it.
     """
     if tool_ref:
         needs = (
-            f"this profile's tool_ref is '{tool_ref}', and a tool_ref must be {FLOOR}, a later "
-            f"release, or a branch or commit that contains {FLOOR}"
+            f"this profile's tool_ref is '{tool_ref}', and a tool_ref must be {FLOOR}, "
+            f"a later release, or a branch or commit that contains {FLOOR}"
         )
     else:
-        needs = f"a checkout must hold .devcontainer/bundles, which {FLOOR} and later releases do"
+        needs = (
+            f"a checkout must hold .devcontainer/bundles, which {FLOOR} and later "
+            "releases do"
+        )
     return (
         f"ERROR: the config folder {config_dir} has no bundles folder\n"
-        f"Every build reads the bundle files of its config, so a config without them cannot be "
+        "Every build reads the bundle files of its config, so a config without them "
+        "cannot be "
         f"built: {needs}."
     )
 
@@ -457,11 +494,13 @@ def _require_aws_for_ec2(engine: EngineEnvironment, bundles: Sequence[str]) -> N
     if engine.kind != KIND_EC2 or AWS_BUNDLE in bundles:
         return
     raise OverrideConfigError(
-        f"ERROR: an {KIND_EC2} engine needs the {AWS_BUNDLE} bundle, and this profile's bundles "
+        f"ERROR: an {KIND_EC2} engine needs the {AWS_BUNDLE} bundle, and this "
+        "profile's bundles "
         f"are {', '.join(bundles) or 'none'}\n"
-        "The container's postCreate reads the store of its configuration with the AWS CLI, so the "
-        "bundle that installs it cannot be left out.\n"
-        f'Add "{AWS_BUNDLE}" to "bundles" in the profile, or leave "bundles" out, which installs '
+        "The container's postCreate reads the store of its configuration with the AWS "
+        "CLI, so the bundle that installs it cannot be left out.\n"
+        f'Add "{AWS_BUNDLE}" to "bundles" in the profile, or leave "bundles" out, '
+        "which installs "
         f"{', '.join(DEFAULT_BUNDLES)}."
     )
 
@@ -479,29 +518,33 @@ def build_override(
 ) -> JsonObject:
     """The configuration that builds the container of `profile` on `engine`.
 
-    `configuration` is the resolved config of `devcontainer read-configuration`. Everything in it
-    that this function does not name is carried through unchanged, except what the bundles of the
-    profile set (`_bundled`): `features`, which the override sets to the core it holds and the
-    bundles, in `bundles`' order, and `customizations`, which gets their extensions and settings.
-    That is the canonical order `Profile.bundles` has, and is what the container is told it was
-    built with.
+    `configuration` is the resolved config of `devcontainer read-configuration`.
+    Everything in it that this function does not name is carried through unchanged,
+    except what the bundles of the profile set (`_bundled`): `features`, which the
+    override sets to the core it holds and the bundles, in `bundles`' order, and
+    `customizations`, which gets their extensions and settings. That is the canonical
+    order `Profile.bundles` has, and is what the container is told it was built with.
 
     Raises:
-        OverrideConfigError: `configuration` holds a value of the wrong shape, `engine` needs a
-            value it was not given or a bundle the profile leaves out, a bundle file cannot be
-            used, or the config folder has no `bundles` folder.
+        OverrideConfigError: `configuration` holds a value of the wrong shape, `engine`
+            needs a value it was not given or a bundle the profile leaves out, a bundle
+            file cannot be used, or the config folder has no `bundles` folder.
     """
     _require_aws_for_ec2(engine, bundles)
     override: JsonObject = {
         key: value for key, value in configuration.items() if key != "configFilePath"
     }
     override.update(
-        _bundled(configuration, config_dir=config_dir, bundles=bundles, tool_ref=tool_ref)
+        _bundled(
+            configuration, config_dir=config_dir, bundles=bundles, tool_ref=tool_ref
+        )
     )
     override["workspaceMount"] = (
         f"source={repo.workspace_volume(profile)},target={workspaces_root},type=volume"
     )
-    override["workspaceFolder"] = repo.container_workspace(Path(config_dir), workspaces_root)
+    override["workspaceFolder"] = repo.container_workspace(
+        Path(config_dir), workspaces_root
+    )
     override["updateRemoteUserUID"] = False
     override["containerEnv"] = {
         **_object_of(configuration, "containerEnv"),
@@ -537,17 +580,19 @@ def build_override(
 def _build_of(
     configuration: Mapping[str, object], *, config_dir: str, bundles: Sequence[str]
 ) -> JsonObject | None:
-    """The `build` of the container with its Dockerfile and context made absolute, or None when
-    the base builds no Dockerfile and so has nothing to change.
+    """The `build` of the container with its Dockerfile and context made absolute, or
+    None when the base builds no Dockerfile and so has nothing to change.
 
-    A config folder gates the steps of its Dockerfile by bundle, so its build is given the bundles
-    of the profile as the build argument `GD_BUNDLES`, which the Dev Containers CLI hands to the
-    image build, and the Dockerfile is checked to gate its steps as it must and to hold one for
-    each bundle that claims a step (`dockerfile_steps`). The arguments the base holds are kept.
+    A config folder gates the steps of its Dockerfile by bundle, so its build is given
+    the bundles of the profile as the build argument `GD_BUNDLES`, which the Dev
+    Containers CLI hands to the image build, and the Dockerfile is checked to gate its
+    steps as it must and to hold one for each bundle that claims a step
+    (`dockerfile_steps`). The arguments the base holds are kept.
 
     Raises:
-        OverrideConfigError: `build` or its `args` is not an object, the Dockerfile cannot be used
-            for the bundles, or a bundle that claims a step has no Dockerfile to hold it in.
+        OverrideConfigError: `build` or its `args` is not an object, the Dockerfile
+            cannot be used for the bundles, or a bundle that claims a step has no
+            Dockerfile to hold it in.
     """
     build = _object_of(configuration, "build")
     dockerfile = build.get("dockerfile")
@@ -559,14 +604,18 @@ def _build_of(
         dockerfile_steps.BUILD_ARG: ",".join(bundles),
     }
     build["dockerfile"] = f"{config_dir}/{dockerfile}"
-    build["context"] = f"{config_dir}/{build['context']}" if build.get("context") else config_dir
+    build["context"] = (
+        f"{config_dir}/{build['context']}" if build.get("context") else config_dir
+    )
     return build
 
 
-def _require_the_steps(config_dir: str, dockerfile: object, bundles: Sequence[str]) -> None:
-    """The Dockerfile of a config folder gates its steps, and holds one for each bundle of
-    `bundles` that claims a step; a build with no Dockerfile holds none, so it is refused for such
-    a bundle."""
+def _require_the_steps(
+    config_dir: str, dockerfile: object, bundles: Sequence[str]
+) -> None:
+    """The Dockerfile of a config folder gates its steps, and holds one for each bundle
+    of `bundles` that claims a step; a build with no Dockerfile holds none, so it is
+    refused for such a bundle."""
     try:
         if dockerfile:
             dockerfile_steps.require_steps(Path(config_dir) / str(dockerfile), bundles)
@@ -578,7 +627,8 @@ def _require_the_steps(config_dir: str, dockerfile: object, bundles: Sequence[st
         raise OverrideConfigError(
             f"ERROR: the bundles {', '.join(needing)} install a tool in a step of the "
             f"Dockerfile, and the configuration in {config_dir} builds no Dockerfile\n"
-            "Build from the Dockerfile of the config, or take those bundles out of the profile."
+            "Build from the Dockerfile of the config, or take those bundles out of the "
+            "profile."
         )
 
 
@@ -592,14 +642,15 @@ def render(override: Mapping[str, object]) -> str:
 
 
 def override_from(arguments: Sequence[str], standard_input: str) -> str:
-    """The override for the `KEY=VALUE` `arguments` and what `read-configuration` printed.
+    """The override for the `KEY=VALUE` `arguments` and what `read-configuration`
+    printed.
 
-    The profile file is read here: its bundles and `tool_ref` are what the container is told, and
-    its bundles decide which of the config's bundle files are installed.
+    The profile file is read here: its bundles and `tool_ref` are what the container is
+    told, and its bundles decide which of the config's bundle files are installed.
 
     Raises:
-        OverrideConfigError: an argument cannot be used, the input is not a configuration, or an
-            engine value is missing.
+        OverrideConfigError: an argument cannot be used, the input is not a
+            configuration, or an engine value is missing.
         gd_kit.profile.ProfileError: the profile file cannot be read or is not valid.
     """
     settings = parse_settings(arguments)

@@ -1,18 +1,21 @@
-"""Shared helpers for the profile selection suites: a profiles repository, a fake git, a CLI run.
+"""Shared helpers for the profile selection suites: a profiles repository, a fake git, a
+CLI run.
 
-`devcontainer_config.profile_select` turns `PROFILE`, `GD_PROFILES_DIR` and `ENGINE` into the keys a
-build needs, so its suites need three things: a real profiles repository to point
-`GD_PROFILES_DIR` at, a fake `git` runner that answers the decision logic without a repository, and
-a way to run `python3 -m devcontainer_config.cli profile-resolve` the way make will, in a child
-process with a controlled environment.
+`devcontainer_config.profile_select` turns `PROFILE`, `GD_PROFILES_DIR` and `ENGINE`
+into the keys a build needs, so its suites need three things: a real profiles repository
+to point `GD_PROFILES_DIR` at, a fake `git` runner that answers the decision logic
+without a repository, and a way to run `python3 -m devcontainer_config.cli
+profile-resolve` the way make will, in a child process with a controlled environment.
 
-`select_module` imports the module when a case runs and `pytest.fail`s naming the module while it
-does not exist, which the suites written before the module did still rely on. `select_with` calls
-the module imported at the top of this file, so the selection it returns has its own type.
+`select_module` imports the module when a case runs and `pytest.fail`s naming the module
+while it does not exist, which the suites written before the module did still rely on.
+`select_with` calls the module imported at the top of this file, so the selection it
+returns has its own type.
 
-The profiles written here are the C1a fixture profile with its engine changed, so each one is valid
-and names the single thing a case is about. Every git repository is built under `tmp_path` through
-the shared git fixtures, which run git with its configuration set by the repository alone.
+The profiles written here are the C1a fixture profile with its engine changed, so each
+one is valid and names the single thing a case is about. Every git repository is built
+under `tmp_path` through the shared git fixtures, which run git with its configuration
+set by the repository alone.
 """
 
 from __future__ import annotations
@@ -38,12 +41,13 @@ _MODULE = "devcontainer_config.profile_select"
 # The one literal the plan pins: every container, volume and label is named for it.
 PINNED_PROJECT_NAME = "general-dev"
 
-# The profile most cases are about, and the variable that says where the profiles repository is.
+# The profile most cases are about, and the variable that says where the profiles
+# repository is.
 PROFILE = "demo"
 PROFILES_VARIABLE = "GD_PROFILES_DIR"
 
-# The variables `profile-resolve` reads. A child process starts without any of them, so a run says
-# only what its case sets.
+# The variables `profile-resolve` reads. A child process starts without any of them, so
+# a run says only what its case sets.
 SELECTION_VARIABLES = ("PROFILE", "GD_PROFILES_DIR", "ENGINE", "FORCE")
 
 # The keys `profile-resolve` prints, in the order it prints them.
@@ -65,10 +69,11 @@ _DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def subprocess_timeout() -> float:
-    """The seconds one git or child process of a case may take, read from the environment.
+    """The seconds one git or child process of a case may take, read from the
+    environment.
 
-    Every subprocess a case in the profile and guard suites starts is given this bound, so a
-    command that hangs fails the case instead of the run.
+    Every subprocess a case in the profile and guard suites starts is given this bound,
+    so a command that hangs fails the case instead of the run.
     """
     return read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
 
@@ -84,7 +89,8 @@ GIT_FATAL = 128
 
 
 def select_module() -> ModuleType:
-    """`devcontainer_config.profile_select`, imported now; the case fails naming it until then."""
+    """`devcontainer_config.profile_select`, imported now; the case fails naming it
+    until then."""
     try:
         return importlib.import_module(_MODULE)
     except ModuleNotFoundError as error:
@@ -120,24 +126,32 @@ def git(root: Path, *args: str) -> str:
     return done.stdout
 
 
-def profiles_repo(tmp_path: Path, documents: Mapping[str, object], folder: str = "") -> Path:
-    """A git repository with a committed `<folder>/profiles/<name>/profile.json` per document.
+def profiles_repo(
+    tmp_path: Path, documents: Mapping[str, object], folder: str = ""
+) -> Path:
+    """A git repository with a committed `<folder>/profiles/<name>/profile.json` per
+    document.
 
-    `folder` is where `GD_PROFILES_DIR` points inside the repository; empty is the repository
-    root.
-    The first commit holds a README alone, so a repository with no profile still has a HEAD.
+    `folder` is where `GD_PROFILES_DIR` points inside the repository; empty is the
+    repository root. The first commit holds a README alone, so a repository with no
+    profile still has a HEAD.
     """
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "profiles\n", "seed")
     for name, document in documents.items():
-        relative = "/".join(part for part in (folder, "profiles", name, "profile.json") if part)
-        commit_text(root, relative, json.dumps(document, indent=2) + "\n", f"add {name}")
+        relative = "/".join(
+            part for part in (folder, "profiles", name, "profile.json") if part
+        )
+        commit_text(
+            root, relative, json.dumps(document, indent=2) + "\n", f"add {name}"
+        )
     return root
 
 
 def pushed(root: Path) -> Path:
-    """`root` with a bare `origin` that holds every commit and is the branch's upstream."""
+    """`root` with a bare `origin` that holds every commit and is the branch's
+    upstream."""
     origin = root.parent / f"origin-{uuid.uuid4().hex}.git"
     subprocess.run(
         ["git", "init", "--bare", str(origin)],
@@ -160,7 +174,11 @@ def select_with(
 ) -> profile_select.Selection:
     """`resolve` of the selection with the fake git."""
     return profile_select.resolve(
-        profiles_dir=str(root), profile=profile, engine=engine, force=force, runner=runner
+        profiles_dir=str(root),
+        profile=profile,
+        engine=engine,
+        force=force,
+        runner=runner,
     )
 
 
@@ -172,11 +190,13 @@ def select_with(
 def child_environment(selection: Mapping[str, str]) -> dict[str, str]:
     """The session's environment without the selection variables, with `selection` set.
 
-    The session environment is already free of every variable that points git at a repository (the
-    conftest makes it so), and the child keeps it that way.
+    The session environment is already free of every variable that points git at a
+    repository (the conftest makes it so), and the child keeps it that way.
     """
     environment = {
-        name: value for name, value in os.environ.items() if name not in SELECTION_VARIABLES
+        name: value
+        for name, value in os.environ.items()
+        if name not in SELECTION_VARIABLES
     }
     environment["PYTHONPATH"] = os.pathsep.join(str(tree) for tree in _SOURCE_TREES)
     environment.update(selection)
@@ -186,7 +206,8 @@ def child_environment(selection: Mapping[str, str]) -> dict[str, str]:
 def run_module(
     args: Sequence[str], selection: Mapping[str, str], cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """`python3 -m devcontainer_config.cli <args>` in a child process that sees only `selection`.
+    """`python3 -m devcontainer_config.cli <args>` in a child process that sees only
+    `selection`.
 
     `cwd` is where the child runs, for a case about a relative path.
     """
@@ -207,12 +228,14 @@ def resolve(**selection: str) -> subprocess.CompletedProcess[str]:
 
 
 def resolve_in(cwd: Path, **selection: str) -> subprocess.CompletedProcess[str]:
-    """`profile-resolve` run from the directory `cwd`, for a case about a relative path."""
+    """`profile-resolve` run from the directory `cwd`, for a case about a relative
+    path."""
     return run_module(["profile-resolve"], selection, cwd)
 
 
 def keys_of(stdout: str) -> dict[str, str]:
-    """The `KEY=VALUE` lines of `stdout`, in the order printed; a line without `=` fails."""
+    """The `KEY=VALUE` lines of `stdout`, in the order printed; a line without `=`
+    fails."""
     keys: dict[str, str] = {}
     for line in stdout.splitlines():
         key, separator, value = line.partition("=")
@@ -229,23 +252,27 @@ def keys_of(stdout: str) -> dict[str, str]:
 def completed(
     stdout: str = "", returncode: int = 0, stderr: str = ""
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout=stdout, stderr=stderr
+    )
 
 
-# What the fake answers for the blob of the profile file, both as HEAD holds it and as the work
-# tree does, so by default the file is the committed one.
+# What the fake answers for the blob of the profile file, both as HEAD holds it and as
+# the work tree does, so by default the file is the committed one.
 BLOB = f"{'e' * 40}\n"
 
 
 class FakeGit:
-    """A `Runner` that answers the git commands the selection runs, and records every one.
+    """A `Runner` that answers the git commands the selection runs, and records every
+    one.
 
-    Each command is `git -C <profiles dir> <words>`. The answer is chosen by the first word, and
-    for `rev-parse` and `log` by the second, so a case sets only what it is about: `ahead` is the
-    `log` of the commits that are not pushed, and `commit` the `rev-list -1` that names the last
-    commit of the profile's folder. A command with no answer, or one that does not start
-    `git -C`, is a test-authoring bug and fails the case instead of being answered with a
-    default. `calls` holds the words after the directory, in order.
+    Each command is `git -C <profiles dir> <words>`. The answer is chosen by the first
+    word, and for `rev-parse` and `log` by the second, so a case sets only what it is
+    about: `ahead` is the `log` of the commits that are not pushed, and `commit` the
+    `rev-list -1` that names the last commit of the profile's folder. A command with no
+    answer, or one that does not start `git -C`, is a test-authoring bug and fails the
+    case instead of being answered with a default. `calls` holds the words after the
+    directory, in order.
     """
 
     def __init__(
@@ -273,7 +300,9 @@ class FakeGit:
             "symbolic-ref": branch or completed("refs/heads/main\n"),
         }
 
-    def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         assert argv[:2] == ["git", "-C"], f"not a git -C command: {list(argv)!r}"
         assert stdin is None, "the selection never feeds git a standard input"
         words = tuple(argv[3:])

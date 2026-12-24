@@ -52,10 +52,10 @@ def blocks(text: str) -> list[str]:
     """Each paragraph, heading, list item or fenced-code line of `text` as one string.
 
     A block opens at a blank-line boundary, at a list item or quote that starts in
-    column 0, and at a table row, and a heading is a block of its own; lines indented under an
-    item, and the lines of a wrapped paragraph, join the block they continue.
-    A fenced code block contributes one block per line, unchanged apart from
-    the whitespace collapse, because a code line never wraps into the next.
+    column 0, and at a table row, and a heading is a block of its own; lines indented
+    under an item, and the lines of a wrapped paragraph, join the block they continue. A
+    fenced code block contributes one block per line, unchanged apart from the
+    whitespace collapse, because a code line never wraps into the next.
     """
     result: list[str] = []
     current: list[str] = []
@@ -99,13 +99,18 @@ def _split_first_cell(text: str) -> tuple[str, str]:
     for index, character in enumerate(text):
         if character == "`":
             in_code = not in_code
-        elif character == ":" and not in_code and text[index + 1 : index + 2] in (" ", ""):
+        elif (
+            character == ":"
+            and not in_code
+            and text[index + 1 : index + 2] in (" ", "")
+        ):
             return text[:index].strip(), text[index + 1 :].strip()
     return text.strip(), ""
 
 
 def _items(text: str, indent: int) -> list[list[str]]:
-    """The list items whose marker sits at `indent` spaces, as lines relative to `indent`.
+    """The list items whose marker sits at `indent` spaces, as lines relative to
+    `indent`.
 
     Lines under an item (indented further than its marker, or blank between two
     such lines) belong to it, so nested items and wrapped continuation lines

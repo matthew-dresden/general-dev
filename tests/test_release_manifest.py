@@ -46,15 +46,18 @@ def _released() -> dict[str, Any]:
 
 
 def test_released_manifest_carries_no_version() -> None:
-    """Claude Code resolves a consumer's range against the release tags and installs the tag's
-    commit; a `version` field changes only the label it displays, so one here would mislabel
-    every release after the first."""
+    """Claude Code resolves a consumer's range against the release tags and installs the
+    tag's commit; a `version` field changes only the label it displays, so one here
+    would mislabel every release after the first."""
     assert "version" not in _released(), (
-        "remove 'version' from .claude-plugin/plugin.json; the release tag is the version"
+        "remove 'version' from .claude-plugin/plugin.json; the release tag is the "
+        "version"
     )
 
 
-def test_released_skills_path_stays_inside_the_root_and_names_the_canonical_home() -> None:
+def test_released_skills_path_stays_inside_the_root_and_names_the_canonical_home() -> (
+    None
+):
     root = _root()
     declared = _released().get("skills")
     assert isinstance(declared, str) and declared.startswith("./"), (
@@ -64,26 +67,35 @@ def test_released_skills_path_stays_inside_the_root_and_names_the_canonical_home
         f"skills {declared!r} climbs out of the plugin root, which Claude Code refuses"
     )
     resolved = (root / declared).resolve()
-    assert resolved.is_dir(), f"skills {declared!r} does not resolve to a directory under {root}"
+    assert resolved.is_dir(), (
+        f"skills {declared!r} does not resolve to a directory under {root}"
+    )
     assert resolved.is_relative_to(root.resolve()), (
         f"skills {declared!r} resolves to {resolved}, outside {root}"
     )
     canonical = (root / ".agents" / "skills").resolve()
     assert resolved == canonical, (
-        f"skills {declared!r} resolves to {resolved}, not the canonical skills home {canonical}"
+        f"skills {declared!r} resolves to {resolved}, not the canonical skills home "
+        f"{canonical}"
     )
 
 
 def test_released_skills_path_exposes_at_least_one_skill() -> None:
-    """A manifest whose path holds no skill would install an empty plugin without an error."""
+    """A manifest whose path holds no skill would install an empty plugin without an
+    error."""
     skills = (_root() / _released()["skills"]).resolve()
     names = sorted(entry.parent.name for entry in skills.glob("*/SKILL.md"))
-    assert names, f"{skills} holds no <name>/SKILL.md, so the released plugin would carry no skills"
+    assert names, (
+        f"{skills} holds no <name>/SKILL.md, so the released plugin would carry no "
+        "skills"
+    )
 
 
-def test_project_settings_do_not_register_this_checkout_as_a_folder_marketplace() -> None:
-    """The plugin reaches a session from its release tag. A `directory` marketplace whose
-    path is this checkout would load a second copy from the working tree."""
+def test_project_settings_do_not_register_this_checkout_as_a_folder_marketplace() -> (
+    None
+):
+    """The plugin reaches a session from its release tag. A `directory` marketplace
+    whose path is this checkout would load a second copy from the working tree."""
     root = _root()
     settings_path = root / ".claude" / "settings.json"
     if not settings_path.is_file():
@@ -101,7 +113,8 @@ def test_project_settings_do_not_register_this_checkout_as_a_folder_marketplace(
         and (root / str(entry["source"].get("path", ""))).resolve() == root.resolve()
     ]
     assert not registered, (
-        f"{settings_path} registers this checkout as a folder marketplace under {registered}; "
+        f"{settings_path} registers this checkout as a folder marketplace under "
+        f"{registered}; "
         "the plugin installs from its release tag, so remove the registration"
     )
 

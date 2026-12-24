@@ -46,9 +46,10 @@ second security command. `--stdin NAME` takes exactly one named secret's
 value from raw stdin with no prompt, for automation. No value ever reaches
 stdout, stderr, argv or a log line on any of these paths.
 
-`ci-git-credentials` signs the git of a CI runner in for the accounts of the profile `make` selected
-(see `devcontainer_config.ci_signin`): the token is read from stdin, never an argument, written to
-`~/.git-credentials` and to nothing else, and no line it prints holds it.
+`ci-git-credentials` signs the git of a CI runner in for the accounts of the profile
+`make` selected (see `devcontainer_config.ci_signin`): the token is read from stdin,
+never an argument, written to `~/.git-credentials` and to nothing else, and no line it
+prints holds it.
 
 `profile-push`, `profile-verify` and `profile-diff` run the engine of
 `devcontainer_config.profile_push` and `profile_verify` for one profile and
@@ -63,13 +64,13 @@ for each difference, `+`, `~` or `-` and a section and a name, and exits 0
 whether or not there is any. No line holds a value: a value travels on the
 standard input of the one command that writes it.
 
-The hooks are installed and checked by the kit's own commands, `python3 -m gd_kit.githooks
-install` and `check`, which `make hooks-install` and `make hooks-check` run, so this module keeps
-no copy of either. `hooks-pre-push` (spec Section 4.6) is what
-the pre-push hook itself execs (via `make hooks-run-push`): it reads git's
-own pre-push stdin contract, derives the pushed range for every ref with
-`gd_kit.githooks.ranges_from_push_refs`, and scans each range
-with `scan_range`, exiting 1 if any of them found something.
+The hooks are installed and checked by the kit's own commands, `python3 -m
+gd_kit.githooks install` and `check`, which `make hooks-install` and `make hooks-check`
+run, so this module keeps no copy of either. `hooks-pre-push` (spec Section 4.6) is what
+the pre-push hook itself execs (via `make hooks-run-push`): it reads git's own pre-push
+stdin contract, derives the pushed range for every ref with
+`gd_kit.githooks.ranges_from_push_refs`, and scans each range with `scan_range`, exiting
+1 if any of them found something.
 
 `instance-init`, `instance-list`, `instance-status`, `instance-stop`,
 `instance-start`, `instance-link` and `instance-cleanup` are thin handlers
@@ -112,38 +113,42 @@ profiles `GD_PROFILES_DIR` holds with the containers every engine reports, and
 carries the `--local-context`, `--json` and per-engine degradation contracts of
 `container-list`.
 
-`profile-init` and `profile-validate` are the two profile commands that need no container. Both
-read `PROFILE` and `GD_PROFILES_DIR` from the environment, as the make targets pass them, and
-`profile-init` reads `FROM` too. `profile-init` is a thin handler over
-`devcontainer_config.profile_init`: it writes the new profile as a copy of `FROM`, prints the file
-it wrote and the next step, and exits 1 on any refusal. `profile-validate` is one over
-`devcontainer_config.profile_ready`: it reads the profile as the file stands, whatever git says of
-it, loads and validates it, asks this machine for everything it names, and prints `READY <item>` on
-stdout and `MISSING <item>: <problem>. Fix: <command>` on stderr for each one. It prints
-`approved: <name>` and exits 0 only when nothing is missing, and exits 1 otherwise. No line holds a
-value: the answers of the keychain, the credential helper, `gh` and `aws` are read in memory and
+`profile-init` and `profile-validate` are the two profile commands that need no
+container. Both read `PROFILE` and `GD_PROFILES_DIR` from the environment, as the make
+targets pass them, and `profile-init` reads `FROM` too. `profile-init` is a thin handler
+over `devcontainer_config.profile_init`: it writes the new profile as a copy of `FROM`,
+prints the file it wrote and the next step, and exits 1 on any refusal.
+`profile-validate` is one over `devcontainer_config.profile_ready`: it reads the profile
+as the file stands, whatever git says of it, loads and validates it, asks this machine
+for everything it names, and prints `READY <item>` on stdout and `MISSING <item>:
+<problem>. Fix: <command>` on stderr for each one. It prints `approved: <name>` and
+exits 0 only when nothing is missing, and exits 1 otherwise. No line holds a value: the
+answers of the keychain, the credential helper, `gh` and `aws` are read in memory and
 dropped.
 
-`profile-override` is the configuration a build hands `devcontainer up`, a thin handler over
-`devcontainer_config.override_config`. It reads what `devcontainer read-configuration` printed on
-standard input, takes `KEY=VALUE` settings (the profile file and ref, the engine kind, the config
-folder, the workspaces root and the values the patch for an engine kind is made from), and prints
-the override JSON on standard output; it prints nothing to stdout and exits 1 on any refusal.
+`profile-override` is the configuration a build hands `devcontainer up`, a thin handler
+over `devcontainer_config.override_config`. It reads what `devcontainer
+read-configuration` printed on standard input, takes `KEY=VALUE` settings (the profile
+file and ref, the engine kind, the config folder, the workspaces root and the values the
+patch for an engine kind is made from), and prints the override JSON on standard output;
+it prints nothing to stdout and exits 1 on any refusal.
 
-`workspace-guard` runs the unpushed-work guard in a running container. It is a thin handler over
-`devcontainer_config.workspace_guard`: it sends that module's source on the standard input of
-`docker exec -i -u <user> <container> python3 - <workspace>`, so the copy in this checkout runs
-whatever the container was built with, and it ends with the status the guard ended with.
+`workspace-guard` runs the unpushed-work guard in a running container. It is a thin
+handler over `devcontainer_config.workspace_guard`: it sends that module's source on the
+standard input of `docker exec -i -u <user> <container> python3 - <workspace>`, so the
+copy in this checkout runs whatever the container was built with, and it ends with the
+status the guard ended with.
 
-`tool-resolve` is the `tool_ref` of a profile made usable by a build, a thin handler over
-`devcontainer_config.tool_ref`. It reads the URL of origin from standard input (a password in it is
-refused, and what is left of its user-info is never an argument of any process), takes `--ref`,
-`--cache-dir` and `--dev`, resolves the ref against origin, checks that it contains the oldest
-release this tool builds from and exports its `.devcontainer/` folder into a cache folder named for
-the commit. It prints `TOOL_REF`, `TOOL_KIND`,
-`TOOL_COMMIT` and `TOOL_CONFIG_ROOT` as `KEY=VALUE` lines; it prints nothing to stdout and exits 1
-on any refusal. SIGTERM, which `timeout` sends, unwinds it like a refusal, so what it made in a
-temporary folder is removed, and it exits 143, the status a shell shows for that signal.
+`tool-resolve` is the `tool_ref` of a profile made usable by a build, a thin handler
+over `devcontainer_config.tool_ref`. It reads the URL of origin from standard input (a
+password in it is refused, and what is left of its user-info is never an argument of any
+process), takes `--ref`, `--cache-dir` and `--dev`, resolves the ref against origin,
+checks that it contains the oldest release this tool builds from and exports its
+`.devcontainer/` folder into a cache folder named for the commit. It prints `TOOL_REF`,
+`TOOL_KIND`, `TOOL_COMMIT` and `TOOL_CONFIG_ROOT` as `KEY=VALUE` lines; it prints
+nothing to stdout and exits 1 on any refusal. SIGTERM, which `timeout` sends, unwinds it
+like a refusal, so what it made in a temporary folder is removed, and it exits 143, the
+status a shell shows for that signal.
 
 This module exposes no console script and installs none: its CLI entry is
 `python3 -m devcontainer_config.cli` (the form `make creds-init PROFILE=<name>`,
@@ -285,20 +290,18 @@ _PROFILE_ALLOW_UNSAVED_HELP = (
 _PROFILE_OVERRIDE_DESCRIPTION = (
     "Reads what `devcontainer read-configuration` printed on stdin and prints on "
     "stdout the configuration a build gives `devcontainer up` as its override: the "
-    "workspace volume and folder, the container name and the project, profile and "
-    "ref labels, the Claude state volume and CLAUDE_CONFIG_DIR, and what the "
-    "bootstrap of the engine kind reads. It "
-    "also sets the features to the core of the base and the bundles the profile "
-    "lists, read from the bundles folder of CONFIG_DIR, in place of the base's "
-    "own, installs the pipx tools of the bundles through the Python feature, "
-    "merges the extensions and the settings of the bundles into the base's, "
-    "passes the bundles to the image build as the argument GD_BUNDLES, which "
-    "gates the Dockerfile steps of the bundles no feature installs, "
-    "and records the bundles and the tool_ref in the container's "
-    "environment. The settings are KEY=VALUE arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND "
-    "(local, ec2, ssh, azure or gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and "
-    "the DEVCONTAINER_* values of the engine kind. Prints nothing to stdout and "
-    "exits 1 on any refusal."
+    "workspace volume and folder, the container name and the project, profile and ref "
+    "labels, the Claude state volume and CLAUDE_CONFIG_DIR, and what the bootstrap of "
+    "the engine kind reads. It also sets the features to the core of the base and the "
+    "bundles the profile lists, read from the bundles folder of CONFIG_DIR, in place "
+    "of the base's own, installs the pipx tools of the bundles through the Python "
+    "feature, merges the extensions and the settings of the bundles into the base's, "
+    "passes the bundles to the image build as the argument GD_BUNDLES, which gates the "
+    "Dockerfile steps of the bundles no feature installs, and records the bundles and "
+    "the tool_ref in the container's environment. The settings are KEY=VALUE "
+    "arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND (local, ec2, ssh, azure or "
+    "gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and the DEVCONTAINER_* values of the "
+    "engine kind. Prints nothing to stdout and exits 1 on any refusal."
 )
 
 _PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
@@ -322,11 +325,11 @@ _TOOL_RESOLVE_DESCRIPTION = (
     "folder at that commit into the cache folder, which a build then reads instead of "
     "the checkout's own. The URL of origin is read from standard input, as `git remote "
     "get-url origin` prints it, so that its user-info is never an argument of any "
-    "process; a password in it is refused. A tag is accepted; a branch or a commit only "
-    "with --dev. The ref must be on origin and must contain the oldest release this tool "
-    "builds from. Prints TOOL_REF, "
-    "TOOL_KIND, TOOL_COMMIT and TOOL_CONFIG_ROOT as KEY=VALUE lines; prints nothing to "
-    "stdout and exits 1 on any refusal."
+    "process; a password in it is refused. A tag is accepted; a branch or a commit "
+    "only with --dev. The ref must be on origin and must contain the oldest release "
+    "this tool builds from. Prints TOOL_REF, TOOL_KIND, TOOL_COMMIT and "
+    "TOOL_CONFIG_ROOT as KEY=VALUE lines; prints nothing to stdout and exits 1 on any "
+    "refusal."
 )
 
 _PROFILE_LIST_DESCRIPTION = (
@@ -340,21 +343,23 @@ _PROFILE_LIST_DESCRIPTION = (
 
 _PROFILE_INIT_DESCRIPTION = (
     "Writes the profile PROFILE names as a copy of the profile FROM names, as "
-    "profiles/<PROFILE>/profile.json under GD_PROFILES_DIR, and prints the file and the next "
-    "step: edit it, check it with profile-validate, and open a pull request in the profiles "
-    "repository. Refuses a PROFILE that is outside the name grammar, is reserved, or already "
-    "exists, and a FROM that does not exist or is not a valid profile. Writes nothing else and "
-    "asks this machine for nothing. Prints nothing to stdout and exits 1 on any refusal."
+    "profiles/<PROFILE>/profile.json under GD_PROFILES_DIR, and prints the file and "
+    "the next step: edit it, check it with profile-validate, and open a pull request "
+    "in the profiles repository. Refuses a PROFILE that is outside the name grammar, "
+    "is reserved, or already exists, and a FROM that does not exist or is not a valid "
+    "profile. Writes nothing else and asks this machine for nothing. Prints nothing to "
+    "stdout and exits 1 on any refusal."
 )
 
 _PROFILE_VALIDATE_DESCRIPTION = (
-    "Checks the profile PROFILE names under GD_PROFILES_DIR, as the file stands, whatever git "
-    "says of it: that it is valid, and that this machine has everything it names: a keychain "
-    "item for each secret, a git credential and a gh sign-in for each account, and an AWS "
-    "session for the profile it exports. Prints READY <item> on stdout for each item that is "
-    "there and MISSING <item>: <problem>. Fix: <command> on stderr for each that is not, then "
-    "approved: <name> and exit 0 when nothing is missing, or exit 1 when anything is. Reads each "
-    "answer in memory and prints no value."
+    "Checks the profile PROFILE names under GD_PROFILES_DIR, as the file stands, "
+    "whatever git says of it: that it is valid, and that this machine has everything "
+    "it names: a keychain item for each secret, a git credential and a gh sign-in for "
+    "each account, and an AWS session for the profile it exports. Prints READY <item> "
+    "on stdout for each item that is there and MISSING <item>: <problem>. Fix: "
+    "<command> on stderr for each that is not, then approved: <name> and exit 0 when "
+    "nothing is missing, or exit 1 when anything is. Reads each answer in memory and "
+    "prints no value."
 )
 
 _CREDS_INIT_DESCRIPTION = (
@@ -375,11 +380,12 @@ _CREDS_INIT_STDIN_HELP = (
 )
 
 _CI_GIT_CREDENTIALS_DESCRIPTION = (
-    "On a GitHub Actions runner, read one token from stdin (one trailing newline stripped) and "
-    "write it to ~/.git-credentials as the credential of each account the profile in "
-    "--profile-file names, then point git at that file with the store helper. The token rides "
-    "stdin, never argv, and is printed nowhere. Refuses outside GitHub Actions and refuses to "
-    "replace a credential file that exists; prints the file and the account names."
+    "On a GitHub Actions runner, read one token from stdin (one trailing newline "
+    "stripped) and write it to ~/.git-credentials as the credential of each account "
+    "the profile in --profile-file names, then point git at that file with the store "
+    "helper. The token rides stdin, never argv, and is printed nowhere. Refuses "
+    "outside GitHub Actions and refuses to replace a credential file that exists; "
+    "prints the file and the account names."
 )
 
 _PROFILE_FILE_HELP = (
@@ -390,26 +396,28 @@ _PROFILE_COMMANDS = (
     (
         "profile-push",
         "Write what a profile declares into a running container.",
-        "Make the container hold what the profile declares: its secrets, its exported AWS "
-        "sessions, its git and gh accounts, its AWS config and its Claude settings. Every "
-        "value is resolved on this machine before anything is written, and travels on stdin "
-        "only. Prints 'wrote <item>' or 'removed <item>' for each change and never a value; "
-        "exits 1 naming the item that failed.",
+        "Make the container hold what the profile declares: its secrets, its exported "
+        "AWS sessions, its git and gh accounts, its AWS config and its Claude "
+        "settings. Every value is resolved on this machine before anything is written, "
+        "and travels on stdin only. Prints 'wrote <item>' or 'removed <item>' for each "
+        "change and never a value; exits 1 naming the item that failed.",
     ),
     (
         "profile-verify",
         "Check a running container against what a profile declares.",
-        "Check each item the profile declares inside the container, and that the container "
-        "holds nothing the profile does not declare. Prints 'PASS <item>' on stdout and "
-        "'FAIL <item>: <problem>' on stderr, never a value, and exits 1 when any check failed.",
+        "Check each item the profile declares inside the container, and that the "
+        "container holds nothing the profile does not declare. Prints 'PASS <item>' on "
+        "stdout and 'FAIL <item>: <problem>' on stderr, never a value, and exits 1 "
+        "when any check failed.",
     ),
     (
         "profile-diff",
         "Print what a push of a profile would change in a running container.",
-        "Print one line for each difference between what the profile declares and what the "
-        "container holds: '+' for what a push would add, '~' for what it would change and '-' "
-        "for what it would remove, then the section and the name. Changes nothing, prints "
-        "no value, and exits 0 whether or not there is a difference.",
+        "Print one line for each difference between what the profile declares and what "
+        "the container holds: '+' for what a push would add, '~' for what it would "
+        "change and '-' for what it would remove, then the section and the name. "
+        "Changes nothing, prints no value, and exits 0 whether or not there is a "
+        "difference.",
     ),
 )
 
@@ -449,7 +457,8 @@ def _build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog=_PROG,
-        description="Entry points devcontainer_config exposes to make targets and skills.",
+        description="Entry points devcontainer_config exposes to make targets and "
+        "skills.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     lint_secrets_parser = subparsers.add_parser(
@@ -458,13 +467,18 @@ def _build_parser() -> argparse.ArgumentParser:
         description=_LINT_SECRETS_DESCRIPTION,
     )
     mode_group = lint_secrets_parser.add_mutually_exclusive_group()
-    mode_group.add_argument("--staged", action="store_true", help=_LINT_SECRETS_STAGED_HELP)
-    mode_group.add_argument("--range", metavar="<a>..<b>", help=_LINT_SECRETS_RANGE_HELP)
+    mode_group.add_argument(
+        "--staged", action="store_true", help=_LINT_SECRETS_STAGED_HELP
+    )
+    mode_group.add_argument(
+        "--range", metavar="<a>..<b>", help=_LINT_SECRETS_RANGE_HELP
+    )
     lint_secrets_parser.set_defaults(handler=_run_lint_secrets)
 
     hooks_pre_push_parser = subparsers.add_parser(
         "hooks-pre-push",
-        help="Scan every commit in the pushed range, read from stdin (spec Section 4.6).",
+        help="Scan every commit in the pushed range, read from stdin (spec Section "
+        "4.6).",
         description=_HOOKS_PRE_PUSH_DESCRIPTION,
     )
     hooks_pre_push_parser.set_defaults(handler=_run_hooks_pre_push)
@@ -484,7 +498,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     instance_init_parser = subparsers.add_parser(
         "instance-init",
-        help="Scaffold remote-instances/<name>/terragrunt.hcl for a new instance; never deploys.",
+        help="Scaffold remote-instances/<name>/terragrunt.hcl for a new instance; "
+        "never "
+        "deploys.",
         description=_INSTANCE_INIT_DESCRIPTION,
     )
     instance_init_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
@@ -504,7 +520,9 @@ def _build_parser() -> argparse.ArgumentParser:
     instance_init_parser.add_argument(
         "--project", metavar="PROJECT_ID", help=_INSTANCE_INIT_PROJECT_HELP
     )
-    instance_init_parser.add_argument("--zone", metavar="ZONE", help=_INSTANCE_INIT_ZONE_HELP)
+    instance_init_parser.add_argument(
+        "--zone", metavar="ZONE", help=_INSTANCE_INIT_ZONE_HELP
+    )
     instance_init_parser.add_argument(
         "--vm-size",
         metavar="VM_SIZE",
@@ -515,13 +533,16 @@ def _build_parser() -> argparse.ArgumentParser:
     # "no region was given" must survive the parse, because the azure scaffold
     # refuses a region outright and the EC2 scaffold applies the default
     # itself. The other parsers keep the constant default.
-    instance_init_parser.add_argument("--region", default=None, help=_INSTANCE_INIT_REGION_HELP)
+    instance_init_parser.add_argument(
+        "--region", default=None, help=_INSTANCE_INIT_REGION_HELP
+    )
     instance_init_parser.add_argument("--ami", metavar="AMI_ID", help=_AMI_HELP)
     instance_init_parser.set_defaults(handler=_run_instance_init)
 
     engine_init_parser = subparsers.add_parser(
         "engine-init",
-        help="Scaffold remote-instances/<name>/engine.json for a new SSH engine; never connects.",
+        help="Scaffold remote-instances/<name>/engine.json for a new SSH engine; never "
+        "connects.",
         description=_ENGINE_INIT_DESCRIPTION,
     )
     engine_init_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
@@ -547,7 +568,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
     engine_remove_parser = subparsers.add_parser(
         "engine-remove",
-        help="Remove one SSH engine: forward, docker context, local state, registration.",
+        help="Remove one SSH engine: forward, docker context, local state, "
+        "registration.",
         description=_ENGINE_REMOVE_DESCRIPTION,
     )
     engine_remove_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
@@ -558,7 +580,9 @@ def _build_parser() -> argparse.ArgumentParser:
         help="List every configured instance with its live state (spec Section 4.5).",
         description=_INSTANCE_LIST_DESCRIPTION,
     )
-    instance_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
+    instance_list_parser.add_argument(
+        "--json", action="store_true", help=_INSTANCE_JSON_HELP
+    )
     instance_list_parser.set_defaults(handler=_run_instance_list)
 
     container_list_parser = subparsers.add_parser(
@@ -584,12 +608,15 @@ def _build_parser() -> argparse.ArgumentParser:
             ".devcontainer/remote-docker/config.env, the one place it is parsed"
         ),
     )
-    container_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
+    container_list_parser.add_argument(
+        "--json", action="store_true", help=_INSTANCE_JSON_HELP
+    )
     container_list_parser.set_defaults(handler=_run_container_list)
 
     profile_resolve_parser = subparsers.add_parser(
         "profile-resolve",
-        help="Resolve PROFILE, GD_PROFILES_DIR and ENGINE and print the keys a build needs.",
+        help="Resolve PROFILE, GD_PROFILES_DIR and ENGINE and print the keys a build "
+        "needs.",
         description=_PROFILE_RESOLVE_DESCRIPTION,
     )
     profile_resolve_parser.add_argument(
@@ -610,7 +637,9 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="LOCAL_DOCKER_CONTEXT, as container-list takes it",
     )
-    profile_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
+    profile_list_parser.add_argument(
+        "--json", action="store_true", help=_INSTANCE_JSON_HELP
+    )
     profile_list_parser.set_defaults(handler=_run_profile_list)
 
     profile_init_parser = subparsers.add_parser(
@@ -642,8 +671,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Report work in a container's workspace that exists nowhere else.",
         description=_WORKSPACE_GUARD_DESCRIPTION,
     )
-    workspace_guard_parser.add_argument("--container", required=True, help="The container id.")
-    workspace_guard_parser.add_argument("--user", required=True, help="The container user.")
+    workspace_guard_parser.add_argument(
+        "--container", required=True, help="The container id."
+    )
+    workspace_guard_parser.add_argument(
+        "--user", required=True, help="The container user."
+    )
     workspace_guard_parser.add_argument(
         "--workspace", required=True, help="The workspace folder inside the container."
     )
@@ -651,11 +684,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     tool_resolve_parser = subparsers.add_parser(
         "tool-resolve",
-        help="Resolve a pinned tool ref against origin and export its .devcontainer folder.",
+        help="Resolve a pinned tool ref against origin and export its .devcontainer "
+        "folder.",
         description=_TOOL_RESOLVE_DESCRIPTION,
     )
     tool_resolve_parser.add_argument(
-        "--ref", required=True, help="The tool_ref: a tag, or with --dev a branch or a commit."
+        "--ref",
+        required=True,
+        help="The tool_ref: a tag, or with --dev a branch or a commit.",
     )
     tool_resolve_parser.add_argument(
         "--cache-dir",
@@ -675,8 +711,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Report one instance's live state (spec Section 4.5).",
         description=_INSTANCE_STATUS_DESCRIPTION,
     )
-    instance_status_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
-    instance_status_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
+    instance_status_parser.add_argument(
+        "name", metavar="NAME", help=_INSTANCE_NAME_HELP
+    )
+    instance_status_parser.add_argument(
+        "--json", action="store_true", help=_INSTANCE_JSON_HELP
+    )
     instance_status_parser.set_defaults(handler=_run_instance_status)
 
     instance_stop_parser = subparsers.add_parser(
@@ -685,16 +725,21 @@ def _build_parser() -> argparse.ArgumentParser:
         description=_INSTANCE_STOP_DESCRIPTION,
     )
     instance_stop_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
-    instance_stop_parser.add_argument("--region", default=_DEFAULT_REGION, help=_REGION_HELP)
+    instance_stop_parser.add_argument(
+        "--region", default=_DEFAULT_REGION, help=_REGION_HELP
+    )
     instance_stop_parser.set_defaults(handler=_run_instance_stop)
 
     instance_start_parser = subparsers.add_parser(
         "instance-start",
-        help="Start one instance's EC2 instance and wait for its SSM agent to report ready.",
+        help="Start one instance's EC2 instance and wait for its SSM agent to report "
+        "ready.",
         description=_INSTANCE_START_DESCRIPTION,
     )
     instance_start_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
-    instance_start_parser.add_argument("--region", default=_DEFAULT_REGION, help=_REGION_HELP)
+    instance_start_parser.add_argument(
+        "--region", default=_DEFAULT_REGION, help=_REGION_HELP
+    )
     instance_start_parser.set_defaults(handler=_run_instance_start)
 
     instance_link_parser = subparsers.add_parser(
@@ -710,11 +755,16 @@ def _build_parser() -> argparse.ArgumentParser:
 
     instance_cleanup_parser = subparsers.add_parser(
         "instance-cleanup",
-        help="Tear down everything one instance scattered outside its Terragrunt directory.",
+        help="Tear down everything one instance scattered outside its Terragrunt "
+        "directory.",
         description=_INSTANCE_CLEANUP_DESCRIPTION,
     )
-    instance_cleanup_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
-    instance_cleanup_parser.add_argument("--region", default=_DEFAULT_REGION, help=_REGION_HELP)
+    instance_cleanup_parser.add_argument(
+        "name", metavar="NAME", help=_INSTANCE_NAME_HELP
+    )
+    instance_cleanup_parser.add_argument(
+        "--region", default=_DEFAULT_REGION, help=_REGION_HELP
+    )
     instance_cleanup_parser.set_defaults(handler=_run_instance_cleanup)
 
     creds_init_parser = subparsers.add_parser(
@@ -725,12 +775,15 @@ def _build_parser() -> argparse.ArgumentParser:
     creds_init_parser.add_argument(
         "--profile-file", metavar="PATH", required=True, help=_PROFILE_FILE_HELP
     )
-    creds_init_parser.add_argument("--stdin", metavar="NAME", help=_CREDS_INIT_STDIN_HELP)
+    creds_init_parser.add_argument(
+        "--stdin", metavar="NAME", help=_CREDS_INIT_STDIN_HELP
+    )
     creds_init_parser.set_defaults(handler=_run_creds_init)
 
     ci_git_credentials_parser = subparsers.add_parser(
         "ci-git-credentials",
-        help="Sign a CI runner's git in for the accounts the profile names, from stdin.",
+        help="Sign a CI runner's git in for the accounts the profile names, from "
+        "stdin.",
         description=_CI_GIT_CREDENTIALS_DESCRIPTION,
     )
     ci_git_credentials_parser.add_argument(
@@ -745,20 +798,26 @@ def _build_parser() -> argparse.ArgumentParser:
         profile_command_parser.add_argument(
             "--profile-file", metavar="PATH", required=True, help=_PROFILE_FILE_HELP
         )
-        profile_command_parser.add_argument("--container", required=True, help="The container id.")
-        profile_command_parser.add_argument("--user", required=True, help="The container user.")
+        profile_command_parser.add_argument(
+            "--container", required=True, help="The container id."
+        )
+        profile_command_parser.add_argument(
+            "--user", required=True, help="The container user."
+        )
         profile_command_parser.set_defaults(handler=_PROFILE_HANDLERS[name])
 
     shell_block_parser = subparsers.add_parser(
         "shell-block",
-        help="Print the hostcreds shell-startup block postCreate appends to both rc files.",
+        help="Print the hostcreds shell-startup block postCreate appends to both rc "
+        "files.",
         description=_SHELL_BLOCK_DESCRIPTION,
     )
     shell_block_parser.set_defaults(handler=_run_shell_block)
 
     secrets_vault_parser = subparsers.add_parser(
         "secrets-vault",
-        help="Print the azure Key Vault name recorded for one instance's engine address.",
+        help="Print the azure Key Vault name recorded for one instance's engine "
+        "address.",
         description=_SECRETS_VAULT_DESCRIPTION,
     )
     secrets_vault_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
@@ -766,10 +825,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
     azure_wait_agent_parser = subparsers.add_parser(
         "azure-wait-agent",
-        help="Wait until one azure instance's VM reports running and its VM agent Ready.",
+        help="Wait until one azure instance's VM reports running and its VM agent "
+        "Ready.",
         description=_AZURE_WAIT_AGENT_DESCRIPTION,
     )
-    azure_wait_agent_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
+    azure_wait_agent_parser.add_argument(
+        "name", metavar="NAME", help=_INSTANCE_NAME_HELP
+    )
     azure_wait_agent_parser.set_defaults(handler=_run_azure_wait_agent)
 
     gcp_zone_parser = subparsers.add_parser(
@@ -793,7 +855,9 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Print the Secret Manager prefix one instance's address record names.",
         description=_GCP_SECRETS_PREFIX_DESCRIPTION,
     )
-    gcp_secrets_prefix_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
+    gcp_secrets_prefix_parser.add_argument(
+        "name", metavar="NAME", help=_INSTANCE_NAME_HELP
+    )
     gcp_secrets_prefix_parser.set_defaults(handler=_run_gcp_secrets_prefix)
 
     gcp_applied_checksum_parser = subparsers.add_parser(
@@ -801,13 +865,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Wait until one gcp instance's VM has applied the published TLS material.",
         description=_GCP_APPLIED_CHECKSUM_DESCRIPTION,
     )
-    gcp_applied_checksum_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
+    gcp_applied_checksum_parser.add_argument(
+        "name", metavar="NAME", help=_INSTANCE_NAME_HELP
+    )
     gcp_applied_checksum_parser.set_defaults(handler=_run_gcp_applied_checksum)
 
     return parser
 
 
-_INSTANCE_INIT_DESCRIPTION = """Scaffold remote-instances/<name>/terragrunt.hcl for a new instance.
+_INSTANCE_INIT_DESCRIPTION = """\
+Scaffold remote-instances/<name>/terragrunt.hcl for a new instance.
 
 Writes the one file a new instance requires, from the embedded template the
 contract remote-instances/README.md fixes. Never runs Terragrunt: applying
@@ -819,7 +886,8 @@ REMOTE_AWS_REGION, which has no default. Pass --ami to pin one by hand
 instead.
 """
 
-_ENGINE_INIT_DESCRIPTION = """Scaffold remote-instances/<name>/engine.json for a new SSH engine.
+_ENGINE_INIT_DESCRIPTION = """\
+Scaffold remote-instances/<name>/engine.json for a new SSH engine.
 
 Writes the one manifest a generic SSH endpoint with Docker requires: a
 host, a user, and optional port and docker-socket values. No AWS, no
@@ -844,7 +912,8 @@ one single-line JSON object per instance (the same fields, lookup_error
 included) and no summary line, so scripts consume one object per line.
 """
 
-_INSTANCE_STATUS_DESCRIPTION = """One instance's live state, in the columns instance-list renders.
+_INSTANCE_STATUS_DESCRIPTION = """\
+One instance's live state, in the columns instance-list renders.
 
 With --json, prints exactly one single-line JSON object (the same fields
 instance-list --json prints per row, lookup_error included). Exits 1 when
@@ -917,11 +986,13 @@ _INSTANCE_INIT_CLOUD_HELP = (
 )
 
 _INSTANCE_INIT_LOCATION_HELP = (
-    "The azure location the VM and its vnet deploy into (required when --cloud azure; no default)."
+    "The azure location the VM and its vnet deploy into (required when --cloud azure; "
+    "no default)."
 )
 
 _INSTANCE_INIT_PROJECT_HELP = (
-    "The gcp project id the VM and its VPC deploy into (required when --cloud gcp; no default)."
+    "The gcp project id the VM and its VPC deploy into (required when --cloud gcp; no "
+    "default)."
 )
 
 _INSTANCE_INIT_ZONE_HELP = (
@@ -937,14 +1008,19 @@ _INSTANCE_INIT_VM_SIZE_HELP = (
 )
 
 _AMI_HELP = (
-    "Pin this AMI id instead of resolving Canonical's current Ubuntu 24.04 arm64 image from SSM."
+    "Pin this AMI id instead of resolving Canonical's current Ubuntu 24.04 arm64 image "
+    "from SSM."
 )
 
-_ENGINE_INIT_HOST_HELP = "The SSH engine's host: a bare hostname or address, with no URL scheme."
+_ENGINE_INIT_HOST_HELP = (
+    "The SSH engine's host: a bare hostname or address, with no URL scheme."
+)
 
 _ENGINE_INIT_USER_HELP = "The user the SSH engine is reached as."
 
-_ENGINE_INIT_PORT_HELP = f"The engine's SSH port (default: {instances.DEFAULT_ENGINE_PORT})."
+_ENGINE_INIT_PORT_HELP = (
+    f"The engine's SSH port (default: {instances.DEFAULT_ENGINE_PORT})."
+)
 
 _ENGINE_INIT_DOCKER_ADDR_HELP = (
     "The docker socket on the engine: an absolute Unix socket path or a "
@@ -1000,7 +1076,15 @@ _INSTANCE_ID_MALFORMED_MESSAGE = (
 # The columns the instance-list table (and the single-row instance-status
 # table) renders, in order. A probe that could not answer renders as a dash
 # via the `_tri_state`/dash conventions in `_instance_row_values`.
-_INSTANCE_TABLE_HEADER = ("INSTANCE", "STATE", "ID", "PARAMS", "CERTS", "FORWARD", "CONTEXT")
+_INSTANCE_TABLE_HEADER = (
+    "INSTANCE",
+    "STATE",
+    "ID",
+    "PARAMS",
+    "CERTS",
+    "FORWARD",
+    "CONTEXT",
+)
 
 # The note printed when `remote-instances/` configures no instance at all:
 # a listing of zero instances is an ordinary state, not an error.
@@ -1014,7 +1098,9 @@ def _tri_state(value: bool | None) -> str:
     return "yes" if value else "no"
 
 
-def _instance_row_values(row: instance_ops.InstanceState, root: Path) -> tuple[str, ...]:
+def _instance_row_values(
+    row: instance_ops.InstanceState, root: Path
+) -> tuple[str, ...]:
     """One table row for `row`, every unanswerable probe rendered as a dash.
 
     The STATE column is kind-aware: an SSH engine row carries the
@@ -1052,7 +1138,9 @@ def _instance_row_values(row: instance_ops.InstanceState, root: Path) -> tuple[s
     )
 
 
-def _print_instance_table(rows: Sequence[instance_ops.InstanceState], root: Path) -> None:
+def _print_instance_table(
+    rows: Sequence[instance_ops.InstanceState], root: Path
+) -> None:
     """The aligned table: one header row, then one row per `InstanceState`.
 
     Every column is padded to the widest value it carries, so the table
@@ -1064,12 +1152,15 @@ def _print_instance_table(rows: Sequence[instance_ops.InstanceState], root: Path
         for column, header in enumerate(_INSTANCE_TABLE_HEADER)
     ]
     header = "  ".join(
-        column.ljust(width) for column, width in zip(_INSTANCE_TABLE_HEADER, widths, strict=True)
+        column.ljust(width)
+        for column, width in zip(_INSTANCE_TABLE_HEADER, widths, strict=True)
     ).rstrip()
     print(header)
     for row in values:
         print(
-            "  ".join(value.ljust(width) for value, width in zip(row, widths, strict=True)).rstrip()
+            "  ".join(
+                value.ljust(width) for value, width in zip(row, widths, strict=True)
+            ).rstrip()
         )
 
 
@@ -1199,22 +1290,28 @@ def _print_container_table(rows: Sequence[containers.EngineContainers]) -> None:
 
 
 def _engine_only_values(state: str, engine: str) -> tuple[str, ...]:
-    """The container table's line for an engine that holds no container or could not answer."""
+    """The container table's line for an engine that holds no container or could not
+    answer."""
     return (*(_NO_VALUE,) * 3, state, _NO_VALUE, _NO_VALUE, engine)
 
 
 def _print_aligned(header: Sequence[str], values: Sequence[Sequence[str]]) -> None:
-    """`header` and `values` as rows, every column padded to the widest value it carries."""
+    """`header` and `values` as rows, every column padded to the widest value it
+    carries."""
     widths = [
         max(len(h), *(len(v[column]) for v in values)) if values else len(h)
         for column, h in enumerate(header)
     ]
     print("  ".join(h.ljust(w) for h, w in zip(header, widths, strict=True)).rstrip())
     for value in values:
-        print("  ".join(v.ljust(w) for v, w in zip(value, widths, strict=True)).rstrip())
+        print(
+            "  ".join(v.ljust(w) for v, w in zip(value, widths, strict=True)).rstrip()
+        )
 
 
-def _report_container_probe_failures(rows: Sequence[containers.EngineContainers]) -> int:
+def _report_container_probe_failures(
+    rows: Sequence[containers.EngineContainers],
+) -> int:
     """One stderr line per engine whose probe failed; exit 1 if any did.
 
     The listing always prints first, so one unreachable engine names itself
@@ -1239,7 +1336,9 @@ def _run_container_list(args: argparse.Namespace) -> int:
     `_report_probe_failures` established for the instance listing.
     """
     root = repo.find_root(Path.cwd())
-    rows = containers.list_containers(root, args.local_context, runner=containers.subprocess_runner)
+    rows = containers.list_containers(
+        root, args.local_context, runner=containers.subprocess_runner
+    )
     if args.json:
         for row in rows:
             print(json.dumps(asdict(row)))
@@ -1257,21 +1356,26 @@ def _run_container_list(args: argparse.Namespace) -> int:
 def _run_profile_resolve(args: argparse.Namespace) -> int:
     """Resolve the profile the environment selects and print the keys a build needs.
 
-    `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` are read from the process environment, as
-    the make targets pass them, and the decisions are `profile_select.resolve`'s. Nothing is
-    printed to stdout unless every check passed, so a caller that reads the lines never reads a
-    half answer. `--allow-unsaved` is for a target that builds and pushes nothing from the file.
+    `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` are read from the process
+    environment, as the make targets pass them, and the decisions are
+    `profile_select.resolve`'s. Nothing is printed to stdout unless every check passed,
+    so a caller that reads the lines never reads a half answer. `--allow-unsaved` is for
+    a target that builds and pushes nothing from the file.
     """
-    selection = profile_select.resolve_from_environment(allow_unsaved=args.allow_unsaved)
+    selection = profile_select.resolve_from_environment(
+        allow_unsaved=args.allow_unsaved
+    )
     print(profile_select.render(selection), end="")
     return 0
 
 
 def _run_profile_init(args: argparse.Namespace) -> int:
-    """Write the new profile `PROFILE` names as a copy of `FROM`, and print the next step.
+    """Write the new profile `PROFILE` names as a copy of `FROM`, and print the next
+    step.
 
-    The variables are read from the process environment, as the make target passes them, and the
-    decisions are `profile_init.init_profile`'s. Nothing is printed unless the profile was written.
+    The variables are read from the process environment, as the make target passes them,
+    and the decisions are `profile_init.init_profile`'s. Nothing is printed unless the
+    profile was written.
     """
     for line in profile_init.init_from_environment().lines():
         print(line)
@@ -1281,23 +1385,26 @@ def _run_profile_init(args: argparse.Namespace) -> int:
 def _run_profile_validate(args: argparse.Namespace) -> int:
     """Check the profile `PROFILE` names, then check this machine holds what it names.
 
-    The profile is read as the file stands (`profile_select.locate_from_environment`), so a profile
-    that is edited and not yet committed is checked, and an invalid one fails with every problem as
-    `make profile-check` lists them. The runner is `hostcreds.subprocess_runner`, read at call time
-    so a hermetic test substitutes a fake there. The items that are there go to stdout and each
-    missing one to stderr with its fix, and `approved: <name>` is printed only when nothing is
-    missing, so a profile is never called approved while the machine lacks what it names.
+    The profile is read as the file stands (`profile_select.locate_from_environment`),
+    so a profile that is edited and not yet committed is checked, and an invalid one
+    fails with every problem as `make profile-check` lists them. The runner is
+    `hostcreds.subprocess_runner`, read at call time so a hermetic test substitutes a
+    fake there. The items that are there go to stdout and each missing one to stderr
+    with its fix, and `approved: <name>` is printed only when nothing is missing, so a
+    profile is never called approved while the machine lacks what it names.
 
-    The fix of a keychain item is the `creds-init` target, which refuses a folder that no commit
-    touched, so whether one did is asked of git (`git_runner`, the runner the selection reads the
-    profiles repository with) and decides the fix the line prints.
+    The fix of a keychain item is the `creds-init` target, which refuses a folder that
+    no commit touched, so whether one did is asked of git (`git_runner`, the runner the
+    selection reads the profiles repository with) and decides the fix the line prints.
     """
     located = profile_select.locate_from_environment()
     profile = located.profile
     readiness = profile_ready.check(
         profile,
         hostcreds.subprocess_runner,
-        committed=profile_ready.folder_is_committed(located.root, profile.name, git_runner),
+        committed=profile_ready.folder_is_committed(
+            located.root, profile.name, git_runner
+        ),
     )
     for line in readiness.ready_lines():
         print(line)
@@ -1306,8 +1413,8 @@ def _run_profile_validate(args: argparse.Namespace) -> int:
     if not readiness.ok:
         count = len(readiness.missing)
         print(
-            f"{count} {'item is' if count == 1 else 'items are'} missing, so this machine is not "
-            f"ready for the profile {profile.name}",
+            f"{count} {'item is' if count == 1 else 'items are'} missing, "
+            f"so this machine is not ready for the profile {profile.name}",
             file=sys.stderr,
         )
         return 1
@@ -1316,34 +1423,40 @@ def _run_profile_validate(args: argparse.Namespace) -> int:
 
 
 def _run_profile_override(args: argparse.Namespace) -> int:
-    """Print the override configuration for the settings given and the config read on stdin.
+    """Print the override configuration for the settings given and the config read on
+    stdin.
 
-    Nothing is printed to stdout unless the whole override was made, so a caller that redirects
-    the output never keeps half of one. The decisions are `override_config.override_from`'s.
+    Nothing is printed to stdout unless the whole override was made, so a caller that
+    redirects the output never keeps half of one. The decisions are
+    `override_config.override_from`'s.
     """
     print(override_config.override_from(args.settings, sys.stdin.read()), end="")
     return 0
 
 
 def _run_workspace_guard(args: argparse.Namespace) -> int:
-    """Run the guard in `--container`, from its source on stdin, and end with its status.
+    """Run the guard in `--container`, from its source on stdin, and end with its
+    status.
 
-    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes a fake
-    there. What the guard printed is passed on as it came and the status is the guard's own, so
-    the caller tells a finding (1) from a workspace that could not be looked at (2) and from
-    docker failing to run it at all.
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes
+    a fake there. What the guard printed is passed on as it came and the status is the
+    guard's own, so the caller tells a finding (1) from a workspace that could not be
+    looked at (2) and from docker failing to run it at all.
     """
     container = profile_state.DockerExec(
         ("docker",), args.container, args.user, hostcreds.subprocess_runner
     )
-    done = container(["python3", "-", args.workspace], inspect.getsource(workspace_guard))
+    done = container(
+        ["python3", "-", args.workspace], inspect.getsource(workspace_guard)
+    )
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)
     return done.returncode
 
 
 class _Terminated(Exception):
-    """The process was asked to end by a signal; `status` is what a shell shows for that."""
+    """The process was asked to end by a signal; `status` is what a shell shows for
+    that."""
 
     def __init__(self, number: int) -> None:
         super().__init__(f"ended by {signal.Signals(number).name}")
@@ -1352,11 +1465,13 @@ class _Terminated(Exception):
 
 @contextmanager
 def _ended_by_sigterm() -> Iterator[None]:
-    """Make SIGTERM raise `_Terminated` in the block, and give the handler that was there back.
+    """Make SIGTERM raise `_Terminated` in the block, and give the handler that was
+    there back.
 
-    A process that the default action of SIGTERM ends runs none of the `finally` blocks or context
-    managers on its stack, so the files a command made are left behind. Raised as an exception, the
-    signal unwinds the stack like any other failure, and `main` turns it into the exit status.
+    A process that the default action of SIGTERM ends runs none of the `finally` blocks
+    or context managers on its stack, so the files a command made are left behind.
+    Raised as an exception, the signal unwinds the stack like any other failure, and
+    `main` turns it into the exit status.
     """
 
     def end(number: int, frame: FrameType | None) -> None:
@@ -1370,13 +1485,15 @@ def _ended_by_sigterm() -> Iterator[None]:
 
 
 def _run_tool_resolve(args: argparse.Namespace) -> int:
-    """Resolve `--ref` against the origin URL on stdin and print where its config is exported.
+    """Resolve `--ref` against the origin URL on stdin and print where its config is
+    exported.
 
-    The URL is read from standard input so that credentials in it are in no argument of this
-    process or of git, and the decisions are `tool_ref.resolve`'s. Nothing is printed to stdout
-    unless the whole export is there, so a caller that reads the lines never reads half an answer.
-    The command ends on SIGTERM, which `timeout` sends when the resolve takes too long, through the
-    same clean-up as a failure, so the credential file of a call is gone when the process is.
+    The URL is read from standard input so that credentials in it are in no argument of
+    this process or of git, and the decisions are `tool_ref.resolve`'s. Nothing is
+    printed to stdout unless the whole export is there, so a caller that reads the lines
+    never reads half an answer. The command ends on SIGTERM, which `timeout` sends when
+    the resolve takes too long, through the same clean-up as a failure, so the
+    credential file of a call is gone when the process is.
     """
     origin = tool_ref.read_origin(sys.stdin)
     with _ended_by_sigterm():
@@ -1401,9 +1518,10 @@ def _profile_row_values(row: profile_select.ProfileRow) -> tuple[str, ...]:
 def _run_profile_list(args: argparse.Namespace) -> int:
     """List every profile with the state of its container, or one JSON object per row.
 
-    The profiles are read first, so an unusable `GD_PROFILES_DIR` fails before any engine is
-    probed. The runner is `containers.subprocess_runner`, read from the module at call time so a
-    hermetic test substitutes a fake there. The exit code is 1 when any engine failed to answer.
+    The profiles are read first, so an unusable `GD_PROFILES_DIR` fails before any
+    engine is probed. The runner is `containers.subprocess_runner`, read from the module
+    at call time so a hermetic test substitutes a fake there. The exit code is 1 when
+    any engine failed to answer.
     """
     known = profile_select.known_profiles_from_environment()
     root = repo.find_root(Path.cwd())
@@ -1420,9 +1538,12 @@ def _run_profile_list(args: argparse.Namespace) -> int:
         [_profile_row_values(row) for row in rows],
     )
     failed_count = sum(1 for engine in engines if engine.lookup_error is not None)
-    total = sum(len(engine.containers) for engine in engines if engine.containers is not None)
+    total = sum(
+        len(engine.containers) for engine in engines if engine.containers is not None
+    )
     summary = (
-        f"{len(known)} profile(s), {total} container(s) listed across {len(engines)} engine(s)"
+        f"{len(known)} profile(s), {total} container(s) listed across {len(engines)} "
+        "engine(s)"
     )
     if failed_count:
         summary += f", {failed_count} with probe errors"
@@ -1547,7 +1668,8 @@ def _run_hooks_pre_push(args: argparse.Namespace) -> int:
 
 
 def _print_address_block(root: Path, name: str) -> None:
-    """The statically derivable half of `name`'s Section 9 addressing block, one line each.
+    """The statically derivable half of `name`'s Section 9 addressing block, one line
+    each.
 
     The block is kind-specific, keyed on `instances.read_kind`: an EC2
     instance prints exactly the six rows it always printed (Terragrunt
@@ -1603,7 +1725,8 @@ def _print_address_block(root: Path, name: str) -> None:
 
 
 def _run_resolve_instance(args: argparse.Namespace) -> int:
-    """Resolve an instance under the current repository root and print its addressing block.
+    """Resolve an instance under the current repository root and print its addressing
+    block.
 
     `resolution.warning`, when set (the local-backend edge case, spec
     Section 4.1.1), is printed to stderr regardless of outcome; nothing is
@@ -1623,16 +1746,16 @@ def _run_resolve_instance(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # hostcreds: creds-init, shell-block and the profile commands, the CLI half of
 # 'make creds-init PROFILE=<name>', 'make push-creds PROFILE=<name>' and the postCreate
-# startup-block render, around devcontainer_config.hostcreds (which owns the resolvers and the
-# renderers used here) and the engine of profile_push and profile_verify.
+# startup-block render, around devcontainer_config.hostcreds (which owns the resolvers
+# and the renderers used here) and the engine of profile_push and profile_verify.
 # ---------------------------------------------------------------------------
 
 
 def _keychain_specs(profile: Profile) -> tuple[hostcreds.CredentialSpec, ...]:
     """The keychain secrets `profile` declares, as the push reads them.
 
-    The service of a secret is the one `hostcreds.specs_from_profile` gives it, so `creds-init`
-    stores each item under the name the push looks for it by.
+    The service of a secret is the one `hostcreds.specs_from_profile` gives it, so
+    `creds-init` stores each item under the name the push looks for it by.
 
     Raises:
         hostcreds.HostCredsError: the profile's secrets cannot be read as credentials.
@@ -1653,9 +1776,9 @@ def _minus_one_trailing_newline(text: str) -> str:
     return text[:-1] if text.endswith("\n") else text
 
 
-# `security find-generic-password`'s exit status for an item that is not there. Any other non-zero
-# status says nothing of whether it is (a locked keychain, a denied access prompt), so it is not
-# "missing".
+# `security find-generic-password`'s exit status for an item that is not there. Any
+# other non-zero status says nothing of whether it is (a locked keychain, a denied
+# access prompt), so it is not "missing".
 _KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44
 
 
@@ -1668,7 +1791,8 @@ class _KeychainItem(enum.Enum):
 
 
 class _KeychainReadFailed(Exception):
-    """A read of a keychain item ended in a status that says nothing of whether it is there."""
+    """A read of a keychain item ended in a status that says nothing of whether it is
+    there."""
 
     def __init__(self, name: str, status: int) -> None:
         super().__init__(name, status)
@@ -1676,7 +1800,9 @@ class _KeychainReadFailed(Exception):
         self.status = status
 
 
-def _keychain_item(spec: hostcreds.CredentialSpec, runner: hostcreds.Runner) -> _KeychainItem:
+def _keychain_item(
+    spec: hostcreds.CredentialSpec, runner: hostcreds.Runner
+) -> _KeychainItem:
     """What `spec`'s keychain item holds: a password, an empty password, or nothing.
 
     The probe argv is `hostcreds.keychain_find_argv`'s -- the same builder
@@ -1704,67 +1830,79 @@ def _keychain_item(spec: hostcreds.CredentialSpec, runner: hostcreds.Runner) -> 
 def _keychain_read_failed_message(name: str, status: int, again: str) -> str:
     """What creds-init says when the keychain would not say whether an item is there.
 
-    The status and the name only: what `security` printed can echo the tokens of a command.
+    The status and the name only: what `security` printed can echo the tokens of a
+    command.
     """
     return (
         f"ERROR: reading {name} from the keychain failed (status {status})\n"
-        "The keychain would not say whether the item is there (a locked keychain or an access "
-        "prompt that was denied can do that), so nothing was stored over it, and what security "
-        "printed is not repeated here.\n"
+        "The keychain would not say whether the item is there (a locked keychain or an "
+        "access prompt that was denied can do that), so nothing was stored over it, "
+        "and what security printed is not repeated here.\n"
         f"Unlock the keychain or allow the access, then re-run '{again}'."
     )
 
 
 def _stored_but_not_read_back_message(name: str, status: int, again: str) -> str:
-    """What creds-init says when it stored a secret and the read that checks the store failed.
+    """What creds-init says when it stored a secret and the read that checks the store
+    failed.
 
-    The value is in the keychain, so the message says so, and that the run could not confirm it.
-    Reading the item again finds it present, which is why the way on is to re-run. The status and
-    the name only, as `_keychain_read_failed_message` does.
+    The value is in the keychain, so the message says so, and that the run could not
+    confirm it. Reading the item again finds it present, which is why the way on is to
+    re-run. The status and the name only, as `_keychain_read_failed_message` does.
     """
     return (
         f"ERROR: {name} was stored, but reading it back from the keychain failed "
         f"(status {status})\n"
-        "The keychain would not answer the read that checks the store (a locked keychain or an "
-        "access prompt that was denied can do that), so the value is in the keychain and the run "
-        "could not confirm it, and what security printed is not repeated here.\n"
-        f"Unlock the keychain or allow the access, then re-run '{again}': it reads {name} as "
+        "The keychain would not answer the read that checks the store (a locked "
+        "keychain or an access prompt that was denied can do that), so the value is in "
+        "the keychain and the run could not confirm it, and what security printed is "
+        "not repeated here.\n"
+        f"Unlock the keychain or allow the access, then re-run '{again}': it reads "
+        f"{name} as "
         "present."
     )
 
 
-def _empty_item_under_another_account_message(spec: hostcreds.CredentialSpec, again: str) -> str:
-    """What creds-init says when it stored a secret and a read still finds an empty password.
+def _empty_item_under_another_account_message(
+    spec: hostcreds.CredentialSpec, again: str
+) -> str:
+    """What creds-init says when it stored a secret and a read still finds an empty
+    password.
 
-    The profile names no account, so the read finds the item by its service alone, and the store
-    writes the secret's own name as the account. An empty item under another account is found by
-    the read and not updated by the store, which added a second item beside it.
+    The profile names no account, so the read finds the item by its service alone, and
+    the store writes the secret's own name as the account. An empty item under another
+    account is found by the read and not updated by the store, which added a second item
+    beside it.
     """
     service = shlex.quote(spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL])
     return (
-        f"ERROR: {spec.name} was stored, but the keychain still answers with an empty password\n"
-        f"The profile names no account for it, so the item is found by its service alone, and an "
-        f"item under another account than '{spec.name}', the account the store writes, holds the "
-        f"empty password. The update reaches only the account '{spec.name}', so that item is "
-        "still there.\n"
-        f"'security find-generic-password -s {service}' asks as the read did, without the "
-        "password, so it prints the attributes of the item the read found, its account among "
-        "them. Remove that item with "
-        f"'security delete-generic-password -s {service} -a <that account>', then re-run "
-        f"'{again}'."
+        f"ERROR: {spec.name} was stored, but the keychain still answers with an empty "
+        "password\n"
+        "The profile names no account for it, so the item is found by its service "
+        f"alone, and an item under another account than '{spec.name}', the account the "
+        "store writes, holds the empty password. The update reaches only the account "
+        f"'{spec.name}', so that item is still there.\n"
+        f"'security find-generic-password -s {service}' asks as the read did, without "
+        "the password, so it prints the attributes of the item the read found, its "
+        "account among them. Remove that item with 'security delete-generic-password "
+        f"-s {service} -a <that account>', then re-run '{again}'."
     )
 
 
 def _not_readable_after_store_message(
     spec: hostcreds.CredentialSpec, after: _KeychainItem, again: str
 ) -> str:
-    """What creds-init says when it stored a secret and the read that follows does not find it.
+    """What creds-init says when it stored a secret and the read that follows does not
+    find it.
 
-    An empty password after the store, for a profile that names no account, is the empty item of
-    another account (`_empty_item_under_another_account_message`); any other answer is a store
-    that did not persist.
+    An empty password after the store, for a profile that names no account, is the empty
+    item of another account (`_empty_item_under_another_account_message`); any other
+    answer is a store that did not persist.
     """
-    if after is _KeychainItem.EMPTY and hostcreds.KEYCHAIN_ACCOUNT_LABEL not in spec.labels:
+    if (
+        after is _KeychainItem.EMPTY
+        and hostcreds.KEYCHAIN_ACCOUNT_LABEL not in spec.labels
+    ):
         return _empty_item_under_another_account_message(spec, again)
     service = spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]
     return (
@@ -1791,23 +1929,28 @@ def _security_command_quoted(token: str) -> str:
     return f'"{escaped}"'
 
 
-# `security add-generic-password -U`: "Update item if it already exists (if omitted, the item
-# cannot already exist)". The store runs only for an item the probe found missing or empty, and an
-# item whose password is empty exists, so without the flag the keychain refuses it as a duplicate.
-# The flag is given for that state alone (decision D32): an item that is missing is added, so that
-# the keychain refuses to replace one the probe did not see.
+# `security add-generic-password -U`: "Update item if it already exists (if omitted, the
+# item cannot already exist)". The store runs only for an item the probe found missing
+# or empty, and an item whose password is empty exists, so without the flag the keychain
+# refuses it as a duplicate. The flag is given for that state alone (decision D32): an
+# item that is missing is added, so that the keychain refuses to replace one the probe
+# did not see.
 _KEYCHAIN_UPDATE_FLAG = "-U"
 
 
 def _store_keychain_item(
-    spec: hostcreds.CredentialSpec, value: str, runner: hostcreds.Runner, *, update: bool
+    spec: hostcreds.CredentialSpec,
+    value: str,
+    runner: hostcreds.Runner,
+    *,
+    update: bool,
 ) -> subprocess.CompletedProcess[str]:
     """Store `value` as `spec`'s keychain item, the whole command on stdin.
 
-    With `update` the command updates an item that exists (`-U`), which is the state of an item
-    whose password is empty: the keychain would refuse to add it again. Without it the command
-    adds an item the probe found missing, and the keychain refuses to replace one that appeared
-    since, so it never overwrites what the probe did not see.
+    With `update` the command updates an item that exists (`-U`), which is the state of
+    an item whose password is empty: the keychain would refuse to add it again. Without
+    it the command adds an item the probe found missing, and the keychain refuses to
+    replace one that appeared since, so it never overwrites what the probe did not see.
 
     The value rides the `security -i` stdin document, never argv: `argv` is
     exactly `['security', '-i']`, so the process table never carries the
@@ -1826,7 +1969,9 @@ def _store_keychain_item(
         "-s",
         _security_command_quoted(spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]),
         "-a",
-        _security_command_quoted(spec.labels.get(hostcreds.KEYCHAIN_ACCOUNT_LABEL, spec.name)),
+        _security_command_quoted(
+            spec.labels.get(hostcreds.KEYCHAIN_ACCOUNT_LABEL, spec.name)
+        ),
         "-w",
         _security_command_quoted(value),
     ]
@@ -1868,10 +2013,11 @@ def _run_creds_init(args: argparse.Namespace) -> int:
     if args.stdin is not None:
         if not any(spec.name == args.stdin for spec in specs):
             print(
-                f"ERROR: --stdin names {args.stdin!r}, which the profile does not declare "
+                f"ERROR: --stdin names {args.stdin!r}, which the profile does not "
+                "declare "
                 "as a keychain secret\n"
-                "Only a secret in the profile's secrets section can be stored this way; an "
-                "exported AWS session resolves at push time.\n"
+                "Only a secret in the profile's secrets section can be stored this "
+                "way; an exported AWS session resolves at push time.\n"
                 "Check the name against the profile, then retry.",
                 file=sys.stderr,
             )
@@ -1905,7 +2051,8 @@ def _run_creds_init(args: argparse.Namespace) -> int:
                 value = _prompt_for_credential(spec)
             if not value:
                 print(
-                    f"ERROR: an empty value was given for {spec.name}; nothing was stored\n"
+                    f"ERROR: an empty value was given for {spec.name}; nothing was "
+                    "stored\n"
                     f"Re-run '{again}' and enter a non-empty value, then retry.",
                     file=sys.stderr,
                 )
@@ -1913,7 +2060,9 @@ def _run_creds_init(args: argparse.Namespace) -> int:
             if "\n" in value or "\r" in value:
                 print(_newline_value_message(spec.name), file=sys.stderr)
                 return 1
-            result = _store_keychain_item(spec, value, runner, update=found is _KeychainItem.EMPTY)
+            result = _store_keychain_item(
+                spec, value, runner, update=found is _KeychainItem.EMPTY
+            )
             if result.returncode != 0:
                 print(
                     f"ERROR: storing {spec.name} in the keychain failed\n"
@@ -1929,16 +2078,24 @@ def _run_creds_init(args: argparse.Namespace) -> int:
                 after = _keychain_item(spec, runner)
             except _KeychainReadFailed as unconfirmed:
                 print(
-                    _stored_but_not_read_back_message(spec.name, unconfirmed.status, again),
+                    _stored_but_not_read_back_message(
+                        spec.name, unconfirmed.status, again
+                    ),
                     file=sys.stderr,
                 )
                 return 1
             if after is not _KeychainItem.PRESENT:
-                print(_not_readable_after_store_message(spec, after, again), file=sys.stderr)
+                print(
+                    _not_readable_after_store_message(spec, after, again),
+                    file=sys.stderr,
+                )
                 return 1
             stored.append(spec.name)
     except _KeychainReadFailed as failed:
-        print(_keychain_read_failed_message(failed.name, failed.status, again), file=sys.stderr)
+        print(
+            _keychain_read_failed_message(failed.name, failed.status, again),
+            file=sys.stderr,
+        )
         return 1
 
     if stored:
@@ -1951,14 +2108,17 @@ def _run_creds_init(args: argparse.Namespace) -> int:
 
 
 def _run_ci_git_credentials(args: argparse.Namespace) -> int:
-    """Sign git in for the profile's accounts from the token on stdin, and print only where.
+    """Sign git in for the profile's accounts from the token on stdin, and print only
+    where.
 
-    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes a fake
-    there. What went wrong is `ci_signin.SignInError`, which `main` prints; it never holds the
-    token.
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes
+    a fake there. What went wrong is `ci_signin.SignInError`, which `main` prints; it
+    never holds the token.
     """
     profile = load_profile(args.profile_file)
-    done = ci_signin.sign_in_this_runner(profile, sys.stdin, hostcreds.subprocess_runner)
+    done = ci_signin.sign_in_this_runner(
+        profile, sys.stdin, hostcreds.subprocess_runner
+    )
     print(f"signed git in at {done.path} for {', '.join(done.usernames)}")
     return 0
 
@@ -1969,8 +2129,9 @@ def _profile_and_container(
     """The profile in `--profile-file`, the provider templates of this checkout, and the
     container `--container` reached as `--user`.
 
-    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes a fake
-    there, and it is what reaches both the container (`docker exec -i`) and this machine.
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes
+    a fake there, and it is what reaches both the container (`docker exec -i`) and this
+    machine.
 
     Raises:
         gd_kit.profile.ProfileError: the file is not a valid profile.
@@ -1985,7 +2146,8 @@ def _profile_and_container(
 
 
 def _run_profile_push(args: argparse.Namespace) -> int:
-    """Push the profile into the container and print what was written or removed, by name."""
+    """Push the profile into the container and print what was written or removed, by
+    name."""
     profile, templates, container = _profile_and_container(args)
     report = profile_push.push(
         profile,
@@ -2001,13 +2163,17 @@ def _run_profile_push(args: argparse.Namespace) -> int:
 
 
 def _run_profile_verify(args: argparse.Namespace) -> int:
-    """Check the container against the profile: a pass on stdout, a failure on stderr, exit 1.
+    """Check the container against the profile: a pass on stdout, a failure on stderr,
+    exit 1.
 
-    After the count of failures it says what to run, one command for the items a push fixes and
-    another for the items only a rebuild does, so the script that runs this adds none of its own.
+    After the count of failures it says what to run, one command for the items a push
+    fixes and another for the items only a rebuild does, so the script that runs this
+    adds none of its own.
     """
     profile, templates, container = _profile_and_container(args)
-    report = profile_verify.verify(profile, templates_dir=templates, container=container)
+    report = profile_verify.verify(
+        profile, templates_dir=templates, container=container
+    )
     for line in report.passed_lines():
         print(line)
     for line in report.failed_lines():
@@ -2024,7 +2190,9 @@ def _run_profile_verify(args: argparse.Namespace) -> int:
 def _run_profile_diff(args: argparse.Namespace) -> int:
     """Print what a push would change, by section and name, and change nothing."""
     profile, templates, container = _profile_and_container(args)
-    difference = profile_push.diff_profile(profile, templates_dir=templates, container=container)
+    difference = profile_push.diff_profile(
+        profile, templates_dir=templates, container=container
+    )
     for line in profile_push.diff_lines(profile.name, difference):
         print(line)
     return 0
@@ -2050,7 +2218,8 @@ def _run_shell_block(args: argparse.Namespace) -> int:
     return 0
 
 
-_SECRETS_VAULT_DESCRIPTION = """Print the azure Key Vault name one instance's address record has.
+_SECRETS_VAULT_DESCRIPTION = """\
+Print the azure Key Vault name one instance's address record has.
 
 The one reader of the record's vault name that the shell entry points
 consume: push-secrets.sh publishes the configuration payload there, and
@@ -2086,7 +2255,8 @@ def _run_gcp_zone(args: argparse.Namespace) -> int:
     return 0
 
 
-_GCP_PROJECT_DESCRIPTION = """Print the gcp project id one instance's address record names.
+_GCP_PROJECT_DESCRIPTION = """\
+Print the gcp project id one instance's address record names.
 
 The one reader of the record's project id that the shell entry points
 consume: the certificate publication, the state-store bootstrap and the
@@ -2105,7 +2275,8 @@ def _run_gcp_project_id(args: argparse.Namespace) -> int:
     return 0
 
 
-_GCP_SECRETS_PREFIX_DESCRIPTION = """Print the Secret Manager prefix one instance's record names.
+_GCP_SECRETS_PREFIX_DESCRIPTION = """\
+Print the Secret Manager prefix one instance's record names.
 
 The one reader of the record's secrets prefix that the shell entry
 points consume: push-secrets.sh composes the `<prefix>-shell-env` id
@@ -2124,7 +2295,8 @@ def _run_gcp_secrets_prefix(args: argparse.Namespace) -> int:
     return 0
 
 
-_GCP_APPLIED_CHECKSUM_DESCRIPTION = """Wait for one gcp VM to apply the published TLS material.
+_GCP_APPLIED_CHECKSUM_DESCRIPTION = """\
+Wait for one gcp VM to apply the published TLS material.
 
 The bounded apply wait `make cert-install` runs after rebooting a gcp VM:
 GCP has no run-command channel, so the material is applied by the VM's own
@@ -2149,7 +2321,9 @@ def _run_gcp_applied_checksum(args: argparse.Namespace) -> int:
     """
     root = repo.find_root(Path.cwd())
     record = instances.engine_address(root, args.name)
-    transport_gcp.wait_applied_checksum(record, instance_ops.subprocess_runner, instance=args.name)
+    transport_gcp.wait_applied_checksum(
+        record, instance_ops.subprocess_runner, instance=args.name
+    )
     print(f"{args.name}: the VM's applied TLS material matches the published checksum.")
     return 0
 
@@ -2188,10 +2362,13 @@ def _run_azure_wait_agent(args: argparse.Namespace) -> int:
         raise instances.EngineAddressError(
             f"ERROR: the engine address record for instance {args.name!r} carries no "
             "usable 'resource_group'/'vm_name' pair\n"
-            f"The readiness poll reads both from {instances.engine_address_path(args.name)}.\n"
+            "The readiness poll reads both from "
+            f"{instances.engine_address_path(args.name)}.\n"
             f"Redeploy to write it: make instance-deploy INSTANCE={args.name}"
         )
-    transport_azure.wait_agent_ready(resource_group, vm_name, transport.subprocess_command_runner)
+    transport_azure.wait_agent_ready(
+        resource_group, vm_name, transport.subprocess_command_runner
+    )
     print(f"{args.name}: VM running and its VM agent reports Ready.")
     return 0
 
@@ -2199,18 +2376,17 @@ def _run_azure_wait_agent(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> None:
     """Parse `argv`, run the selected command, and exit the process.
 
-    This module's one public console entry point (AC-FUNC-006), and
-    the only `sys.exit` site on the `devcontainer_config` command path: every
-    command handler raises `SecretScanError`, `repo.RepoError`,
-    `GitHooksError`, `instances.InstancesError`, `instance_ops.InstanceOpsError`,
-    `hostcreds.HostCredsError`,
+    This module's one public console entry point (AC-FUNC-006), and the only `sys.exit`
+    site on the `devcontainer_config` command path: every command handler raises
+    `SecretScanError`, `repo.RepoError`, `GitHooksError`, `instances.InstancesError`,
+    `instance_ops.InstanceOpsError`, `hostcreds.HostCredsError`,
     `profile_select.ProfileSelectError`, `override_config.OverrideConfigError`,
-    `tool_ref.ToolRefError`, `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
-    `profile_push.PushError`, `profile_state.CollectError`, `ci_signin.SignInError` or
-    `gd_kit.profile.ProfileError` on a
-    real failure instead of exiting itself, and this is where that exception
-    becomes an exit code -- printed with an `ERROR:` prefix to stderr, never
-    a stack trace.
+    `tool_ref.ToolRefError`, `profile_init.ProfileInitError`,
+    `profile_ready.ReadinessError`, `profile_push.PushError`,
+    `profile_state.CollectError`, `ci_signin.SignInError` or
+    `gd_kit.profile.ProfileError` on a real failure instead of exiting itself, and this
+    is where that exception becomes an exit code -- printed with an `ERROR:` prefix to
+    stderr, never a stack trace.
     """
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -2234,7 +2410,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     ) as exc:
         print(str(exc), file=sys.stderr)
         exit_code = 1
-    except (profile_push.PushError, profile_state.CollectError, ci_signin.SignInError) as exc:
+    except (
+        profile_push.PushError,
+        profile_state.CollectError,
+        ci_signin.SignInError,
+    ) as exc:
         # These name an item or a container and carry no prefix of their own.
         print(f"ERROR: {exc}", file=sys.stderr)
         exit_code = 1

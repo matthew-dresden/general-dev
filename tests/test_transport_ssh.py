@@ -95,7 +95,9 @@ class _FakeForwardProcess:
     never closes it early.
     """
 
-    def __init__(self, *, close_output: bool = False, exit_code: int | None = None) -> None:
+    def __init__(
+        self, *, close_output: bool = False, exit_code: int | None = None
+    ) -> None:
         self.terminated = False
         self.exit_code = exit_code
         self.stdout, self._writer = _readiness_pipe()
@@ -122,7 +124,14 @@ def _version_command(context: str) -> tuple[str, ...]:
 
 
 def _info_command(context: str) -> tuple[str, ...]:
-    return ("docker", "--context", context, "info", "--format", "{{json .SecurityOptions}}")
+    return (
+        "docker",
+        "--context",
+        context,
+        "info",
+        "--format",
+        "{{json .SecurityOptions}}",
+    )
 
 
 def _no_such_context_result(transport_ssh: ModuleType, context: str) -> object:
@@ -131,7 +140,8 @@ def _no_such_context_result(transport_ssh: ModuleType, context: str) -> object:
         exit_code=1,
         stderr=(
             f'context "{context}": context not found: open '
-            "/home/user/.docker/contexts/meta/deadbeef/meta.json: no such file or directory"
+            "/home/user/.docker/contexts/meta/deadbeef/meta.json: no such file or "
+            "directory"
         ),
     )
 
@@ -160,7 +170,8 @@ def test_module_imports_no_time_sleep_or_asyncio_sleep() -> None:
         )
     ]
     assert not sleep_calls, (
-        f"devcontainer_config.transport_ssh calls a 'sleep' function at least once: {sleep_calls!r}"
+        "devcontainer_config.transport_ssh calls a 'sleep' function at least once: "
+        f"{sleep_calls!r}"
     )
 
 
@@ -216,7 +227,7 @@ def test_build_forward_argv_tcp_destination_forwards_the_tcp_host_and_port() -> 
     assert forward == "127.0.0.1:54321:localhost:2375"
 
 
-def test_build_forward_argv_carries_the_port_flag_only_when_port_differs_from_default() -> None:
+def test_build_forward_argv_carries_the_port_flag_only_off_the_default_port() -> None:
     transport_ssh = _import_transport_ssh()
 
     default_port_argv = transport_ssh.build_forward_argv(
@@ -239,9 +250,12 @@ def test_build_forward_argv_never_carries_a_key_flag_or_a_remote_command() -> No
         )
         assert "-N" in argv, "-N is what makes the forward execute no remote command"
         assert not any(
-            element.startswith("-i") or "identity" in element.lower() for element in argv
+            element.startswith("-i") or "identity" in element.lower()
+            for element in argv
         ), f"no key-file flag may appear: {argv}"
-        assert not any(element.endswith(".pem") for element in argv), f"a key path leaked: {argv}"
+        assert not any(element.endswith(".pem") for element in argv), (
+            f"a key path leaked: {argv}"
+        )
 
 
 @pytest.mark.parametrize(
@@ -291,11 +305,17 @@ def test_build_forward_argv_rejects_a_non_integer_port() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_build_context_argv_is_the_plain_endpoint_with_no_certificate_material() -> None:
+def test_build_context_argv_is_the_plain_endpoint_with_no_certificate_material() -> (
+    None
+):
     transport_ssh = _import_transport_ssh()
 
-    create = transport_ssh.build_context_argv(context_name=_CONTEXT, port=54321, update=False)
-    update = transport_ssh.build_context_argv(context_name=_CONTEXT, port=54321, update=True)
+    create = transport_ssh.build_context_argv(
+        context_name=_CONTEXT, port=54321, update=False
+    )
+    update = transport_ssh.build_context_argv(
+        context_name=_CONTEXT, port=54321, update=True
+    )
 
     assert create == [
         "docker",
@@ -308,9 +328,9 @@ def test_build_context_argv_is_the_plain_endpoint_with_no_certificate_material()
     assert update[2] == "update"
     assert create[4] == update[4], "the update must carry the identical endpoint value"
     for argv in (create, update):
-        assert "ca=" not in argv[4] and "cert=" not in argv[4] and "key=" not in argv[4], (
-            "an ssh engine names no certificate material; the endpoint must stay plain"
-        )
+        assert (
+            "ca=" not in argv[4] and "cert=" not in argv[4] and "key=" not in argv[4]
+        ), "an ssh engine names no certificate material; the endpoint must stay plain"
 
 
 # ---------------------------------------------------------------------------
@@ -464,7 +484,7 @@ def test_wait_ready_keeps_probing_when_the_client_closes_stdout_while_alive() ->
     reader.close()
 
 
-def test_wait_ready_raises_the_death_diagnosis_when_the_stream_closes_beside_a_dead_child() -> None:
+def test_wait_ready_raises_death_diagnosis_on_stream_close_beside_dead_child() -> None:
     """`process_alive` gates the EOF, and a dead child still names its diagnosis."""
     transport_ssh = _import_transport_ssh()
     reader, writer = _readiness_pipe()
@@ -598,11 +618,19 @@ def _run_main_connect(
             listener.listen(1)
             return port
 
-        monkeypatch.setattr(transport_ssh.transport, "allocate_local_port", allocate_and_listen)
-        monkeypatch.setattr(transport_ssh.transport, "subprocess_command_runner", runner)
-        monkeypatch.setattr(transport_ssh.transport, "default_process_launcher", fake_launcher)
+        monkeypatch.setattr(
+            transport_ssh.transport, "allocate_local_port", allocate_and_listen
+        )
+        monkeypatch.setattr(
+            transport_ssh.transport, "subprocess_command_runner", runner
+        )
+        monkeypatch.setattr(
+            transport_ssh.transport, "default_process_launcher", fake_launcher
+        )
 
-        exit_code = int(transport_ssh.main(_connect_argv(context=context, docker_addr=docker_addr)))
+        exit_code = int(
+            transport_ssh.main(_connect_argv(context=context, docker_addr=docker_addr))
+        )
         assert isinstance(exit_code, int)
         return exit_code
 
@@ -624,7 +652,9 @@ class _RecordingRunner:
         return self._answer(tuple(command))
 
 
-def _connect_argv(context: str = _CONTEXT, docker_addr: str = _SOCKET_ADDR) -> list[str]:
+def _connect_argv(
+    context: str = _CONTEXT, docker_addr: str = _SOCKET_ADDR
+) -> list[str]:
     return [
         "connect",
         "--name",
@@ -685,8 +715,12 @@ def test_main_connect_full_flow_creates_the_plain_context_and_prints_the_connect
         return port
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        monkeypatch.setattr(transport_ssh.transport, "allocate_local_port", allocate_and_listen)
-        monkeypatch.setattr(transport_ssh.transport, "subprocess_command_runner", runner)
+        monkeypatch.setattr(
+            transport_ssh.transport, "allocate_local_port", allocate_and_listen
+        )
+        monkeypatch.setattr(
+            transport_ssh.transport, "subprocess_command_runner", runner
+        )
         monkeypatch.setattr(
             transport_ssh.transport, "default_process_launcher", lambda command: process
         )
@@ -697,7 +731,9 @@ def test_main_connect_full_flow_creates_the_plain_context_and_prints_the_connect
     assert held == [process], "the hold phase must run with the established process"
     assert process.terminated
     captured = capsys.readouterr()
-    connected = [line for line in captured.out.splitlines() if line.startswith("Connected:")]
+    connected = [
+        line for line in captured.out.splitlines() if line.startswith("Connected:")
+    ]
     assert connected == [
         f"Connected: docker context '{_CONTEXT}' -> ssh://{_USER}@{_HOST}:{_PORT} "
         "over ssh forward (server 28.6.0, api 1.51)."
@@ -713,7 +749,9 @@ def test_main_connect_full_flow_creates_the_plain_context_and_prints_the_connect
         )
     use_index = commands.index(("docker", "context", "use", _CONTEXT))
     create_index = commands.index(create_commands[0])
-    assert create_index < use_index, "the context must be created before it is activated"
+    assert create_index < use_index, (
+        "the context must be created before it is activated"
+    )
     assert _version_command(_CONTEXT) in commands, "the handshake never ran"
     assert _info_command(_CONTEXT) in commands, "the rootless probe never ran"
 
@@ -749,10 +787,16 @@ def _run_connect_expecting_failure(
         return port
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        monkeypatch.setattr(transport_ssh.transport, "allocate_local_port", allocate_and_listen)
-        monkeypatch.setattr(transport_ssh.transport, "subprocess_command_runner", runner)
         monkeypatch.setattr(
-            transport_ssh.transport, "default_process_launcher", lambda command: fake_process
+            transport_ssh.transport, "allocate_local_port", allocate_and_listen
+        )
+        monkeypatch.setattr(
+            transport_ssh.transport, "subprocess_command_runner", runner
+        )
+        monkeypatch.setattr(
+            transport_ssh.transport,
+            "default_process_launcher",
+            lambda command: fake_process,
         )
         exit_code = transport_ssh.main(
             [
@@ -783,19 +827,24 @@ def test_main_connect_stops_the_forward_when_the_context_create_fails(
     def runner(command: Sequence[str], timeout_seconds: float | None) -> object:
         if tuple(command) == context_command:
             return _no_such_context_result(transport_ssh, _CONTEXT)
-        return transport_ssh.transport.CommandResult(exit_code=1, stderr="daemon config invalid")
+        return transport_ssh.transport.CommandResult(
+            exit_code=1, stderr="daemon config invalid"
+        )
 
     exit_code, fake_process = _run_connect_expecting_failure(
         monkeypatch, transport_ssh, runner=runner, fake_process=_FakeForwardProcess()
     )
 
     assert exit_code == 1
-    assert fake_process.terminated, "a failed context create must not orphan the ssh child"
+    assert fake_process.terminated, (
+        "a failed context create must not orphan the ssh child"
+    )
     captured = capsys.readouterr()
     assert _CONTEXT in captured.err
     assert "daemon config invalid" in captured.err
     assert "Windows" not in captured.err, (
-        "a context failure is not a forward failure; the Windows guidance must not appear"
+        "a context failure is not a forward failure; the Windows guidance must not "
+        "appear"
     )
 
 
@@ -866,7 +915,8 @@ def test_main_connect_stops_the_forward_when_the_handshake_never_answers(
     assert _CONTEXT in captured.err
     assert "DOCKER_HANDSHAKE_TIMEOUT" in captured.err
     assert "ssh forward is still established" in captured.err, (
-        "the ssh transport's handshake diagnosis must name the ssh forward, never the ssm one"
+        "the ssh transport's handshake diagnosis must name the ssh forward, never the "
+        "ssm one"
     )
 
 
@@ -957,9 +1007,13 @@ def test_main_connect_survives_a_client_that_closes_its_stdout_while_alive(
         return port
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        monkeypatch.setattr(transport_ssh.transport, "allocate_local_port", allocate_and_listen)
         monkeypatch.setattr(
-            transport_ssh.transport, "subprocess_command_runner", _RecordingRunner(answer)
+            transport_ssh.transport, "allocate_local_port", allocate_and_listen
+        )
+        monkeypatch.setattr(
+            transport_ssh.transport,
+            "subprocess_command_runner",
+            _RecordingRunner(answer),
         )
         monkeypatch.setattr(
             transport_ssh.transport, "default_process_launcher", lambda command: process
@@ -970,7 +1024,9 @@ def test_main_connect_survives_a_client_that_closes_its_stdout_while_alive(
     assert exit_code == 0
     assert held == [process]
     captured = capsys.readouterr()
-    connected = [line for line in captured.out.splitlines() if line.startswith("Connected:")]
+    connected = [
+        line for line in captured.out.splitlines() if line.startswith("Connected:")
+    ]
     assert len(connected) == 1, "readiness must be reached despite the closed stdout"
 
 
@@ -1009,7 +1065,9 @@ def test_main_connect_rejects_an_invalid_instance_name_before_anything_runs(
             "allocate_local_port",
             lambda runner_arg, name: _free_loopback_port(),
         )
-        monkeypatch.setattr(transport_ssh.transport, "subprocess_command_runner", failing_runner)
+        monkeypatch.setattr(
+            transport_ssh.transport, "subprocess_command_runner", failing_runner
+        )
         monkeypatch.setattr(
             transport_ssh.transport,
             "default_process_launcher",
@@ -1085,7 +1143,9 @@ def test_handshake_retries_the_version_call_until_it_answers() -> None:
     transport_ssh = _import_transport_ssh()
     runner = _SequencedRunner(
         [
-            transport_ssh.transport.CommandResult(exit_code=1, stderr="connection refused"),
+            transport_ssh.transport.CommandResult(
+                exit_code=1, stderr="connection refused"
+            ),
             transport_ssh.transport.CommandResult(
                 exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
             ),
@@ -1127,7 +1187,9 @@ def test_handshake_raises_the_deadline_error_naming_the_context_and_variable(
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "0.2")
 
     def never_answers(command: Sequence[str], timeout_seconds: float | None) -> object:
-        return transport_ssh.transport.CommandResult(exit_code=1, stderr="connection refused")
+        return transport_ssh.transport.CommandResult(
+            exit_code=1, stderr="connection refused"
+        )
 
     with pytest.raises(transport_ssh.DockerHandshakeTimeoutError) as excinfo:
         transport_ssh.handshake(never_answers, context_name=_CONTEXT)
@@ -1148,14 +1210,18 @@ def test_handshake_rejects_an_unparsable_server_payload() -> None:
         transport_ssh.handshake(runner, context_name=_CONTEXT)
 
 
-def test_handshake_rejects_an_unparsable_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_handshake_rejects_an_unparsable_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport_ssh = _import_transport_ssh()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "bogus")
 
     def never_called(command: Sequence[str], timeout_seconds: float | None) -> object:
         raise AssertionError("the runner must never run for an invalid timeout")
 
-    with pytest.raises(transport_ssh.SSHTransportError, match="DOCKER_HANDSHAKE_TIMEOUT"):
+    with pytest.raises(
+        transport_ssh.SSHTransportError, match="DOCKER_HANDSHAKE_TIMEOUT"
+    ):
         transport_ssh.handshake(never_called, context_name=_CONTEXT)
 
 
@@ -1182,7 +1248,12 @@ def test_use_context_failure_names_the_context_and_the_stderr() -> None:
     transport_ssh = _import_transport_ssh()
     runner = FakeRunner(
         {
-            ("docker", "context", "use", _CONTEXT): transport_ssh.transport.CommandResult(
+            (
+                "docker",
+                "context",
+                "use",
+                _CONTEXT,
+            ): transport_ssh.transport.CommandResult(
                 exit_code=1, stderr="context not found"
             )
         }
@@ -1212,8 +1283,11 @@ def test_readline_with_deadline_returns_none_for_a_non_positive_budget() -> None
     reader.close()
 
 
-def test_ensure_context_raises_when_docker_is_not_on_path_for_the_create_command() -> None:
-    """Distinct from the inspect binary_missing case: the create command's own branch."""
+def test_ensure_context_raises_when_docker_is_not_on_path_for_the_create_command() -> (
+    None
+):
+    """Distinct from the inspect binary_missing case: the create command's own
+    branch."""
     transport_ssh = _import_transport_ssh()
 
     def runner(command: Sequence[str], timeout_seconds: float | None) -> object:
@@ -1229,9 +1303,12 @@ def test_use_context_raises_when_docker_is_not_on_path() -> None:
     transport_ssh = _import_transport_ssh()
     runner = FakeRunner(
         {
-            ("docker", "context", "use", _CONTEXT): transport_ssh.transport.CommandResult(
-                exit_code=127, binary_missing=True
-            )
+            (
+                "docker",
+                "context",
+                "use",
+                _CONTEXT,
+            ): transport_ssh.transport.CommandResult(exit_code=127, binary_missing=True)
         }
     )
 
@@ -1285,7 +1362,9 @@ def test_probe_rootless_raises_when_the_info_call_fails() -> None:
             transport_ssh.transport.CommandResult(
                 exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
             ),
-            transport_ssh.transport.CommandResult(exit_code=1, stderr="connection refused"),
+            transport_ssh.transport.CommandResult(
+                exit_code=1, stderr="connection refused"
+            ),
         ]
     )
 
@@ -1359,9 +1438,13 @@ def test_main_connect_fails_fast_when_the_launched_process_has_no_stdout_pipe(
         listener.bind(("127.0.0.1", port))
         listener.listen(1)
         monkeypatch.setattr(
-            transport_ssh.transport, "allocate_local_port", lambda runner_arg, name: port
+            transport_ssh.transport,
+            "allocate_local_port",
+            lambda runner_arg, name: port,
         )
-        monkeypatch.setattr(transport_ssh.transport, "subprocess_command_runner", FakeRunner({}))
+        monkeypatch.setattr(
+            transport_ssh.transport, "subprocess_command_runner", FakeRunner({})
+        )
         monkeypatch.setattr(
             transport_ssh.transport,
             "default_process_launcher",
@@ -1566,16 +1649,24 @@ def _run_main_verify(
             listener.listen(1)
             return port
 
-        monkeypatch.setattr(transport_ssh.transport, "allocate_local_port", allocate_and_listen)
-        monkeypatch.setattr(transport_ssh.transport, "subprocess_command_runner", runner)
         monkeypatch.setattr(
-            transport_ssh.transport, "default_process_launcher", lambda command: fake_process
+            transport_ssh.transport, "allocate_local_port", allocate_and_listen
+        )
+        monkeypatch.setattr(
+            transport_ssh.transport, "subprocess_command_runner", runner
+        )
+        monkeypatch.setattr(
+            transport_ssh.transport,
+            "default_process_launcher",
+            lambda command: fake_process,
         )
         exit_code = int(transport_ssh.main(_verify_argv()))
         return exit_code
 
 
-def _verify_runner(transport_ssh: ModuleType, context: str = _CONTEXT) -> _RecordingRunner:
+def _verify_runner(
+    transport_ssh: ModuleType, context: str = _CONTEXT
+) -> _RecordingRunner:
     """A runner answering the docker surface a verify run touches."""
 
     def answer(command: tuple[str, ...]) -> object:
@@ -1605,7 +1696,9 @@ def test_main_verify_handshakes_stops_the_forward_and_never_activates_the_contex
     runner = _verify_runner(transport_ssh)
     process = _FakeForwardProcess()
 
-    exit_code = _run_main_verify(monkeypatch, transport_ssh, runner=runner, fake_process=process)
+    exit_code = _run_main_verify(
+        monkeypatch, transport_ssh, runner=runner, fake_process=process
+    )
 
     assert exit_code == 0
     assert process.terminated, "the forward must be stopped after the handshake"
@@ -1614,7 +1707,9 @@ def test_main_verify_handshakes_stops_the_forward_and_never_activates_the_contex
     )
     assert _version_command(_CONTEXT) in runner.commands
     captured = capsys.readouterr()
-    verified = [line for line in captured.out.splitlines() if line.startswith("Verified:")]
+    verified = [
+        line for line in captured.out.splitlines() if line.startswith("Verified:")
+    ]
     assert verified == [
         f"Verified: docker context '{_CONTEXT}' -> ssh://{_USER}@{_HOST}:{_PORT} "
         "over ssh forward (server 28.6.0, api 1.51)."
@@ -1643,7 +1738,9 @@ def test_main_verify_stops_the_forward_when_the_handshake_fails(
     process = _FakeForwardProcess()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "1")
 
-    exit_code = _run_main_verify(monkeypatch, transport_ssh, runner=runner, fake_process=process)
+    exit_code = _run_main_verify(
+        monkeypatch, transport_ssh, runner=runner, fake_process=process
+    )
 
     captured = capsys.readouterr()
     assert exit_code == 1
@@ -1669,7 +1766,9 @@ def test_main_verify_rejects_an_invalid_instance_name_before_anything_runs(
         launched.append(tuple(command))
         return process
 
-    monkeypatch.setattr(transport_ssh.transport, "allocate_local_port", allocate_and_listen)
+    monkeypatch.setattr(
+        transport_ssh.transport, "allocate_local_port", allocate_and_listen
+    )
     monkeypatch.setattr(transport_ssh.transport, "default_process_launcher", launch)
     exit_code = int(transport_ssh.main(argv))
 

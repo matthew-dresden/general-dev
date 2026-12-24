@@ -80,7 +80,8 @@ _BAD_INSTANCE_NAMES: tuple[str, ...] = (
 
 
 def _init_repo_with_origin(root: Path, slug: str) -> None:
-    """A disposable git repository at `root` with an `origin` remote basename-ing to `slug`."""
+    """A disposable git repository at `root` with an `origin` remote basename-ing to
+    `slug`."""
     init_repo(root)
     subprocess.run(
         [
@@ -98,7 +99,8 @@ def _init_repo_with_origin(root: Path, slug: str) -> None:
 
 
 def _seed_instance_dir(root: Path, name: str) -> Path:
-    """A minimal per-instance directory under `remote-instances/<name>/`, ready for `discover`."""
+    """A minimal per-instance directory under `remote-instances/<name>/`, ready for
+    `discover`."""
     instance_dir = root / "remote-instances" / name
     instance_dir.mkdir(parents=True)
     (instance_dir / "terragrunt.hcl").write_text(
@@ -108,11 +110,19 @@ def _seed_instance_dir(root: Path, name: str) -> Path:
 
 
 def _context_inspect_command(context_name: str) -> tuple[str, ...]:
-    return ("docker", "context", "inspect", context_name, "--format", "{{json .Endpoints}}")
+    return (
+        "docker",
+        "context",
+        "inspect",
+        context_name,
+        "--format",
+        "{{json .Endpoints}}",
+    )
 
 
 def _tcp_endpoint_result(port: int) -> object:
-    """A `CommandResult`-shaped success reporting a `tcp://127.0.0.1:<port>` endpoint."""
+    """A `CommandResult`-shaped success reporting a `tcp://127.0.0.1:<port>`
+    endpoint."""
     hostprobe = _import_hostprobe()
     payload = json.dumps({"docker": {"Host": f"tcp://127.0.0.1:{port}"}})
     return hostprobe.CommandResult(exit_code=0, stdout=payload)
@@ -133,19 +143,23 @@ def _context_not_found_result(context_name: str) -> object:
 @pytest.mark.parametrize("bad_name", _BAD_INSTANCE_NAMES)
 def test_validate_name_rejects_unsafe_names(bad_name: str) -> None:
     instances = _import_instances()
-    with pytest.raises(instances.InvalidInstanceNameError, match=re.escape(repr(bad_name))):
+    with pytest.raises(
+        instances.InvalidInstanceNameError, match=re.escape(repr(bad_name))
+    ):
         instances.validate_name(bad_name)
 
 
 def test_validate_name_rejects_an_over_length_name() -> None:
-    """The over-length case, built from the real `MAX_INSTANCE_NAME_LENGTH` inside the test
-    body rather than a parametrize-decorator literal, so a bumped bound is still exercised
-    against its own new value (AC-TEST-003).
+    """The over-length case, built from the real `MAX_INSTANCE_NAME_LENGTH` inside the
+    test body rather than a parametrize-decorator literal, so a bumped bound is still
+    exercised against its own new value (AC-TEST-003).
     """
     instances = _import_instances()
     over_length_name = "x" * (instances.MAX_INSTANCE_NAME_LENGTH + 1)
 
-    with pytest.raises(instances.InvalidInstanceNameError, match=re.escape(repr(over_length_name))):
+    with pytest.raises(
+        instances.InvalidInstanceNameError, match=re.escape(repr(over_length_name))
+    ):
         instances.validate_name(over_length_name)
 
 
@@ -156,8 +170,9 @@ def test_validate_name_accepts_safe_names(good_name: str) -> None:
 
 
 def test_validate_name_accepts_a_name_at_exactly_the_length_boundary() -> None:
-    """The exact `MAX_INSTANCE_NAME_LENGTH`-character boundary, built from the real module's
-    own constant inside the test body for the same reason the over-length case is.
+    """The exact `MAX_INSTANCE_NAME_LENGTH`-character boundary, built from the real
+    module's own constant inside the test body for the same reason the over-length case
+    is.
     """
     instances = _import_instances()
     boundary_name = "x" * instances.MAX_INSTANCE_NAME_LENGTH
@@ -172,7 +187,8 @@ def test_validate_name_accepts_a_name_at_exactly_the_length_boundary() -> None:
 def test_every_derivation_rejects_an_invalid_name_before_composing_anything(
     tmp_path: Path, bad_name: str
 ) -> None:
-    """AC-FUNC-008: a rejected name never reaches the filesystem, a docker context or AWS.
+    """AC-FUNC-008: a rejected name never reaches the filesystem, a docker context or
+    AWS.
 
     `root` here is deliberately not a git repository at all: if
     `docker_context` reached `repo.repo_slug` before validating `name`, it
@@ -226,7 +242,8 @@ def test_discover_excludes_root_hcl_and_envcommon_and_sorts(tmp_path: Path) -> N
 
 
 def test_no_collision_across_two_instance_configurations(tmp_path: Path) -> None:
-    """AC-9.1 / AC-TEST-001: every one of the six addressing artifacts differs per instance."""
+    """AC-9.1 / AC-TEST-001: every one of the six addressing artifacts differs per
+    instance."""
     instances = _import_instances()
     root = generated_root(tmp_path)
     _init_repo_with_origin(root, "acme-devcontainer")
@@ -262,14 +279,19 @@ def test_no_collision_across_two_instance_configurations(tmp_path: Path) -> None
     }
 
     for artifact in sandbox:
-        assert sandbox[artifact] != personal[artifact], f"{artifact!r} collided between instances"
+        assert sandbox[artifact] != personal[artifact], (
+            f"{artifact!r} collided between instances"
+        )
 
 
 def test_terragrunt_dir_is_named_after_the_instance(tmp_path: Path) -> None:
     instances = _import_instances()
     root = generated_root(tmp_path)
 
-    assert instances.terragrunt_dir(root, "sandbox") == root / "remote-instances" / "sandbox"
+    assert (
+        instances.terragrunt_dir(root, "sandbox")
+        == root / "remote-instances" / "sandbox"
+    )
 
 
 def test_state_key_matches_spec_section_9(tmp_path: Path) -> None:
@@ -286,7 +308,9 @@ def test_docker_context_is_repo_slug_and_name(tmp_path: Path) -> None:
     assert instances.docker_context(root, "sandbox") == "acme-devcontainer-sandbox"
 
 
-def test_docker_context_is_general_dev_prefixed_in_this_repository(tmp_path: Path) -> None:
+def test_docker_context_is_general_dev_prefixed_in_this_repository(
+    tmp_path: Path,
+) -> None:
     """Description: 'which is general-dev-<name> in this repository'."""
     instances = _import_instances()
     root = generated_root(tmp_path)
@@ -298,9 +322,9 @@ def test_docker_context_is_general_dev_prefixed_in_this_repository(tmp_path: Pat
 def test_docker_context_prefix_is_the_shared_root_docker_context_composes_from(
     tmp_path: Path,
 ) -> None:
-    """`devcontainer_config.transport.instance_from_context_name` delegates to this (AC-FUNC-001,
-    AC-FUNC-002): it must be exactly the prefix `docker_context` itself composes with, or the two
-    directions of the same mapping could drift apart.
+    """`devcontainer_config.transport.instance_from_context_name` delegates to this
+    (AC-FUNC-001, AC-FUNC-002): it must be exactly the prefix `docker_context` itself
+    composes with, or the two directions of the same mapping could drift apart.
     """
     instances = _import_instances()
     root = generated_root(tmp_path)
@@ -318,11 +342,15 @@ def test_parameter_prefix_matches_spec_section_5_3(tmp_path: Path) -> None:
     assert instances.parameter_prefix("sandbox") == "/devcontainer/sandbox/"
 
 
-def test_certs_dir_defaults_to_home_docker_certs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_certs_dir_defaults_to_home_docker_certs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     instances = _import_instances()
     monkeypatch.delenv(instances.DOCKER_CONFIG_ENV_VAR, raising=False)
 
-    assert instances.certs_dir("sandbox") == Path.home() / ".docker" / "certs" / "sandbox"
+    assert (
+        instances.certs_dir("sandbox") == Path.home() / ".docker" / "certs" / "sandbox"
+    )
 
 
 def test_certs_dir_honors_docker_config_when_set(
@@ -338,10 +366,10 @@ def test_certs_dir_honors_docker_config_when_set(
 def test_certs_root_is_the_name_less_root_certs_dir_appends_to(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`devcontainer_config.certs.DEFAULT_CERTS_ROOT` is sourced from this (round 2 BLOCKING 2):
-    a single derivation must own the certificate root so an operator who sets `DOCKER_CONFIG`
-    never has certificates written under one directory while the addressing table points at
-    another.
+    """`devcontainer_config.certs.DEFAULT_CERTS_ROOT` is sourced from this (round 2
+    BLOCKING 2): a single derivation must own the certificate root so an operator who
+    sets `DOCKER_CONFIG` never has certificates written under one directory while the
+    addressing table points at another.
     """
     instances = _import_instances()
     moved_docker_home = tmp_path / "moved-docker-home"
@@ -361,7 +389,9 @@ def test_forwarded_port_reads_the_recorded_allocation(tmp_path: Path) -> None:
     root = generated_root(tmp_path)
     _init_repo_with_origin(root, "acme-devcontainer")
     context = instances.docker_context(root, "sandbox")
-    runner = FakeRunner({_context_inspect_command(context): _tcp_endpoint_result(54321)})
+    runner = FakeRunner(
+        {_context_inspect_command(context): _tcp_endpoint_result(54321)}
+    )
 
     assert instances.forwarded_port(root, "sandbox", runner) == 54321
 
@@ -371,9 +401,13 @@ def test_forwarded_port_raises_when_no_context_is_recorded(tmp_path: Path) -> No
     root = generated_root(tmp_path)
     _init_repo_with_origin(root, "acme-devcontainer")
     context = instances.docker_context(root, "sandbox")
-    runner = FakeRunner({_context_inspect_command(context): _context_not_found_result(context)})
+    runner = FakeRunner(
+        {_context_inspect_command(context): _context_not_found_result(context)}
+    )
 
-    with pytest.raises(instances.ForwardedPortNotRecordedError, match=re.escape(context)):
+    with pytest.raises(
+        instances.ForwardedPortNotRecordedError, match=re.escape(context)
+    ):
         instances.forwarded_port(root, "sandbox", runner)
 
 
@@ -395,7 +429,9 @@ def test_forwarded_port_raises_when_docker_is_not_on_path(tmp_path: Path) -> Non
         instances.forwarded_port(root, "sandbox", runner)
 
 
-def test_forwarded_port_raises_when_inspect_fails_for_another_reason(tmp_path: Path) -> None:
+def test_forwarded_port_raises_when_inspect_fails_for_another_reason(
+    tmp_path: Path,
+) -> None:
     instances = _import_instances()
     hostprobe = _import_hostprobe()
     root = generated_root(tmp_path)
@@ -420,7 +456,11 @@ def test_forwarded_port_raises_on_unparsable_endpoint_json(tmp_path: Path) -> No
     _init_repo_with_origin(root, "acme-devcontainer")
     context = instances.docker_context(root, "sandbox")
     runner = FakeRunner(
-        {_context_inspect_command(context): hostprobe.CommandResult(exit_code=0, stdout="not-json")}
+        {
+            _context_inspect_command(context): hostprobe.CommandResult(
+                exit_code=0, stdout="not-json"
+            )
+        }
     )
 
     with pytest.raises(instances.InstancesError, match="unparsable"):
@@ -435,7 +475,11 @@ def test_forwarded_port_raises_on_non_tcp_endpoint(tmp_path: Path) -> None:
     context = instances.docker_context(root, "sandbox")
     payload = json.dumps({"docker": {"Host": "unix:///var/run/docker.sock"}})
     runner = FakeRunner(
-        {_context_inspect_command(context): hostprobe.CommandResult(exit_code=0, stdout=payload)}
+        {
+            _context_inspect_command(context): hostprobe.CommandResult(
+                exit_code=0, stdout=payload
+            )
+        }
     )
 
     with pytest.raises(instances.InstancesError, match="non-TCP"):
@@ -640,9 +684,10 @@ def test_write_engine_address_leaves_no_temp_file_behind(
     root = generated_root(tmp_path)
     instances.write_engine_address(root, "sandbox", _address_record())
 
-    assert [entry.name for entry in instances.engine_address_path("sandbox").parent.iterdir()] == [
-        instances.ENGINE_ADDRESS_FILENAME
-    ]
+    assert [
+        entry.name
+        for entry in instances.engine_address_path("sandbox").parent.iterdir()
+    ] == [instances.ENGINE_ADDRESS_FILENAME]
 
 
 def test_clear_engine_address_removes_once_then_reports_absent(
@@ -720,7 +765,9 @@ def test_resolve_default_wins_over_a_sole_directory(
     assert resolution == instances.Resolution(instance="personal", warning=None)
 
 
-def test_resolve_sole_directory_resolves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_sole_directory_resolves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     instances = _import_instances()
     root = generated_root(tmp_path)
     _seed_instance_dir(root, "sandbox")
@@ -800,7 +847,9 @@ def test_resolve_empty_remote_instances_on_remote_backend_names_setup_remote(
     (root / instances.INSTANCES_DIR_NAME).mkdir()
     _clear_resolution_env(monkeypatch)
 
-    with pytest.raises(instances.NoInstancesConfiguredError, match=r"gd-env-setup-remote"):
+    with pytest.raises(
+        instances.NoInstancesConfiguredError, match=r"gd-env-setup-remote"
+    ):
         instances.resolve(root, local_backend_active=False)
 
 
@@ -811,7 +860,9 @@ def test_resolve_no_remote_instances_directory_at_all_names_setup_remote(
     root = generated_root(tmp_path)
     _clear_resolution_env(monkeypatch)
 
-    with pytest.raises(instances.NoInstancesConfiguredError, match=r"gd-env-setup-remote"):
+    with pytest.raises(
+        instances.NoInstancesConfiguredError, match=r"gd-env-setup-remote"
+    ):
         instances.resolve(root, local_backend_active=False)
 
 
@@ -893,7 +944,9 @@ def test_resolve_instance_cli_local_backend_flag_warns_and_prints_nothing(
     _init_repo_with_origin(root, "acme-devcontainer")
     monkeypatch.setenv("INSTANCE", "sandbox")
 
-    exit_code = run_cli(monkeypatch, root, ["resolve-instance", "--local-backend-active"])
+    exit_code = run_cli(
+        monkeypatch, root, ["resolve-instance", "--local-backend-active"]
+    )
 
     captured = capsys.readouterr()
     assert exit_code == 0
@@ -977,7 +1030,9 @@ def test_engine_vault_name_rejects_a_non_string_vault(
     instances = _import_instances()
     monkeypatch.setenv(instances.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config"))
     root = generated_root(tmp_path)
-    instances.write_engine_address(root, "sandbox", {"vault_name": ["not", "a", "name"]})
+    instances.write_engine_address(
+        root, "sandbox", {"vault_name": ["not", "a", "name"]}
+    )
 
     with pytest.raises(instances.EngineAddressError):
         instances.engine_vault_name(root, "sandbox")

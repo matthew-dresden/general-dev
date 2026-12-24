@@ -1,51 +1,55 @@
-"""Secret detection for a git repository: detectors, the staged index, and a commit range.
+"""Secret detection for a git repository: detectors, the staged index, and a commit
+range.
 
-A detector is anything with an identifier, a description, a rendering policy and a `find(line)`
-method. The kit ships eleven pattern detectors: AWS access key identifiers (`AKIA` and `ASIA`
-prefixes), AWS secret access key assignments, private key blocks, GitHub tokens (`ghp_`, `gho_`,
-`github_pat_`), Slack tokens (`xoxb-`, `xoxp-`), Anthropic API keys (`sk-ant-`), OpenRouter API
-keys (`sk-or-`), bearer tokens, SSO portal URLs, twelve-digit account identifiers and EC2 instance
-identifiers. `select_detectors` picks among them by name and
-appends detectors the caller supplies, so a repository adds the detectors only it can build, such
-as one that compares a line against a value read from its own keychain, without a change here.
+A detector is anything with an identifier, a description, a rendering policy and a
+`find(line)` method. The kit ships eleven pattern detectors: AWS access key identifiers
+(`AKIA` and `ASIA` prefixes), AWS secret access key assignments, private key blocks,
+GitHub tokens (`ghp_`, `gho_`, `github_pat_`), Slack tokens (`xoxb-`, `xoxp-`),
+Anthropic API keys (`sk-ant-`), OpenRouter API keys (`sk-or-`), bearer tokens, SSO
+portal URLs, twelve-digit account identifiers and EC2 instance identifiers.
+`select_detectors` picks among them by name and appends detectors the caller supplies,
+so a repository adds the detectors only it can build, such as one that compares a line
+against a value read from its own keychain, without a change here.
 
-There is no ignore list and no suppression mechanism. A finding is either real, and fixed, or a
-false positive, which needs a human decision. Nothing in this module accepts an allowlist, an inline
-suppression marker, or an environment variable that disables a detector, and the only way to scan
-with fewer detectors is to name the ones to run.
+There is no ignore list and no suppression mechanism. A finding is either real, and
+fixed, or a false positive, which needs a human decision. Nothing in this module accepts
+an allowlist, an inline suppression marker, or an environment variable that disables a
+detector, and the only way to scan with fewer detectors is to name the ones to run.
 
-`scan_lines` is pure: it opens no file, spawns no subprocess and reaches no network. Its inputs are
-the numbered lines and the detectors handed to it, so the Scanner suite runs with no AWS, no docker
-and no network at all.
+`scan_lines` is pure: it opens no file, spawns no subprocess and reaches no network. Its
+inputs are the numbered lines and the detectors handed to it, so the Scanner suite runs
+with no AWS, no docker and no network at all.
 
-Every finding carries the rendering decision of the detector that made it. The SSO portal URL, the
-account identifier and the EC2 instance identifier are printable; every other detector is
-credential-bearing and is redacted: `render_finding` emits only the detector-declared safe prefix of
-the match plus the length of what it withheld, so a report stays actionable without ever returning a
-full credential value. Because a finding is self-describing, a report needs no detector registry to
-print it.
+Every finding carries the rendering decision of the detector that made it. The SSO
+portal URL, the account identifier and the EC2 instance identifier are printable; every
+other detector is credential-bearing and is redacted: `render_finding` emits only the
+detector-declared safe prefix of the match plus the length of what it withheld, so a
+report stays actionable without ever returning a full credential value. Because a
+finding is self-describing, a report needs no detector registry to print it.
 
-`staged_paths` and `staged_blob` read the git index, never the working tree, and `scan_staged`
-scans every staged path with them. `commits_in_range` and `added_lines` walk a pushed range instead
-of the index, so a credential introduced early and removed later is still scanned rather than missed
-because the tip is clean, and `scan_range` scans each commit's added lines on its own. It scans each
-commit's message too, since a squash commit that lands on the default branch carries the pull
-request title, and reports a finding in one against `COMMIT_MESSAGE_PATH`. A range whose base is the
-empty tree covers the whole history and the report says so (`RangeScan.full_history`). An
-unreadable or undecodable source is a `SecretScanError`, never an empty result standing in for one.
-`render_staged_report` and `render_range_report` turn the results into text; each takes optional
-context lines that a caller places between the counts and the findings, such as how many values a
-detector of its own compared against. The range report closes a finding with the way out the caller
-names (`remedy`), because which way out is right belongs to the repository that runs the scan.
+`staged_paths` and `staged_blob` read the git index, never the working tree, and
+`scan_staged` scans every staged path with them. `commits_in_range` and `added_lines`
+walk a pushed range instead of the index, so a credential introduced early and removed
+later is still scanned rather than missed because the tip is clean, and `scan_range`
+scans each commit's added lines on its own. It scans each commit's message too, since a
+squash commit that lands on the default branch carries the pull request title, and
+reports a finding in one against `COMMIT_MESSAGE_PATH`. A range whose base is the empty
+tree covers the whole history and the report says so (`RangeScan.full_history`). An
+unreadable or undecodable source is a `SecretScanError`, never an empty result standing
+in for one. `render_staged_report` and `render_range_report` turn the results into text;
+each takes optional context lines that a caller places between the counts and the
+findings, such as how many values a detector of its own compared against. The range
+report closes a finding with the way out the caller names (`remedy`), because which way
+out is right belongs to the repository that runs the scan.
 
-The module is also a command, `python3 -m gd_kit.secrets_scan`, so a repository calls the kit and
-writes no glue: `staged` scans the index and `range <a>..<b>` scans a commit range, each with every
-generic detector. `--root` names the repository and defaults to the one the working directory is
-in. An exit of 0 is clean, 1 is a finding, and 2 is a scan that could not run, with `ERROR:` and a
-remedy on standard error.
+The module is also a command, `python3 -m gd_kit.secrets_scan`, so a repository calls
+the kit and writes no glue: `staged` scans the index and `range <a>..<b>` scans a commit
+range, each with every generic detector. `--root` names the repository and defaults to
+the one the working directory is in. An exit of 0 is clean, 1 is a finding, and 2 is a
+scan that could not run, with `ERROR:` and a remedy on standard error.
 
-Every git call goes through `gd_kit.gitcmd.run_git`, the one subprocess wrapper the kit's modules
-share, with `SecretScanError` as the error type.
+Every git call goes through `gd_kit.gitcmd.run_git`, the one subprocess wrapper the
+kit's modules share, with `SecretScanError` as the error type.
 """
 
 from __future__ import annotations
@@ -62,31 +66,32 @@ from typing import Protocol
 
 from gd_kit.gitcmd import END_OF_OPTIONS, empty_tree_object_id, repository_root, run_git
 
-# The number of leading characters of a redacted match that are safe to print. Declared once and
-# reused by every credential-bearing detector below, so the redaction policy is one value instead of
-# several that could drift apart.
+# The number of leading characters of a redacted match that are safe to print. Declared
+# once and reused by every credential-bearing detector below, so the redaction policy is
+# one value instead of several that could drift apart.
 _REDACTED_SAFE_PREFIX_LEN = 4
 
-# Printable detectors show the whole match, so their safe-prefix length is unused; it is still set
-# explicitly (never left to a default) so every detector construction states its redaction policy in
-# the same place.
+# Printable detectors show the whole match, so their safe-prefix length is unused; it is
+# still set explicitly (never left to a default) so every detector construction states
+# its redaction policy in the same place.
 _PRINTABLE_SAFE_PREFIX_LEN = 0
 
 
 class SecretScanError(RuntimeError):
     """Raised when a scan cannot proceed, or a caller misuses the scanner.
 
-    Every raise site names the offending value and, where relevant, what the caller should pass
-    instead, so the operator does not have to guess which input was wrong.
+    Every raise site names the offending value and, where relevant, what the caller
+    should pass instead, so the operator does not have to guess which input was wrong.
     """
 
 
 class Detector(Protocol):
     """What every detector carries, however it matches.
 
-    `scan_lines` depends on this protocol and on no concrete record, so adding a new kind of
-    detector never requires changing it. Every member is a read-only `@property`, because a frozen
-    dataclass satisfies a read-only member and does not satisfy a settable attribute.
+    `scan_lines` depends on this protocol and on no concrete record, so adding a new
+    kind of detector never requires changing it. Every member is a read-only
+    `@property`, because a frozen dataclass satisfies a read-only member and does not
+    satisfy a settable attribute.
     """
 
     @property
@@ -110,9 +115,10 @@ class Detector(Protocol):
 class PatternDetector:
     """A detector that matches by searching `line` with a compiled expression.
 
-    When `pattern` declares exactly one capturing group, `find` returns that group instead of the
-    whole match, so a detector such as the AWS secret access key assignment can report the value
-    alone rather than the variable name and operator that precede it.
+    When `pattern` declares exactly one capturing group, `find` returns that group
+    instead of the whole match, so a detector such as the AWS secret access key
+    assignment can report the value alone rather than the variable name and operator
+    that precede it.
     """
 
     identifier: str
@@ -132,8 +138,9 @@ class PatternDetector:
 class Finding:
     """One detector's match on one line, with the rendering decision attached.
 
-    The description and the redaction policy are copied from the detector that produced the
-    finding, so a finding can be reported, grouped and rendered without the detector in hand.
+    The description and the redaction policy are copied from the detector that produced
+    the finding, so a finding can be reported, grouped and rendered without the detector
+    in hand.
     """
 
     detector_id: str
@@ -144,11 +151,12 @@ class Finding:
     safe_prefix_len: int
 
 
-# Literal prefixes each of these five detectors recognizes. The compiled patterns below build their
-# alternation from these same tuples, and the Scanner suite composes its positive fixtures from them
-# too (via `SAMPLE_PREFIXES`), so the prefix set is declared exactly once. A test fixture that
-# instead stored an assembled credential-shaped literal would be detected by this very scanner the
-# next time it ran over a repository that holds it.
+# Literal prefixes each of these five detectors recognizes. The compiled patterns below
+# build their alternation from these same tuples, and the Scanner suite composes its
+# positive fixtures from them too (via `SAMPLE_PREFIXES`), so the prefix set is declared
+# exactly once. A test fixture that instead stored an assembled credential-shaped
+# literal would be detected by this very scanner the next time it ran over a repository
+# that holds it.
 _AWS_ACCESS_KEY_PREFIXES: tuple[str, ...] = ("AKIA", "ASIA")
 _GITHUB_TOKEN_PREFIXES: tuple[str, ...] = ("ghp_", "gho_", "github_pat_")
 _SLACK_TOKEN_PREFIXES: tuple[str, ...] = ("xoxb-", "xoxp-")
@@ -199,13 +207,15 @@ _EC2_INSTANCE_ID_PATTERN = re.compile(r"\bi-(?:[0-9a-f]{8}|[0-9a-f]{17})\b")
 def build_registry(detectors: Iterable[Detector]) -> tuple[Detector, ...]:
     """`detectors`, unchanged, after asserting every identifier is unique.
 
-    Called once at import time to build `GENERIC_DETECTORS`, by `select_detectors` over the set it
-    returns, and directly by the Scanner suite to prove the duplicate-identifier error path,
-    without a second construction function that could drift from this one.
+    Called once at import time to build `GENERIC_DETECTORS`, by `select_detectors` over
+    the set it returns, and directly by the Scanner suite to prove the
+    duplicate-identifier error path, without a second construction function that could
+    drift from this one.
 
     Raises:
-        SecretScanError: if two detectors share an identifier. A duplicate would make a finding
-            ambiguous to the report and to any caller that filters by identifier.
+        SecretScanError: if two detectors share an identifier. A duplicate would make a
+            finding ambiguous to the report and to any caller that filters by
+            identifier.
     """
     ordered = tuple(detectors)
     seen: dict[str, Detector] = {}
@@ -315,28 +325,32 @@ def select_detectors(
 ) -> tuple[Detector, ...]:
     """The detectors a scan runs: the generic ones named (default: all), then `extra`.
 
-    The generic detectors come back in registry order, each once, whatever order or repetition
-    `names` carries. `extra` follows them in the order given. An empty `names` selects no generic
-    detector, which is how a caller runs only its own.
+    The generic detectors come back in registry order, each once, whatever order or
+    repetition `names` carries. `extra` follows them in the order given. An empty
+    `names` selects no generic detector, which is how a caller runs only its own.
 
     Raises:
-        SecretScanError: if `names` holds an identifier that is not a generic detector (the message
-            lists every known one); if nothing at all is selected, because a scan with no detector
-            would report a clean result for content it never examined; or if two selected
-            detectors share an identifier.
+        SecretScanError: if `names` holds an identifier that is not a generic detector
+            (the message lists every known one); if nothing at all is selected, because
+            a scan with no detector would report a clean result for content it never
+            examined; or if two selected detectors share an identifier.
     """
     if names is None:
         generic = GENERIC_DETECTORS
     else:
-        unknown = sorted({name for name in names if name not in GENERIC_DETECTORS_BY_ID})
+        unknown = sorted(
+            {name for name in names if name not in GENERIC_DETECTORS_BY_ID}
+        )
         if unknown:
             raise SecretScanError(
                 f"ERROR: unknown detector identifier(s): {', '.join(unknown)}\n"
                 f"Known identifiers: {', '.join(sorted(GENERIC_DETECTORS_BY_ID))}\n"
-                "Pass only identifiers of the generic detectors, or omit the names to run "
-                "every one of them."
+                "Pass only identifiers of the generic detectors, or omit the names to "
+                "run every one of them."
             )
-        generic = tuple(detector for detector in GENERIC_DETECTORS if detector.identifier in names)
+        generic = tuple(
+            detector for detector in GENERIC_DETECTORS if detector.identifier in names
+        )
     selected = build_registry((*generic, *extra))
     if not selected:
         raise SecretScanError(
@@ -350,9 +364,10 @@ def select_detectors(
 def _require_detectors(detectors: Iterable[Detector]) -> tuple[Detector, ...]:
     """`detectors` as a tuple, once it is known to hold at least one.
 
-    Every scan entry point passes its detectors through here, so none of them can come back clean
-    because nothing looked: a scan with no detector examines nothing and would report no finding for
-    a credential sitting in the content it was asked to check.
+    Every scan entry point passes its detectors through here, so none of them can come
+    back clean because nothing looked: a scan with no detector examines nothing and
+    would report no finding for a credential sitting in the content it was asked to
+    check.
 
     Raises:
         SecretScanError: `detectors` is empty.
@@ -361,8 +376,8 @@ def _require_detectors(detectors: Iterable[Detector]) -> tuple[Detector, ...]:
     if not active:
         raise SecretScanError(
             "ERROR: no detector to scan with\n"
-            "A scan with no detector reports a clean result for content it never examined. "
-            "Pass the detectors select_detectors returns."
+            "A scan with no detector reports a clean result for content it never "
+            "examined. Pass the detectors select_detectors returns."
         )
     return active
 
@@ -375,9 +390,10 @@ def scan_lines(
     Pure: opens no file, spawns no subprocess, reaches no network.
 
     Args:
-        lines: numbered line content to scan, in `(line_number, text)` pairs. Numbered rather than
-            a plain sequence so a caller scanning a diff hunk or a partial file can report the
-            real line number, not a position relative to only what was handed in.
+        lines: numbered line content to scan, in `(line_number, text)` pairs. Numbered
+            rather than a plain sequence so a caller scanning a diff hunk or a partial
+            file can report the real line number, not a position relative to only what
+            was handed in.
         detectors: what to run, normally the result of `select_detectors`.
 
     Raises:
@@ -405,9 +421,9 @@ def scan_lines(
 def render_finding(finding: Finding) -> str:
     """`finding.matched_text`, in full if printable, otherwise redacted.
 
-    A redacted render is the safe prefix of the matched text plus the count of characters
-    withheld, never the value itself: the scanner holds matched text in memory only long enough to
-    render this string.
+    A redacted render is the safe prefix of the matched text plus the count of
+    characters withheld, never the value itself: the scanner holds matched text in
+    memory only long enough to render this string.
     """
     if finding.printable:
         return finding.matched_text
@@ -419,14 +435,15 @@ def render_finding(finding: Finding) -> str:
 def staged_paths(root: Path) -> tuple[str, ...]:
     """Repo-relative paths staged for the next commit under `root`.
 
-    Reads `git diff --cached --name-only -z --diff-filter=ACMRT`: the `-z` terminator survives any
-    path, including one containing a newline, and the filter is restricted to added, copied,
-    modified, renamed and type-changed entries, a symlink replaced by a file or the reverse, because
-    a staged deletion leaves no index blob for `staged_blob` to read.
+    Reads `git diff --cached --name-only -z --diff-filter=ACMRT`: the `-z` terminator
+    survives any path, including one containing a newline, and the filter is restricted
+    to added, copied, modified, renamed and type-changed entries, a symlink replaced by
+    a file or the reverse, because a staged deletion leaves no index blob for
+    `staged_blob` to read.
 
     Raises:
-        SecretScanError: if the `git` binary is not on PATH, or if `root` is not inside a git work
-            tree.
+        SecretScanError: if the `git` binary is not on PATH, or if `root` is not inside
+            a git work tree.
     """
     stdout = run_git(
         ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMRT"],
@@ -453,17 +470,18 @@ def staged_paths(root: Path) -> tuple[str, ...]:
 def staged_blob(root: Path, path: str) -> tuple[tuple[int, str], ...]:
     """Numbered lines of the index (staged) content of `path` under `root`.
 
-    Reads `git show :<path>`, the index blob, never the working-tree copy at `root / path`: a
-    developer who stages a secret and then edits the file would otherwise commit the staged version
-    unchecked while this scanner reported a clean file.
+    Reads `git show :<path>`, the index blob, never the working-tree copy at `root /
+    path`: a developer who stages a secret and then edits the file would otherwise
+    commit the staged version unchecked while this scanner reported a clean file.
 
     Raises:
-        SecretScanError: if the `git` binary is not on PATH; if `git show` exits non-zero, which
-            happens for a staged gitlink (a nested repository or submodule reference) because the
-            index holds no blob for it to read, only a commit pointer; or if the staged blob it did
-            read does not decode as UTF-8. Skipping an undecodable or unreadable blob would let a
-            credential through inside content the scanner declined to read, so every one of these
-            refuses the whole scan instead of narrowing it silently.
+        SecretScanError: if the `git` binary is not on PATH; if `git show` exits
+            non-zero, which happens for a staged gitlink (a nested repository or
+            submodule reference) because the index holds no blob for it to read, only a
+            commit pointer; or if the staged blob it did read does not decode as UTF-8.
+            Skipping an undecodable or unreadable blob would let a credential through
+            inside content the scanner declined to read, so every one of these refuses
+            the whole scan instead of narrowing it silently.
     """
     stdout = run_git(
         ["show", f":{path}"],
@@ -515,14 +533,17 @@ class StagedScan:
 
 
 def _grouped_findings(
-    lines_by_path: Mapping[str, Sequence[tuple[int, str]]], detectors: Sequence[Detector]
+    lines_by_path: Mapping[str, Sequence[tuple[int, str]]],
+    detectors: Sequence[Detector],
 ) -> tuple[tuple[str, Finding], ...]:
-    """`(path, finding)` for every finding across `lines_by_path`, one `scan_lines` call per path.
+    """`(path, finding)` for every finding across `lines_by_path`, one `scan_lines` call
+    per path.
 
-    `scan_staged` and `scan_range` both reduce to the same thing, for each path scan its numbered
-    lines and pair every finding with that path, and differ only in how they collect
-    `lines_by_path` (`staged_blob` per staged path, versus `added_lines` grouped per commit). This
-    is that shared reduction, written once so the two modes cannot grow different versions of it.
+    `scan_staged` and `scan_range` both reduce to the same thing, for each path scan its
+    numbered lines and pair every finding with that path, and differ only in how they
+    collect `lines_by_path` (`staged_blob` per staged path, versus `added_lines` grouped
+    per commit). This is that shared reduction, written once so the two modes cannot
+    grow different versions of it.
     """
     results: list[tuple[str, Finding]] = []
     for path, lines in lines_by_path.items():
@@ -534,12 +555,12 @@ def scan_staged(root: Path, detectors: Iterable[Detector]) -> StagedScan:
     """Scan every path staged for the next commit under `root` with `detectors`.
 
     Reads the git index, never the working tree: `staged_paths` lists what is staged and
-    `staged_blob` reads each one from the index, so a file edited after being staged is still
-    scanned as it will actually be committed.
+    `staged_blob` reads each one from the index, so a file edited after being staged is
+    still scanned as it will actually be committed.
 
     Raises:
-        SecretScanError: `detectors` is empty, `root` is not a git work tree, git is missing, or a
-            staged path holds content that cannot be read as text.
+        SecretScanError: `detectors` is empty, `root` is not a git work tree, git is
+            missing, or a staged path holds content that cannot be read as text.
     """
     active = _require_detectors(detectors)
     paths = staged_paths(root)
@@ -552,12 +573,14 @@ def scan_staged(root: Path, detectors: Iterable[Detector]) -> StagedScan:
 
 
 def render_staged_report(scan: StagedScan, *, context_lines: Sequence[str] = ()) -> str:
-    """The `[LINT]` report text for `scan`: a header, the count, any context, then each finding.
+    """The `[LINT]` report text for `scan`: a header, the count, any context, then each
+    finding.
 
-    The header names the count even when nothing was staged, so "zero paths were scanned" is a
-    fact the report states rather than an empty screen the operator has to interpret. Each finding
-    line names the staged path, the line number and the detector description; the value itself
-    comes from `render_finding`, which redacts every non-printable detector's match.
+    The header names the count even when nothing was staged, so "zero paths were
+    scanned" is a fact the report states rather than an empty screen the operator has to
+    interpret. Each finding line names the staged path, the line number and the detector
+    description; the value itself comes from `render_finding`, which redacts every
+    non-printable detector's match.
     """
     lines = [
         "[LINT] secrets in staged content",
@@ -567,18 +590,20 @@ def render_staged_report(scan: StagedScan, *, context_lines: Sequence[str] = ())
     for staged in scan.findings:
         finding = staged.finding
         lines.append(
-            f"{staged.path}:{finding.line_number}: {finding.description}: {render_finding(finding)}"
+            f"{staged.path}:{finding.line_number}: {finding.description}: "
+            f"{render_finding(finding)}"
         )
     return "\n".join(lines)
 
 
 # --- Range mode ---
 #
-# Scanning only the tip would miss a secret introduced earlier in a pushed range and removed later,
-# which still reaches the remote in history. Range mode enumerates every commit in `<a>..<b>` oldest
-# first and scans the lines each commit adds, so that credential is still reported and attributed to
-# the commit that introduced it. It reuses `scan_lines` unchanged: only the content collection
-# differs from staged mode, so the two modes can never drift onto different detector sets.
+# Scanning only the tip would miss a secret introduced earlier in a pushed range and
+# removed later, which still reaches the remote in history. Range mode enumerates every
+# commit in `<a>..<b>` oldest first and scans the lines each commit adds, so that
+# credential is still reported and attributed to the commit that introduced it. It
+# reuses `scan_lines` unchanged: only the content collection differs from staged mode,
+# so the two modes can never drift onto different detector sets.
 
 _RANGE_SEPARATOR = ".."
 
@@ -673,10 +698,10 @@ def _parse_range(revision_range: str) -> tuple[str, str]:
         if endpoint.startswith("-"):
             raise SecretScanError(
                 f"ERROR: malformed range argument: {revision_range!r}\n"
-                f"The endpoint {endpoint!r} starts with '-', so git would read it as an option "
-                "and not as a revision.\n"
-                "Pass a range in the form '<a>..<b>' whose endpoints are commits, branches or "
-                "tags, for example 'main..HEAD'."
+                f"The endpoint {endpoint!r} starts with '-', so git would read it as "
+                "an option and not as a revision.\n"
+                "Pass a range in the form '<a>..<b>' whose endpoints are commits, "
+                "branches or tags, for example 'main..HEAD'."
             )
     return parts[0], parts[1]
 
@@ -814,7 +839,9 @@ def _diff_new_file_path(line: str, *, commit: str) -> str:
         return plain_match.group(1)
     quoted_match = _DIFF_NEW_FILE_HEADER_QUOTED_PATTERN.match(line)
     if quoted_match:
-        unescaped = _unescape_git_quoted_path(quoted_match.group(1), commit=commit, header=line)
+        unescaped = _unescape_git_quoted_path(
+            quoted_match.group(1), commit=commit, header=line
+        )
         if unescaped.startswith("b/"):
             return unescaped[len("b/") :]
     raise SecretScanError(
@@ -1032,7 +1059,11 @@ def added_lines(root: Path, commit: str) -> tuple[tuple[str, int, str], ...]:
             parsed (see `_parse_added_lines`), for the same reason.
     """
     parent = _first_parent(root, commit)
-    base = parent if parent is not None else empty_tree_object_id(root, error_type=SecretScanError)
+    base = (
+        parent
+        if parent is not None
+        else empty_tree_object_id(root, error_type=SecretScanError)
+    )
     stdout = run_git(
         ["diff-tree", "-p", "--no-color", "-U0", "-r", END_OF_OPTIONS, base, commit],
         root=root,
@@ -1078,8 +1109,9 @@ class RangeFinding:
 class RangeScan:
     """The range scanned, how many commits it held, and every finding from `scan_range`.
 
-    `full_history` is true when the range's base is the empty tree: every commit reachable from the
-    tip was scanned, which is not a pushed range and cannot be rebased onto its own base.
+    `full_history` is true when the range's base is the empty tree: every commit
+    reachable from the tip was scanned, which is not a pushed range and cannot be
+    rebased onto its own base.
     """
 
     revision_range: str
@@ -1089,23 +1121,23 @@ class RangeScan:
     full_history: bool
 
 
-# The path a finding in a commit message is reported against. It is not a path in the repository,
-# so it is written the way no file name is likely to be, and a file of that name is scanned apart
-# from the message and never merged into it.
+# The path a finding in a commit message is reported against. It is not a path in the
+# repository, so it is written the way no file name is likely to be, and a file of that
+# name is scanned apart from the message and never merged into it.
 COMMIT_MESSAGE_PATH = "(commit message)"
 
 
 def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]:
     """Numbered lines (from 1) of `commit`'s message, subject first.
 
-    Reads `git log -1 --format=format:%B`, the raw message with no terminator of git's own, so a
-    secret in the subject or the body is found on the line it is written on.
+    Reads `git log -1 --format=format:%B`, the raw message with no terminator of git's
+    own, so a secret in the subject or the body is found on the line it is written on.
 
     Raises:
-        SecretScanError: if the `git` binary is not on PATH, if `commit` cannot be read, or if the
-            message does not decode as UTF-8. A message that cannot be read is refused rather than
-            skipped, for the reason `staged_blob` gives: a scan that declines to read content would
-            report it clean.
+        SecretScanError: if the `git` binary is not on PATH, if `commit` cannot be read,
+            or if the message does not decode as UTF-8. A message that cannot be read is
+            refused rather than skipped, for the reason `staged_blob` gives: a scan that
+            declines to read content would report it clean.
     """
     stdout = run_git(
         ["log", "-1", "--format=format:%B", END_OF_OPTIONS, commit],
@@ -1113,14 +1145,14 @@ def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]
         error_type=SecretScanError,
         not_installed_message=lambda: (
             "ERROR: git is not installed\n"
-            f"commit_message_lines needs the git binary to read the message of {commit} under "
-            f"{root} and none was found on PATH.\n"
+            "commit_message_lines needs the git binary to read the message of "
+            f"{commit} under {root} and none was found on PATH.\n"
             "Install git and ensure it is on PATH, then retry."
         ),
         failure_message=lambda stderr: (
             f"ERROR: cannot read the message of commit {commit}\n"
-            f"commit_message_lines ran 'git log -1 --format=format:%B {commit}' in {root} and git "
-            f"reported: {stderr}\n"
+            f"commit_message_lines ran 'git log -1 --format=format:%B {commit}' in "
+            f"{root} and git reported: {stderr}\n"
             f"Confirm {commit} exists in this repository."
         ),
     )
@@ -1130,25 +1162,29 @@ def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]
         raise SecretScanError(
             f"ERROR: the message of commit {commit} is not valid UTF-8\n"
             f"commit_message_lines could not decode it: {exc}\n"
-            "This scanner reads text only; review the message by hand, and reword the commit "
-            "in valid UTF-8 before this range is pushed."
+            "This scanner reads text only; review the message by hand, and reword the "
+            "commit in valid UTF-8 before this range is pushed."
         ) from exc
     return tuple(enumerate(message.splitlines(), start=1))
 
 
-def scan_range(root: Path, revision_range: str, detectors: Iterable[Detector]) -> RangeScan:
+def scan_range(
+    root: Path, revision_range: str, detectors: Iterable[Detector]
+) -> RangeScan:
     """Scan every commit in `revision_range`, oldest first, with `detectors`.
 
-    Each commit's added lines (`added_lines`) are grouped by path and scanned with the same
-    `scan_lines` staged mode uses: no second detector set exists for history. A credential added in
-    one commit and removed in a later commit is still reported, attributed to the commit that added
-    it, because each commit is diffed and scanned independently rather than the range being
-    collapsed into one net diff. The commit's message is scanned the same way and reported against
-    `COMMIT_MESSAGE_PATH`, on the line of the message that holds the value.
+    Each commit's added lines (`added_lines`) are grouped by path and scanned with the
+    same `scan_lines` staged mode uses: no second detector set exists for history. A
+    credential added in one commit and removed in a later commit is still reported,
+    attributed to the commit that added it, because each commit is diffed and scanned
+    independently rather than the range being collapsed into one net diff. The commit's
+    message is scanned the same way and reported against `COMMIT_MESSAGE_PATH`, on the
+    line of the message that holds the value.
 
     Raises:
-        SecretScanError: `detectors` is empty, the range is malformed or cannot be resolved, git is
-            missing, or a commit holds content or a message that cannot be read as text.
+        SecretScanError: `detectors` is empty, the range is malformed or cannot be
+            resolved, git is missing, or a commit holds content or a message that cannot
+            be read as text.
     """
     active = _require_detectors(detectors)
     base, _tip = _parse_range(revision_range)
@@ -1178,7 +1214,8 @@ def scan_range(root: Path, revision_range: str, detectors: Iterable[Detector]) -
 
 
 def _require_one_line_remedy(remedy: str | None) -> None:
-    """Refuse a `remedy` that is blank or spans lines, since it is printed as one report line.
+    """Refuse a `remedy` that is blank or spans lines, since it is printed as one report
+    line.
 
     Raises:
         SecretScanError: if `remedy` is given and is blank or holds a line break.
@@ -1194,18 +1231,21 @@ def _require_one_line_remedy(remedy: str | None) -> None:
 def render_range_report(
     scan: RangeScan, *, context_lines: Sequence[str] = (), remedy: str | None = None
 ) -> str:
-    """The `[LINT]` range report text for `scan`: a header, the count, any context, each finding.
+    """The `[LINT]` range report text for `scan`: a header, the count, any context, each
+    finding.
 
-    The header names the scanned range and how many commits it held, even when the range is empty,
-    so "zero commits were scanned" is a fact the report states rather than an empty screen the
-    operator has to interpret. A scan of the whole history (`RangeScan.full_history`) is headed as
-    that and names its tip, never the empty tree it started from. Each finding names the commit, the
-    path, the line and the detector description; the value itself comes from `render_finding`, so
-    redaction cannot diverge between staged mode and range mode. When any finding exists, the
-    report closes with the sentence that matters, the value is in history, so removing it now is not
-    enough, followed by the interactive rebase that edits the offending commit out: onto the range's
-    base, or `--root` when the base is the empty tree. `remedy`, when the caller supplies one, is
-    added as a last `Or:` line; the kit names no way out of its own.
+    The header names the scanned range and how many commits it held, even when the range
+    is empty, so "zero commits were scanned" is a fact the report states rather than an
+    empty screen the operator has to interpret. A scan of the whole history
+    (`RangeScan.full_history`) is headed as that and names its tip, never the empty tree
+    it started from. Each finding names the commit, the path, the line and the detector
+    description; the value itself comes from `render_finding`, so redaction cannot
+    diverge between staged mode and range mode. When any finding exists, the report
+    closes with the sentence that matters, the value is in history, so removing it now
+    is not enough, followed by the interactive rebase that edits the offending commit
+    out: onto the range's base, or `--root` when the base is the empty tree. `remedy`,
+    when the caller supplies one, is added as a last `Or:` line; the kit names no way
+    out of its own.
 
     Raises:
         SecretScanError: if `remedy` is blank or spans more than one line.
@@ -1239,9 +1279,10 @@ def render_range_report(
 
 # --- The command ---
 #
-# `python3 -m gd_kit.secrets_scan` runs the two scans with every generic detector, so a repository
-# that has no detector of its own calls the kit instead of writing glue. A repository that has
-# detectors of its own composes `select_detectors`, the scans and the renderers itself.
+# `python3 -m gd_kit.secrets_scan` runs the two scans with every generic detector, so a
+# repository that has no detector of its own calls the kit instead of writing glue. A
+# repository that has detectors of its own composes `select_detectors`, the scans and
+# the renderers itself.
 
 _EXIT_CLEAN = 0
 _EXIT_FINDING = 1
@@ -1255,22 +1296,24 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python3 -m gd_kit.secrets_scan",
         description=(
-            "Scan content for secrets with every generic detector. Exit 0 if clean, 1 if "
-            "anything was found, 2 if the scan could not run. There is no ignore list."
+            "Scan content for secrets with every generic detector. Exit 0 if clean, 1 "
+            "if anything was found, 2 if the scan could not run. There is no ignore "
+            "list."
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True)
     staged = commands.add_parser(
         _COMMAND_STAGED,
         help="scan the content staged for the next commit",
-        description="Scan the git index, never the working tree, so an edit after staging "
-        "does not hide what will be committed.",
+        description="Scan the git index, never the working tree, so an edit after "
+        "staging does not hide what will be committed.",
     )
     scan_range_parser = commands.add_parser(
         _COMMAND_RANGE,
         help="scan every commit in <a>..<b>, oldest first",
-        description="Scan each commit in the range, its added lines and its message, so a "
-        "secret added and later removed is still reported against the commit that added it.",
+        description="Scan each commit in the range, its added lines and its message, "
+        "so a secret added and later removed is still reported against the commit that "
+        "added it.",
     )
     scan_range_parser.add_argument(
         "revision_range", metavar="<a>..<b>", help="two git revisions separated by '..'"
@@ -1280,7 +1323,8 @@ def _parser() -> argparse.ArgumentParser:
             "--root",
             type=Path,
             default=None,
-            help="a directory inside the repository to scan (default: the working directory)",
+            help="a directory inside the repository to scan (default: the working "
+            "directory)",
         )
     return parser
 

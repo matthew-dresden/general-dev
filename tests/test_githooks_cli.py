@@ -1,11 +1,13 @@
-"""`python3 -m gd_kit.githooks`: install the hooks, check them, and run what the pre-push hook runs.
+"""`python3 -m gd_kit.githooks`: install the hooks, check them, and run what the
+pre-push hook runs.
 
-A repository that uses the kit should not write glue to call it. The module has three commands:
-`install` and `check` take the make targets the hooks name, since the kit names none, and
-`pre-push` reads git's pre-push standard input, derives each range and scans it with the kit's own
-detectors. An exit of 0 is clean, 1 is a finding or drift, and 2 is a command that could not run:
-a bad command line (argparse) or an error such as a hook that is not the kit's to overwrite.
-Every case runs against a real, disposable repository.
+A repository that uses the kit should not write glue to call it. The module has three
+commands: `install` and `check` take the make targets the hooks name, since the kit
+names none, and `pre-push` reads git's pre-push standard input, derives each range and
+scans it with the kit's own detectors. An exit of 0 is clean, 1 is a finding or drift,
+and 2 is a command that could not run: a bad command line (argparse) or an error such as
+a hook that is not the kit's to overwrite. Every case runs against a real, disposable
+repository.
 """
 
 from __future__ import annotations
@@ -71,7 +73,9 @@ def test_install_writes_both_hooks_naming_the_target_and_lists_them(
     captured = capsys.readouterr()
     assert code == 0
     assert captured.err == ""
-    assert captured.out.splitlines() == [f"installed .git/hooks/{name}" for name in _HOOKS]
+    assert captured.out.splitlines() == [
+        f"installed .git/hooks/{name}" for name in _HOOKS
+    ]
     for name in _HOOKS:
         body = (root / ".git" / "hooks" / name).read_text(encoding="utf-8")
         assert body == githooks.hook_body(name, install_target="init")
@@ -85,7 +89,9 @@ def test_install_twice_leaves_the_hooks_as_they_were(tmp_path: Path) -> None:
 
     assert _main(githooks, _install(root)) == 0
 
-    assert before == {name: (root / ".git" / "hooks" / name).read_bytes() for name in _HOOKS}
+    assert before == {
+        name: (root / ".git" / "hooks" / name).read_bytes() for name in _HOOKS
+    }
 
 
 def test_install_refuses_a_hook_it_did_not_write_with_exit_two_and_the_remedy(
@@ -177,7 +183,10 @@ def test_check_reports_drift_and_exits_one(
     code = _main(githooks, _check(root))
 
     assert code == 1
-    assert capsys.readouterr().out.splitlines() == ["pre-commit: match", "pre-push: drift"]
+    assert capsys.readouterr().out.splitlines() == [
+        "pre-commit: match",
+        "pre-push: drift",
+    ]
 
 
 def test_check_reports_missing_hooks_as_drift(
@@ -213,7 +222,10 @@ def test_check_refuses_a_hook_that_is_not_text_with_exit_two(
 
 
 def _push_line(root: Path, base: str, tip: str) -> str:
-    return f"refs/heads/main {rev_parse(root, tip)} refs/heads/main {rev_parse(root, base)}\n"
+    return (
+        f"refs/heads/main {rev_parse(root, tip)} refs/heads/main "
+        f"{rev_parse(root, base)}\n"
+    )
 
 
 def test_pre_push_reports_a_secret_in_the_pushed_range_and_exits_one(
@@ -344,7 +356,8 @@ def test_running_the_module_as_a_program_runs_the_command(
     root = _repository(tmp_path)
     monkeypatch.setattr(sys, "argv", ["gd_kit.githooks", *_install(root)])
 
-    # runpy warns when the module is already imported; running it as a program is a fresh run.
+    # runpy warns when the module is already imported; running it as a program is a
+    # fresh run.
     monkeypatch.delitem(sys.modules, "gd_kit.githooks")
     with pytest.raises(SystemExit) as raised:
         runpy.run_module("gd_kit.githooks", run_name="__main__")
@@ -366,4 +379,6 @@ def test_the_documented_command_works_in_a_fresh_interpreter(tmp_path: Path) -> 
     )
 
     assert done.returncode == 0, done.stderr
-    assert done.stdout.splitlines() == [f"installed .git/hooks/{name}" for name in _HOOKS]
+    assert done.stdout.splitlines() == [
+        f"installed .git/hooks/{name}" for name in _HOOKS
+    ]

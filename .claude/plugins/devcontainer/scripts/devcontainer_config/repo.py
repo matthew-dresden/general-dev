@@ -23,14 +23,16 @@ from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
 from devcontainer_config import tool_ref
 from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
 
-# The project name, pinned (decision D16): every container, volume and label is named for it, so a
-# container is the same on every machine whatever the folder its checkout sits in is called. This
-# is the one definition. `profile-resolve` prints it for the shell scripts, which read it from
-# there instead of deriving a name from the folder, and `workspace_name` returns it.
+# The project name, pinned (decision D16): every container, volume and label is named
+# for it, so a container is the same on every machine whatever the folder its checkout
+# sits in is called. This is the one definition. `profile-resolve` prints it for the
+# shell scripts, which read it from there instead of deriving a name from the folder,
+# and `workspace_name` returns it.
 PROJECT_NAME = "general-dev"
 
-# Where the container keeps Claude's state (decision D17): the place the profile's claude volume is
-# mounted and the value of CLAUDE_CONFIG_DIR, one constant so the two cannot differ.
+# Where the container keeps Claude's state (decision D17): the place the profile's
+# claude volume is mounted and the value of CLAUDE_CONFIG_DIR, one constant so the two
+# cannot differ.
 CLAUDE_STATE_DIR = "/home/vscode/.claude-state"
 
 SHELL_ENV = "shell.env"
@@ -112,7 +114,8 @@ def find_root(start: Path) -> Path:
 
 
 def _git_remote_timeout_seconds() -> float:
-    """The deadline `repo_slug` gives its git-config read (`GIT_REMOTE_TIMEOUT_ENV_VAR`).
+    """The deadline `repo_slug` gives its git-config read
+    (`GIT_REMOTE_TIMEOUT_ENV_VAR`).
 
     Read fresh on every call, not cached at import time, so a caller that
     sets `REPO_SLUG_GIT_TIMEOUT_SECONDS` before calling `repo_slug` observes
@@ -123,7 +126,9 @@ def _git_remote_timeout_seconds() -> float:
     module crosses the `repo_slug` boundary.
     """
     try:
-        return read_positive_seconds(GIT_REMOTE_TIMEOUT_ENV_VAR, GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS)
+        return read_positive_seconds(
+            GIT_REMOTE_TIMEOUT_ENV_VAR, GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS
+        )
     except HostProbeError as exc:
         raise RepoError(
             f"ERROR: {exc}\n"
@@ -136,10 +141,10 @@ def _git_remote_timeout_seconds() -> float:
 def _path_of(url: str) -> str:
     """The path of the URL of origin, which is where its repository name is.
 
-    A URL with a scheme has its authority, its query and its fragment taken off, so none of them
-    is ever part of a name. An scp-like address (`user@host:path`) has the text after its first
-    `:`, and a path is itself. The URL has been through `tool_ref.parse_origin`, which refuses
-    white space, so it holds none.
+    A URL with a scheme has its authority, its query and its fragment taken off, so none
+    of them is ever part of a name. An scp-like address (`user@host:path`) has the text
+    after its first `:`, and a path is itself. The URL has been through
+    `tool_ref.parse_origin`, which refuses white space, so it holds none.
     """
     parts = urlsplit(url)
     if parts.scheme:
@@ -151,24 +156,25 @@ def _path_of(url: str) -> str:
 def repo_slug(root: Path) -> str:
     """The name of the repository that origin names, which names every docker context.
 
-    `git config --get remote.origin.url`, then the final `/`-delimited segment of the path of the
-    URL, then a trailing `.git` removed: `https://host/org/repo.git`, `git@host:org/repo.git` and
-    `/srv/git/repo` all name `repo`. The URL is read as every command that reads origin reads it,
-    through `tool_ref.parse_origin`, so one that holds a password, white space or a control
-    character, or a port that is not a number, is refused with the message of that rule, which
-    names no part of the URL. The authority is no part of a path, so an origin with no path is
-    refused where the host and the user-info used to be the name.
+    `git config --get remote.origin.url`, then the final `/`-delimited segment of the
+    path of the URL, then a trailing `.git` removed: `https://host/org/repo.git`,
+    `git@host:org/repo.git` and `/srv/git/repo` all name `repo`. The URL is read as
+    every command that reads origin reads it, through `tool_ref.parse_origin`, so one
+    that holds a password, white space or a control character, or a port that is not a
+    number, is refused with the message of that rule, which names no part of the URL.
+    The authority is no part of a path, so an origin with no path is refused where the
+    host and the user-info used to be the name.
 
     Derives the slug from the git remote only; there is no fallback to the
     checkout directory name and no default value on any path.
 
     Raises:
         RepoError: if the `git` binary is not on PATH, if `GIT_REMOTE_TIMEOUT_ENV_VAR`
-            is set to a value `hostprobe.read_positive_seconds` rejects, if
-            the read does not answer within the resolved deadline, if no
-            `remote.origin.url` is configured for `root`, if the rule for the URL of origin
-            refuses it, if the configured URL has no final path segment, or if that final path
-            segment is only `.git` and therefore trims down to an empty slug.
+            is set to a value `hostprobe.read_positive_seconds` rejects, if the read
+            does not answer within the resolved deadline, if no `remote.origin.url` is
+            configured for `root`, if the rule for the URL of origin refuses it, if the
+            configured URL has no final path segment, or if that final path segment is
+            only `.git` and therefore trims down to an empty slug.
     """
     timeout = _git_remote_timeout_seconds()
     try:
@@ -210,8 +216,9 @@ def repo_slug(root: Path) -> str:
     try:
         tool_ref.parse_origin(remote_url)
     except tool_ref.ToolRefError as exc:
-        # The message of the rule names the problem and no part of the URL. What it was raised
-        # from is left out of the traceback too, since urllib quotes the address in some errors.
+        # The message of the rule names the problem and no part of the URL. What it was
+        # raised from is left out of the traceback too, since urllib quotes the address
+        # in some errors.
         raise RepoError(str(exc)) from None
 
     last_segment = _path_of(remote_url).rsplit("/", 1)[-1]
@@ -238,19 +245,22 @@ def repo_slug(root: Path) -> str:
 
 
 def workspace_name(root: Path) -> str:
-    """The name the container's workspace folder and project label carry: `PROJECT_NAME`.
+    """The name the container's workspace folder and project label carry:
+    `PROJECT_NAME`.
 
-    The workspace folder is /workspaces/<this name>, and BASH_ENV inside shell.env has to agree
-    with it, or every non-interactive shell in the container sources nothing. The name does not
-    come from `root`: a checkout in a folder with another name builds the same container. `root`
-    stays a parameter so that every caller that names a path after the workspace reads the name
-    through this one function, as `container_workspace` and `containers.project_label` do.
+    The workspace folder is /workspaces/<this name>, and BASH_ENV inside shell.env has
+    to agree with it, or every non-interactive shell in the container sources nothing.
+    The name does not come from `root`: a checkout in a folder with another name builds
+    the same container. `root` stays a parameter so that every caller that names a path
+    after the workspace reads the name through this one function, as
+    `container_workspace` and `containers.project_label` do.
     """
     return PROJECT_NAME
 
 
 def container_name(profile: str) -> str:
-    """The name of the container built from `profile`: the project's name and the profile's."""
+    """The name of the container built from `profile`: the project's name and the
+    profile's."""
     return f"{PROJECT_NAME}-{profile}"
 
 
@@ -262,8 +272,9 @@ def workspace_volume(profile: str) -> str:
 def claude_volume(profile: str) -> str:
     """The volume that holds Claude's state for `profile`, and that a rebuild keeps.
 
-    Its name is the workspace volume's name and `CLAUDE_VOLUME_SUFFIX`, so no profile may be named
-    to end in the suffix (decision D18): `gd_kit.profile.validate.name_problems` refuses one.
+    Its name is the workspace volume's name and `CLAUDE_VOLUME_SUFFIX`, so no profile
+    may be named to end in the suffix (decision D18):
+    `gd_kit.profile.validate.name_problems` refuses one.
     """
     return f"{PROJECT_NAME}-{profile}{CLAUDE_VOLUME_SUFFIX}"
 

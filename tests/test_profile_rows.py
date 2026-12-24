@@ -1,10 +1,11 @@
 """`profile-list`: every profile with the state of its container, from one merge.
 
-`make status`, `make list-containers` and `profile-list` show rows built from the same two facts:
-the profiles the profiles repository holds, and the containers an engine reports for this project's
-label. A profile with no container is `absent`, a container whose profile file is gone is an
-`unknown profile`, and an engine that cannot answer is a row of its own and a failure, so one
-engine being down never hides what the others reported.
+`make status`, `make list-containers` and `profile-list` show rows built from the same
+two facts: the profiles the profiles repository holds, and the containers an engine
+reports for this project's label. A profile with no container is `absent`, a container
+whose profile file is gone is an `unknown profile`, and an engine that cannot answer is
+a row of its own and a failure, so one engine being down never hides what the others
+reported.
 
 The rows are driven through `cli.main` with a fake docker runner, the seam
 `tests/test_containers_listing.py` uses, so no case reaches docker.
@@ -42,7 +43,8 @@ COMMIT = "b" * 40
 
 
 def _ps(name: str, state: str, profile: str, ref: str) -> str:
-    """One `docker ps --format` line of the shape the listing asks for: six tab-separated fields."""
+    """One `docker ps --format` line of the shape the listing asks for: six
+    tab-separated fields."""
     return "\t".join([name, state, "image", "2 hours ago", profile, ref])
 
 
@@ -54,16 +56,21 @@ def _list_rows(
     runner: _FakeRunner,
     *args: str,
 ) -> tuple[int, str, str]:
-    """`cli profile-list` over the checkout `root`, with the profiles repository `profiles`."""
+    """`cli profile-list` over the checkout `root`, with the profiles repository
+    `profiles`."""
     monkeypatch.setenv(PROFILES_VARIABLE, str(profiles))
     monkeypatch.setattr(containers, "subprocess_runner", runner)
-    code = run_cli(monkeypatch, root, ["profile-list", "--local-context", _LOCAL_CONTEXT, *args])
+    code = run_cli(
+        monkeypatch, root, ["profile-list", "--local-context", _LOCAL_CONTEXT, *args]
+    )
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
 
 def _json_rows(out: str) -> list[dict[str, object]]:
-    rows: list[dict[str, object]] = [json.loads(line) for line in out.splitlines() if line.strip()]
+    rows: list[dict[str, object]] = [
+        json.loads(line) for line in out.splitlines() if line.strip()
+    ]
     return rows
 
 
@@ -77,7 +84,9 @@ def test_rows_merge_every_profile_with_its_container_state(
         _ok(
             "\n".join(
                 [
-                    _ps("general-dev-alpha", "running", "alpha", "profiles/alpha/v1.0.0"),
+                    _ps(
+                        "general-dev-alpha", "running", "alpha", "profiles/alpha/v1.0.0"
+                    ),
                     _ps("general-dev-gone", "exited", "gone", COMMIT),
                 ]
             )
@@ -95,7 +104,13 @@ def test_rows_merge_every_profile_with_its_container_state(
             "container": "general-dev-alpha",
             "ref": "profiles/alpha/v1.0.0",
         },
-        {"profile": "beta", "state": "absent", "engine": None, "container": None, "ref": None},
+        {
+            "profile": "beta",
+            "state": "absent",
+            "engine": None,
+            "container": None,
+            "ref": None,
+        },
         {
             "profile": "gone",
             "state": "unknown profile",
@@ -104,7 +119,9 @@ def test_rows_merge_every_profile_with_its_container_state(
             "ref": COMMIT,
         },
     ]
-    assert f"label=devcontainer.project={PINNED_PROJECT_NAME}" in " ".join(runner.calls[0])
+    assert f"label=devcontainer.project={PINNED_PROJECT_NAME}" in " ".join(
+        runner.calls[0]
+    )
 
 
 def test_a_container_with_no_profile_label_is_an_unknown_profile(
@@ -140,7 +157,9 @@ def test_one_profile_with_a_container_on_two_engines_has_a_row_on_each(
     code, out, _ = _list_rows(monkeypatch, capsys, checkout, profiles, runner, "--json")
 
     assert code == 0
-    assert [(row["profile"], row["state"], row["engine"]) for row in _json_rows(out)] == [
+    assert [
+        (row["profile"], row["state"], row["engine"]) for row in _json_rows(out)
+    ] == [
         ("alpha", "running", "local"),
         ("alpha", "exited", "far"),
     ]
@@ -156,10 +175,14 @@ def test_an_unreachable_engine_is_a_row_and_a_failure_and_hides_nothing(
     runner.queue(_ok(_ps("general-dev-alpha", "running", "alpha", "ref")))
     runner.queue(_err("error during connect: the forward is not open"))
 
-    code, out, err = _list_rows(monkeypatch, capsys, checkout, profiles, runner, "--json")
+    code, out, err = _list_rows(
+        monkeypatch, capsys, checkout, profiles, runner, "--json"
+    )
 
     assert code == 1
-    assert [(row["profile"], row["state"], row["engine"]) for row in _json_rows(out)] == [
+    assert [
+        (row["profile"], row["state"], row["engine"]) for row in _json_rows(out)
+    ] == [
         ("alpha", "running", "local"),
         (None, "unreachable", "far"),
     ]
@@ -193,9 +216,13 @@ def test_the_listing_needs_the_profiles_repository(
     monkeypatch.delenv(PROFILES_VARIABLE, raising=False)
     monkeypatch.setattr(containers, "subprocess_runner", runner)
 
-    code = run_cli(monkeypatch, checkout, ["profile-list", "--local-context", _LOCAL_CONTEXT])
+    code = run_cli(
+        monkeypatch, checkout, ["profile-list", "--local-context", _LOCAL_CONTEXT]
+    )
 
     captured = capsys.readouterr()
     assert code == 1
     assert PROFILES_VARIABLE in captured.err
-    assert runner.calls == [], "no engine is probed before the selection is known to be usable"
+    assert runner.calls == [], (
+        "no engine is probed before the selection is known to be usable"
+    )

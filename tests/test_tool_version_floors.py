@@ -89,7 +89,8 @@ _TOOL_CONSTRAINT_VARIABLES: tuple[tuple[str, str], ...] = (
 
 
 class FloorAssertionError(AssertionError):
-    """A version floor, an installed version, or a required binary could not be resolved.
+    """A version floor, an installed version, or a required binary could not be
+    resolved.
 
     Every raise site below names the file or command it could not make
     sense of and the raw value involved, rather than letting a bare
@@ -130,16 +131,22 @@ def _version_tuple(raw: str, *, source: str) -> tuple[int, ...]:
 
 
 def _declared_floor(hcl_text: str, variable: str) -> tuple[int, ...]:
-    """The `>= X.Y[.Z]` constraint `variable` declares in `remote-instances/root.hcl`."""
-    pattern = re.compile(rf'^\s*{re.escape(variable)}\s*=\s*">=\s*([0-9][0-9.]*)"', re.MULTILINE)
+    """The `>= X.Y[.Z]` constraint `variable` declares in
+    `remote-instances/root.hcl`."""
+    pattern = re.compile(
+        rf'^\s*{re.escape(variable)}\s*=\s*">=\s*([0-9][0-9.]*)"', re.MULTILINE
+    )
     match = pattern.search(hcl_text)
     if match is None:
-        raise FloorAssertionError(f"no {variable!r} declaration found in {ROOT_HCL_RELATIVE}")
+        raise FloorAssertionError(
+            f"no {variable!r} declaration found in {ROOT_HCL_RELATIVE}"
+        )
     return _version_tuple(match.group(1), source=f"{ROOT_HCL_RELATIVE}:{variable}")
 
 
 def _without_declared_floor(hcl_text: str, variable: str) -> str:
-    """A copy of `hcl_text` with `variable`'s `>= X.Y[.Z]` declaration line removed entirely.
+    """A copy of `hcl_text` with `variable`'s `>= X.Y[.Z]` declaration line removed
+    entirely.
 
     Built the same way `tests/test_state_bucket_name.py::_without_suffix_declaration`
     builds its own missing-declaration fixture: by deleting the real line out
@@ -163,10 +170,13 @@ def _without_declared_floor(hcl_text: str, variable: str) -> str:
 
 
 def _declared_engine_binary(hcl_text: str) -> str:
-    """The engine binary name `terraform_binary` names in root.hcl (spec Section 13, D14)."""
+    """The engine binary name `terraform_binary` names in root.hcl (spec Section 13,
+    D14)."""
     match = re.search(r'^\s*terraform_binary\s*=\s*"([^"]+)"', hcl_text, re.MULTILINE)
     if match is None:
-        raise FloorAssertionError(f"no terraform_binary declaration found in {ROOT_HCL_RELATIVE}")
+        raise FloorAssertionError(
+            f"no terraform_binary declaration found in {ROOT_HCL_RELATIVE}"
+        )
     return match.group(1)
 
 
@@ -189,7 +199,8 @@ def _binary_name_for(tool: str, hcl_text: str) -> str:
 
 
 def _terraform_feature_key(terraform_bundle_text: str) -> str:
-    """The `features` key that installs Terragrunt, its engine and tflint together (spec 6.1).
+    """The `features` key that installs Terragrunt, its engine and tflint together (spec
+    6.1).
 
     Found by locating the feature options object that sets a `terragrunt`
     option, rather than assumed by name, so this stays correct if the
@@ -198,10 +209,14 @@ def _terraform_feature_key(terraform_bundle_text: str) -> str:
     try:
         payload = json.loads(terraform_bundle_text)
     except json.JSONDecodeError as exc:
-        raise FloorAssertionError(f"{TERRAFORM_BUNDLE_RELATIVE} is not valid JSON: {exc}") from exc
+        raise FloorAssertionError(
+            f"{TERRAFORM_BUNDLE_RELATIVE} is not valid JSON: {exc}"
+        ) from exc
     features = payload.get("features", {})
     if not isinstance(features, dict):
-        raise FloorAssertionError(f"{TERRAFORM_BUNDLE_RELATIVE} has no usable 'features' object")
+        raise FloorAssertionError(
+            f"{TERRAFORM_BUNDLE_RELATIVE} has no usable 'features' object"
+        )
     for name, options in features.items():
         if isinstance(options, dict) and "terragrunt" in options:
             return str(name)
@@ -210,8 +225,11 @@ def _terraform_feature_key(terraform_bundle_text: str) -> str:
     )
 
 
-def _resolve_binary(binary_name: str, *, feature_key: str, path: str | None = None) -> str:
-    """The absolute path to `binary_name`, or a fail-fast naming the feature that installs it.
+def _resolve_binary(
+    binary_name: str, *, feature_key: str, path: str | None = None
+) -> str:
+    """The absolute path to `binary_name`, or a fail-fast naming the feature that
+    installs it.
 
     `path=None` searches the real `PATH`; a test builds an empty directory
     and passes it here to prove the missing-binary branch (AC-TEST-007)
@@ -227,7 +245,8 @@ def _resolve_binary(binary_name: str, *, feature_key: str, path: str | None = No
 
 
 def _installed_version(binary_path: str, *, source: str) -> tuple[int, ...]:
-    """The version `binary_path --version` reports, parsed from its own first output line.
+    """The version `binary_path --version` reports, parsed from its own first output
+    line.
 
     Fails before any parsing is attempted if the probe itself did not exit
     0: a broken install, a PATH shim, or an engine error must never be
@@ -254,20 +273,22 @@ def _installed_version(binary_path: str, *, source: str) -> tuple[int, ...]:
     )
     if result.returncode != 0:
         raise FloorAssertionError(
-            f"{source} exited {result.returncode}, not 0; refusing to parse a version out of "
-            f"its output: stdout={result.stdout!r} stderr={result.stderr!r}"
+            f"{source} exited {result.returncode}, not 0; refusing to parse a version "
+            f"out of its output: stdout={result.stdout!r} stderr={result.stderr!r}"
         )
     first_line = result.stdout.splitlines()[0] if result.stdout.splitlines() else ""
     match = re.search(r"v?(\d+(?:\.\d+)+)", first_line)
     if match is None:
         raise FloorAssertionError(
-            f"could not find a version number in {source}'s first output line: {first_line!r}"
+            f"could not find a version number in {source}'s first output line: "
+            f"{first_line!r}"
         )
     return _version_tuple(match.group(1), source=source)
 
 
 def _degrade(floor: tuple[int, ...], position: int) -> tuple[int, ...]:
-    """`floor` with the component at `position` (0=major, 1=minor, 2=patch) lowered by one release.
+    """`floor` with the component at `position` (0=major, 1=minor, 2=patch) lowered by
+    one release.
 
     Pads `floor` on the right with zeros to at least three components
     first, since a two-component floor like ">= 1.10" has no explicit patch
@@ -317,7 +338,8 @@ def terraform_bundle_text() -> str:
 def test_installed_tool_meets_the_declared_floor(
     tool: str, constraint_variable: str, hcl_text: str, terraform_bundle_text: str
 ) -> None:
-    """AC-TEST-001 / AC-TEST-002 / AC-6.1: installed tool is at least root.hcl's declared floor."""
+    """AC-TEST-001 / AC-TEST-002 / AC-6.1: installed tool is at least root.hcl's
+    declared floor."""
     floor = _declared_floor(hcl_text, constraint_variable)
     binary_name = _binary_name_for(tool, hcl_text)
     feature_key = _terraform_feature_key(terraform_bundle_text)
@@ -334,7 +356,8 @@ def test_installed_tool_meets_the_declared_floor(
 def test_a_degraded_tool_version_fails_the_floor_comparison(
     degree: str, tool: str, constraint_variable: str, hcl_text: str
 ) -> None:
-    """AC-TEST-003: a version one patch/minor/major below either floor fails `_meets_floor`."""
+    """AC-TEST-003: a version one patch/minor/major below either floor fails
+    `_meets_floor`."""
     floor = _declared_floor(hcl_text, constraint_variable)
     degraded = _degrade(floor, _DEGREE_POSITIONS[degree])
     assert not _meets_floor(degraded, floor), (
@@ -343,35 +366,45 @@ def test_a_degraded_tool_version_fails_the_floor_comparison(
 
 
 def test_unparsable_version_output_fails_naming_the_raw_text() -> None:
-    """AC-TEST-006: a version string that does not parse fails, naming the raw output."""
+    """AC-TEST-006: a version string that does not parse fails, naming the raw
+    output."""
     with pytest.raises(FloorAssertionError, match=re.escape("not-a-version-string")):
-        _version_tuple("not-a-version-string", source="terragrunt --version (synthetic)")
+        _version_tuple(
+            "not-a-version-string", source="terragrunt --version (synthetic)"
+        )
 
 
-def test_installed_version_fails_fast_on_a_non_zero_exit_without_parsing_a_decoy_version(
+def test_installed_version_fails_fast_on_non_zero_exit_without_parsing_a_decoy_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AC-TEST-006 / AC-6.1 / Error Handling Contract: a probe that exits non-zero must never
-    be treated as satisfying a floor just because its stderr contains an unrelated dotted
-    number (an engine protocol version, a Go toolchain version)."""
+    """AC-TEST-006 / AC-6.1 / Error Handling Contract: a probe that exits non-zero must
+    never be treated as satisfying a floor just because its stderr contains an unrelated
+    dotted number (an engine protocol version, a Go toolchain version)."""
 
     class _FailedVersionProbe:
         returncode = 1
         stdout = ""
         stderr = "engine error: plugin protocol 5.0 (go1.22.3)\n"
 
-    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: _FailedVersionProbe())
+    monkeypatch.setattr(
+        subprocess, "run", lambda *args, **kwargs: _FailedVersionProbe()
+    )
 
     with pytest.raises(FloorAssertionError) as excinfo:
-        _installed_version("terragrunt (synthetic)", source="terragrunt --version (synthetic)")
+        _installed_version(
+            "terragrunt (synthetic)", source="terragrunt --version (synthetic)"
+        )
     message = str(excinfo.value)
     assert "terragrunt --version (synthetic)" in message
     assert "exited 1" in message
 
 
 def test_missing_terragrunt_declaration_fails_naming_the_file(hcl_text: str) -> None:
-    """Malformed-input case (Approach step 5): no terragrunt_version_constraint declared at all."""
-    perturbed_hcl_text = _without_declared_floor(hcl_text, "terragrunt_version_constraint")
+    """Malformed-input case (Approach step 5): no terragrunt_version_constraint declared
+    at all."""
+    perturbed_hcl_text = _without_declared_floor(
+        hcl_text, "terragrunt_version_constraint"
+    )
     with pytest.raises(FloorAssertionError, match="terragrunt_version_constraint"):
         _declared_floor(perturbed_hcl_text, "terragrunt_version_constraint")
 
@@ -380,7 +413,8 @@ def test_missing_terragrunt_declaration_fails_naming_the_file(hcl_text: str) -> 
 def test_missing_tool_binary_fails_naming_the_feature(
     tool: str, tmp_path: Path, hcl_text: str, terraform_bundle_text: str
 ) -> None:
-    """AC-TEST-007: a missing terragrunt or engine binary fails, naming the installing feature."""
+    """AC-TEST-007: a missing terragrunt or engine binary fails, naming the installing
+    feature."""
     binary_name = _binary_name_for(tool, hcl_text)
     feature_key = _terraform_feature_key(terraform_bundle_text)
     with pytest.raises(FloorAssertionError) as excinfo:
@@ -391,5 +425,6 @@ def test_missing_tool_binary_fails_naming_the_feature(
 
 
 def test_no_skip_xfail_or_conditional_import_guards_this_module() -> None:
-    """AC-TEST-007: this module hides no failure behind a skip, xfail or guarded import."""
+    """AC-TEST-007: this module hides no failure behind a skip, xfail or guarded
+    import."""
     _assert_no_skip_guard(Path(__file__))

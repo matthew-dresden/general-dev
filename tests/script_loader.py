@@ -49,10 +49,14 @@ def load_module(path: Path) -> ModuleType:
     """
     module_name = f"devcontainer_script_{path.stem.replace('-', '_')}"
     spec = importlib.util.spec_from_file_location(module_name, path)
-    assert spec is not None and spec.loader is not None, f"{path} cannot be loaded as a module"
+    assert spec is not None and spec.loader is not None, (
+        f"{path} cannot be loaded as a module"
+    )
     module = importlib.util.module_from_spec(spec)
     cached = importlib.util.cache_from_source(str(path))
-    assert not Path(cached).exists(), f"{cached} is a stale compile of {path}; remove it"
+    assert not Path(cached).exists(), (
+        f"{cached} is a stale compile of {path}; remove it"
+    )
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:

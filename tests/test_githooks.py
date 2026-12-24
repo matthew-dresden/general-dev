@@ -50,8 +50,8 @@ from gitfixtures import commit_text, generated_root, init_repo
 
 _ZERO_SHA = "0" * 40
 
-# The make target a consumer installs the hooks with. The kit names none, so every call here
-# passes one.
+# The make target a consumer installs the hooks with. The kit names none, so every call
+# here passes one.
 _INSTALL_TARGET = "hooks-install"
 
 
@@ -68,7 +68,9 @@ def _fake_sha() -> str:
     return (uuid.uuid4().hex + uuid.uuid4().hex)[:40]
 
 
-def _push_ref_line(local_ref: str, local_sha: str, remote_ref: str, remote_sha: str) -> str:
+def _push_ref_line(
+    local_ref: str, local_sha: str, remote_ref: str, remote_sha: str
+) -> str:
     """One line in git's pre-push hook stdin shape."""
     return f"{local_ref} {local_sha} {remote_ref} {remote_sha}"
 
@@ -118,8 +120,11 @@ def _set_remote_tracking_ref(root: Path, ref: str, commit: str) -> None:
         pytest.param("pre-push", "hooks-run-push", id="pre-push"),
     ],
 )
-def test_hook_body_execs_its_target_and_names_the_module(hook_name: str, exec_target: str) -> None:
-    """AC-FUNC-001 / AC-TEST-001: each hook execs its own target, carries the authorship marker."""
+def test_hook_body_execs_its_target_and_names_the_module(
+    hook_name: str, exec_target: str
+) -> None:
+    """AC-FUNC-001 / AC-TEST-001: each hook execs its own target, carries the authorship
+    marker."""
     githooks = import_githooks()
 
     body = githooks.hook_body(hook_name, install_target=_INSTALL_TARGET)
@@ -145,7 +150,8 @@ def test_hook_body_shares_one_template_between_both_hooks() -> None:
 
 
 def test_hook_body_rejects_an_unknown_hook_name() -> None:
-    """Error Handling Contract: an unrecognized hook name is refused, not silently rendered."""
+    """Error Handling Contract: an unrecognized hook name is refused, not silently
+    rendered."""
     githooks = import_githooks()
 
     with pytest.raises(githooks.GitHooksError, match="unknown hook name"):
@@ -158,7 +164,8 @@ def test_hook_body_rejects_an_unknown_hook_name() -> None:
 
 
 def test_install_hooks_writes_both_hooks_executable(tmp_path: Path) -> None:
-    """AC-FUNC-002 / AC-TEST-002: both hooks are written, executable, matching hook_body."""
+    """AC-FUNC-002 / AC-TEST-002: both hooks are written, executable, matching
+    hook_body."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -196,7 +203,8 @@ def test_install_hooks_twice_leaves_byte_identical_content(tmp_path: Path) -> No
 
 
 def test_hooks_status_reports_match_after_install(tmp_path: Path) -> None:
-    """AC-FUNC-003 / AC-TEST-002: hooks_status reports every hook matching right after install."""
+    """AC-FUNC-003 / AC-TEST-002: hooks_status reports every hook matching right after
+    install."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -208,13 +216,16 @@ def test_hooks_status_reports_match_after_install(tmp_path: Path) -> None:
 
 
 def test_hooks_status_reports_drift_after_the_file_is_edited(tmp_path: Path) -> None:
-    """AC-FUNC-003 / AC-TEST-002: an edited hook is reported as drifted, and is not rewritten."""
+    """AC-FUNC-003 / AC-TEST-002: an edited hook is reported as drifted, and is not
+    rewritten."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
     githooks.install_hooks(root, install_target=_INSTALL_TARGET)
     edited_path = root / ".git" / "hooks" / "pre-commit"
-    edited_content = edited_path.read_text(encoding="utf-8") + "# a developer's own line\n"
+    edited_content = (
+        edited_path.read_text(encoding="utf-8") + "# a developer's own line\n"
+    )
     edited_path.write_text(edited_content, encoding="utf-8")
 
     status = githooks.hooks_status(root, install_target=_INSTALL_TARGET)
@@ -225,7 +236,8 @@ def test_hooks_status_reports_drift_after_the_file_is_edited(tmp_path: Path) -> 
 
 
 def test_hooks_status_reports_missing_hooks_as_not_matching(tmp_path: Path) -> None:
-    """AC-FUNC-003: a hook that was never installed counts as not matching, not an error."""
+    """AC-FUNC-003: a hook that was never installed counts as not matching, not an
+    error."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -236,7 +248,8 @@ def test_hooks_status_reports_missing_hooks_as_not_matching(tmp_path: Path) -> N
 
 
 def test_install_hooks_errors_on_a_non_utf8_existing_hook(tmp_path: Path) -> None:
-    """Error Handling Contract: a non-UTF-8 existing hook is refused, not an unhandled traceback."""
+    """Error Handling Contract: a non-UTF-8 existing hook is refused, not an unhandled
+    traceback."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -254,7 +267,8 @@ def test_install_hooks_errors_on_a_non_utf8_existing_hook(tmp_path: Path) -> Non
 
 
 def test_hooks_status_errors_on_a_non_utf8_existing_hook(tmp_path: Path) -> None:
-    """Error Handling Contract: hooks_status refuses a non-UTF-8 hook rather than crashing."""
+    """Error Handling Contract: hooks_status refuses a non-UTF-8 hook rather than
+    crashing."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -289,14 +303,17 @@ def _ordinary_update_case(
     """An ordinary ref update yields '<remote sha>..<local sha>'."""
     local_sha = fake_sha()
     remote_sha = fake_sha()
-    stdin_text = _push_ref_line("refs/heads/feature", local_sha, "refs/heads/feature", remote_sha)
+    stdin_text = _push_ref_line(
+        "refs/heads/feature", local_sha, "refs/heads/feature", remote_sha
+    )
     return stdin_text, (f"{remote_sha}..{local_sha}",)
 
 
 def _new_branch_no_remote_known_case(
     fake_sha: Callable[[], str], empty_tree: str
 ) -> tuple[str, tuple[str, ...]]:
-    """A new branch, all-zero remote id, no known remote ref, yields the empty-tree form."""
+    """A new branch, all-zero remote id, no known remote ref, yields the empty-tree
+    form."""
     local_sha = fake_sha()
     stdin_text = _push_ref_line(
         "refs/heads/new-branch", local_sha, "refs/heads/new-branch", _ZERO_SHA
@@ -304,20 +321,29 @@ def _new_branch_no_remote_known_case(
     return stdin_text, (f"{empty_tree}..{local_sha}",)
 
 
-def _delete_case(fake_sha: Callable[[], str], empty_tree: str) -> tuple[str, tuple[str, ...]]:
+def _delete_case(
+    fake_sha: Callable[[], str], empty_tree: str
+) -> tuple[str, tuple[str, ...]]:
     """A deleted ref (all-zero local id) contributes no range."""
-    stdin_text = _push_ref_line("refs/heads/deleted", _ZERO_SHA, "refs/heads/deleted", fake_sha())
+    stdin_text = _push_ref_line(
+        "refs/heads/deleted", _ZERO_SHA, "refs/heads/deleted", fake_sha()
+    )
     return stdin_text, ()
 
 
-def _multi_ref_case(fake_sha: Callable[[], str], empty_tree: str) -> tuple[str, tuple[str, ...]]:
-    """Several refs in one push yield one range each, in git's order, deletes contributing none."""
+def _multi_ref_case(
+    fake_sha: Callable[[], str], empty_tree: str
+) -> tuple[str, tuple[str, ...]]:
+    """Several refs in one push yield one range each, in git's order, deletes
+    contributing none."""
     ordinary_local = fake_sha()
     ordinary_remote = fake_sha()
     new_branch_local = fake_sha()
     stdin_text = "\n".join(
         [
-            _push_ref_line("refs/heads/a", ordinary_local, "refs/heads/a", ordinary_remote),
+            _push_ref_line(
+                "refs/heads/a", ordinary_local, "refs/heads/a", ordinary_remote
+            ),
             _push_ref_line("refs/heads/b", new_branch_local, "refs/heads/b", _ZERO_SHA),
             _push_ref_line("refs/heads/c", _ZERO_SHA, "refs/heads/c", fake_sha()),
         ]
@@ -349,11 +375,15 @@ def _two_new_branches_share_one_base_case(
 def _blank_lines_ignored_case(
     fake_sha: Callable[[], str], empty_tree: str
 ) -> tuple[str, tuple[str, ...]]:
-    """ranges_from_push_refs tolerates the trailing blank line git's own stdin carries."""
+    """ranges_from_push_refs tolerates the trailing blank line git's own stdin
+    carries."""
     local_sha = fake_sha()
     remote_sha = fake_sha()
     stdin_text = (
-        _push_ref_line("refs/heads/feature", local_sha, "refs/heads/feature", remote_sha) + "\n\n"
+        _push_ref_line(
+            "refs/heads/feature", local_sha, "refs/heads/feature", remote_sha
+        )
+        + "\n\n"
     )
     return stdin_text, (f"{remote_sha}..{local_sha}",)
 
@@ -365,14 +395,17 @@ def _blank_lines_ignored_case(
         pytest.param(_new_branch_no_remote_known_case, id="new_branch_no_remote_known"),
         pytest.param(_delete_case, id="delete"),
         pytest.param(_multi_ref_case, id="multi_ref"),
-        pytest.param(_two_new_branches_share_one_base_case, id="two_new_branches_share_one_base"),
+        pytest.param(
+            _two_new_branches_share_one_base_case, id="two_new_branches_share_one_base"
+        ),
         pytest.param(_blank_lines_ignored_case, id="blank_lines_ignored"),
     ],
 )
 def test_ranges_from_push_refs_derives_expected_ranges(
     tmp_path: Path, build_case: _RangeCaseBuilder
 ) -> None:
-    """AC-FUNC-005 / AC-FUNC-006 / AC-TEST-003: every push-ref case yields the expected ranges.
+    """AC-FUNC-005 / AC-FUNC-006 / AC-TEST-003: every push-ref case yields the expected
+    ranges.
 
     The empty-tree base every new-branch case needs is derived
     independently by `_empty_tree_object_id_for_test`, a direct `git
@@ -397,7 +430,8 @@ def test_ranges_from_push_refs_derives_expected_ranges(
 def test_new_branch_forked_from_existing_history_excludes_already_pushed_commits(
     tmp_path: Path,
 ) -> None:
-    """AC-FUNC-005: the not-on-any-remote form excludes history a remote-tracking ref already has.
+    """AC-FUNC-005: the not-on-any-remote form excludes history a remote-tracking ref
+    already has.
 
     Reproduces the defect a prior version of this function had: it must
     not fall back to "every commit reachable from the local tip" for an
@@ -413,8 +447,12 @@ def test_new_branch_forked_from_existing_history_excludes_already_pushed_commits
     init_repo(root)
     base_commit = commit_text(root, "README.md", "base\n", "already-pushed base commit")
     _set_remote_tracking_ref(root, "origin/main", base_commit)
-    local_tip = commit_text(root, "src/new_feature.py", "print('new')\n", "new local-only commit")
-    stdin_text = _push_ref_line("refs/heads/feature", local_tip, "refs/heads/feature", _ZERO_SHA)
+    local_tip = commit_text(
+        root, "src/new_feature.py", "print('new')\n", "new local-only commit"
+    )
+    stdin_text = _push_ref_line(
+        "refs/heads/feature", local_tip, "refs/heads/feature", _ZERO_SHA
+    )
 
     ranges = githooks.ranges_from_push_refs(stdin_text, root)
 
@@ -424,7 +462,8 @@ def test_new_branch_forked_from_existing_history_excludes_already_pushed_commits
 def test_new_branch_sharing_no_history_with_any_remote_yields_the_empty_tree_form(
     tmp_path: Path,
 ) -> None:
-    """AC-FUNC-005: a remote-tracking ref with no shared ancestry falls back to the empty-tree form.
+    """AC-FUNC-005: a remote-tracking ref with no shared ancestry falls back to the
+    empty-tree form.
 
     `git merge-base` itself exits 1 with no stderr when the named commits
     share no common ancestor at all -- a valid result, not a git failure --
@@ -446,10 +485,14 @@ def test_new_branch_sharing_no_history_with_any_remote_yields_the_empty_tree_for
         check=True,
         capture_output=True,
     )
-    unrelated_commit = commit_text(root, "other.py", "print('b')\n", "unrelated orphan root commit")
+    unrelated_commit = commit_text(
+        root, "other.py", "print('b')\n", "unrelated orphan root commit"
+    )
     _set_remote_tracking_ref(root, "origin/main", unrelated_commit)
     empty_tree = _empty_tree_object_id_for_test(root)
-    stdin_text = _push_ref_line("refs/heads/feature", local_tip, "refs/heads/feature", _ZERO_SHA)
+    stdin_text = _push_ref_line(
+        "refs/heads/feature", local_tip, "refs/heads/feature", _ZERO_SHA
+    )
 
     ranges = githooks.ranges_from_push_refs(stdin_text, root)
 
@@ -507,8 +550,11 @@ def test_not_on_any_remote_base_raises_when_merge_base_reports_a_real_failure(
 # ---------------------------------------------------------------------------
 
 
-def test_install_hooks_errors_when_the_hooks_directory_cannot_be_created(tmp_path: Path) -> None:
-    """Error Handling Contract: .git/hooks absent and not creatable, ERROR with a remedy.
+def test_install_hooks_errors_when_the_hooks_directory_cannot_be_created(
+    tmp_path: Path,
+) -> None:
+    """Error Handling Contract: .git/hooks absent and not creatable, ERROR with a
+    remedy.
 
     `git init` pre-creates `.git/hooks` with its own sample scripts, so this
     removes that directory first and then makes `.git` itself unwritable,
@@ -537,8 +583,11 @@ def test_install_hooks_errors_when_the_hooks_directory_cannot_be_created(tmp_pat
         git_dir.chmod(0o700)
 
 
-def test_install_hooks_errors_when_writing_a_stale_authored_hook_fails(tmp_path: Path) -> None:
-    """Error Handling Contract: a write failure on a stale, self-authored hook is refused too.
+def test_install_hooks_errors_when_writing_a_stale_authored_hook_fails(
+    tmp_path: Path,
+) -> None:
+    """Error Handling Contract: a write failure on a stale, self-authored hook is
+    refused too.
 
     Unlike the foreign-hook case, a hook that already carries this module's
     authorship marker but has drifted is allowed to be rewritten; this
@@ -567,14 +616,17 @@ def test_install_hooks_errors_when_writing_a_stale_authored_hook_fails(tmp_path:
 
 
 def test_install_hooks_refuses_a_hook_it_did_not_write(tmp_path: Path) -> None:
-    """Error Handling Contract: a foreign hook is refused, naming the path and a remedy."""
+    """Error Handling Contract: a foreign hook is refused, naming the path and a
+    remedy."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
     hooks_dir = root / ".git" / "hooks"
     hooks_dir.mkdir(parents=True, exist_ok=True)
     foreign_hook = hooks_dir / "pre-commit"
-    foreign_hook.write_text("#!/usr/bin/env sh\necho a developer's own hook\n", encoding="utf-8")
+    foreign_hook.write_text(
+        "#!/usr/bin/env sh\necho a developer's own hook\n", encoding="utf-8"
+    )
 
     with pytest.raises(githooks.GitHooksError) as exc_info:
         githooks.install_hooks(root, install_target=_INSTALL_TARGET)
@@ -594,10 +646,11 @@ _EARLIER_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
 def test_a_hook_carrying_a_known_marker_is_recognized_and_rewritten(
     tmp_path: Path, marker: str
 ) -> None:
-    """The two modules that ever wrote this hook are the only authors install recognizes.
+    """The two modules that ever wrote this hook are the only authors install
+    recognizes.
 
-    The earlier marker is the line a previous release wrote, so a hook it left behind is upgraded;
-    a stale hook with the current marker is rewritten.
+    The earlier marker is the line a previous release wrote, so a hook it left behind is
+    upgraded; a stale hook with the current marker is rewritten.
     """
     githooks = import_githooks()
     root = generated_root(tmp_path)
@@ -636,13 +689,27 @@ def test_the_marker_a_new_hook_carries_is_the_current_one() -> None:
         pytest.param("# Written by hand; do not hand-edit.", id="not-a-module-name"),
         pytest.param("# Written by gd_kit.githooks", id="no-suffix"),
         pytest.param("# written by gd_kit.githooks; do not hand-edit.", id="lowercase"),
-        pytest.param("echo Written by gd_kit.githooks; do not hand-edit.", id="not-a-comment"),
-        pytest.param("# Written by acme.hookmgr; do not hand-edit.", id="another-tools-marker"),
-        pytest.param("# Written by an_earlier.githooks; do not hand-edit.", id="unknown-module"),
-        pytest.param("    # Written by gd_kit.githooks; do not hand-edit.", id="indented"),
-        pytest.param("\t# Written by gd_kit.githooks; do not hand-edit.", id="tab-indented"),
-        pytest.param("# Written by gd_kit.githooks; do not hand-edit. Extra.", id="trailing-text"),
-        pytest.param("# Written by gd_kit.githooks; do not hand-edit. ", id="trailing-space"),
+        pytest.param(
+            "echo Written by gd_kit.githooks; do not hand-edit.", id="not-a-comment"
+        ),
+        pytest.param(
+            "# Written by acme.hookmgr; do not hand-edit.", id="another-tools-marker"
+        ),
+        pytest.param(
+            "# Written by an_earlier.githooks; do not hand-edit.", id="unknown-module"
+        ),
+        pytest.param(
+            "    # Written by gd_kit.githooks; do not hand-edit.", id="indented"
+        ),
+        pytest.param(
+            "\t# Written by gd_kit.githooks; do not hand-edit.", id="tab-indented"
+        ),
+        pytest.param(
+            "# Written by gd_kit.githooks; do not hand-edit. Extra.", id="trailing-text"
+        ),
+        pytest.param(
+            "# Written by gd_kit.githooks; do not hand-edit. ", id="trailing-space"
+        ),
     ],
 )
 def test_a_hook_that_merely_resembles_the_marker_is_still_a_developers_own(
@@ -661,20 +728,24 @@ def test_a_hook_that_merely_resembles_the_marker_is_still_a_developers_own(
         githooks.install_hooks(root, install_target=_INSTALL_TARGET)
 
 
-def test_each_hook_ends_by_exec_of_its_make_target_so_a_repository_needs_only_those_targets() -> (
-    None
-):
+def test_each_hook_ends_by_exec_of_its_make_target_so_a_repo_needs_only_them() -> None:
     githooks = import_githooks()
 
-    for hook_name, target in (("pre-commit", "hooks-run"), ("pre-push", "hooks-run-push")):
+    for hook_name, target in (
+        ("pre-commit", "hooks-run"),
+        ("pre-push", "hooks-run-push"),
+    ):
         assert (
-            githooks.hook_body(hook_name, install_target=_INSTALL_TARGET).splitlines()[-1]
+            githooks.hook_body(hook_name, install_target=_INSTALL_TARGET).splitlines()[
+                -1
+            ]
             == f"exec make {target}"
         )
 
 
 def test_ranges_from_push_refs_errors_on_a_malformed_line(tmp_path: Path) -> None:
-    """Error Handling Contract: a stdin line missing a field is refused, not silently parsed."""
+    """Error Handling Contract: a stdin line missing a field is refused, not silently
+    parsed."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -701,13 +772,16 @@ def _makefile_text() -> str:
 
 def _recipe_body(makefile_text: str, target: str) -> str:
     """The recipe lines (tab-indented) that follow `target:`'s header line."""
-    match = re.search(rf"^{re.escape(target)}:.*\n((?:\t.*\n?)*)", makefile_text, re.MULTILINE)
+    match = re.search(
+        rf"^{re.escape(target)}:.*\n((?:\t.*\n?)*)", makefile_text, re.MULTILINE
+    )
     assert match is not None, f"no {target} target found in Makefile"
     return match.group(1)
 
 
 def test_hooks_install_recipe_has_no_hook_body_text_of_its_own() -> None:
-    """AC-FUNC-007 / AC-TEST-005: hooks-install delegates, it does not write hook text itself."""
+    """AC-FUNC-007 / AC-TEST-005: hooks-install delegates, it does not write hook text
+    itself."""
     recipe = _recipe_body(_makefile_text(), "hooks-install")
 
     assert "#!/usr/bin/env sh" not in recipe
@@ -741,7 +815,8 @@ def test_hooks_run_push_target_runs_the_full_ci_set_in_order() -> None:
     test_index = recipe.index("--no-print-directory test")
     coverage_index = recipe.index("--no-print-directory coverage")
     assert scan_index < test_index < coverage_index, (
-        f"hooks-run-push must run the range scan, then test, then coverage; recipe was: {recipe!r}"
+        "hooks-run-push must run the range scan, then test, then coverage; recipe was: "
+        f"{recipe!r}"
     )
     assert "< /dev/null" not in recipe[:scan_index], (
         "the range scan's recipe line must stay unredirected: git's pre-push "
@@ -755,7 +830,9 @@ def test_hooks_run_push_target_runs_the_full_ci_set_in_order() -> None:
 
 def test_hooks_run_push_target_is_phony() -> None:
     """hooks-run-push is declared .PHONY, the same as every other command target."""
-    match = re.search(r"^\.PHONY:(.*?)(?=^\S|\Z)", _makefile_text(), re.MULTILINE | re.DOTALL)
+    match = re.search(
+        r"^\.PHONY:(.*?)(?=^\S|\Z)", _makefile_text(), re.MULTILINE | re.DOTALL
+    )
     assert match is not None, "no .PHONY declaration found in Makefile"
     phony_targets = set(match.group(1).replace("\\\n", " ").split())
     assert "hooks-run-push" in phony_targets

@@ -1,19 +1,23 @@
-"""The targets that run the profile engine against a container, and the two places a build and `up`
-run it: `make push-creds`, `make verify-container`, `make profile-diff`, `make creds-init`.
+"""The targets that run the profile engine against a container, and the two places a
+build and `up` run it: `make push-creds`, `make verify-container`, `make profile-diff`,
+`make creds-init`.
 
-Every case runs the real make target, or `container.sh` as make runs it, over a disposable checkout
-(`tests/build_support.py`), with stand-ins for `docker`, `devcontainer` and `code` first on PATH
-(`tests/docker_stub.py`) and a stand-in `python3` (`tests/python_stand_in.py`) that records and
-answers the three profile commands and `creds-init`. The engine behind those commands is covered by
-`tests/test_profile_push_*.py` and `tests/test_profile_push_cli.py`; what these cases pin is the
-wiring: which command a target runs, for which profile file, container and user, on which engine,
-in what order relative to `devcontainer up`, and what the person sees when it fails.
+Every case runs the real make target, or `container.sh` as make runs it, over a
+disposable checkout (`tests/build_support.py`), with stand-ins for `docker`,
+`devcontainer` and `code` first on PATH (`tests/docker_stub.py`) and a stand-in
+`python3` (`tests/python_stand_in.py`) that records and answers the three profile
+commands and `creds-init`. The engine behind those commands is covered by
+`tests/test_profile_push_*.py` and `tests/test_profile_push_cli.py`; what these cases
+pin is the wiring: which command a target runs, for which profile file, container and
+user, on which engine, in what order relative to `devcontainer up`, and what the person
+sees when it fails.
 
-`make profile-diff` is the one target a case runs end to end, over a stand-in for the collector that
-runs in the container, since that target prints what the engine decided and nothing else.
+`make profile-diff` is the one target a case runs end to end, over a stand-in for the
+collector that runs in the container, since that target prints what the engine decided
+and nothing else.
 
-What may be on a command line is the profile file, the container and the user. A value never is:
-the exact argument list of every call is compared, not searched.
+What may be on a command line is the profile file, the container and the user. A value
+never is: the exact argument list of every call is compared, not searched.
 """
 
 from __future__ import annotations
@@ -49,27 +53,34 @@ DIFF_LINE = re.compile(r"^[+~-] [a-z.]+ \S+( \(needs a rebuild: .+\))?$")
 def a_running_container(build: Build) -> None:
     """Answer as an engine does that holds the profile's container, running."""
     build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
-    build.kit.docker.answer("inspect", CONTAINER, "{{.State.Status}}", stdout="running\n")
+    build.kit.docker.answer(
+        "inspect", CONTAINER, "{{.State.Status}}", stdout="running\n"
+    )
 
 
 def the_one(calls: list[StandInCall], what: str) -> StandInCall:
     """The only call there is, or a failure that says what was run instead."""
-    assert len(calls) == 1, f"expected one {what}, the run made: {[call.line for call in calls]}"
+    assert len(calls) == 1, (
+        f"expected one {what}, the run made: {[call.line for call in calls]}"
+    )
     return calls[0]
 
 
 def assert_ran_as(
     call: StandInCall, subcommand: str, profiles: Path, container: str = CONTAINER
 ) -> None:
-    """`call` is `subcommand` with the profile file, the container and the user, and nothing else.
+    """`call` is `subcommand` with the profile file, the container and the user, and
+    nothing else.
 
-    The argument list is compared whole, so no value of a credential can be on it. The profile file
-    is compared as a resolved path, since the checkout may sit where the machine's temporary folder
-    is a link.
+    The argument list is compared whole, so no value of a credential can be on it. The
+    profile file is compared as a resolved path, since the checkout may sit where the
+    machine's temporary folder is a link.
     """
     assert call.subcommand == subcommand
     assert call.argv[1] == "--profile-file", call.line
-    assert Path(call.argv[2]).resolve() == profile_file(profiles, PROFILE).resolve(), call.line
+    assert Path(call.argv[2]).resolve() == profile_file(profiles, PROFILE).resolve(), (
+        call.line
+    )
     assert call.argv[3:] == ("--container", container, "--user", USER), call.line
 
 
@@ -78,7 +89,9 @@ def assert_ran_as(
 # ---------------------------------------------------------------------------
 
 
-def test_push_creds_pushes_the_profile_into_the_selected_container(tmp_path: Path) -> None:
+def test_push_creds_pushes_the_profile_into_the_selected_container(
+    tmp_path: Path,
+) -> None:
     build = Build(tmp_path)
     a_running_container(build)
 
@@ -87,7 +100,9 @@ def test_push_creds_pushes_the_profile_into_the_selected_container(tmp_path: Pat
     assert done.returncode == 0, done.stderr
     push = the_one(build.pushes(), "push")
     assert_ran_as(push, "profile-push", build.profiles)
-    assert push.context == LOCAL_CONTEXT, "the push is aimed at the engine the container is on"
+    assert push.context == LOCAL_CONTEXT, (
+        "the push is aimed at the engine the container is on"
+    )
     assert build.python.calls("creds-init") == [], "a push does not ask for a value"
 
 
@@ -97,12 +112,17 @@ def test_push_creds_says_what_the_push_said_and_adds_no_closing_line_of_its_own(
     build = Build(tmp_path)
     a_running_container(build)
     closing = "the closing line the push chose"
-    build.python.answer("profile-push", stdout=f"wrote secret EXAMPLE_API_TOKEN\n{closing}\n")
+    build.python.answer(
+        "profile-push", stdout=f"wrote secret EXAMPLE_API_TOKEN\n{closing}\n"
+    )
 
     done = build.make("push-creds")
 
     assert done.returncode == 0, done.stderr
-    assert done.stdout.rstrip().splitlines()[-2:] == ["wrote secret EXAMPLE_API_TOKEN", closing]
+    assert done.stdout.rstrip().splitlines()[-2:] == [
+        "wrote secret EXAMPLE_API_TOKEN",
+        closing,
+    ]
     assert "the profile is in the container" not in done.stdout
 
 
@@ -118,7 +138,9 @@ def test_push_creds_names_the_remedies_when_the_push_fails(tmp_path: Path) -> No
     done = build.make("push-creds")
 
     assert done.returncode != 0
-    assert "secret EXAMPLE_API_TOKEN" in done.stderr, "the engine's own message is shown"
+    assert "secret EXAMPLE_API_TOKEN" in done.stderr, (
+        "the engine's own message is shown"
+    )
     assert f"make creds-init PROFILE={PROFILE}" in done.stderr
     assert f"make push-creds PROFILE={PROFILE}" in done.stderr
 
@@ -164,7 +186,9 @@ def test_verify_container_checks_what_the_profile_declares_and_shows_each_result
 ) -> None:
     build = Build(tmp_path)
     a_running_container(build)
-    build.python.answer("profile-verify", stdout="PASS secret EXAMPLE_API_TOKEN\nPASS aws config\n")
+    build.python.answer(
+        "profile-verify", stdout="PASS secret EXAMPLE_API_TOKEN\nPASS aws config\n"
+    )
 
     done = build.make("verify-container")
 
@@ -182,7 +206,8 @@ def test_verify_container_fails_naming_each_failed_item(tmp_path: Path) -> None:
         "profile-verify",
         returncode=1,
         stdout="PASS aws config\n",
-        stderr="FAIL secret EXAMPLE_API_TOKEN: is missing\nFAIL git include stanza: is missing\n",
+        stderr="FAIL secret EXAMPLE_API_TOKEN: is missing\nFAIL git include stanza: is "
+        "missing\n",
     )
 
     done = build.make("verify-container")
@@ -191,11 +216,13 @@ def test_verify_container_fails_naming_each_failed_item(tmp_path: Path) -> None:
     assert "FAIL secret EXAMPLE_API_TOKEN: is missing" in done.stderr
     assert "FAIL git include stanza: is missing" in done.stderr
     assert "named above, and what to run for it is under the count" in done.stderr, (
-        "the footer sends the reader to the lines above it and to the remedy under the count"
+        "the footer sends the reader to the lines above it and to the remedy under the "
+        "count"
     )
     assert f"make profile-diff PROFILE={PROFILE}" in done.stderr
     assert "make push-creds" not in done.stderr, (
-        "which command fixes an item is the engine's to say, so the script names none of its own"
+        "which command fixes an item is the engine's to say, so the script names none "
+        "of its own"
     )
     assert "make rebuild" not in done.stderr
     assert "push the profile again" not in done.stderr.lower(), (
@@ -215,7 +242,8 @@ def test_verify_container_prints_the_remedy_the_engine_printed_and_adds_none(
     build.python.answer(
         "profile-verify",
         returncode=1,
-        stderr=f"FAIL bundle aws: 'aws' is not in the container\n1 check failed\n{remedy}",
+        stderr="FAIL bundle aws: 'aws' is not in the container\n1 check "
+        f"failed\n{remedy}",
     )
 
     done = build.make("verify-container")
@@ -225,7 +253,9 @@ def test_verify_container_prints_the_remedy_the_engine_printed_and_adds_none(
     assert f"make push-creds PROFILE={PROFILE}" not in done.stderr
 
 
-def test_verify_container_without_a_container_says_so_and_checks_nothing(tmp_path: Path) -> None:
+def test_verify_container_without_a_container_says_so_and_checks_nothing(
+    tmp_path: Path,
+) -> None:
     build = Build(tmp_path)
 
     done = build.make("verify-container")
@@ -243,9 +273,9 @@ def test_verify_container_without_a_container_says_so_and_checks_nothing(tmp_pat
 def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collector(
     tmp_path: Path,
 ) -> None:
-    """The real command, the real engine, and an answer from the container as the collector gives
-    it: one name per line, the bundles the container records and the tooling ref it was built
-    from."""
+    """The real command, the real engine, and an answer from the container as the
+    collector gives it: one name per line, the bundles the container records and the
+    tooling ref it was built from."""
     build = Build(tmp_path, answered=("profile-push", "profile-verify", "creds-init"))
     a_running_container(build)
     build.kit.docker.answer(
@@ -253,7 +283,8 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
         "sh",
         "-s",
         stdout=(
-            f"secret OLD_SECRET\nbundles {','.join(DEFAULT_BUNDLES)}\ntool devcontainer--v2.0.0\n"
+            f"secret OLD_SECRET\nbundles {','.join(DEFAULT_BUNDLES)}\n"
+            "tool devcontainer--v2.0.0\n"
         ),
     )
 
@@ -273,10 +304,11 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
     assert collector[0].argv[:5] == ("exec", "-i", "-u", USER, CONTAINER)
 
 
-def test_profile_diff_of_a_container_that_records_no_bundles_says_a_rebuild_records_them(
+def test_profile_diff_of_a_container_recording_no_bundles_says_a_rebuild_records_them(
     tmp_path: Path,
 ) -> None:
-    """An answer with no `bundles` line is a container built before the record existed."""
+    """An answer with no `bundles` line is a container built before the record
+    existed."""
     build = Build(tmp_path, answered=("profile-push", "profile-verify", "creds-init"))
     a_running_container(build)
     build.kit.docker.answer("exec", "sh", "-s", stdout="secret OLD_SECRET\n")
@@ -315,7 +347,8 @@ def test_profile_diff_without_a_container_says_so(tmp_path: Path) -> None:
 def test_a_target_that_writes_nothing_to_the_container_accepts_an_unsaved_profile(
     tmp_path: Path, target: str, subcommand: str
 ) -> None:
-    """Checking an edit before it is committed is what a person does with these three."""
+    """Checking an edit before it is committed is what a person does with these
+    three."""
     build = Build(tmp_path)
     a_running_container(build)
     path = profile_file(build.profiles)
@@ -334,8 +367,13 @@ def test_creds_init_stores_what_the_selected_profile_declares(tmp_path: Path) ->
 
     assert done.returncode == 0, done.stderr
     init = the_one(build.python.calls("creds-init"), "init")
-    assert Path(init.value_of("--profile-file")).resolve() == profile_file(build.profiles).resolve()
-    assert init.value_of("--stdin") == "EXAMPLE_API_TOKEN", "the caller's arguments pass through"
+    assert (
+        Path(init.value_of("--profile-file")).resolve()
+        == profile_file(build.profiles).resolve()
+    )
+    assert init.value_of("--stdin") == "EXAMPLE_API_TOKEN", (
+        "the caller's arguments pass through"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +381,9 @@ def test_creds_init_stores_what_the_selected_profile_declares(tmp_path: Path) ->
 # ---------------------------------------------------------------------------
 
 
-def test_a_build_pushes_the_profile_once_after_the_container_is_up(tmp_path: Path) -> None:
+def test_a_build_pushes_the_profile_once_after_the_container_is_up(
+    tmp_path: Path,
+) -> None:
     build = Build(tmp_path)
 
     done = build.make("build")
@@ -352,13 +392,19 @@ def test_a_build_pushes_the_profile_once_after_the_container_is_up(tmp_path: Pat
     push = the_one(build.pushes(), "push")
     assert_ran_as(push, "profile-push", build.profiles, BUILT_CONTAINER)
     assert push.seen.count("up") == 1, "the push came after the one `devcontainer up`"
-    assert push.seen[-1] == "up", "and after nothing the build runs on the engine but the up"
+    assert push.seen[-1] == "up", (
+        "and after nothing the build runs on the engine but the up"
+    )
     assert build.python.calls("profile-verify") == []
 
 
-def test_a_build_that_could_not_bring_the_container_up_pushes_nothing(tmp_path: Path) -> None:
+def test_a_build_that_could_not_bring_the_container_up_pushes_nothing(
+    tmp_path: Path,
+) -> None:
     build = Build(tmp_path)
-    build.kit.devcontainer.answer("up", returncode=1, stderr="the stand-in refuses to build\n")
+    build.kit.devcontainer.answer(
+        "up", returncode=1, stderr="the stand-in refuses to build\n"
+    )
 
     done = build.make("build")
 
@@ -380,7 +426,9 @@ def test_a_build_whose_push_fails_fails_and_names_the_command_that_repeats_it(
 
     assert done.returncode != 0
     assert "secret EXAMPLE_API_TOKEN" in done.stderr
-    assert f"make push-creds PROFILE={PROFILE}" in done.stderr, "the container is up; push again"
+    assert f"make push-creds PROFILE={PROFILE}" in done.stderr, (
+        "the container is up; push again"
+    )
     assert f"make creds-init PROFILE={PROFILE}" in done.stderr
 
 
@@ -395,15 +443,17 @@ def test_up_on_a_container_that_exists_pushes_the_profile_and_builds_nothing(
     assert done.returncode == 0, done.stderr
     push = the_one(build.pushes(), "push")
     assert_ran_as(push, "profile-push", build.profiles)
-    assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == []
+    assert [
+        call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)
+    ] == []
 
 
 @pytest.mark.parametrize("command", ["push-creds", "verify", "profile-diff"])
 def test_a_profile_command_run_without_the_selection_make_exports_is_refused(
     tmp_path: Path, command: str
 ) -> None:
-    """The script is reached through make, which selects the profile. Run on its own it has none to
-    push, check or diff, and says which command to run instead."""
+    """The script is reached through make, which selects the profile. Run on its own it
+    has none to push, check or diff, and says which command to run instead."""
     kit = StubKit(tmp_path)
     python = StandInPython(tmp_path, PROFILE_COMMANDS, watching=kit.devcontainer.log)
     answer_a_build(kit)

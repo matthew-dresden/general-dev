@@ -87,13 +87,16 @@ def test_shell_scripts_exist_so_this_module_cannot_pass_vacuously() -> None:
 
 
 def test_the_scan_finds_the_calls_it_claims_to_check() -> None:
-    """A repository that stopped writing parameters would make the assertion below vacuous."""
+    """A repository that stopped writing parameters would make the assertion below
+    vacuous."""
     found = [
         (path.name, call)
         for path in _shell_scripts()
         for call in _put_parameter_invocations(path.read_text(encoding="utf-8"))
     ]
-    assert found, "no put-parameter call found in any shell script; the scan checks nothing"
+    assert found, (
+        "no put-parameter call found in any shell script; the scan checks nothing"
+    )
 
 
 @pytest.mark.parametrize("script", _shell_scripts(), ids=lambda path: path.name)
@@ -104,15 +107,16 @@ def test_no_shell_script_passes_a_parameter_value_in_argv(script: Path) -> None:
         if "--value" in call
     ]
     assert not offenders, (
-        f"{script.name} passes a parameter value as an argument, exposing it in the process "
-        f"table and in any error this repository reports: {offenders}\n"
+        f"{script.name} passes a parameter value as an argument, exposing it in the "
+        f"process table and in any error this repository reports: {offenders}\n"
         "Pass it on stdin as a --cli-input-json document instead, the way "
         "devcontainer_config.certs.write_parameter does."
     )
 
 
 def test_the_document_form_is_actually_used_where_parameters_are_written() -> None:
-    """Absence of `--value` is not enough: the calls must use the form that replaced it."""
+    """Absence of `--value` is not enough: the calls must use the form that replaced
+    it."""
     for script in _shell_scripts():
         for call in _put_parameter_invocations(script.read_text(encoding="utf-8")):
             assert "--cli-input-json" in call, (
@@ -134,8 +138,9 @@ def test_no_shell_script_asks_the_aws_cli_to_read_the_document_from_stdin() -> N
     for script in _shell_scripts():
         for call in _put_parameter_invocations(script.read_text(encoding="utf-8")):
             assert "/dev/stdin" not in call, (
-                f"{script.name} passes the document on stdin, which the aws CLI v2 cannot "
-                f"read; write it to a private file and pass file://<path>: {call}"
+                f"{script.name} passes the document on stdin, which the aws CLI v2 "
+                "cannot read; write it to a private file and pass file://<path>: "
+                f"{call}"
             )
 
 
@@ -147,30 +152,36 @@ def test_the_scan_finds_the_keyvault_calls_it_claims_to_check() -> None:
         for path in _all_scripts()
         for call in _keyvault_set_invocations(path.read_text(encoding="utf-8"))
     ]
-    assert found, "no keyvault secret set call found in any shell script; the scan checks nothing"
+    assert found, (
+        "no keyvault secret set call found in any shell script; the scan checks nothing"
+    )
 
 
 @pytest.mark.parametrize("script", _all_scripts(), ids=lambda path: path.name)
 def test_no_shell_script_passes_a_keyvault_value_in_argv(script: Path) -> None:
-    """The Key Vault twin of the put-parameter invariant: value in a `--file`, never argv."""
+    """The Key Vault twin of the put-parameter invariant: value in a `--file`, never
+    argv."""
     offenders = [
         call
         for call in _keyvault_set_invocations(script.read_text(encoding="utf-8"))
         if "--value" in call
     ]
     assert not offenders, (
-        f"{script.name} passes a secret value as an argument, exposing it in the process "
-        f"table and in any error this repository reports: {offenders}\n"
+        f"{script.name} passes a secret value as an argument, exposing it in the "
+        f"process table and in any error this repository reports: {offenders}\n"
         "Write it to a private file and pass --file <path> instead, the way "
         "devcontainer_config.certs.KeyVaultClient.write_secret does."
     )
 
 
 def test_the_keyvault_calls_use_the_file_form() -> None:
-    """Absence of `--value` is not enough: the calls must use the form that replaced it."""
+    """Absence of `--value` is not enough: the calls must use the form that replaced
+    it."""
     for script in _all_scripts():
         for call in _keyvault_set_invocations(script.read_text(encoding="utf-8")):
-            assert "--file" in call, f"{script.name} sets a Key Vault secret without --file: {call}"
+            assert "--file" in call, (
+                f"{script.name} sets a Key Vault secret without --file: {call}"
+            )
 
 
 def _secret_manager_invocations(text: str) -> list[str]:
@@ -203,8 +214,8 @@ def test_no_shell_script_passes_a_secret_manager_value_in_argv(script: Path) -> 
         if re.search(r"--data(?!-file)", call)
     ]
     assert not offenders, (
-        f"{script.name} passes a secret value as an argument, exposing it in the process "
-        f"table and in any error this repository reports: {offenders}\n"
+        f"{script.name} passes a secret value as an argument, exposing it in the "
+        f"process table and in any error this repository reports: {offenders}\n"
         "Write it to a private file and pass --data-file=<path> instead, the way "
         "devcontainer_config.certs.SecretManagerClient.write_secret does."
     )
@@ -216,5 +227,6 @@ def test_the_secret_manager_calls_use_the_data_file_form() -> None:
     for script in _all_scripts():
         for call in _secret_manager_invocations(script.read_text(encoding="utf-8")):
             assert "--data-file=" in call, (
-                f"{script.name} writes a Secret Manager secret without --data-file: {call}"
+                f"{script.name} writes a Secret Manager secret without --data-file: "
+                f"{call}"
             )

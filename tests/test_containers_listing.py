@@ -1,4 +1,5 @@
-"""`make list-containers` / `cli container-list` shows the project's containers on every engine.
+"""`make list-containers` / `cli container-list` shows the project's containers on every
+engine.
 
 An operator with containers on the local engine and on remote instances has
 no way to see them in one place: `make status` reports the active backend's
@@ -48,7 +49,9 @@ def _ok(stdout: str) -> subprocess.CompletedProcess[str]:
 
 
 def _err(stderr: str, *, returncode: int = 1) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 class _FakeRunner:
@@ -67,10 +70,16 @@ class _FakeRunner:
         self._queue.extend(results)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(argv))
-        assert self._queue, f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        assert self._queue, (
+            f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        )
         return self._queue.pop(0)
 
 
@@ -118,16 +127,20 @@ _PINNED_PROJECT_NAME = "general-dev"
 def _ps_line(
     name: str, state: str, image: str, created: str, profile: str = "", ref: str = ""
 ) -> str:
-    """One `docker ps --format` line of the shape the listing asks for: six tab-separated fields.
+    """One `docker ps --format` line of the shape the listing asks for: six
+    tab-separated fields.
 
-    `profile` and `ref` are the values of the profile labels, empty for a container built before
-    profiles, which docker prints as empty fields.
+    `profile` and `ref` are the values of the profile labels, empty for a container
+    built before profiles, which docker prints as empty fields.
     """
     return "\t".join([name, state, image, created, profile, ref])
 
 
 def _run_container_list(
-    monkeypatch: pytest.MonkeyPatch, root: Path, runner: _FakeRunner, args: list[str] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    root: Path,
+    runner: _FakeRunner,
+    args: list[str] | None = None,
 ) -> int:
     """Run `cli container-list` with `runner` substituted; the exit code.
 
@@ -137,7 +150,9 @@ def _run_container_list(
     containers = _import_containers()
     monkeypatch.setattr(containers, "subprocess_runner", runner)
     return run_cli(
-        monkeypatch, root, ["container-list", "--local-context", _LOCAL_CONTEXT, *(args or [])]
+        monkeypatch,
+        root,
+        ["container-list", "--local-context", _LOCAL_CONTEXT, *(args or [])],
     )
 
 
@@ -205,7 +220,8 @@ def test_one_unreachable_engine_degrades_per_row(
 def test_an_engine_with_no_containers_reports_a_none_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An engine that answered with nothing shows a none row, distinct from unreachable."""
+    """An engine that answered with nothing shows a none row, distinct from
+    unreachable."""
     root = _repo_root(tmp_path)
     runner = _FakeRunner()
     runner.queue(_ok(""))
@@ -219,7 +235,8 @@ def test_an_engine_with_no_containers_reports_a_none_row(
 def test_the_label_filter_is_the_pinned_project_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The filter is the one pinned project name, not the folder the checkout sits in."""
+    """The filter is the one pinned project name, not the folder the checkout sits
+    in."""
     root = _repo_root(tmp_path)
     runner = _FakeRunner()
     runner.queue(_ok(""))
@@ -257,7 +274,8 @@ def test_json_mode_prints_one_object_per_engine(
 def test_the_probe_asks_docker_for_the_profile_labels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The format names both profile labels, so a row can say which profile built the container."""
+    """The format names both profile labels, so a row can say which profile built the
+    container."""
     root = _repo_root(tmp_path)
     runner = _FakeRunner()
     runner.queue(_ok(""))
@@ -271,13 +289,19 @@ def test_the_probe_asks_docker_for_the_profile_labels(
 def test_each_row_carries_its_profile_labels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A container shows the profile and ref it was built from; one built before profiles, none."""
+    """A container shows the profile and ref it was built from; one built before
+    profiles, none."""
     root = _repo_root(tmp_path)
     runner = _FakeRunner()
     runner.queue(
         _ok(
             _ps_line(
-                "general-dev-dev", "running", "img", "1 hour ago", "dev", "profiles/dev/v1.2.0"
+                "general-dev-dev",
+                "running",
+                "img",
+                "1 hour ago",
+                "dev",
+                "profiles/dev/v1.2.0",
             )
             + "\n"
             + _ps_line("general-dev-old", "exited", "img", "9 days ago")
@@ -287,11 +311,26 @@ def test_each_row_carries_its_profile_labels(
     table = capsys.readouterr().out
     assert code == 0
     header, dev_row, old_row, _ = table.splitlines()
-    assert header.split() == ["CONTAINER", "PROFILE", "REF", "STATE", "IMAGE", "CREATED", "ENGINE"]
-    assert dev_row.split()[:4] == ["general-dev-dev", "dev", "profiles/dev/v1.2.0", "running"]
+    assert header.split() == [
+        "CONTAINER",
+        "PROFILE",
+        "REF",
+        "STATE",
+        "IMAGE",
+        "CREATED",
+        "ENGINE",
+    ]
+    assert dev_row.split()[:4] == [
+        "general-dev-dev",
+        "dev",
+        "profiles/dev/v1.2.0",
+        "running",
+    ]
     assert old_row.split()[:4] == ["general-dev-old", "-", "-", "exited"]
 
-    runner.queue(_ok(_ps_line("general-dev-dev", "running", "img", "1 hour ago", "dev", "abc")))
+    runner.queue(
+        _ok(_ps_line("general-dev-dev", "running", "img", "1 hour ago", "dev", "abc"))
+    )
     _run_container_list(monkeypatch, root, runner, args=["--json"])
     (row,) = json.loads(capsys.readouterr().out)["containers"]
     assert (row["profile"], row["ref"]) == ("dev", "abc")
@@ -301,14 +340,19 @@ def test_each_row_carries_its_profile_labels(
     "line",
     [
         pytest.param("only-one-field", id="one-field"),
-        pytest.param(_ps_line("c", "running", "img", "now").rsplit("\t", 2)[0], id="four-fields"),
-        pytest.param(_ps_line("c", "running", "img", "now") + "\textra", id="seven-fields"),
+        pytest.param(
+            _ps_line("c", "running", "img", "now").rsplit("\t", 2)[0], id="four-fields"
+        ),
+        pytest.param(
+            _ps_line("c", "running", "img", "now") + "\textra", id="seven-fields"
+        ),
     ],
 )
 def test_a_malformed_docker_line_is_an_error_not_a_guess(line: str) -> None:
     """A line the format template does not shape raises, never invents a container.
 
-    The four-field line is what the template produced before the profile labels were asked for.
+    The four-field line is what the template produced before the profile labels were
+    asked for.
     """
     containers = _import_containers()
     with pytest.raises(ValueError, match="does not shape"):
@@ -318,7 +362,8 @@ def test_a_malformed_docker_line_is_an_error_not_a_guess(line: str) -> None:
 def test_an_empty_local_context_is_refused_with_the_config_remedy(
     tmp_path: Path,
 ) -> None:
-    """An empty local context never reaches docker, which would target the active one."""
+    """An empty local context never reaches docker, which would target the active
+    one."""
     containers = _import_containers()
     with pytest.raises(ValueError, match="LOCAL_DOCKER_CONTEXT"):
         containers.list_containers(tmp_path, "", runner=_FakeRunner())
@@ -337,5 +382,6 @@ def test_instance_contexts_come_from_the_single_derivation(
     _run_container_list(monkeypatch, root, runner)
     expected = instances.docker_context(root, "alpha")
     assert any(expected in " ".join(call) for call in runner.calls[1:]), (
-        f"the alpha probe must target the derived context {expected!r}; got {runner.calls!r}"
+        f"the alpha probe must target the derived context {expected!r}; got "
+        f"{runner.calls!r}"
     )

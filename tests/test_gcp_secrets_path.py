@@ -111,8 +111,8 @@ def test_certs_sh_gcp_publish_demands_gcloud_alone() -> None:
     # The azure and ec2 arms keep their exact shapes.
     assert 'rd_engine_kind)" = "azure"' in publish_arm
     assert (
-        'AWS_PROFILE="$REMOTE_AWS_PROFILE" run_certs publish --region "$REMOTE_AWS_REGION"'
-        in publish_arm
+        'AWS_PROFILE="$REMOTE_AWS_PROFILE" run_certs publish --region '
+        '"$REMOTE_AWS_REGION"' in publish_arm
     )
 
 
@@ -147,8 +147,12 @@ def test_push_secrets_gcp_branch_sits_between_azure_and_the_ec2_publish() -> Non
     gcp_branch_at = text.index('if [ "${KIND:-}" = "gcp" ]')
     gcp_exit_at = text.index("exit 0", gcp_branch_at)
     ssm_prefix_at = text.index('SSM_PREFIX="${PARAMETER_PREFIX%/}"')
-    assert ssh_branch_at < ssh_exit_at < azure_branch_at, "the ssh branch must exit first"
-    assert azure_branch_at < azure_exit_at < gcp_branch_at, "the azure branch exits before gcp"
+    assert ssh_branch_at < ssh_exit_at < azure_branch_at, (
+        "the ssh branch must exit first"
+    )
+    assert azure_branch_at < azure_exit_at < gcp_branch_at, (
+        "the azure branch exits before gcp"
+    )
     assert gcp_branch_at < gcp_exit_at < ssm_prefix_at, (
         "the gcp branch must exit before the EC2-only SSM_PREFIX dereference, "
         "which would end a gcp run under set -u"
@@ -161,9 +165,13 @@ def test_push_secrets_gcp_publish_is_file_only_probed_and_names_the_remedies() -
     assert "write_shell_env_payload" in gcp_fn, (
         "the published payload must be the shared transform's output, not a second copy"
     )
-    assert "gcp-secrets-prefix" in gcp_fn, "the prefix comes from the record's one reader"
+    assert "gcp-secrets-prefix" in gcp_fn, (
+        "the prefix comes from the record's one reader"
+    )
     assert "gcp-project-id" in gcp_fn, "the project comes from the record's one reader"
-    assert "make instance-deploy" in gcp_fn, "a missing record names the deploy that writes it"
+    assert "make instance-deploy" in gcp_fn, (
+        "a missing record names the deploy that writes it"
+    )
     # The create-versus-version-add decision is an explicit probe, issued
     # inside the one helper the publish goes through.
     assert 'gcloud secrets describe "$id"' in gcp_fn, (
@@ -182,15 +190,19 @@ def test_push_secrets_gcp_publish_is_file_only_probed_and_names_the_remedies() -
         if "gcloud secrets" in line and "describe" not in line
     ]
     assert len(data_file_lines) == 2, (
-        f"one create plus one version add expected (the helper's two arms): {data_file_lines}"
+        "one create plus one version add expected (the helper's two arms): "
+        f"{data_file_lines}"
     )
     for line in data_file_lines:
         assert "--data-file=" in line, (
             f"each value travels in a --data-file, never an argument: {line}"
         )
-    assert "gcloud auth login" in gcp_fn, "an authentication failure must name the sign-in remedy"
+    assert "gcloud auth login" in gcp_fn, (
+        "an authentication failure must name the sign-in remedy"
+    )
     assert "umask 077" in gcp_fn and "trap 'rm -rf \"$RD_PUT_DIR\"' EXIT" in gcp_fn, (
-        "the payload directory is 0700 and trap-cleaned, the EC2 publish's own discipline"
+        "the payload directory is 0700 and trap-cleaned, the EC2 publish's own "
+        "discipline"
     )
 
 
@@ -271,7 +283,8 @@ def _fake_gcloud_bin(tmp_path: Path, log: Path, capture: Path) -> str:
         '    secret="$argument"\n'
         '    mode="capturing"\n'
         "  fi\n"
-        '  case "$argument" in --data-file=*) data_file="${argument#--data-file=}" ;; esac\n'
+        '  case "$argument" in --data-file=*) data_file="${argument#--data-file=}" ;; '
+        "esac\n"
         '  previous="$argument"\n'
         "done\n"
         '[ -n "$secret" ] && [ -n "$data_file" ] && '
@@ -319,7 +332,9 @@ def _run_write_shell_env_payload(tmp_path: Path) -> Path:
     return dest
 
 
-def test_push_secrets_gcp_delivery_publishes_the_shared_transform(tmp_path: Path) -> None:
+def test_push_secrets_gcp_delivery_publishes_the_shared_transform(
+    tmp_path: Path,
+) -> None:
     """The gcp run exits 0 and Secret Manager receives the shared transform's bytes.
 
     With the stand-in resolver exporting KIND=gcp and answering the two
@@ -375,15 +390,21 @@ def test_push_secrets_gcp_delivery_publishes_the_shared_transform(tmp_path: Path
 
     calls = gcloud_log.read_text(encoding="utf-8").splitlines()
     creates = [call for call in calls if " secrets create " in f" {call} "]
-    assert len(creates) == 1, f"one create for the one payload file expected; got {calls}"
+    assert len(creates) == 1, (
+        f"one create for the one payload file expected; got {calls}"
+    )
     for call in creates:
         assert f"--project {_RESOLVER_PROJECT}" in call
         assert f"{_RESOLVER_PREFIX}-shell-env" in call
     for call in calls:
-        assert "BEGIN" not in call and "export " not in call, f"no value may ride the argv: {call}"
+        assert "BEGIN" not in call and "export " not in call, (
+            f"no value may ride the argv: {call}"
+        )
 
     reference = _run_write_shell_env_payload(tmp_path)
-    stored = {path.read_text(encoding="utf-8") for path in sorted(gcloud_capture.iterdir())}
+    stored = {
+        path.read_text(encoding="utf-8") for path in sorted(gcloud_capture.iterdir())
+    }
     expected = {(reference / "shell.env").read_text(encoding="utf-8")}
     assert stored == expected, (
         "Secret Manager must receive exactly the shared transform's output, "
@@ -461,7 +482,9 @@ def test_push_secrets_gcp_delivery_adds_a_version_to_a_secret_that_exists(
     )
 
     reference = _run_write_shell_env_payload(tmp_path)
-    stored = {path.read_text(encoding="utf-8") for path in sorted(gcloud_capture.iterdir())}
+    stored = {
+        path.read_text(encoding="utf-8") for path in sorted(gcloud_capture.iterdir())
+    }
     expected = {(reference / "shell.env").read_text(encoding="utf-8")}
     assert stored == expected, "the version add lands the full payload"
 
@@ -489,23 +512,29 @@ def test_container_prelude_clears_the_prefix_and_sets_the_gcp_trio() -> None:
     assert "DEVCONTAINER_ENGINE_KIND=gcp" in gcp_arm
     assert "export DEVCONTAINER_ENGINE_KIND" in gcp_arm
     assert "gcp-project-id" in gcp_arm, "the project comes from the record's one reader"
-    assert "gcp-secrets-prefix" in gcp_arm, "the prefix comes from the record's one reader"
+    assert "gcp-secrets-prefix" in gcp_arm, (
+        "the prefix comes from the record's one reader"
+    )
     assert "DEVCONTAINER_GCP_PROJECT" in gcp_arm
     assert "export DEVCONTAINER_GCP_PROJECT" in gcp_arm
     assert "DEVCONTAINER_SECRETS_PREFIX" in gcp_arm
     assert "export DEVCONTAINER_SECRETS_PREFIX" in gcp_arm
-    assert "make instance-deploy" in gcp_arm, "a missing record names the deploy that writes it"
+    assert "make instance-deploy" in gcp_arm, (
+        "a missing record names the deploy that writes it"
+    )
     # The ec2 arm keeps its exact shape.
     assert 'DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX%/}"' in dispatch[ec2_arm_at:]
     assert "export DEVCONTAINER_SSM_PREFIX" in dispatch[ec2_arm_at:]
 
 
 def test_container_build_override_hands_the_gcp_trio_to_the_override_command() -> None:
-    """The resolved kind picks what the override command is told; the patch is the command's.
+    """The resolved kind picks what the override command is told; the patch is the
+    command's.
 
-    What the gcp patch contains, and that a missing project or prefix is refused naming the deploy
-    that writes the record, are `tests/test_override_config.py`'s cases. Here the build is pinned
-    to hand it the engine's kind, the project and the prefix the dispatch prelude resolved.
+    What the gcp patch contains, and that a missing project or prefix is refused naming
+    the deploy that writes the record, are `tests/test_override_config.py`'s cases. Here
+    the build is pinned to hand it the engine's kind, the project and the prefix the
+    dispatch prelude resolved.
     """
     body = _sh_function_body("rdc_write_override_config", _container_text())
     gcp_arm = body[body.index("gcp)") : body.index("esac")]
@@ -516,7 +545,7 @@ def test_container_build_override_hands_the_gcp_trio_to_the_override_command() -
     assert "profile-override" in body, "the patch is made by the one override command"
 
 
-def test_container_staleness_probe_reads_the_create_time_into_the_shared_comparison() -> None:
+def test_staleness_probe_reads_the_create_time_into_the_shared_comparison() -> None:
     body = _sh_function_body("rdc_ensure_secrets_current", _container_text())
     gcp_at = body.index('rd_engine_kind)" = "gcp"')
     gcp_arm = body[gcp_at : body.index("else", gcp_at)]
@@ -524,7 +553,9 @@ def test_container_staleness_probe_reads_the_create_time_into_the_shared_compari
     assert "gcp-secrets-prefix" in gcp_arm and "gcp-project-id" in gcp_arm
     assert 'gcloud secrets describe "${prefix}-shell-env"' in gcp_arm
     assert '--format="value(createTime)"' in gcp_arm
-    assert "gcloud auth login" in gcp_arm, "an authentication failure names the sign-in remedy"
+    assert "gcloud auth login" in gcp_arm, (
+        "an authentication failure names the sign-in remedy"
+    )
     assert "make instance-deploy" in gcp_arm
     # The comparison and the re-publish are shared across all three kinds.
     assert body.count("fromisoformat") == 1, (
@@ -533,9 +564,12 @@ def test_container_staleness_probe_reads_the_create_time_into_the_shared_compari
     assert "published >= local_mtime" in body
     assert '"${RD_DIR}/push-secrets.sh"' in body
     assert "PROJECT_NAME=" not in body, (
-        "the publish pins the project name itself (rd_set_project_name), so it is not passed"
+        "the publish pins the project name itself (rd_set_project_name), so it is not "
+        "passed"
     )
-    assert "Secret Manager" in body, "the store's name in the verdict line follows the kind"
+    assert "Secret Manager" in body, (
+        "the store's name in the verdict line follows the kind"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -548,7 +582,9 @@ def test_postcreate_selects_gcp_before_the_aws_bootstrap() -> None:
     file_present_at = body.index('if [ -f "${SHELL_ENV}" ]')
     azure_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "azure" ]')
     gcp_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "gcp" ]')
-    aws_at = body.index('log_info "shell.env not found, bootstrapping from Parameter Store')
+    aws_at = body.index(
+        'log_info "shell.env not found, bootstrapping from Parameter Store'
+    )
     assert file_present_at < azure_at < gcp_at < aws_at, (
         "the file-present branch wins first, azure next, gcp next, and the aws arm "
         "runs only when none applied -- its IMDS variables stay untouched for gcp"
@@ -560,10 +596,13 @@ def test_postcreate_selects_gcp_before_the_aws_bootstrap() -> None:
 def test_postcreate_gcp_bootstrap_pulls_through_the_metadata_server() -> None:
     token_body = _sh_function_body("gcp_metadata_token", _postcreate_text())
     assert "Metadata-Flavor: ${DEVCONTAINER_GCP_METADATA_FLAVOR}" in token_body
-    assert "${DEVCONTAINER_GCP_METADATA_ENDPOINT}${DEVCONTAINER_GCP_METADATA_TOKEN_PATH}" in (
-        token_body
+    assert (
+        "${DEVCONTAINER_GCP_METADATA_ENDPOINT}${DEVCONTAINER_GCP_METADATA_TOKEN_PATH}"
+        in (token_body)
     )
-    assert "access_token" in token_body, "the metadata server answers JSON; the token is extracted"
+    assert "access_token" in token_body, (
+        "the metadata server answers JSON; the token is extracted"
+    )
 
     fetch_body = _sh_function_body("fetch_secret_manager_secret", _postcreate_text())
     assert (
@@ -574,7 +613,9 @@ def test_postcreate_gcp_bootstrap_pulls_through_the_metadata_server() -> None:
     assert "-H @-" in fetch_body, (
         "the bearer header reaches curl through stdin (`-H @-`), never as an argv word"
     )
-    command_lines = [line for line in fetch_body.splitlines() if not line.strip().startswith("#")]
+    command_lines = [
+        line for line in fetch_body.splitlines() if not line.strip().startswith("#")
+    ]
     assert all('-H "Authorization: Bearer' not in line for line in command_lines), (
         "a shell-expanded Authorization header sits in the process table for the "
         "whole fetch, readable by anything that can list processes"
@@ -585,9 +626,13 @@ def test_postcreate_gcp_bootstrap_pulls_through_the_metadata_server() -> None:
     assert "was 'make push-secrets' run for this project?" in fetch_body, (
         "the remedy discipline the aws arm applies is the gcp arm's too"
     )
-    assert '[ -s "${destination}" ]' in fetch_body, "an empty fetch is a failure, never a success"
+    assert '[ -s "${destination}" ]' in fetch_body, (
+        "an empty fetch is a failure, never a success"
+    )
 
-    bootstrap_body = _sh_function_body("bootstrap_secrets_from_secret_manager", _postcreate_text())
+    bootstrap_body = _sh_function_body(
+        "bootstrap_secrets_from_secret_manager", _postcreate_text()
+    )
     shell_env_fetch = (
         'fetch_secret_manager_secret "${token}" '
         '"${DEVCONTAINER_SECRETS_PREFIX}-shell-env" "${SHELL_ENV}"'

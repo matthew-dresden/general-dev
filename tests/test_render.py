@@ -82,7 +82,9 @@ def _export_value(text: str, variable: str) -> str:
 
 
 def _commented_export_lines(text: str, variable: str) -> list[str]:
-    return re.findall(rf"^[ \t]*#[ \t]*export[ \t]+{re.escape(variable)}=.*$", text, re.MULTILINE)
+    return re.findall(
+        rf"^[ \t]*#[ \t]*export[ \t]+{re.escape(variable)}=.*$", text, re.MULTILINE
+    )
 
 
 def _active_export_lines(text: str, variable: str) -> list[str]:
@@ -105,7 +107,9 @@ def _sourced_value(shell_env_path: Path, variable: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_render_all_returns_content_for_exactly_the_two_private_files(tmp_path: Path) -> None:
+def test_render_all_returns_content_for_exactly_the_two_private_files(
+    tmp_path: Path,
+) -> None:
     render = _import_render()
     root = _example_root(tmp_path)
     home = _generated_dir(tmp_path, "home")
@@ -116,7 +120,8 @@ def test_render_all_returns_content_for_exactly_the_two_private_files(tmp_path: 
 
 
 def test_render_all_validates_before_checking_examples(tmp_path: Path) -> None:
-    """AC-FUNC-002: an invalid payload raises AnswerError, not a missing-example RenderError.
+    """AC-FUNC-002: an invalid payload raises AnswerError, not a missing-example
+    RenderError.
 
     `root` here has no examples at all copied into it. If `render_all`
     checked example presence before validating, this would raise
@@ -188,13 +193,17 @@ def test_invalid_payload_leaves_no_file_written(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_render_shell_env_replaces_header_and_preserves_marker_onward(tmp_path: Path) -> None:
+def test_render_shell_env_replaces_header_and_preserves_marker_onward(
+    tmp_path: Path,
+) -> None:
     render = _import_render()
     root = _example_root(tmp_path)
     home = _generated_dir(tmp_path, "home")
     example = (root / repo.example_for(repo.SHELL_ENV)).read_text(encoding="utf-8")
     marker_index = example.find(render.SHELL_ENV_HEADER_MARKER)
-    assert marker_index != -1, "fixture example is missing the section marker this test proves"
+    assert marker_index != -1, (
+        "fixture example is missing the section marker this test proves"
+    )
 
     rendered = render.render_shell_env(
         answers_module.ensure_valid(_valid_local_payload()), example, root, home
@@ -216,7 +225,9 @@ def test_replace_header_raises_when_marker_missing() -> None:
     """AC-TEST-003 (missing marker)."""
     render = _import_render()
 
-    with pytest.raises(render.RenderError, match=re.escape(repo.example_for(repo.SHELL_ENV))):
+    with pytest.raises(
+        render.RenderError, match=re.escape(repo.example_for(repo.SHELL_ENV))
+    ):
         render.replace_header("no marker anywhere in this text\n")
 
 
@@ -254,7 +265,9 @@ def test_render_shell_env_quotes_every_value(tmp_path: Path) -> None:
     example = (root / repo.example_for(repo.SHELL_ENV)).read_text(encoding="utf-8")
     payload = _valid_local_payload()
 
-    rendered = render.render_shell_env(answers_module.ensure_valid(payload), example, root, home)
+    rendered = render.render_shell_env(
+        answers_module.ensure_valid(payload), example, root, home
+    )
 
     assert _export_value(rendered, "DEVELOPER_NAME") == render.shell_quote(
         payload["developer_name"]
@@ -264,7 +277,9 @@ def test_render_shell_env_quotes_every_value(tmp_path: Path) -> None:
     )
 
 
-def test_render_shell_env_apostrophe_round_trips_through_a_real_shell(tmp_path: Path) -> None:
+def test_render_shell_env_apostrophe_round_trips_through_a_real_shell(
+    tmp_path: Path,
+) -> None:
     """AC-TEST-002."""
     render = _import_render()
     root = _example_root(tmp_path)
@@ -322,21 +337,36 @@ def test_backend_remote_constant_stays_in_step_with_answers_backends() -> None:
     assert render._BACKEND_REMOTE in answers_module.BACKENDS
 
 
-def test_render_shell_env_remote_block_populated_on_remote_payload(tmp_path: Path) -> None:
+def test_render_shell_env_remote_block_populated_on_remote_payload(
+    tmp_path: Path,
+) -> None:
     render = _import_render()
     root = _example_root(tmp_path)
     home = _generated_dir(tmp_path, "home")
     example = (root / repo.example_for(repo.SHELL_ENV)).read_text(encoding="utf-8")
     payload = _valid_remote_payload()
 
-    rendered = render.render_shell_env(answers_module.ensure_valid(payload), example, root, home)
+    rendered = render.render_shell_env(
+        answers_module.ensure_valid(payload), example, root, home
+    )
 
-    assert _export_value(rendered, "REMOTE_INSTANCE_ID") == f"'{payload['remote_instance_id']}'"
-    assert _export_value(rendered, "REMOTE_AWS_REGION") == f"'{payload['remote_aws_region']}'"
-    assert _export_value(rendered, "REMOTE_AWS_PROFILE") == f"'{payload['remote_aws_profile']}'"
+    assert (
+        _export_value(rendered, "REMOTE_INSTANCE_ID")
+        == f"'{payload['remote_instance_id']}'"
+    )
+    assert (
+        _export_value(rendered, "REMOTE_AWS_REGION")
+        == f"'{payload['remote_aws_region']}'"
+    )
+    assert (
+        _export_value(rendered, "REMOTE_AWS_PROFILE")
+        == f"'{payload['remote_aws_profile']}'"
+    )
 
 
-def test_render_shell_env_remote_block_commented_on_local_payload(tmp_path: Path) -> None:
+def test_render_shell_env_remote_block_commented_on_local_payload(
+    tmp_path: Path,
+) -> None:
     render = _import_render()
     root = _example_root(tmp_path)
     home = _generated_dir(tmp_path, "home")
@@ -351,8 +381,12 @@ def test_render_shell_env_remote_block_commented_on_local_payload(tmp_path: Path
         "REMOTE_AWS_REGION",
         "REMOTE_AWS_PROFILE",
     ):
-        assert _commented_export_lines(rendered, variable), f"{variable} must stay commented out"
-        assert not _active_export_lines(rendered, variable), f"{variable} must not be active"
+        assert _commented_export_lines(rendered, variable), (
+            f"{variable} must stay commented out"
+        )
+        assert not _active_export_lines(rendered, variable), (
+            f"{variable} must not be active"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -409,7 +443,9 @@ def test_render_devcontainer_env_json_parses_carries_answers_no_template_path(
 ) -> None:
     render = _import_render()
     root = _example_root(tmp_path)
-    example = (root / repo.example_for(repo.DEVCONTAINER_ENV_JSON)).read_text(encoding="utf-8")
+    example = (root / repo.example_for(repo.DEVCONTAINER_ENV_JSON)).read_text(
+        encoding="utf-8"
+    )
     payload = _valid_local_payload(host_proxy=True)
     validated = answers_module.ensure_valid(payload)
 
@@ -426,7 +462,9 @@ def test_render_devcontainer_env_json_parses_carries_answers_no_template_path(
 def test_render_devcontainer_env_json_host_proxy_off_clears_url(tmp_path: Path) -> None:
     render = _import_render()
     root = _example_root(tmp_path)
-    example = (root / repo.example_for(repo.DEVCONTAINER_ENV_JSON)).read_text(encoding="utf-8")
+    example = (root / repo.example_for(repo.DEVCONTAINER_ENV_JSON)).read_text(
+        encoding="utf-8"
+    )
     validated = answers_module.ensure_valid(_valid_local_payload(host_proxy=False))
 
     document = json.loads(render.render_devcontainer_env_json(validated, example))
@@ -441,7 +479,8 @@ def test_render_devcontainer_env_json_raises_when_example_unparsable() -> None:
     validated = answers_module.ensure_valid(_valid_local_payload())
 
     with pytest.raises(
-        render.RenderError, match=re.escape(repo.example_for(repo.DEVCONTAINER_ENV_JSON))
+        render.RenderError,
+        match=re.escape(repo.example_for(repo.DEVCONTAINER_ENV_JSON)),
     ):
         render.render_devcontainer_env_json(validated, "{not valid json")
 
@@ -452,9 +491,12 @@ def test_render_devcontainer_env_json_raises_when_container_env_missing() -> Non
     validated = answers_module.ensure_valid(_valid_local_payload())
 
     with pytest.raises(
-        render.RenderError, match=re.escape(repo.example_for(repo.DEVCONTAINER_ENV_JSON))
+        render.RenderError,
+        match=re.escape(repo.example_for(repo.DEVCONTAINER_ENV_JSON)),
     ):
-        render.render_devcontainer_env_json(validated, json.dumps({"template_name": "x"}))
+        render.render_devcontainer_env_json(
+            validated, json.dumps({"template_name": "x"})
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -476,7 +518,9 @@ def test_write_all_writes_mode_0600_and_returns_sorted_paths(tmp_path: Path) -> 
         assert mode == 0o600, f"{relative} has mode {oct(mode)}, expected 0o600"
 
 
-def test_write_all_creates_fresh_files_at_0600_under_a_permissive_umask(tmp_path: Path) -> None:
+def test_write_all_creates_fresh_files_at_0600_under_a_permissive_umask(
+    tmp_path: Path,
+) -> None:
     """CWE-732/CWE-279 regression: a permissive process umask must not widen
     a freshly created file's mode. `Path.write_text` opens with O_CREAT at
     `0o666 & ~umask`, which under umask 0 would create the file at 0o666
@@ -534,7 +578,9 @@ def test_write_all_never_creates_a_file_through_path_write_text(
         assert mode == 0o600, f"{relative} has mode {oct(mode)}, expected 0o600"
 
 
-def test_write_all_narrows_a_pre_existing_wide_mode_file_on_overwrite(tmp_path: Path) -> None:
+def test_write_all_narrows_a_pre_existing_wide_mode_file_on_overwrite(
+    tmp_path: Path,
+) -> None:
     """The overwrite path must narrow, not merely preserve, a target's mode:
     a file that predates this render (for example hand-edited at the
     default 0o644) is not proof that 0o644 is an acceptable mode for it.
@@ -554,7 +600,9 @@ def test_write_all_narrows_a_pre_existing_wide_mode_file_on_overwrite(tmp_path: 
     assert written == sorted(repo.PRIVATE_FILES)
     for relative in repo.PRIVATE_FILES:
         mode = stat.S_IMODE((root / relative).stat().st_mode)
-        assert mode == 0o600, f"{relative} has mode {oct(mode)}, expected 0o600 after overwrite"
+        assert mode == 0o600, (
+            f"{relative} has mode {oct(mode)}, expected 0o600 after overwrite"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -562,13 +610,17 @@ def test_write_all_narrows_a_pre_existing_wide_mode_file_on_overwrite(tmp_path: 
 # ---------------------------------------------------------------------------
 
 
-def test_write_all_refuses_without_overwrite_naming_existing_paths(tmp_path: Path) -> None:
+def test_write_all_refuses_without_overwrite_naming_existing_paths(
+    tmp_path: Path,
+) -> None:
     render = _import_render()
     root = _example_root(tmp_path)
     home = _generated_dir(tmp_path, "home")
     rendered = render.render_all(_valid_local_payload(), root, home)
     render.write_all(rendered, root, overwrite=False)
-    original_bytes = {relative: (root / relative).read_bytes() for relative in repo.PRIVATE_FILES}
+    original_bytes = {
+        relative: (root / relative).read_bytes() for relative in repo.PRIVATE_FILES
+    }
 
     with pytest.raises(render.RenderError) as excinfo:
         render.write_all(rendered, root, overwrite=False)
@@ -630,7 +682,9 @@ def test_end_to_end_remote_render_write_source_and_parse(tmp_path: Path) -> None
 
     shell_env_text = shell_env_path.read_text(encoding="utf-8")
     active_export_lines = _ACTIVE_EXPORT_LINE_PATTERN.findall(shell_env_text)
-    assert active_export_lines, "no active export lines found; render must have produced content"
+    assert active_export_lines, (
+        "no active export lines found; render must have produced content"
+    )
     for export_line in active_export_lines:
         assert not _PLACEHOLDER_PATTERN.search(export_line), export_line
 
@@ -663,7 +717,8 @@ def test_shared_fixture_helpers_are_defined_once() -> None:
     local_helper_names = {
         node.name
         for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name in {"_generated_dir", "_example_root"}
+        if isinstance(node, ast.FunctionDef)
+        and node.name in {"_generated_dir", "_example_root"}
     }
     assert local_helper_names == set(), (
         f"tests/test_render.py must not locally define {local_helper_names}; "
@@ -730,14 +785,27 @@ def test_shell_env_example_project_block_has_no_credential_shaped_placeholder() 
     and that explanation is not itself a credential-shaped placeholder.
     """
     export_lines = [
-        line for line in _project_specific_block().splitlines() if re.match(r"^#?\s*export\s", line)
+        line
+        for line in _project_specific_block().splitlines()
+        if re.match(r"^#?\s*export\s", line)
     ]
-    assert export_lines, "expected at least one example export line in the project block"
-    credential_shaped_tokens = ("token", "key", "password", "secret", "webhook", "credential")
+    assert export_lines, (
+        "expected at least one example export line in the project block"
+    )
+    credential_shaped_tokens = (
+        "token",
+        "key",
+        "password",
+        "secret",
+        "webhook",
+        "credential",
+    )
     for line in export_lines:
         lowered = line.lower()
         for token in credential_shaped_tokens:
-            assert token not in lowered, f"credential-shaped placeholder found: {line!r}"
+            assert token not in lowered, (
+                f"credential-shaped placeholder found: {line!r}"
+            )
 
 
 def test_shell_env_example_header_documents_identity_and_configuration_only() -> None:

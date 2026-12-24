@@ -125,7 +125,9 @@ class RecordingRunner:
         self._answer = answer
         self.commands: list[tuple[str, ...]] = []
 
-    def __call__(self, command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+    def __call__(
+        self, command: Sequence[str], timeout_seconds: float | None
+    ) -> CommandResult:
         self.commands.append(tuple(command))
         return self._answer(tuple(command))
 
@@ -142,7 +144,9 @@ class _FakeChild:
     the way it does against a live gcloud.
     """
 
-    def __init__(self, *, bind_port: int | None = None, stderr_text: bytes = b"") -> None:
+    def __init__(
+        self, *, bind_port: int | None = None, stderr_text: bytes = b""
+    ) -> None:
         self.pid = 4242
         self.returncode: int | None = None
         self.terminated = False
@@ -233,7 +237,9 @@ def _context_inspect_command(context: str) -> tuple[str, ...]:
 
 def _recorded_endpoint_result(port: int) -> CommandResult:
     """The inspect answer for a context already recording `tcp://127.0.0.1:<port>`."""
-    return CommandResult(exit_code=0, stdout=f'{{"docker": {{"Host": "tcp://127.0.0.1:{port}"}}}}')
+    return CommandResult(
+        exit_code=0, stdout=f'{{"docker": {{"Host": "tcp://127.0.0.1:{port}"}}}}'
+    )
 
 
 def _ok() -> CommandResult:
@@ -249,7 +255,9 @@ def _no_such_context_result(context: str) -> CommandResult:
     )
 
 
-def _docker_runner(context: str, *, recorded_port: int | None = None) -> RecordingRunner:
+def _docker_runner(
+    context: str, *, recorded_port: int | None = None
+) -> RecordingRunner:
     """The docker answers the connect/verify flows need, recorded for assertion.
 
     `recorded_port=None` answers the inspect with the context-absent wording,
@@ -270,8 +278,17 @@ def _docker_runner(context: str, *, recorded_port: int | None = None) -> Recordi
             return _ok()
         if command == ("docker", "context", "use", context):
             return _ok()
-        if command == ("docker", "--context", context, "version", "--format", "{{json .Server}}"):
-            return CommandResult(exit_code=0, stdout='{"Version": "24.0.7", "ApiVersion": "1.44"}')
+        if command == (
+            "docker",
+            "--context",
+            context,
+            "version",
+            "--format",
+            "{{json .Server}}",
+        ):
+            return CommandResult(
+                exit_code=0, stdout='{"Version": "24.0.7", "ApiVersion": "1.44"}'
+            )
         raise AssertionError(f"unexpected command: {command}")
 
     return RecordingRunner(answer)
@@ -380,7 +397,8 @@ def test_module_imports_no_time_sleep_or_asyncio_sleep() -> None:
         )
     ]
     assert not sleep_calls, (
-        f"devcontainer_config.transport_gcp calls a 'sleep' function at least once: {sleep_calls!r}"
+        "devcontainer_config.transport_gcp calls a 'sleep' function at least once: "
+        f"{sleep_calls!r}"
     )
 
 
@@ -418,7 +436,11 @@ def test_gcp_values_refuses_a_malformed_zone_and_project() -> None:
 
     for record in (
         {"instance_name": _NAME, "zone": "US-EAST1-B", "project_id": _PROJECT},
-        {"instance_name": _NAME, "zone": "us-east1-b ssh://host", "project_id": _PROJECT},
+        {
+            "instance_name": _NAME,
+            "zone": "us-east1-b ssh://host",
+            "project_id": _PROJECT,
+        },
         {"instance_name": _NAME, "zone": _ZONE, "project_id": "ab"},
     ):
         with pytest.raises(transport_gcp.GCPConfigError) as exc_info:
@@ -551,7 +573,43 @@ def test_wait_tunnel_ready_times_out_stops_the_child_and_names_the_env_var(
 
     message = str(exc_info.value)
     assert "GCP_TUNNEL_CONNECT_TIMEOUT" in message
-    assert child.terminated, "a timed-out child must be stopped, never left holding a port"
+    assert child.terminated, (
+        "a timed-out child must be stopped, never left holding a port"
+    )
+
+
+@pytest.mark.parametrize(
+    ("child_wrote", "message_carries"),
+    [
+        ("ERROR: {marker}\n", "ERROR: {marker}"),
+        ("", "(the tunnel child wrote nothing to stderr)"),
+    ],
+    ids=["a line on stderr", "nothing on stderr"],
+)
+def test_wait_tunnel_ready_timeout_message_carries_the_child_stderr(
+    child_wrote: str, message_carries: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The message names what the child wrote to stderr, or says it wrote nothing.
+
+    The clock is injected: its second reading is past the deadline, so the wait
+    times out on its first pass without waiting.
+    """
+    transport_gcp = _import_transport_gcp()
+    timeout = 1.0
+    monkeypatch.setenv("GCP_TUNNEL_CONNECT_TIMEOUT", str(timeout))
+    readings = iter([0.0, timeout + 1.0])
+    marker = f"listener-never-opened-{uuid.uuid4().hex}"
+    stderr = child_wrote.format(marker=marker).encode()
+    child = _FakeChild(bind_port=None, stderr_text=stderr)
+    tail = transport_gcp._StderrTail(io.BytesIO(stderr))
+
+    with pytest.raises(transport_gcp.GAPTunnelError) as exc_info:
+        transport_gcp.wait_tunnel_ready(
+            _free_port(), child, tail, instance=_NAME, clock=lambda: next(readings)
+        )
+
+    expected = message_carries.format(marker=marker)
+    assert f"\n{expected}\nRaise GCP_TUNNEL_CONNECT_TIMEOUT" in str(exc_info.value)
 
 
 def test_wait_tunnel_ready_refuses_an_unusable_deadline(
@@ -613,7 +671,9 @@ def test_main_connect_full_flow_prints_the_marker_and_wires_the_context(
         _PROJECT,
     )
     connected = [
-        line for line in capsys.readouterr().out.splitlines() if line.startswith("Connected:")
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("Connected:")
     ]
     assert connected == [
         f"Connected: docker context '{_CONTEXT}' -> {_NAME} over iap (zone {_ZONE})."
@@ -624,15 +684,21 @@ def test_main_connect_full_flow_prints_the_marker_and_wires_the_context(
     docker_value = create_commands[0][create_commands[0].index("--docker") + 1]
     assert f"host=tcp://127.0.0.1:{port}" in docker_value
     for component in ("ca=", "cert=", "key="):
-        assert component in docker_value, "the mTLS context must carry all three material paths"
+        assert component in docker_value, (
+            "the mTLS context must carry all three material paths"
+        )
     use_index = commands.index(("docker", "context", "use", _CONTEXT))
     assert commands.index(create_commands[0]) < use_index, (
         "the context must be created before it is activated"
     )
-    assert child.terminated, "the handler's backstop must stop the fake-supervised child"
+    assert child.terminated, (
+        "the handler's backstop must stop the fake-supervised child"
+    )
     try:
         socket.create_connection(("127.0.0.1", port), timeout=0.5)
-        raise AssertionError(f"the port {port} is still listening after the connect returned")
+        raise AssertionError(
+            f"the port {port} is still listening after the connect returned"
+        )
     except ConnectionRefusedError:
         pass
 
@@ -681,7 +747,9 @@ def test_main_connect_retries_a_backend_refusal_then_connects(
     port = _free_port()
     runner = _docker_runner(_CONTEXT, recorded_port=port)
     monkeypatch.setattr(transport_gcp.transport, "subprocess_command_runner", runner)
-    refusal = b"ERROR: ... failed to connect to backend. (Failed to connect to port 2376)"
+    refusal = (
+        b"ERROR: ... failed to connect to backend. (Failed to connect to port 2376)"
+    )
     children: list[_FakeChild] = []
 
     def refusing_then_healthy_launcher(argv: Sequence[str]) -> _FakeChild:
@@ -694,7 +762,9 @@ def test_main_connect_retries_a_backend_refusal_then_connects(
         children.append(child)
         return child
 
-    monkeypatch.setattr(transport_gcp, "default_process_launcher", refusing_then_healthy_launcher)
+    monkeypatch.setattr(
+        transport_gcp, "default_process_launcher", refusing_then_healthy_launcher
+    )
     paced: list[float] = []
     monkeypatch.setattr(transport_gcp, "_pace", paced.append)
     monkeypatch.setenv("GCP_TUNNEL_CONNECT_TIMEOUT", str(_HANG_GUARD_SECONDS))
@@ -721,7 +791,9 @@ def test_main_connect_surfaces_a_persistent_backend_refusal_after_the_retries(
     port = _free_port()
     runner = _docker_runner(_CONTEXT, recorded_port=port)
     monkeypatch.setattr(transport_gcp.transport, "subprocess_command_runner", runner)
-    refusal = b"ERROR: ... failed to connect to backend. (Failed to connect to port 2376)"
+    refusal = (
+        b"ERROR: ... failed to connect to backend. (Failed to connect to port 2376)"
+    )
     launcher = _FakeLauncher(bind=False, stderr_text=refusal, exit_immediately=True)
     monkeypatch.setattr(transport_gcp, "default_process_launcher", launcher)
 
@@ -766,7 +838,9 @@ def test_main_connect_unusable_deadline_still_stops_the_spawned_child(
     )
     try:
         socket.create_connection(("127.0.0.1", port), timeout=0.5)
-        raise AssertionError(f"the port {port} is still listening after the failed connect")
+        raise AssertionError(
+            f"the port {port} is still listening after the failed connect"
+        )
     except (ConnectionRefusedError, OSError):
         pass
     assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL, (
@@ -782,12 +856,16 @@ def test_supervise_child_death_raises_the_tail_with_its_remedy() -> None:
     raised error must name `make instance-start`.
     """
     transport_gcp = _import_transport_gcp()
-    child = _FakeChild(stderr_text=b"ERROR: (gcloud.compute.start-iap-tunnel) Could not connect.\n")
+    child = _FakeChild(
+        stderr_text=b"ERROR: (gcloud.compute.start-iap-tunnel) Could not connect.\n"
+    )
     child.returncode = 1
     tail = transport_gcp._StderrTail(io.BytesIO(child.stderr.getvalue()))
 
     with pytest.raises(transport_gcp.GAPTunnelError) as exc_info:
-        transport_gcp._run_until_interrupted(child, tail, instance=_NAME, port=_free_port())
+        transport_gcp._run_until_interrupted(
+            child, tail, instance=_NAME, port=_free_port()
+        )
 
     assert f"make instance-start INSTANCE={_NAME}" in str(exc_info.value)
 
@@ -822,12 +900,16 @@ def test_supervise_sigterm_stops_the_child_and_verifies_the_port_closed(
 
     exit_code = transport_gcp.main(_connect_argv(_CONTEXT))
 
-    assert exit_code == 0, "the SIGTERM stop must exit 0, which the forwards lifecycle relies on"
+    assert exit_code == 0, (
+        "the SIGTERM stop must exit 0, which the forwards lifecycle relies on"
+    )
     child = launcher.children[0]
     assert child.terminated, "the interrupt must stop the tunnel child"
     try:
         socket.create_connection(("127.0.0.1", port), timeout=0.5)
-        raise AssertionError(f"the port {port} is still listening after the SIGTERM stop")
+        raise AssertionError(
+            f"the port {port} is still listening after the SIGTERM stop"
+        )
     except (ConnectionRefusedError, OSError):
         pass
 
@@ -854,9 +936,12 @@ def test_main_verify_handshakes_tears_down_and_never_activates(
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    verified = [line for line in captured.out.splitlines() if line.startswith("Verified:")]
+    verified = [
+        line for line in captured.out.splitlines() if line.startswith("Verified:")
+    ]
     assert verified == [
-        f"Verified: docker context '{_CONTEXT}' -> {_NAME} over iap (zone {_ZONE}) (server 24.0.7)."
+        f"Verified: docker context '{_CONTEXT}' -> {_NAME} over iap (zone {_ZONE}) "
+        "(server 24.0.7)."
     ]
     assert (
         "docker",
@@ -866,9 +951,9 @@ def test_main_verify_handshakes_tears_down_and_never_activates(
         "--format",
         "{{json .Server}}",
     ) in runner.commands
-    assert not any(command[:3] == ("docker", "context", "use") for command in runner.commands), (
-        "a proof must not switch the machine-wide docker context"
-    )
+    assert not any(
+        command[:3] == ("docker", "context", "use") for command in runner.commands
+    ), "a proof must not switch the machine-wide docker context"
     child = launcher.children[0]
     assert child.terminated, "verify must tear the tunnel down on every path out"
 
@@ -889,7 +974,9 @@ def test_main_verify_handshake_failure_still_tears_the_tunnel_down(
         if command[:3] == ("docker", "context", "update"):
             return _ok()
         if command[:2] == ("docker", "--context"):
-            return CommandResult(exit_code=1, stderr="Cannot connect to the Docker daemon")
+            return CommandResult(
+                exit_code=1, stderr="Cannot connect to the Docker daemon"
+            )
         raise AssertionError(f"unexpected command: {command}")
 
     runner = RecordingRunner(answer)
@@ -903,7 +990,9 @@ def test_main_verify_handshake_failure_still_tears_the_tunnel_down(
     assert exit_code == 1
     assert "Cannot connect" in captured.err
     assert "Verified:" not in captured.out
-    assert launcher.children[0].terminated, "a failed handshake must still tear the tunnel down"
+    assert launcher.children[0].terminated, (
+        "a failed handshake must still tear the tunnel down"
+    )
 
 
 def test_main_verify_without_client_material_names_the_cert_remedy(
@@ -934,7 +1023,8 @@ def test_main_verify_without_client_material_names_the_cert_remedy(
 
 
 _Answer = (
-    subprocess.CompletedProcess[str] | Callable[[tuple[str, ...]], subprocess.CompletedProcess[str]]
+    subprocess.CompletedProcess[str]
+    | Callable[[tuple[str, ...]], subprocess.CompletedProcess[str]]
 )
 
 
@@ -952,7 +1042,9 @@ class _GcloudFake:
         self.responses = responses
         self.calls: list[tuple[str, ...]] = []
 
-    def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         key = tuple(argv)
         self.calls.append(key)
         answer = self.responses.get(key)
@@ -968,7 +1060,9 @@ def _gcp_ok(stdout: str = "") -> subprocess.CompletedProcess[str]:
 
 
 def _gcp_err(stderr: str, *, returncode: int = 1) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 def _attribute_command(key: str) -> tuple[str, ...]:
@@ -1015,8 +1109,8 @@ def _checksum_fixture(
     }
     if applied is None:
         responses[_attribute_command("tls-checksum")] = _gcp_err(
-            "ERROR: (gcloud.compute.instances.get-guest-attributes) general-dev/tls-checksum "
-            "not found",
+            "ERROR: (gcloud.compute.instances.get-guest-attributes) "
+            "general-dev/tls-checksum not found",
         )
     else:
         responses[_attribute_command("tls-checksum")] = _gcp_ok(f"{applied}\n")
@@ -1077,11 +1171,15 @@ def test_read_guest_attribute_trims_and_answers_absent() -> None:
 
     present = _GcloudFake({_attribute_command("tls-checksum"): _gcp_ok("TRUE\n")})
     assert (
-        transport_gcp.read_guest_attribute(record, present, instance=_NAME, key="tls-checksum")
+        transport_gcp.read_guest_attribute(
+            record, present, instance=_NAME, key="tls-checksum"
+        )
         == "TRUE"
     )
 
-    absent_stderr = _GcloudFake({_attribute_command("tls-checksum"): _gcp_err("... not found ...")})
+    absent_stderr = _GcloudFake(
+        {_attribute_command("tls-checksum"): _gcp_err("... not found ...")}
+    )
     assert (
         transport_gcp.read_guest_attribute(
             record, absent_stderr, instance=_NAME, key="tls-checksum"
@@ -1091,7 +1189,9 @@ def test_read_guest_attribute_trims_and_answers_absent() -> None:
 
     empty = _GcloudFake({_attribute_command("tls-checksum"): _gcp_ok("")})
     assert (
-        transport_gcp.read_guest_attribute(record, empty, instance=_NAME, key="tls-checksum")
+        transport_gcp.read_guest_attribute(
+            record, empty, instance=_NAME, key="tls-checksum"
+        )
         is None
     )
 
@@ -1105,7 +1205,9 @@ def test_read_guest_attribute_raises_a_real_failure_with_the_command() -> None:
     )
 
     with pytest.raises(transport_gcp.GCPTransportError, match="zone does not exist"):
-        transport_gcp.read_guest_attribute(record, runner, instance=_NAME, key="tls-checksum")
+        transport_gcp.read_guest_attribute(
+            record, runner, instance=_NAME, key="tls-checksum"
+        )
 
 
 def test_read_published_checksum_pins_the_access_argv_and_trims() -> None:
@@ -1114,7 +1216,10 @@ def test_read_published_checksum_pins_the_access_argv_and_trims() -> None:
     record = instances.engine_address(_repo_root(), _NAME)
     runner = _GcloudFake({_checksum_secret_command(): _gcp_ok(f"{_CHECKSUM}\n")})
 
-    assert transport_gcp.read_published_checksum(record, runner, instance=_NAME) == _CHECKSUM
+    assert (
+        transport_gcp.read_published_checksum(record, runner, instance=_NAME)
+        == _CHECKSUM
+    )
     assert runner.calls == [_checksum_secret_command()]
 
 
@@ -1122,7 +1227,9 @@ def test_read_published_checksum_refuses_a_missing_secret_naming_the_publish() -
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
     record = instances.engine_address(_repo_root(), _NAME)
-    runner = _GcloudFake({_checksum_secret_command(): _gcp_err("ERROR: ... not found: 404.")})
+    runner = _GcloudFake(
+        {_checksum_secret_command(): _gcp_err("ERROR: ... not found: 404.")}
+    )
 
     with pytest.raises(transport_gcp.GCPConfigError, match="cert-publish"):
         transport_gcp.read_published_checksum(record, runner, instance=_NAME)
@@ -1133,7 +1240,9 @@ def test_applied_checksum_matches_answers_true_false_and_drifted() -> None:
     _write_engine_address(_NAME)
     record = instances.engine_address(_repo_root(), _NAME)
 
-    assert transport_gcp.applied_checksum_matches(record, _checksum_fixture(), instance=_NAME)
+    assert transport_gcp.applied_checksum_matches(
+        record, _checksum_fixture(), instance=_NAME
+    )
     assert not transport_gcp.applied_checksum_matches(
         record, _checksum_fixture(applied=None), instance=_NAME
     ), "an absent attribute is the never-applied state, not an error"
@@ -1206,7 +1315,9 @@ def test_wait_applied_checksum_times_out_naming_the_budget_and_the_vm_error() ->
 
     message = str(excinfo.value)
     assert transport_gcp.MATERIAL_APPLY_TIMEOUT_ENV_VAR in message
-    assert "fetch failed: 403" in message, "the VM's own diagnostic decorates the timeout"
+    assert "fetch failed: 403" in message, (
+        "the VM's own diagnostic decorates the timeout"
+    )
 
 
 def test_wait_timeout_strips_control_bytes_from_the_vm_error_attribute() -> None:
@@ -1241,7 +1352,9 @@ def test_wait_timeout_strips_control_bytes_from_the_vm_error_attribute() -> None
 
     message = str(excinfo.value)
     for control in ("\x1b", "\x07", "\x9f"):
-        assert control not in message, f"a control byte reached the error message: {control!r}"
+        assert control not in message, (
+            f"a control byte reached the error message: {control!r}"
+        )
     assert "poisoned" in message and "fetch failed: 403" in message, (
         "the printable text survives the strip"
     )
@@ -1334,7 +1447,9 @@ def test_wait_provisioned_polls_past_absence_and_times_out() -> None:
     assert transport_gcp.PROVISIONED_TIMEOUT_ENV_VAR in str(excinfo.value)
 
 
-def test_material_timeouts_read_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_material_timeouts_read_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport_gcp = _import_transport_gcp()
     monkeypatch.setenv(transport_gcp.MATERIAL_APPLY_TIMEOUT_ENV_VAR, "12.5")
     monkeypatch.setenv(transport_gcp.PROVISIONED_TIMEOUT_ENV_VAR, "45")

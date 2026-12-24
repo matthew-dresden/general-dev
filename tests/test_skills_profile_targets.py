@@ -1,19 +1,22 @@
-"""The skills name the profile they act on and hold none of what the profile build removed.
+"""The skills name the profile they act on and hold none of what the profile build
+removed.
 
-A container belongs to a profile, so a skill that tells a reader to run `make build` without
-`PROFILE=<name>` tells them to run a command that refuses. This module reads every `SKILL.md`, and
-`docs/skills.md`, which carries the roster the skills are indexed by, and asserts two things.
+A container belongs to a profile, so a skill that tells a reader to run `make build`
+without `PROFILE=<name>` tells them to run a command that refuses. This module reads
+every `SKILL.md`, and `docs/skills.md`, which carries the roster the skills are indexed
+by, and asserts two things.
 
-- Every `make <acting target>` command names a container: `PROFILE=<name>`, or `ALL=1` on the fleet
-  forms that take it. The reading of a command, and the list of acting targets, are
-  `acting_targets`, which the test over the other documents shares. A test over `make help` keeps
-  that list true: each target in it advertises `PROFILE=<name>`, and each fleet target `ALL=1`.
-- No skill holds a term of `tests/data/superseded-references.txt`: an interface the profile build
-  deleted. The terms are read through `superseded_terms`, which also proves each one finds the
-  line it was written for and leaves its replacement alone.
+- Every `make <acting target>` command names a container: `PROFILE=<name>`, or `ALL=1`
+  on the fleet forms that take it. The reading of a command, and the list of acting
+  targets, are `acting_targets`, which the test over the other documents shares. A test
+  over `make help` keeps that list true: each target in it advertises `PROFILE=<name>`,
+  and each fleet target `ALL=1`.
+- No skill holds a term of `tests/data/superseded-references.txt`: an interface the
+  profile build deleted. The terms are read through `superseded_terms`, which also
+  proves each one finds the line it was written for and leaves its replacement alone.
 
-Only the skills and the roster are read here. The scan of every tracked file is its own test,
-`tests/test_superseded_references.py`.
+Only the skills and the roster are read here. The scan of every tracked file is its own
+test, `tests/test_superseded_references.py`.
 """
 
 from __future__ import annotations
@@ -22,15 +25,22 @@ import textwrap
 from pathlib import Path
 
 import pytest
-from acting_targets import ACTING_TARGETS, FLEET_TARGETS, _position, commands, refused, unselected
+from acting_targets import (
+    ACTING_TARGETS,
+    FLEET_TARGETS,
+    _position,
+    commands,
+    refused,
+    unselected,
+)
 from devcontainer_config.repo import find_root
 from superseded_terms import hits_in
 from test_help_snapshot import MAKE_HELP_FIXTURE, _advertised_target_rows
 
 _SKILLS_GLOB = ".agents/skills/*/SKILL.md"
 _ROSTER = "docs/skills.md"
-# What `make help` says a target takes: `PROFILE=<name>`, or `PROFILE=<new>` on the target that
-# makes a profile, which is still a profile argument.
+# What `make help` says a target takes: `PROFILE=<name>`, or `PROFILE=<new>` on the
+# target that makes a profile, which is still a profile argument.
 _PROFILE_ARGUMENT = "PROFILE=<"
 _FLEET_ARGUMENT = "ALL=1"
 
@@ -107,7 +117,9 @@ def test_every_acting_target_advertises_profile_in_make_help() -> None:
     ]
 
     assert not missing, f"`make help` no longer advertises: {missing}"
-    assert not without_profile, f"`make help` does not say these take PROFILE: {without_profile}"
+    assert not without_profile, (
+        f"`make help` does not say these take PROFILE: {without_profile}"
+    )
 
 
 def test_every_fleet_target_advertises_the_fleet_form_in_make_help() -> None:
@@ -120,7 +132,9 @@ def test_every_fleet_target_advertises_the_fleet_form_in_make_help() -> None:
         if target not in advertised or _FLEET_ARGUMENT not in advertised[target]
     ]
 
-    assert not without_fleet, f"`make help` does not say these take ALL=1: {without_fleet}"
+    assert not without_fleet, (
+        f"`make help` does not say these take ALL=1: {without_fleet}"
+    )
 
 
 def test_the_fleet_targets_are_acting_targets() -> None:
@@ -128,8 +142,11 @@ def test_the_fleet_targets_are_acting_targets() -> None:
 
 
 @pytest.mark.parametrize("target", ["profile-init", "profile-validate", "profile-diff"])
-def test_a_profile_target_is_an_acting_target_the_shared_reader_reads(target: str) -> None:
-    """These three take `PROFILE=<name>` too, so the one list holds them and no file has its own."""
+def test_a_profile_target_is_an_acting_target_the_shared_reader_reads(
+    target: str,
+) -> None:
+    """These three take `PROFILE=<name>` too, so the one list holds them and no file has
+    its own."""
     assert target in ACTING_TARGETS
 
     (command,) = commands(f"`make {target} PROFILE=<name>`\n")
@@ -153,7 +170,9 @@ def test_an_acting_target_with_a_profile_names_a_container(target: str) -> None:
 
     found = commands(text)
 
-    assert [(command.target, command.selects_a_container) for command in found] == [(target, True)]
+    assert [(command.target, command.selects_a_container) for command in found] == [
+        (target, True)
+    ]
     assert unselected(text) == []
 
 
@@ -161,20 +180,30 @@ def test_an_acting_target_with_a_profile_names_a_container(target: str) -> None:
 def test_an_acting_target_without_a_profile_is_unselected(target: str) -> None:
     text = f"Run `make {target}` now.\n"
 
-    assert [(command.target, command.line) for command in unselected(text)] == [(target, 1)]
+    assert [(command.target, command.line) for command in unselected(text)] == [
+        (target, 1)
+    ]
 
 
 def test_a_command_is_read_up_to_the_first_word_that_is_not_a_variable() -> None:
-    text = "`make clean FORCE=1 PROFILE=<name> CONFIRM=destroy` or then PROFILE=<name>.\n"
+    text = (
+        "`make clean FORCE=1 PROFILE=<name> CONFIRM=destroy` or then PROFILE=<name>.\n"
+    )
 
     (command,) = commands(text)
 
-    assert command.assignments == (("FORCE", "1"), ("PROFILE", "<name>"), ("CONFIRM", "destroy"))
+    assert command.assignments == (
+        ("FORCE", "1"),
+        ("PROFILE", "<name>"),
+        ("CONFIRM", "destroy"),
+    )
     assert command.text == "make clean FORCE=1 PROFILE=<name> CONFIRM=destroy"
 
 
 def test_a_profile_after_the_closing_backtick_is_not_part_of_the_command() -> None:
-    assert [command.target for command in unselected("`make build` PROFILE=<name>\n")] == ["build"]
+    assert [
+        command.target for command in unselected("`make build` PROFILE=<name>\n")
+    ] == ["build"]
 
 
 def test_variables_before_make_belong_to_the_command() -> None:
@@ -200,7 +229,9 @@ def test_a_command_wrapped_across_lines_is_one_command() -> None:
 
     found = commands(text)
 
-    assert [(command.target, command.names_a_profile, command.line) for command in found] == [
+    assert [
+        (command.target, command.names_a_profile, command.line) for command in found
+    ] == [
         ("verify-container", True, 1),
         ("restart", False, 2),
     ]
@@ -229,7 +260,9 @@ def test_each_fenced_line_is_its_own_command() -> None:
         """
     )
 
-    assert [(command.target, command.line) for command in unselected(text)] == [("build", 2)]
+    assert [(command.target, command.line) for command in unselected(text)] == [
+        ("build", 2)
+    ]
 
 
 def test_a_command_in_a_nested_list_item_reports_its_own_line() -> None:
@@ -241,7 +274,9 @@ def test_a_command_in_a_nested_list_item_reports_its_own_line() -> None:
         """
     )
 
-    assert [(command.target, command.line) for command in unselected(text)] == [("rebuild", 2)]
+    assert [(command.target, command.line) for command in unselected(text)] == [
+        ("rebuild", 2)
+    ]
 
 
 def test_two_commands_on_one_line_are_each_located() -> None:
@@ -256,7 +291,9 @@ def test_two_commands_on_one_line_are_each_located() -> None:
 def test_a_longer_target_name_is_never_read_as_a_shorter_one() -> None:
     text = "`make build-no-cache PROFILE=<name>` and `make rebuild-no-cache`\n"
 
-    assert [(command.target, command.names_a_profile) for command in commands(text)] == [
+    assert [
+        (command.target, command.names_a_profile) for command in commands(text)
+    ] == [
         ("build-no-cache", True),
         ("rebuild-no-cache", False),
     ]
@@ -276,10 +313,12 @@ def test_text_that_is_not_an_acting_command_is_ignored(text: str) -> None:
     assert commands(text + "\n") == []
 
 
-def test_the_words_make_and_an_acting_target_in_a_sentence_are_read_as_the_command() -> None:
-    # The reader cannot tell English from a command, so a sentence that means the English words
-    # is reworded in the skill and not excused here.
-    assert [command.target for command in unselected("to make clean copies of it\n")] == ["clean"]
+def test_the_words_make_and_an_acting_target_in_a_sentence_read_as_a_command() -> None:
+    # The reader cannot tell English from a command, so a sentence that means the
+    # English words is reworded in the skill and not excused here.
+    assert [
+        command.target for command in unselected("to make clean copies of it\n")
+    ] == ["clean"]
 
 
 @pytest.mark.parametrize("target", FLEET_TARGETS)
@@ -292,7 +331,9 @@ def test_the_fleet_form_names_a_container_on_a_fleet_target(target: str) -> None
     assert unselected(text) == []
 
 
-@pytest.mark.parametrize("target", [t for t in ACTING_TARGETS if t not in FLEET_TARGETS])
+@pytest.mark.parametrize(
+    "target", [t for t in ACTING_TARGETS if t not in FLEET_TARGETS]
+)
 def test_the_fleet_form_names_nothing_on_a_target_that_has_none(target: str) -> None:
     (command,) = commands(f"`make {target} ALL=1`\n")
 
@@ -309,7 +350,9 @@ def test_all_with_a_value_other_than_one_is_not_the_fleet() -> None:
 def test_a_profile_beside_the_fleet_is_refused() -> None:
     text = "`make clean PROFILE=<name> ALL=1`\n"
 
-    assert [command.text for command in refused(text)] == ["make clean PROFILE=<name> ALL=1"]
+    assert [command.text for command in refused(text)] == [
+        "make clean PROFILE=<name> ALL=1"
+    ]
     assert refused("`make clean PROFILE=<name>` and `make clean ALL=1`\n") == []
 
 

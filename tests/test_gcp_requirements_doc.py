@@ -59,7 +59,8 @@ def _module_variable_names() -> frozenset[str]:
 
 
 def _document_variable_references() -> frozenset[str]:
-    """Every `var.<name>` reference `docs/gcp-requirements.md` makes, read from that file."""
+    """Every `var.<name>` reference `docs/gcp-requirements.md` makes, read from that
+    file."""
     return _extract_document_variable_references(_read_text(_doc_path()))
 
 

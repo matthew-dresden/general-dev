@@ -1,34 +1,39 @@
 """Validate a parsed profile document completely, and build the typed `Profile` from it.
 
-The document is plain JSON data and this module never reads a file. `parse_profile` checks all of
-it before it says anything, so one `ProfileError` lists every problem and a person fixes the whole
-file in one pass. The rules are those of schema version 1:
+The document is plain JSON data and this module never reads a file. `parse_profile`
+checks all of it before it says anything, so one `ProfileError` lists every problem and
+a person fixes the whole file in one pass. The rules are those of schema version 1:
 
-- every field is required, and none has a default, except that `aws.output` may be left out while
-  there are no AWS profiles, `claude.bedrock` belongs to the Bedrock provider alone, `tool_ref` may
-  be left out, and a profile without `bundles` gets `gd_kit.profile.bundles.DEFAULT_BUNDLES`;
-- a key the schema does not know is a problem wherever it sits, and so is a key written twice;
-- every value has the kind and format its field names (`gd_kit.profile.fields`), and a name a
-  person chooses follows its grammar (`gd_kit.semver.NAME_GRAMMAR` for the profile and an engine
-  instance, `gd_kit.profile.secret_entry` for a secret), and a profile's name does not end in
-  `gd_kit.profile.model.CLAUDE_VOLUME_SUFFIX`, which would make its workspace volume another
-  profile's Claude volume;
+- every field is required, and none has a default, except that `aws.output` may be left
+  out while there are no AWS profiles, `claude.bedrock` belongs to the Bedrock provider
+  alone, `tool_ref` may be left out, and a profile without `bundles` gets
+  `gd_kit.profile.bundles.DEFAULT_BUNDLES`;
+- a key the schema does not know is a problem wherever it sits, and so is a key written
+  twice;
+- every value has the kind and format its field names (`gd_kit.profile.fields`), and a
+  name a person chooses follows its grammar (`gd_kit.semver.NAME_GRAMMAR` for the
+  profile and an engine instance, `gd_kit.profile.secret_entry` for a secret), and a
+  profile's name does not end in `gd_kit.profile.model.CLAUDE_VOLUME_SUFFIX`, which
+  would make its workspace volume another profile's Claude volume;
 - a field that depends on another is checked against it: the default account and each
-  organization's account are among the accounts, a provider that reads a key needs its secret in
-  `secrets`, and Bedrock needs an AWS profile the Mac exports. `bundles` and `tool_ref` depend on
-  no other field, and `tool_ref` is checked for its shape alone, since the rest needs origin.
+  organization's account are among the accounts, a provider that reads a key needs its
+  secret in `secrets`, and Bedrock needs an AWS profile the Mac exports. `bundles` and
+  `tool_ref` depend on no other field, and `tool_ref` is checked for its shape alone,
+  since the rest needs origin.
 
-A problem names where it was found as a path into the document (`github.accounts['a'].email`) and
-says what is wrong. A section that is the wrong kind is reported once and the checks that depend on
-it are skipped, so one mistake is not reported as several.
+A problem names where it was found as a path into the document
+(`github.accounts['a'].email`) and says what is wrong. A section that is the wrong kind
+is reported once and the checks that depend on it are skipped, so one mistake is not
+reported as several.
 
-Nothing in a profile is a value. The profile holds only names: the schema has nowhere to put a
-secret. So the validator never repeats a value in a problem, because it may be a credential pasted
-into the wrong field: the place in the line says which value is wrong, and the rule says why. A key
-or a name a person chose is named, since a mapping cannot be read without its keys, and
-`gd_kit.profile.redaction` replaces it with `<redacted>` when it looks like a credential. Every
-string of the document, keys included, is also checked for that, and one that does is a problem
-wherever it sits, reported as the kind of credential it looks like and never as its text.
+Nothing in a profile is a value. The profile holds only names: the schema has nowhere to
+put a secret. So the validator never repeats a value in a problem, because it may be a
+credential pasted into the wrong field: the place in the line says which value is wrong,
+and the rule says why. A key or a name a person chose is named, since a mapping cannot
+be read without its keys, and `gd_kit.profile.redaction` replaces it with `<redacted>`
+when it looks like a credential. Every string of the document, keys included, is also
+checked for that, and one that does is a problem wherever it sits, reported as the kind
+of credential it looks like and never as its text.
 """
 
 from __future__ import annotations
@@ -69,21 +74,21 @@ from gd_kit.profile.secret_entry import (
 from gd_kit.semver import name_problem as grammar_problem
 
 TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude")
-# Both are additive, so schema 1 holds them without a new number: a profile without them is what it
-# was before they existed.
+# Both are additive, so schema 1 holds them without a new number: a profile without them
+# is what it was before they existed.
 OPTIONAL_TOP_LEVEL_KEYS = ("bundles", "tool_ref")
 
 _ROOT = ""
 _ROOT_LABEL = "profile"
 
-# The one problem of a document nested past `gd_kit.nesting.MAX_NESTING_DEPTH`. A profile is at
-# most four levels deep, so a document past the limit is no profile, and the line names nothing of
-# what is in it.
+# The one problem of a document nested past `gd_kit.nesting.MAX_NESTING_DEPTH`. A
+# profile is at most four levels deep, so a document past the limit is no profile, and
+# the line names nothing of what is in it.
 TOO_DEEP_PROBLEM = f"not a usable profile: the document is {TOO_DEEP}"
 
-# The objects whose keys a person chooses, each key naming one entry. A path into one of them is
-# written `section['name']`, and a path into any other object, whose keys the schema fixes, is
-# written `section.key`.
+# The objects whose keys a person chooses, each key naming one entry. A path into one of
+# them is written `section['name']`, and a path into any other object, whose keys the
+# schema fixes, is written `section.key`.
 _ACCOUNTS = "github.accounts"
 _ORGS = "github.orgs"
 _SECRETS = "secrets"
@@ -92,10 +97,11 @@ _KEYED_SECTIONS = frozenset({_ACCOUNTS, _ORGS, _SECRETS, _AWS_PROFILES})
 
 
 class ProfileError(ValueError):
-    """A profile that cannot be used. `problems` lists every one, and the message has a line each.
+    """A profile that cannot be used. `problems` lists every one, and the message has a
+    line each.
 
-    `source` is where the profile came from, normally its file, and is put in front of each line
-    so output from several profiles can be told apart.
+    `source` is where the profile came from, normally its file, and is put in front of
+    each line so output from several profiles can be told apart.
     """
 
     def __init__(self, problems: Sequence[str], source: str | None = None) -> None:
@@ -106,21 +112,23 @@ class ProfileError(ValueError):
 
 
 class UnreadableProfileError(ProfileError):
-    """A profile file that cannot be read at all: it is missing, is a folder, is not allowed to be
-    read, or is not UTF-8 text.
+    """A profile file that cannot be read at all: it is missing, is a folder, is not
+    allowed to be read, or is not UTF-8 text.
 
-    It is a `ProfileError`, so a caller that handles every bad profile still does, and it is its
-    own kind because the file's content was never seen: nothing is known to be wrong with the
-    profile, and a person who ran the command in the wrong place needs to hear that first.
+    It is a `ProfileError`, so a caller that handles every bad profile still does, and
+    it is its own kind because the file's content was never seen: nothing is known to be
+    wrong with the profile, and a person who ran the command in the wrong place needs to
+    hear that first.
     """
 
 
 class JsonObject(dict[str, Any]):
     """A JSON object that remembers the keys it was written with more than once.
 
-    `json.loads` keeps the last value of a repeated key and says nothing, so a second `secrets`
-    entry of the same name would silently replace the first. Parsing with `from_pairs` keeps that
-    knowledge, and the validator reports it as a problem in the object that holds the key.
+    `json.loads` keeps the last value of a repeated key and says nothing, so a second
+    `secrets` entry of the same name would silently replace the first. Parsing with
+    `from_pairs` keeps that knowledge, and the validator reports it as a problem in the
+    object that holds the key.
     """
 
     duplicates: tuple[str, ...]
@@ -150,7 +158,8 @@ def _listed(names: Iterable[str]) -> str:
 
 
 def _quoted_names(names: Iterable[str]) -> str:
-    """The names a person chose, quoted and in name order, for a message that lists them."""
+    """The names a person chose, quoted and in name order, for a message that lists
+    them."""
     return _listed(quoted(name) for name in sorted(names))
 
 
@@ -172,14 +181,17 @@ class _Reader:
         optional: Sequence[str] = (),
         kind: str = "an object",
     ) -> dict[str, Any] | None:
-        """`value` as an object with exactly these keys, or None when it is not an object."""
+        """`value` as an object with exactly these keys, or None when it is not an
+        object."""
         found = self.mapping(value, where, kind=kind)
         if found is None:
             return None
         allowed = (*required, *optional)
         for key in found:
             if key not in allowed:
-                self.add(where, f"unknown key {quoted(key)}; the keys are {_listed(allowed)}")
+                self.add(
+                    where, f"unknown key {quoted(key)}; the keys are {_listed(allowed)}"
+                )
         for key in required:
             if key not in found:
                 self.add(where, f"missing required key {key!r}")
@@ -188,7 +200,8 @@ class _Reader:
     def mapping(
         self, value: object, where: str, *, kind: str = "an object"
     ) -> dict[str, Any] | None:
-        """`value` as an object whose keys a person chose, or None when it is not an object."""
+        """`value` as an object whose keys a person chose, or None when it is not an
+        object."""
         if not isinstance(value, dict):
             self.add(where, f"must be {kind}")
             return None
@@ -233,7 +246,8 @@ class _Reader:
         where: str,
         parse: Callable[[object, str], str | None],
     ) -> tuple[str, ...] | None:
-        """A list whose items `parse` accepts, each once. `parse` records the problem it finds."""
+        """A list whose items `parse` accepts, each once. `parse` records the problem it
+        finds."""
         items = self.array(value, where)
         if items is None:
             return None
@@ -261,16 +275,17 @@ class _Reader:
 
 
 def _looks_like(kind: str) -> str:
-    """The problem a string that looks like a credential is, naming its kind and never its text."""
+    """The problem a string that looks like a credential is, naming its kind and never
+    its text."""
     return f"looks like a credential ({kind})"
 
 
 def _credential_problems(node: object, where: str) -> list[str]:
     """A problem for every string in `node`, key or value, that looks like a credential.
 
-    A profile has nowhere to put a secret, so a string of that kind is wrong wherever it sits, even
-    in a field whose format it happens to fit. `where` is the path of `node`, in the form the other
-    problems use.
+    A profile has nowhere to put a secret, so a string of that kind is wrong wherever it
+    sits, even in a field whose format it happens to fit. `where` is the path of `node`,
+    in the form the other problems use.
     """
     if isinstance(node, str):
         kind = credential_kind(node)
@@ -280,7 +295,9 @@ def _credential_problems(node: object, where: str) -> list[str]:
         for key, value in node.items():
             key_kind = credential_kind(key) if isinstance(key, str) else None
             if key_kind is not None:
-                problems.append(f"{where or _ROOT_LABEL}: a key {_looks_like(key_kind)}")
+                problems.append(
+                    f"{where or _ROOT_LABEL}: a key {_looks_like(key_kind)}"
+                )
             problems += _credential_problems(value, _entry(where, key))
     elif isinstance(node, list):
         for position, value in enumerate(node):
@@ -289,10 +306,12 @@ def _credential_problems(node: object, where: str) -> list[str]:
 
 
 def _entry(where: str, key: str) -> str:
-    """The path of the entry `key` of the object at `where`, written as the other problems do.
+    """The path of the entry `key` of the object at `where`, written as the other
+    problems do.
 
-    A key a person chose may be a credential pasted where a name goes, so one that looks like
-    a credential is `<redacted>` in the path, as `quoted` makes it in a keyed section.
+    A key a person chose may be a credential pasted where a name goes, so one that looks
+    like a credential is `<redacted>` in the path, as `quoted` makes it in a keyed
+    section.
     """
     if where in _KEYED_SECTIONS:
         return _item(where, key)
@@ -301,25 +320,28 @@ def _entry(where: str, key: str) -> str:
 
 
 def _names_a_claude_volume(name: str) -> str:
-    """Why a grammar-valid `name` that ends in `CLAUDE_VOLUME_SUFFIX` cannot be a profile's name.
+    """Why a grammar-valid `name` that ends in `CLAUDE_VOLUME_SUFFIX` cannot be a
+    profile's name.
 
-    The workspace volume of this profile would be the volume that holds the Claude state of the
-    profile `name` without the suffix, so two profiles would share one docker volume.
+    The workspace volume of this profile would be the volume that holds the Claude state
+    of the profile `name` without the suffix, so two profiles would share one docker
+    volume.
     """
     shadowed = name.removesuffix(CLAUDE_VOLUME_SUFFIX)
     return (
-        f"{quoted(name)} ends in {CLAUDE_VOLUME_SUFFIX!r}, so its workspace volume would be the "
-        f"Claude volume of the profile {quoted(shadowed)}. Choose a name that does not end in "
-        f"{CLAUDE_VOLUME_SUFFIX!r}."
+        f"{quoted(name)} ends in {CLAUDE_VOLUME_SUFFIX!r}, so its workspace volume "
+        f"would be the Claude volume of the profile {quoted(shadowed)}. Choose a name "
+        f"that does not end in {CLAUDE_VOLUME_SUFFIX!r}."
     )
 
 
 def name_problems(name: str) -> list[str]:
     """The problems with `name` as the name of a profile; empty when it can be one.
 
-    A name that ends in `CLAUDE_VOLUME_SUFFIX` is refused (decision D18), whatever the grammar
-    says. This is the one function every check of a profile name goes through: the schema, the
-    selection and `profile-init`, and the listing of what a profiles folder holds.
+    A name that ends in `CLAUDE_VOLUME_SUFFIX` is refused (decision D18), whatever the
+    grammar says. This is the one function every check of a profile name goes through:
+    the schema, the selection and `profile-init`, and the listing of what a profiles
+    folder holds.
     """
     problems: list[str] = []
     problem = grammar_problem(name, reserved=RESERVED_PROFILE_NAMES)
@@ -333,16 +355,19 @@ def name_problems(name: str) -> list[str]:
     return problems
 
 
-def _differ_only_by_case(reader: _Reader, where: str, names: Collection[str], what: str) -> None:
-    """GitHub treats names that differ only by case as one, so two keys that do are a mistake."""
+def _differ_only_by_case(
+    reader: _Reader, where: str, names: Collection[str], what: str
+) -> None:
+    """GitHub treats names that differ only by case as one, so two keys that do are a
+    mistake."""
     seen: dict[str, str] = {}
     for name in names:
         earlier = seen.setdefault(name.lower(), name)
         if earlier != name:
             reader.add(
                 where,
-                f"{quoted(earlier)} and {quoted(name)} differ only by case, and GitHub treats "
-                f"them as one {what}",
+                f"{quoted(earlier)} and {quoted(name)} differ only by case, and GitHub "
+                f"treats them as one {what}",
             )
 
 
@@ -353,15 +378,18 @@ def _differ_only_by_case(reader: _Reader, where: str, names: Collection[str], wh
 
 def _schema(reader: _Reader, value: object) -> None:
     if type(value) is int and value > SCHEMA_VERSION:
-        # A profile for a newer tool: the remedy is a newer tool, not an edit of the profile, and
-        # the number is not repeated, as no other value is.
+        # A profile for a newer tool: the remedy is a newer tool, not an edit of the
+        # profile, and the number is not repeated, as no other value is.
         reader.add(
             "schema",
-            f"is newer than the {SCHEMA_VERSION} this tool reads; update this checkout, or pin the "
-            "profile's gd-kit to a release that reads it",
+            f"is newer than the {SCHEMA_VERSION} this tool reads; update this "
+            "checkout, or pin the profile's gd-kit to a release that reads it",
         )
     elif type(value) is not int or value != SCHEMA_VERSION:
-        reader.add("schema", f"must be the integer {SCHEMA_VERSION}, the version this tool reads")
+        reader.add(
+            "schema",
+            f"must be the integer {SCHEMA_VERSION}, the version this tool reads",
+        )
 
 
 def _instance_problem(text: str) -> str | None:
@@ -373,7 +401,9 @@ def _engine(reader: _Reader, value: object) -> Engine | None:
     if value == ENGINE_LOCAL:
         return Engine(instance=None)
     if not isinstance(value, dict):
-        reader.add("engine", f'must be "{ENGINE_LOCAL}" or an object {{"instance": "<name>"}}')
+        reader.add(
+            "engine", f'must be "{ENGINE_LOCAL}" or an object {{"instance": "<name>"}}'
+        )
         return None
     before = len(reader.problems)
     found = reader.record(value, "engine", required=("instance",))
@@ -404,12 +434,16 @@ def _accounts(reader: _Reader, value: object) -> tuple[GitAccount, ...] | None:
         if fields_found is None:
             continue
         name = (
-            reader.formatted(fields_found["name"], f"{here}.name", fields.single_line_problem)
+            reader.formatted(
+                fields_found["name"], f"{here}.name", fields.single_line_problem
+            )
             if "name" in fields_found
             else None
         )
         email = (
-            reader.formatted(fields_found["email"], f"{here}.email", fields.email_problem)
+            reader.formatted(
+                fields_found["email"], f"{here}.email", fields.email_problem
+            )
             if "email" in fields_found
             else None
         )
@@ -421,7 +455,8 @@ def _accounts(reader: _Reader, value: object) -> tuple[GitAccount, ...] | None:
 def _account_name(
     reader: _Reader, value: object, where: str, known: Collection[str] | None
 ) -> str | None:
-    """`value` as the name of one of the accounts; the lookup is skipped when none are known."""
+    """`value` as the name of one of the accounts; the lookup is skipped when none are
+    known."""
     text = reader.string(value, where)
     if text is None or not known:
         return text
@@ -453,7 +488,9 @@ def _orgs(
 
 
 def _github(reader: _Reader, value: object) -> GitHub | None:
-    found = reader.record(value, "github", required=("accounts", "default", "orgs", "gh"))
+    found = reader.record(
+        value, "github", required=("accounts", "default", "orgs", "gh")
+    )
     if found is None:
         return None
     before = len(reader.problems)
@@ -467,7 +504,12 @@ def _github(reader: _Reader, value: object) -> GitHub | None:
     )
     orgs = _orgs(reader, found["orgs"], known) if "orgs" in found else None
     gh = reader.boolean(found["gh"], "github.gh") if "gh" in found else None
-    if len(reader.problems) > before or accounts is None or default is None or orgs is None:
+    if (
+        len(reader.problems) > before
+        or accounts is None
+        or default is None
+        or orgs is None
+    ):
         return None
     if gh is None:
         return None
@@ -533,7 +575,9 @@ def _aws_profiles(reader: _Reader, value: object) -> tuple[AwsProfile, ...] | No
         problem = fields.aws_profile_name_problem(name)
         if problem is not None:
             reader.add(here, problem)
-        keys = reader.record(entry, here, required=[key for key, _ in _AWS_PROFILE_FIELDS])
+        keys = reader.record(
+            entry, here, required=[key for key, _ in _AWS_PROFILE_FIELDS]
+        )
         if keys is None:
             continue
         values: dict[str, str] = {}
@@ -548,21 +592,26 @@ def _aws_profiles(reader: _Reader, value: object) -> tuple[AwsProfile, ...] | No
 
 
 def _aws(reader: _Reader, value: object) -> Aws | None:
-    found = reader.record(value, "aws", required=("profiles", "export"), optional=("output",))
+    found = reader.record(
+        value, "aws", required=("profiles", "export"), optional=("output",)
+    )
     if found is None:
         return None
     before = len(reader.problems)
     profiles = _aws_profiles(reader, found["profiles"]) if "profiles" in found else None
     export = (
-        reader.unique_strings(found["export"], "aws.export", fields.aws_profile_name_problem)
+        reader.unique_strings(
+            found["export"], "aws.export", fields.aws_profile_name_problem
+        )
         if "export" in found
         else None
     )
     if export is not None and len(export) > 1:
         reader.add(
             "aws.export",
-            "names more than one profile, but every exported session sets AWS_ACCESS_KEY_ID, "
-            "AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN, so only one profile can be exported",
+            "names more than one profile, but every exported session sets "
+            "AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN, so only "
+            "one profile can be exported",
         )
     output: str | None = None
     if "output" in found:
@@ -585,13 +634,17 @@ def _bedrock(reader: _Reader, value: object) -> Bedrock | None:
     before = len(reader.problems)
     profile = (
         reader.formatted(
-            found["aws_profile"], "claude.bedrock.aws_profile", fields.aws_profile_name_problem
+            found["aws_profile"],
+            "claude.bedrock.aws_profile",
+            fields.aws_profile_name_problem,
         )
         if "aws_profile" in found
         else None
     )
     region = (
-        reader.formatted(found["region"], "claude.bedrock.region", fields.aws_region_problem)
+        reader.formatted(
+            found["region"], "claude.bedrock.region", fields.aws_region_problem
+        )
         if "region" in found
         else None
     )
@@ -607,7 +660,8 @@ def _needs_secret(
     if secret is not None and secret_names is not None and secret not in secret_names:
         reader.add(
             where,
-            f"the provider {provider!r} needs a secret named {secret}; add it as secrets.{secret}",
+            f"the provider {provider!r} needs a secret named {secret}; add it as "
+            f"secrets.{secret}",
         )
 
 
@@ -617,7 +671,9 @@ def _claude(
     secret_names: Collection[str] | None,
     export: Collection[str] | None,
 ) -> Claude | None:
-    found = reader.record(value, "claude", required=("provider",), optional=("bedrock",))
+    found = reader.record(
+        value, "claude", required=("provider",), optional=("bedrock",)
+    )
     if found is None:
         return None
     before = len(reader.problems)
@@ -631,9 +687,14 @@ def _claude(
     if provider is not None:
         _needs_secret(reader, "claude.provider", provider, secret_names)
         if provider == PROVIDER_BEDROCK and "bedrock" not in found:
-            reader.add("claude.bedrock", f'required when claude.provider is "{PROVIDER_BEDROCK}"')
+            reader.add(
+                "claude.bedrock",
+                f'required when claude.provider is "{PROVIDER_BEDROCK}"',
+            )
         if provider != PROVIDER_BEDROCK and "bedrock" in found:
-            reader.add("claude.bedrock", f'is only for the "{PROVIDER_BEDROCK}" provider')
+            reader.add(
+                "claude.bedrock", f'is only for the "{PROVIDER_BEDROCK}" provider'
+            )
     if bedrock is not None and export is not None and bedrock.aws_profile not in export:
         reader.add(
             "claude.bedrock.aws_profile",
@@ -647,10 +708,10 @@ def _claude(
 def _bundles(reader: _Reader, value: object) -> tuple[str, ...] | None:
     """The bundles `value` lists, in canonical order, or None when it has a problem.
 
-    Every entry that is wrong is reported, each at its place. A name from the core is told apart
-    from one that is no bundle at all, since it is the one a person may reasonably try to list. A
-    name that is both, `python` or `node`, is the bundle: the core holds the runtime and the bundle
-    holds the tools around it.
+    Every entry that is wrong is reported, each at its place. A name from the core is
+    told apart from one that is no bundle at all, since it is the one a person may
+    reasonably try to list. A name that is both, `python` or `node`, is the bundle: the
+    core holds the runtime and the bundle holds the tools around it.
     """
     where = "bundles"
     if not isinstance(value, list):
@@ -664,8 +725,8 @@ def _bundles(reader: _Reader, value: object) -> tuple[str, ...] | None:
         if name in CORE and name not in BUNDLES:
             reader.add(
                 here,
-                f"{quoted(name)} is part of the core, which every container has, so it is not "
-                f"listed; the bundles are {_listed(BUNDLES)}",
+                f"{quoted(name)} is part of the core, which every container has, so it "
+                f"is not listed; the bundles are {_listed(BUNDLES)}",
             )
             return None
         if name not in BUNDLES:
@@ -680,7 +741,8 @@ def _bundles(reader: _Reader, value: object) -> tuple[str, ...] | None:
 
 
 def _tool_ref(reader: _Reader, value: object) -> str | None:
-    """`value` when it is text shaped like a git ref name; the shape is all that is checked."""
+    """`value` when it is text shaped like a git ref name; the shape is all that is
+    checked."""
     if not isinstance(value, str) or not value:
         reader.add("tool_ref", "must be a non-empty string")
         return None
@@ -695,13 +757,15 @@ def _tool_ref(reader: _Reader, value: object) -> str | None:
 def parse_profile(document: object, *, name: str, source: str | None = None) -> Profile:
     """The `Profile` called `name` that `document` describes.
 
-    `document` is what `json.loads` returned. `name` is the profile's name, which is the folder of
-    its file, and `source` says where the document came from, for the error's lines.
+    `document` is what `json.loads` returned. `name` is the profile's name, which is the
+    folder of its file, and `source` says where the document came from, for the error's
+    lines.
 
     Raises:
-        ProfileError: the name or the document breaks a rule. Every problem is in the one error,
-            except that a document nested more than `MAX_NESTING_DEPTH` levels is refused with the
-            one problem `TOO_DEEP_PROBLEM`, before any check walks it.
+        ProfileError: the name or the document breaks a rule. Every problem is in the
+            one error, except that a document nested more than `MAX_NESTING_DEPTH`
+            levels is refused with the one problem `TOO_DEEP_PROBLEM`, before any check
+            walks it.
     """
     if nests_too_deeply(document):
         raise ProfileError([TOO_DEEP_PROBLEM], source)
@@ -728,8 +792,14 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
     raw_aws = found.get("aws")
     raw_export = raw_aws.get("export") if isinstance(raw_aws, dict) else None
     export = aws.export if aws is not None else _exported_names(raw_export)
-    claude = _claude(reader, found["claude"], secret_names, export) if "claude" in found else None
-    bundles = _bundles(reader, found["bundles"]) if "bundles" in found else DEFAULT_BUNDLES
+    claude = (
+        _claude(reader, found["claude"], secret_names, export)
+        if "claude" in found
+        else None
+    )
+    bundles = (
+        _bundles(reader, found["bundles"]) if "bundles" in found else DEFAULT_BUNDLES
+    )
     tool_ref = _tool_ref(reader, found["tool_ref"]) if "tool_ref" in found else None
     if (
         reader.problems
@@ -755,8 +825,9 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
 
 
 def _exported_names(raw: object) -> tuple[str, ...] | None:
-    """The names in `aws.export` when it is a list of strings, so Bedrock can be checked against
-    them even while another part of the `aws` section is wrong; None when it cannot be read."""
+    """The names in `aws.export` when it is a list of strings, so Bedrock can be checked
+    against them even while another part of the `aws` section is wrong; None when it
+    cannot be read."""
     if isinstance(raw, list) and all(isinstance(item, str) for item in raw):
         return tuple(raw)
     return None

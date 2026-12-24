@@ -1,4 +1,5 @@
-"""Pinning test: `docs/ec2-requirements.md` names every variable `variables.tf` declares.
+"""Pinning test: `docs/ec2-requirements.md` names every variable `variables.tf`
+declares.
 
 AC-8.2 (spec Section 8.1) requires the operations-facing requirements document to
 name every Terraform variable an operations team must satisfy, and requires that
@@ -50,7 +51,9 @@ _DOC_RELATIVE_PATH = "docs/ec2-requirements.md"
 # uses. Anchored to line-start so a `var.name` reference inside a
 # description's prose (every variable's own `description` block quotes
 # several) can never be mistaken for a second declaration of that name.
-_VARIABLE_BLOCK_PATTERN = re.compile(r'^variable\s+"([A-Za-z_][A-Za-z0-9_]*)"\s*\{', re.MULTILINE)
+_VARIABLE_BLOCK_PATTERN = re.compile(
+    r'^variable\s+"([A-Za-z_][A-Za-z0-9_]*)"\s*\{', re.MULTILINE
+)
 
 # Every `var.<name>` reference in the document, the same reference form
 # `provider/aws/README.md` and `variables.tf`'s own validation error messages
@@ -88,7 +91,9 @@ def _extract_declared_variable_names(text: str, *, source_label: str) -> frozens
     would let a corrupted or truncated variables file compare as trivially
     equal to an empty document instead of failing loudly.
     """
-    names = frozenset(match.group(1) for match in _VARIABLE_BLOCK_PATTERN.finditer(text))
+    names = frozenset(
+        match.group(1) for match in _VARIABLE_BLOCK_PATTERN.finditer(text)
+    )
     if not names:
         raise VariablesFileError(
             f'ERROR: no `variable "<name>" {{` declarations found in {source_label}. '
@@ -100,7 +105,9 @@ def _extract_declared_variable_names(text: str, *, source_label: str) -> frozens
 
 def _extract_document_variable_references(text: str) -> frozenset[str]:
     """Every `var.<name>` reference in `text`."""
-    return frozenset(match.group(1) for match in _DOC_VARIABLE_REFERENCE_PATTERN.finditer(text))
+    return frozenset(
+        match.group(1) for match in _DOC_VARIABLE_REFERENCE_PATTERN.finditer(text)
+    )
 
 
 def _variables_tf_path() -> Path:
@@ -118,14 +125,16 @@ def _module_variable_names() -> frozenset[str]:
 
 
 def _document_variable_references() -> frozenset[str]:
-    """Every `var.<name>` reference `docs/ec2-requirements.md` makes, read from that file."""
+    """Every `var.<name>` reference `docs/ec2-requirements.md` makes, read from that
+    file."""
     return _extract_document_variable_references(_read_text(_doc_path()))
 
 
 def _assert_document_names_every_module_variable(
     module_vars: frozenset[str], doc_vars: frozenset[str]
 ) -> None:
-    """`doc_vars` names exactly `module_vars`, no more and no fewer, naming any mismatch."""
+    """`doc_vars` names exactly `module_vars`, no more and no fewer, naming any
+    mismatch."""
     missing = sorted(module_vars - doc_vars)
     assert not missing, (
         f"{_DOC_RELATIVE_PATH} omits Terraform variable(s) declared in "

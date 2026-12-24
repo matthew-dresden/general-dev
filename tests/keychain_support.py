@@ -1,10 +1,10 @@
 """A keychain and a password prompt that are fakes, for the suites of `creds-init`.
 
-`FakeKeychain` is a `hostcreds.Runner`: it answers `security find-generic-password` from an
-in-memory map of items and runs the `security -i` document that stores one, so a store can be read
-back by the next probe the way the real keychain is. It records every command and its standard
-input, so a case can say where a value may appear: in the store document on standard input, and
-nowhere on a command line.
+`FakeKeychain` is a `hostcreds.Runner`: it answers `security find-generic-password` from
+an in-memory map of items and runs the `security -i` document that stores one, so a
+store can be read back by the next probe the way the real keychain is. It records every
+command and its standard input, so a case can say where a value may appear: in the store
+document on standard input, and nowhere on a command line.
 """
 
 from __future__ import annotations
@@ -14,35 +14,40 @@ import subprocess
 import uuid
 from collections.abc import Mapping, Sequence
 
-# What `security add-generic-password` does with an item that already exists, from its man page:
-# `-U` is "Update item if it already exists (if omitted, the item cannot already exist)". The
-# refusal is the command's duplicate-item status, 45, and its text.
+# What `security add-generic-password` does with an item that already exists, from its
+# man page: `-U` is "Update item if it already exists (if omitted, the item cannot
+# already exist)". The refusal is the command's duplicate-item status, 45, and its text.
 UPDATE_FLAG = "-U"
 DUPLICATE_ITEM_STATUS = 45
-# What a read answers for an item that is not there, and for one it may not read: 44 is the
-# command's item-not-found status, and 36 is "User interaction is not allowed", which a locked
-# keychain or a denied access prompt gives. The text of a failed read holds a marker, so a case can
-# say that what the command printed is never repeated.
+# What a read answers for an item that is not there, and for one it may not read: 44 is
+# the command's item-not-found status, and 36 is "User interaction is not allowed",
+# which a locked keychain or a denied access prompt gives. The text of a failed read
+# holds a marker, so a case can say that what the command printed is never repeated.
 ITEM_NOT_FOUND_STATUS = 44
 READ_REFUSED_STATUS = 36
-READ_REFUSED_MESSAGE = "security: SecKeychainSearchCopyNext: User interaction is not allowed."
+READ_REFUSED_MESSAGE = (
+    "security: SecKeychainSearchCopyNext: User interaction is not allowed."
+)
 DUPLICATE_ITEM_MESSAGE = (
     "security: SecKeychainItemCreateFromContent (<unknown>): "
     "The specified item already exists in the keychain."
 )
 
-# The options of `add-generic-password` that take a word, and the two that stand alone, as the man
-# page lists them. An option's word may itself read like a flag (a password of `-U`), so the words
-# are read by position and never searched.
+# The options of `add-generic-password` that take a word, and the two that stand alone,
+# as the man page lists them. An option's word may itself read like a flag (a password
+# of `-U`), so the words are read by position and never searched.
 _OPTIONS_WITH_A_WORD = frozenset("-a -c -C -D -G -j -l -p -s -T -w -X".split())
 _OPTIONS_ALONE = frozenset({"-A", UPDATE_FLAG})
 
 
-def _add_generic_password_options(words: Sequence[str]) -> tuple[dict[str, str], set[str]]:
-    """The options that took a word, and the ones that stood alone, of one document's words.
+def _add_generic_password_options(
+    words: Sequence[str],
+) -> tuple[dict[str, str], set[str]]:
+    """The options that took a word, and the ones that stood alone, of one document's
+    words.
 
-    Anything the man page does not list is a failure of the case: the double never guesses at a
-    command the real one would refuse.
+    Anything the man page does not list is a failure of the case: the double never
+    guesses at a command the real one would refuse.
     """
     taking: dict[str, str] = {}
     alone: set[str] = set()
@@ -70,30 +75,34 @@ def seeded_value() -> str:
 class FakeKeychain:
     """A `hostcreds.Runner` double backing a real-shaped in-memory keychain.
 
-    A probe answers non-zero for an absent item and the value plus one trailing newline for a
-    present one, as the real command does. A probe with no `-a` matches any account for the
-    service. A `security -i` document is parsed with shlex, which reads the same double-quoted,
-    backslash-escaped forms `cli._security_command_quoted` writes, and the item it adds is found by
-    the next probe. A store of an item that exists is refused with the duplicate-item status unless
-    the document carries `-U`, as the man page says of the real command, so an item whose password
-    is empty cannot be stored over by a command that leaves `-U` out. Anything else is a failure of
-    the case: nothing but the keychain is asked.
+    A probe answers non-zero for an absent item and the value plus one trailing newline
+    for a present one, as the real command does. A probe with no `-a` matches any
+    account for the service. A `security -i` document is parsed with shlex, which reads
+    the same double-quoted, backslash-escaped forms `cli._security_command_quoted`
+    writes, and the item it adds is found by the next probe. A store of an item that
+    exists is refused with the duplicate-item status unless the document carries `-U`,
+    as the man page says of the real command, so an item whose password is empty cannot
+    be stored over by a command that leaves `-U` out. Anything else is a failure of the
+    case: nothing but the keychain is asked.
     """
 
     def __init__(self) -> None:
         self.items: dict[tuple[str, str | None], str] = {}
         self.calls: list[tuple[tuple[str, ...], str | None]] = []
-        # Setting this to False makes a store whose item is gone at once, for the re-probe.
+        # Setting this to False makes a store whose item is gone at once, for the
+        # re-probe.
         self.persist = True
-        # A service in this map is one whose read fails with the status it maps to, whether or not
-        # the item is there: a locked keychain, or an access prompt that was denied.
+        # A service in this map is one whose read fails with the status it maps to,
+        # whether or not the item is there: a locked keychain, or an access prompt that
+        # was denied.
         self.read_fails: dict[str, int] = {}
-        # The same, but only once a store has run: the keychain locks, or the access prompt is
-        # denied, between a store and the read that follows it.
+        # The same, but only once a store has run: the keychain locks, or the access
+        # prompt is denied, between a store and the read that follows it.
         self.read_fails_after_a_store: dict[str, int] = {}
-        # A read by service alone, with no account, answers with the first item added; with this
-        # set it answers with the one added last. Which of two items of one service the real
-        # command returns is not known, so a case that depends on it says which it assumes.
+        # A read by service alone, with no account, answers with the first item added;
+        # with this set it answers with the one added last. Which of two items of one
+        # service the real command returns is not known, so a case that depends on it
+        # says which it assumes.
         self.newest_first = False
 
     def __call__(
@@ -119,7 +128,9 @@ class FakeKeychain:
         if refused is None and self.stores():
             refused = self.read_fails_after_a_store.get(service)
         if refused is not None:
-            return subprocess.CompletedProcess([], refused, stdout="", stderr=READ_REFUSED_MESSAGE)
+            return subprocess.CompletedProcess(
+                [], refused, stdout="", stderr=READ_REFUSED_MESSAGE
+            )
         if "-a" in command:
             value = self.items.get((service, command[command.index("-a") + 1]))
         else:
@@ -127,7 +138,10 @@ class FakeKeychain:
             value = (found[-1] if self.newest_first else found[0]) if found else None
         if value is None:
             return subprocess.CompletedProcess(
-                [], ITEM_NOT_FOUND_STATUS, stdout="", stderr="The specified item could not be found"
+                [],
+                ITEM_NOT_FOUND_STATUS,
+                stdout="",
+                stderr="The specified item could not be found",
             )
         return subprocess.CompletedProcess([], 0, stdout=value + "\n", stderr="")
 
@@ -151,7 +165,9 @@ class FakeKeychain:
 
     def stores(self) -> list[tuple[tuple[str, ...], str | None]]:
         """Every `security -i` call: its command line, and the document it was given."""
-        return [(argv, stdin) for argv, stdin in self.calls if argv == ("security", "-i")]
+        return [
+            (argv, stdin) for argv, stdin in self.calls if argv == ("security", "-i")
+        ]
 
     def argv_text(self) -> str:
         """Every command line, which holds no value."""
@@ -161,8 +177,8 @@ class FakeKeychain:
 class StubGetpass:
     """A `getpass` double that records its prompts and answers from a queue.
 
-    An empty queue raises, so a case that expects no prompt fails on the first unexpected one
-    instead of being answered with an empty string.
+    An empty queue raises, so a case that expects no prompt fails on the first
+    unexpected one instead of being answered with an empty string.
     """
 
     def __init__(self, values: Sequence[str] = ()) -> None:

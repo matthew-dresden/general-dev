@@ -1,8 +1,10 @@
-"""The keychain double of the `creds-init` suites refuses what the real `security` refuses.
+"""The keychain double of the `creds-init` suites refuses what the real `security`
+refuses.
 
-`security add-generic-password` cannot add an item that exists unless it is given `-U` (its man
-page: "Update item if it already exists (if omitted, the item cannot already exist)"), so a case
-that stores over an item is only about the command under test if the double says the same.
+`security add-generic-password` cannot add an item that exists unless it is given `-U`
+(its man page: "Update item if it already exists (if omitted, the item cannot already
+exist)"), so a case that stores over an item is only about the command under test if the
+double says the same.
 """
 
 from __future__ import annotations
@@ -24,7 +26,18 @@ ACCOUNT = "an-account"
 
 def _document(value: str, *flags: str) -> str:
     return (
-        " ".join(["add-generic-password", *flags, "-s", SERVICE, "-a", ACCOUNT, "-w", f'"{value}"'])
+        " ".join(
+            [
+                "add-generic-password",
+                *flags,
+                "-s",
+                SERVICE,
+                "-a",
+                ACCOUNT,
+                "-w",
+                f'"{value}"',
+            ]
+        )
         + "\n"
     )
 
@@ -33,7 +46,7 @@ def _store(keychain: FakeKeychain, document: str) -> int:
     return keychain(("security", "-i"), document).returncode
 
 
-def test_an_item_that_exists_is_refused_without_the_update_flag_and_is_left_as_it_was() -> None:
+def test_existing_item_is_refused_without_the_update_flag_and_is_left_alone() -> None:
     keychain = FakeKeychain()
     first, second = seeded_value(), seeded_value()
     assert _store(keychain, _document(first)) == 0
@@ -74,12 +87,16 @@ def test_a_password_that_reads_like_the_update_flag_does_not_turn_it_on() -> Non
     assert status == DUPLICATE_ITEM_STATUS
 
 
-def test_an_option_the_man_page_does_not_list_fails_the_case_and_stores_nothing() -> None:
-    """The double never guesses at a command the real one would refuse: an option it does not know
-    is a failure of the case, so a flag `security` rejects cannot slip through a `creds-init` case
-    that stores with it."""
+def test_an_option_the_man_page_does_not_list_fails_the_case_and_stores_nothing() -> (
+    None
+):
+    """The double never guesses at a command the real one would refuse: an option it
+    does not know is a failure of the case, so a flag `security` rejects cannot slip
+    through a `creds-init` case that stores with it."""
     keychain = FakeKeychain()
-    document = f'add-generic-password -Z -s {SERVICE} -a {ACCOUNT} -w "{seeded_value()}"\n'
+    document = (
+        f'add-generic-password -Z -s {SERVICE} -a {ACCOUNT} -w "{seeded_value()}"\n'
+    )
 
     with pytest.raises(AssertionError, match="-Z"):
         _store(keychain, document)

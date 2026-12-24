@@ -106,7 +106,9 @@ def test_the_types_recipe_checks_every_tracked_python_file() -> None:
         _target_recipe_body(_makefile_text(), "lint-types"),
         re.MULTILINE,
     )
-    assert commands == ["MYPYPATH=$(TYPE_PATH) $(TYPE_LINT) --explicit-package-bases $(TYPE_FILES)"]
+    assert commands == [
+        "MYPYPATH=$(TYPE_PATH) $(TYPE_LINT) --explicit-package-bases $(TYPE_FILES)"
+    ]
 
 
 def test_the_type_check_reads_the_tests_and_both_packages_through_mypypath() -> None:
@@ -142,7 +144,8 @@ def test_the_workflow_recipe_runs_actionlint_over_the_repository() -> None:
 
 
 class _Run:
-    """`make <target>` run with a stub standing in for the tool, and what the stub saw."""
+    """`make <target>` run with a stub standing in for the tool, and what the stub
+    saw."""
 
     def __init__(
         self,
@@ -216,7 +219,13 @@ def test_lint_types_checks_every_tracked_python_file_with_the_source_trees_on_my
 
 
 def test_lint_types_fails_when_mypy_reports_an_error(tmp_path: Path) -> None:
-    run = _Run(tmp_path, "lint-types", "TYPE_LINT", fail_on="never", env={"STUB_FAIL_ALWAYS": "1"})
+    run = _Run(
+        tmp_path,
+        "lint-types",
+        "TYPE_LINT",
+        fail_on="never",
+        env={"STUB_FAIL_ALWAYS": "1"},
+    )
     assert run.done.returncode != 0
     assert "the stub tool reports a finding" in run.done.stderr
 
@@ -228,7 +237,9 @@ def test_format_fixes_the_markdown_and_then_formats_the_python(tmp_path: Path) -
     assert run.calls[1:] == ["format ."]
 
 
-def test_lint_workflows_runs_actionlint_and_passes_when_it_passes(tmp_path: Path) -> None:
+def test_lint_workflows_runs_actionlint_and_passes_when_it_passes(
+    tmp_path: Path,
+) -> None:
     run = _Run(tmp_path, "lint-workflows", "WORKFLOW_LINT", fail_on="never")
     assert run.done.returncode == 0, run.done.stderr
     assert run.calls == [""]

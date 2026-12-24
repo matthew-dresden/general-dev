@@ -117,7 +117,9 @@ def test_example_for_appends_suffix(relative: str) -> None:
 
 
 @pytest.mark.parametrize("relative", _PARAMETRIZE_PRIVATE_FILES)
-def test_private_paths_returns_absolute_path_per_entry(tmp_path: Path, relative: str) -> None:
+def test_private_paths_returns_absolute_path_per_entry(
+    tmp_path: Path, relative: str
+) -> None:
     repo = _import_repo()
     root = generated_root(tmp_path)
 
@@ -136,8 +138,9 @@ def test_private_paths_covers_every_private_file(tmp_path: Path) -> None:
     assert set(paths) == set(repo.PRIVATE_FILES)
 
 
-# The project name is pinned, not derived from the folder the checkout sits in (decision D16), so a
-# container, a volume and a label are named the same on every machine whatever the folder is called.
+# The project name is pinned, not derived from the folder the checkout sits in (decision
+# D16), so a container, a volume and a label are named the same on every machine
+# whatever the folder is called.
 PINNED_PROJECT_NAME = "general-dev"
 
 
@@ -163,7 +166,10 @@ def test_container_workspace_accepts_explicit_workspaces_root(tmp_path: Path) ->
     root = generated_root(tmp_path)
     custom_root = f"/custom-{uuid.uuid4().hex}"
 
-    assert repo.container_workspace(root, custom_root) == f"{custom_root}/{PINNED_PROJECT_NAME}"
+    assert (
+        repo.container_workspace(root, custom_root)
+        == f"{custom_root}/{PINNED_PROJECT_NAME}"
+    )
 
 
 def test_find_root_resolves_inside_a_worktree(tmp_path: Path) -> None:
@@ -215,13 +221,20 @@ def _set_origin(root: Path, url: str) -> None:
 @pytest.mark.parametrize(
     ("url", "expected_slug"),
     [
-        pytest.param("https://host/org/general-dev.git", "general-dev", id="https-with-dot-git"),
-        pytest.param("https://host/org/general-dev", "general-dev", id="https-without-dot-git"),
+        pytest.param(
+            "https://host/org/general-dev.git", "general-dev", id="https-with-dot-git"
+        ),
+        pytest.param(
+            "https://host/org/general-dev", "general-dev", id="https-without-dot-git"
+        ),
         pytest.param("git@host:org/general-dev.git", "general-dev", id="ssh-form"),
     ],
 )
-def test_repo_slug_derives_from_git_remote(tmp_path: Path, url: str, expected_slug: str) -> None:
-    """AC-FUNC-001 / AC-TEST-001: the same basename-plus-trimsuffix transform root.hcl applies."""
+def test_repo_slug_derives_from_git_remote(
+    tmp_path: Path, url: str, expected_slug: str
+) -> None:
+    """AC-FUNC-001 / AC-TEST-001: the same basename-plus-trimsuffix transform root.hcl
+    applies."""
     repo = _import_repo()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -251,7 +264,9 @@ def test_repo_slug_raises_when_no_origin_is_configured(tmp_path: Path) -> None:
         repo.repo_slug(root)
 
 
-def test_repo_slug_raises_when_remote_url_has_no_final_path_segment(tmp_path: Path) -> None:
+def test_repo_slug_raises_when_remote_url_has_no_final_path_segment(
+    tmp_path: Path,
+) -> None:
     """AC-FUNC-003 / AC-TEST-002: a configured URL that ends in a bare '/'."""
     repo = _import_repo()
     root = generated_root(tmp_path)
@@ -262,7 +277,9 @@ def test_repo_slug_raises_when_remote_url_has_no_final_path_segment(tmp_path: Pa
         repo.repo_slug(root)
 
 
-def test_repo_slug_raises_when_remote_url_final_segment_is_only_dot_git(tmp_path: Path) -> None:
+def test_repo_slug_raises_when_remote_url_final_segment_is_only_dot_git(
+    tmp_path: Path,
+) -> None:
     """AC-FUNC-003 / AC-TEST-002: a configured URL whose final path segment is exactly
     '.git' must not silently collapse to an empty slug once the suffix is removed."""
     repo = _import_repo()
@@ -277,7 +294,8 @@ def test_repo_slug_raises_when_remote_url_final_segment_is_only_dot_git(tmp_path
 def test_repo_slug_honors_git_remote_timeout_env_var(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC-FUNC-004: `REPO_SLUG_GIT_TIMEOUT_SECONDS` reaches `subprocess.run`'s `timeout` kwarg."""
+    """AC-FUNC-004: `REPO_SLUG_GIT_TIMEOUT_SECONDS` reaches `subprocess.run`'s `timeout`
+    kwarg."""
     repo = _import_repo()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -308,7 +326,8 @@ def test_repo_slug_raises_when_git_remote_timeout_env_var_is_invalid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC-FUNC-003 / AC-FUNC-004: an unparsable timeout env var raises `RepoError`, not
-    `hostprobe.HostProbeError`, so no foreign exception type crosses the module boundary."""
+    `hostprobe.HostProbeError`, so no foreign exception type crosses the module
+    boundary."""
     repo = _import_repo()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -321,7 +340,8 @@ def test_repo_slug_raises_when_git_remote_timeout_env_var_is_invalid(
 def test_repo_slug_raises_when_git_config_read_times_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC-FUNC-003 / AC-TEST-002: `subprocess.TimeoutExpired` is converted to a `RepoError`."""
+    """AC-FUNC-003 / AC-TEST-002: `subprocess.TimeoutExpired` is converted to a
+    `RepoError`."""
     repo = _import_repo()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -363,7 +383,11 @@ def _git_remote_timeout_comment_block() -> str:
 
     assignment_needle = "GIT_REMOTE_TIMEOUT_ENV_VAR = "
     assignment_index = next(
-        (index for index, line in enumerate(lines) if line.startswith(assignment_needle)),
+        (
+            index
+            for index, line in enumerate(lines)
+            if line.startswith(assignment_needle)
+        ),
         None,
     )
     assert assignment_index is not None, (
@@ -376,7 +400,9 @@ def _git_remote_timeout_comment_block() -> str:
         comment_lines.insert(0, lines[index])
         index -= 1
 
-    assert comment_lines, "No comment block precedes GIT_REMOTE_TIMEOUT_ENV_VAR in repo.py."
+    assert comment_lines, (
+        "No comment block precedes GIT_REMOTE_TIMEOUT_ENV_VAR in repo.py."
+    )
     return "\n".join(comment_lines)
 
 
@@ -405,7 +431,9 @@ def test_git_remote_timeout_comment_names_no_backlog_identifier() -> None:
 
 
 @pytest.mark.parametrize("selector", list(_PRESENT_SELECTORS))
-def test_missing_examples_reports_absent_examples(tmp_path: Path, selector: str) -> None:
+def test_missing_examples_reports_absent_examples(
+    tmp_path: Path, selector: str
+) -> None:
     repo = _import_repo()
     root = generated_root(tmp_path)
     examples = tuple(repo.example_for(p) for p in repo.PRIVATE_FILES)

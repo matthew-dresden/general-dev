@@ -42,10 +42,10 @@ def refuse_inside_container() -> None:
     if not present:
         return
     fail(
-        f"{', '.join(present)} is set, so this is running inside the dev container. VS Code "
-        "resolves keybindings in the window, not in the container, so a file "
-        "written here would never be read. Run 'make keybindings' on the "
-        "machine running VS Code."
+        f"{', '.join(present)} is set, so this is running inside the dev container. "
+        "VS Code resolves keybindings in the window, not in the container, so a file "
+        "written here would never be read. Run 'make keybindings' on the machine "
+        "running VS Code."
     )
 
 
@@ -86,7 +86,8 @@ def load_desired(path: str) -> list[Binding]:
         missing = [field for field in MATCH_ON if field not in binding]
         if missing:
             fail(
-                f"{path} has a binding missing {' and '.join(missing)}, which is what identifies it"
+                f"{path} has a binding missing {' and '.join(missing)}, which is what "
+                "identifies it"
             )
     return desired
 
@@ -130,7 +131,9 @@ def main() -> None:
 
     source = os.environ.get(
         "VSCODE_KEYBINDINGS",
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "vscode-keybindings.json"),
+        os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "vscode-keybindings.json"
+        ),
     )
     desired = load_desired(source)
 
@@ -156,14 +159,14 @@ def main() -> None:
             fail(
                 f"{path} already binds {binding['key']} to {binding['command']} with "
                 f"different arguments ({json.dumps(held.get('args'))}, wanted "
-                f"{json.dumps(binding.get('args'))}). Remove that binding, then run this "
-                "again."
+                f"{json.dumps(binding.get('args'))}). Remove that binding, then run "
+                "this again."
             )
 
     if not added:
         print(
-            f"vscode-keybindings-install: all {len(desired)} binding(s) from {source} are "
-            f"already in {path}"
+            f"vscode-keybindings-install: all {len(desired)} binding(s) from {source} "
+            f"are already in {path}"
         )
         return
 
@@ -176,7 +179,10 @@ def main() -> None:
         handle.write("\n")
 
     keys = ", ".join(binding["key"] for binding in added)
-    print(f"vscode-keybindings-install: added {len(added)} binding(s) to {path}{note}: {keys}")
+    print(
+        f"vscode-keybindings-install: added {len(added)} binding(s) to {path}{note}: "
+        f"{keys}"
+    )
     print(
         "vscode-keybindings-install: comments are dropped when the file is "
         "rewritten. Reload the VS Code window to pick the bindings up."

@@ -1,9 +1,10 @@
 """`gd_kit.conventional`: which pull request titles are approved, and their releases.
 
-The `pr-title` check runs this module's command on every pull request, and the release reads the
-same rules from the subjects merged since the last tag, so a title the check approves is exactly a
-title the release can act on. The cases take each type from `TYPES` and each limit from
-`MAX_TITLE_LENGTH`, so the table follows the module rather than a copy of it.
+The `pr-title` check runs this module's command on every pull request, and the release
+reads the same rules from the subjects merged since the last tag, so a title the check
+approves is exactly a title the release can act on. The cases take each type from
+`TYPES` and each limit from `MAX_TITLE_LENGTH`, so the table follows the module rather
+than a copy of it.
 """
 
 from __future__ import annotations
@@ -43,11 +44,13 @@ def test_every_approved_type_parses(kind: str) -> None:
 
 
 def test_the_types_and_the_limit_are_the_ones_the_documentation_promises() -> None:
-    """docs/skills.md tells authors which titles merge; the module must accept exactly those."""
+    """docs/skills.md tells authors which titles merge; the module must accept exactly
+    those."""
     root = repo.find_root(Path(__file__).resolve().parent)
     documented = (root / "docs" / "skills.md").read_text(encoding="utf-8")
-    # The document wraps at 80 columns, so a list item spans several lines; a top-level item
-    # starts at column 0 with "- ", and its whitespace is collapsed before the phrases are read.
+    # The document wraps at 80 columns, so a list item spans several lines; a top-level
+    # item starts at column 0 with "- ", and its whitespace is collapsed before the
+    # phrases are read.
     items = [collapse(item) for item in re.split(r"\n(?=- )", documented)]
     (sentence,) = [item for item in items if "with the type one of" in item]
     listed = sentence.split("with the type one of", 1)[1].split(". ", 1)[0]
@@ -57,7 +60,10 @@ def test_the_types_and_the_limit_are_the_ones_the_documentation_promises() -> No
 
 def test_a_scope_and_a_breaking_mark_are_taken_apart() -> None:
     assert parse_title("feat(release.v2/tags-x)!: tag from the title") == Title(
-        type="feat", scope="release.v2/tags-x", breaking=True, description="tag from the title"
+        type="feat",
+        scope="release.v2/tags-x",
+        breaking=True,
+        description="tag from the title",
     )
 
 
@@ -116,7 +122,8 @@ def test_one_character_over_the_limit_is_an_error_naming_both_lengths() -> None:
     prefix = "feat: "
     title = prefix + "x" * (MAX_TITLE_LENGTH + 1 - len(prefix))
     assert title_errors(title) == [
-        f"the title is {MAX_TITLE_LENGTH + 1} characters; the limit is {MAX_TITLE_LENGTH}"
+        f"the title is {MAX_TITLE_LENGTH + 1} characters; the limit is "
+        f"{MAX_TITLE_LENGTH}"
     ]
 
 
@@ -160,24 +167,37 @@ def test_the_release_level_is_the_highest_among_approved_subjects(
 # ---------------------------------------------------------------------------
 
 
-def test_main_approves_a_title_and_names_its_release(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_approves_a_title_and_names_its_release(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     code = conventional.main(["--title-env", _ENV], env={_ENV: "feat(release): tag it"})
     captured = capsys.readouterr()
     assert code == 0
-    assert captured.out.strip() == "approved: 'feat(release): tag it' makes a minor release"
+    assert (
+        captured.out.strip()
+        == "approved: 'feat(release): tag it' makes a minor release"
+    )
     assert captured.err == ""
 
 
-def test_main_refuses_an_unapproved_title_on_stderr(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_refuses_an_unapproved_title_on_stderr(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     code = conventional.main(["--title-env", _ENV], env={_ENV: "Update stuff"})
     captured = capsys.readouterr()
     assert code == 1
     assert captured.out == ""
-    assert captured.err.startswith("ERROR: 'Update stuff' does not start with an approved prefix")
+    assert captured.err.startswith(
+        "ERROR: 'Update stuff' does not start with an approved prefix"
+    )
 
 
-def test_main_reports_every_error_for_a_title(capsys: pytest.CaptureFixture[str]) -> None:
-    code = conventional.main(["--title-env", _ENV], env={_ENV: "x" * (MAX_TITLE_LENGTH + 1)})
+def test_main_reports_every_error_for_a_title(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = conventional.main(
+        ["--title-env", _ENV], env={_ENV: "x" * (MAX_TITLE_LENGTH + 1)}
+    )
     assert code == 1
     assert capsys.readouterr().err.count("ERROR: ") == 2
 
@@ -191,13 +211,19 @@ def test_main_refuses_an_approved_prefix_that_runs_over_the_limit(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.strip() == (
-        f"ERROR: the title is {MAX_TITLE_LENGTH + 1} characters; the limit is {MAX_TITLE_LENGTH}"
+        f"ERROR: the title is {MAX_TITLE_LENGTH + 1} characters; the limit is "
+        f"{MAX_TITLE_LENGTH}"
     )
 
 
-def test_main_fails_when_the_variable_is_not_set(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_fails_when_the_variable_is_not_set(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     assert conventional.main(["--title-env", _ENV], env={}) == 1
-    assert capsys.readouterr().err.strip() == f"ERROR: the environment variable {_ENV} is not set"
+    assert (
+        capsys.readouterr().err.strip()
+        == f"ERROR: the environment variable {_ENV} is not set"
+    )
 
 
 def test_main_requires_the_variable_name() -> None:
@@ -216,7 +242,8 @@ def test_main_requires_the_variable_name() -> None:
 def test_the_module_runs_as_a_command_and_treats_the_title_as_text(
     tmp_path: Path, title: str, code: int
 ) -> None:
-    """The workflow's one call; a title holding shell syntax is only ever read, never run."""
+    """The workflow's one call; a title holding shell syntax is only ever read, never
+    run."""
     source = Path(conventional.__file__).resolve().parent.parent
     done = subprocess.run(
         [sys.executable, "-m", "gd_kit.conventional", "--title-env", _ENV],

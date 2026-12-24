@@ -132,11 +132,19 @@ _PORT_OPENED_LINE = b"Port 54321 opened for sessionId session-01.\n"
 
 
 def _context_inspect_command(context_name: str) -> tuple[str, ...]:
-    return ("docker", "context", "inspect", context_name, "--format", "{{json .Endpoints}}")
+    return (
+        "docker",
+        "context",
+        "inspect",
+        context_name,
+        "--format",
+        "{{json .Endpoints}}",
+    )
 
 
 def _no_such_context_result(transport: ModuleType, context_name: str) -> object:
-    """The real `docker context inspect <absent-name>` outcome (verified against docker 28.6.0).
+    """The real `docker context inspect <absent-name>` outcome (verified against docker
+    28.6.0).
 
     Positively identifies "this context does not exist" by the exact
     stderr docker itself prints, naming `context_name`, rather than a
@@ -147,7 +155,8 @@ def _no_such_context_result(transport: ModuleType, context_name: str) -> object:
         exit_code=1,
         stderr=(
             f'context "{context_name}": context not found: open '
-            "/home/user/.docker/contexts/meta/deadbeef/meta.json: no such file or directory"
+            "/home/user/.docker/contexts/meta/deadbeef/meta.json: no such file or "
+            "directory"
         ),
     )
 
@@ -187,7 +196,8 @@ def test_module_imports_no_time_sleep_or_asyncio_sleep() -> None:
         )
     ]
     assert not sleep_calls, (
-        f"devcontainer_config.transport calls a 'sleep' function at least once: {sleep_calls!r}"
+        "devcontainer_config.transport calls a 'sleep' function at least once: "
+        f"{sleep_calls!r}"
     )
 
 
@@ -220,7 +230,11 @@ def test_agent_status_returns_none_when_ssm_has_no_record() -> None:
     transport = _import_transport()
     command = _identity_command(_INSTANCE_ID, "sandbox", "us-east-1")
     runner = FakeRunner(
-        {command: transport.CommandResult(exit_code=0, stdout='{"InstanceInformationList": []}')}
+        {
+            command: transport.CommandResult(
+                exit_code=0, stdout='{"InstanceInformationList": []}'
+            )
+        }
     )
 
     status = transport.agent_status(
@@ -237,7 +251,8 @@ def test_ensure_agent_online_raises_naming_the_status_when_not_online() -> None:
         {
             command: transport.CommandResult(
                 exit_code=0,
-                stdout='{"InstanceInformationList": [{"PingStatus": "ConnectionLost"}]}',
+                stdout='{"InstanceInformationList": [{"PingStatus": '
+                '"ConnectionLost"}]}',
             )
         }
     )
@@ -252,7 +267,11 @@ def test_ensure_agent_online_raises_naming_none_when_ssm_has_no_record() -> None
     transport = _import_transport()
     command = _identity_command(_INSTANCE_ID, "sandbox", "us-east-1")
     runner = FakeRunner(
-        {command: transport.CommandResult(exit_code=0, stdout='{"InstanceInformationList": []}')}
+        {
+            command: transport.CommandResult(
+                exit_code=0, stdout='{"InstanceInformationList": []}'
+            )
+        }
     )
 
     with pytest.raises(transport.AgentNotOnlineError, match="None"):
@@ -273,7 +292,9 @@ def test_ensure_agent_online_raises_credentials_expired_naming_sso_login() -> No
         }
     )
 
-    with pytest.raises(transport.CredentialsExpiredError, match="aws sso login --profile sandbox"):
+    with pytest.raises(
+        transport.CredentialsExpiredError, match="aws sso login --profile sandbox"
+    ):
         transport.ensure_agent_online(
             runner, instance_id=_INSTANCE_ID, profile="sandbox", region="us-east-1"
         )
@@ -299,7 +320,9 @@ def test_ensure_agent_online_passes_when_online() -> None:
 def test_agent_status_raises_transport_error_when_aws_is_not_on_path() -> None:
     transport = _import_transport()
     command = _identity_command(_INSTANCE_ID, "sandbox", "us-east-1")
-    runner = FakeRunner({command: transport.CommandResult(exit_code=127, binary_missing=True)})
+    runner = FakeRunner(
+        {command: transport.CommandResult(exit_code=127, binary_missing=True)}
+    )
 
     with pytest.raises(transport.TransportError, match="aws is not on PATH"):
         transport.agent_status(
@@ -323,7 +346,9 @@ def test_agent_status_raises_transport_error_on_an_unclassified_aws_failure() ->
 def test_agent_status_raises_transport_error_on_unparsable_json() -> None:
     transport = _import_transport()
     command = _identity_command(_INSTANCE_ID, "sandbox", "us-east-1")
-    runner = FakeRunner({command: transport.CommandResult(exit_code=0, stdout="not json")})
+    runner = FakeRunner(
+        {command: transport.CommandResult(exit_code=0, stdout="not json")}
+    )
 
     with pytest.raises(transport.TransportError, match="unparsable output"):
         transport.agent_status(
@@ -343,7 +368,8 @@ def test_allocate_local_port_reuses_the_port_recorded_in_an_existing_context() -
     runner = FakeRunner(
         {
             command: transport.CommandResult(
-                exit_code=0, stdout=f'{{"docker":{{"Host":"tcp://127.0.0.1:{recorded_port}"}}}}'
+                exit_code=0,
+                stdout=f'{{"docker":{{"Host":"tcp://127.0.0.1:{recorded_port}"}}}}',
             )
         }
     )
@@ -356,7 +382,9 @@ def test_allocate_local_port_reuses_the_port_recorded_in_an_existing_context() -
 def test_allocate_local_port_binds_a_fresh_port_when_no_context_exists() -> None:
     transport = _import_transport()
     command = _context_inspect_command("general-dev-sandbox")
-    runner = FakeRunner({command: _no_such_context_result(transport, "general-dev-sandbox")})
+    runner = FakeRunner(
+        {command: _no_such_context_result(transport, "general-dev-sandbox")}
+    )
 
     allocated = transport.allocate_local_port(runner, "general-dev-sandbox")
 
@@ -364,17 +392,23 @@ def test_allocate_local_port_binds_a_fresh_port_when_no_context_exists() -> None
 
 
 def test_allocate_local_port_raises_when_docker_is_not_on_path() -> None:
-    """FAIL_FAST: a missing docker CLI must never be read as 'nothing recorded to reuse'."""
+    """FAIL_FAST: a missing docker CLI must never be read as 'nothing recorded to
+    reuse'."""
     transport = _import_transport()
     command = _context_inspect_command("general-dev-sandbox")
-    runner = FakeRunner({command: transport.CommandResult(exit_code=127, binary_missing=True)})
+    runner = FakeRunner(
+        {command: transport.CommandResult(exit_code=127, binary_missing=True)}
+    )
 
     with pytest.raises(transport.TransportError, match="docker is not on PATH"):
         transport.allocate_local_port(runner, "general-dev-sandbox")
 
 
-def test_allocate_local_port_raises_on_a_generic_docker_context_inspect_failure() -> None:
-    """FAIL_FAST: a docker failure that is not 'no such context' must never allocate a fresh port.
+def test_allocate_local_port_raises_on_a_generic_docker_context_inspect_failure() -> (
+    None
+):
+    """FAIL_FAST: a docker failure that is not 'no such context' must never allocate a
+    fresh port.
 
     An unreadable or misdirected `DOCKER_CONFIG`, a permission error, or a
     corrupted context store all exit non-zero without ever mentioning
@@ -387,12 +421,15 @@ def test_allocate_local_port_raises_on_a_generic_docker_context_inspect_failure(
         {
             command: transport.CommandResult(
                 exit_code=1,
-                stderr="permission denied: /home/user/.docker/contexts/meta/deadbeef/meta.json",
+                stderr="permission denied: "
+                "/home/user/.docker/contexts/meta/deadbeef/meta.json",
             )
         }
     )
 
-    with pytest.raises(transport.TransportError, match="general-dev-sandbox") as excinfo:
+    with pytest.raises(
+        transport.TransportError, match="general-dev-sandbox"
+    ) as excinfo:
         transport.allocate_local_port(runner, "general-dev-sandbox")
 
     assert "permission denied" in str(excinfo.value)
@@ -405,7 +442,8 @@ def test_allocate_local_port_raises_when_the_recorded_port_is_occupied() -> None
     runner = FakeRunner(
         {
             command: transport.CommandResult(
-                exit_code=0, stdout=f'{{"docker":{{"Host":"tcp://127.0.0.1:{occupied}"}}}}'
+                exit_code=0,
+                stdout=f'{{"docker":{{"Host":"tcp://127.0.0.1:{occupied}"}}}}',
             )
         }
     )
@@ -418,9 +456,7 @@ def test_allocate_local_port_raises_when_the_recorded_port_is_occupied() -> None
             transport.allocate_local_port(runner, "general-dev-sandbox")
 
 
-def test_allocate_local_port_reuses_a_recorded_port_left_in_time_wait_by_a_previous_forward() -> (
-    None
-):
+def test_allocate_local_port_reuses_a_recorded_port_left_in_time_wait() -> None:
     """Regression test for the missing `SO_REUSEADDR` on the occupancy probe socket.
 
     A prior forward's connection through this exact local port winds down
@@ -465,7 +501,8 @@ def test_allocate_local_port_reuses_a_recorded_port_left_in_time_wait_by_a_previ
         runner = FakeRunner(
             {
                 command: transport.CommandResult(
-                    exit_code=0, stdout=f'{{"docker":{{"Host":"tcp://127.0.0.1:{port}"}}}}'
+                    exit_code=0,
+                    stdout=f'{{"docker":{{"Host":"tcp://127.0.0.1:{port}"}}}}',
                 )
             }
         )
@@ -515,7 +552,9 @@ def test_allocate_local_port_gives_two_instances_distinct_ports() -> None:
 def test_allocate_local_port_raises_on_an_unparsable_endpoint() -> None:
     transport = _import_transport()
     command = _context_inspect_command("general-dev-sandbox")
-    runner = FakeRunner({command: transport.CommandResult(exit_code=0, stdout="not json")})
+    runner = FakeRunner(
+        {command: transport.CommandResult(exit_code=0, stdout="not json")}
+    )
 
     with pytest.raises(transport.TransportError, match="general-dev-sandbox"):
         transport.allocate_local_port(runner, "general-dev-sandbox")
@@ -527,7 +566,8 @@ def test_allocate_local_port_raises_on_a_non_tcp_endpoint() -> None:
     runner = FakeRunner(
         {
             command: transport.CommandResult(
-                exit_code=0, stdout='{"docker":{"Host":"npipe:////./pipe/docker_engine"}}'
+                exit_code=0,
+                stdout='{"docker":{"Host":"npipe:////./pipe/docker_engine"}}',
             )
         }
     )
@@ -561,7 +601,8 @@ def test_wait_ready_returns_once_the_session_announces_the_port_opened() -> None
 
 
 def test_wait_ready_ignores_lines_that_do_not_announce_the_port_opened() -> None:
-    """Only 'opened for sessionId' triggers a probe attempt; other output is not readiness."""
+    """Only 'opened for sessionId' triggers a probe attempt; other output is not
+    readiness."""
     transport = _import_transport()
     reader, writer = _readiness_pipe()
     calls: list[float] = []
@@ -584,7 +625,8 @@ def test_wait_ready_ignores_lines_that_do_not_announce_the_port_opened() -> None
 def test_wait_ready_does_not_probe_before_the_session_announces_readiness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Regression test for the busy-spin code_review measured (40,825 iterations/second).
+    """Regression test for the busy-spin code_review measured (40,825
+    iterations/second).
 
     `probe` must never run while the session process has said nothing:
     that is the condition that produced the busy spin, since the
@@ -607,10 +649,9 @@ def test_wait_ready_does_not_probe_before_the_session_announces_readiness(
     reader.close()
 
 
-def test_wait_ready_raises_forward_timeout_error_when_the_process_exits_without_announcing() -> (
-    None
-):
-    """The session process closing its stdout (EOF) without ever announcing is a real failure."""
+def test_wait_ready_raises_forward_timeout_error_on_exit_without_announcing() -> None:
+    """The session process closing its stdout (EOF) without ever announcing is a real
+    failure."""
     transport = _import_transport()
     reader, writer = _readiness_pipe()
     writer.close()
@@ -625,7 +666,8 @@ def test_wait_ready_raises_forward_timeout_error_when_the_process_exits_without_
 def test_wait_ready_keeps_waiting_past_an_announcement_the_probe_does_not_confirm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A rare race: the session announces readiness but the probe does not (yet) confirm it.
+    """A rare race: the session announces readiness but the probe does not (yet) confirm
+    it.
 
     No further announcement is coming (the plugin only prints it once), so
     this must still raise `ForwardTimeoutError`, bounded by
@@ -650,7 +692,9 @@ def test_wait_ready_keeps_waiting_past_an_announcement_the_probe_does_not_confir
     reader.close()
 
 
-def test_wait_ready_reads_the_default_timeout_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_wait_ready_reads_the_default_timeout_when_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport = _import_transport()
     monkeypatch.delenv("SSM_FORWARD_TIMEOUT", raising=False)
     reader, writer = _readiness_pipe()
@@ -698,7 +742,9 @@ def test_wait_ready_raises_forward_timeout_error_naming_port_and_variable(
     reader, writer = _readiness_pipe()
 
     def never_called(timeout_seconds: float) -> bool:
-        raise AssertionError("probe should never run: the session never announced readiness")
+        raise AssertionError(
+            "probe should never run: the session never announced readiness"
+        )
 
     start = time.monotonic()
     with pytest.raises(transport.ForwardTimeoutError) as excinfo:
@@ -714,13 +760,17 @@ def test_wait_ready_raises_forward_timeout_error_naming_port_and_variable(
     reader.close()
 
 
-def test_wait_ready_rejects_an_unparsable_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_wait_ready_rejects_an_unparsable_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport = _import_transport()
     monkeypatch.setenv("SSM_FORWARD_TIMEOUT", "not-a-number")
     reader, writer = _readiness_pipe()
 
     with pytest.raises(transport.TransportError, match="SSM_FORWARD_TIMEOUT"):
-        transport.wait_ready(lambda timeout_seconds: True, reader, instance_id="i-x", port=1)
+        transport.wait_ready(
+            lambda timeout_seconds: True, reader, instance_id="i-x", port=1
+        )
     writer.close()
     reader.close()
 
@@ -734,12 +784,14 @@ def test_wait_ready_rejects_a_non_positive_or_non_finite_timeout(
     reader, writer = _readiness_pipe()
 
     with pytest.raises(transport.TransportError, match="SSM_FORWARD_TIMEOUT"):
-        transport.wait_ready(lambda timeout_seconds: True, reader, instance_id="i-x", port=1)
+        transport.wait_ready(
+            lambda timeout_seconds: True, reader, instance_id="i-x", port=1
+        )
     writer.close()
     reader.close()
 
 
-def test_readline_with_deadline_returns_none_when_the_deadline_has_already_passed_on_entry(
+def test_readline_with_deadline_returns_none_when_the_deadline_already_passed_on_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Regression test for `_readline_with_deadline`'s entry-checked deadline guard.
@@ -763,11 +815,13 @@ def test_readline_with_deadline_returns_none_when_the_deadline_has_already_passe
     monkeypatch.setattr(transport.time, "monotonic", lambda: next(clock))
 
     with pytest.raises(transport.ForwardTimeoutError):
-        transport.wait_ready(lambda timeout_seconds: True, reader, instance_id=_INSTANCE_ID, port=1)
+        transport.wait_ready(
+            lambda timeout_seconds: True, reader, instance_id=_INSTANCE_ID, port=1
+        )
     reader.close()
 
 
-def test_wait_ready_breaks_without_probing_when_the_deadline_expires_right_after_announcing(
+def test_wait_ready_breaks_without_probing_when_the_deadline_expires_after_announcing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Regression test for `wait_ready`'s post-announcement deadline guard.
@@ -796,7 +850,8 @@ def test_wait_ready_breaks_without_probing_when_the_deadline_expires_right_after
 
 
 def test_tcp_ready_probe_reports_ready_against_a_real_loopback_listener() -> None:
-    """AC-TEST-005: the only network activity in this file, a listener this test owns."""
+    """AC-TEST-005: the only network activity in this file, a listener this test
+    owns."""
     transport = _import_transport()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
@@ -829,7 +884,10 @@ def test_build_start_session_argv_uses_the_documented_default_port_when_unset(
     monkeypatch.delenv("DOCKER_TLS_PORT", raising=False)
 
     argv = transport.build_start_session_argv(
-        instance_id=_INSTANCE_ID, local_port=54321, profile="sandbox", region="us-east-1"
+        instance_id=_INSTANCE_ID,
+        local_port=54321,
+        profile="sandbox",
+        region="us-east-1",
     )
 
     parameters = argv[argv.index("--parameters") + 1]
@@ -843,7 +901,10 @@ def test_build_start_session_argv_reads_docker_tls_port_from_the_environment(
     monkeypatch.setenv("DOCKER_TLS_PORT", "9999")
 
     argv = transport.build_start_session_argv(
-        instance_id=_INSTANCE_ID, local_port=54321, profile="sandbox", region="us-east-1"
+        instance_id=_INSTANCE_ID,
+        local_port=54321,
+        profile="sandbox",
+        region="us-east-1",
     )
 
     parameters = argv[argv.index("--parameters") + 1]
@@ -857,7 +918,9 @@ def test_build_start_session_argv_rejects_a_non_integer_docker_tls_port(
     monkeypatch.setenv("DOCKER_TLS_PORT", "not-a-port")
 
     with pytest.raises(transport.TransportError, match="DOCKER_TLS_PORT"):
-        transport.build_start_session_argv(instance_id="i-x", local_port=1, profile="p", region="r")
+        transport.build_start_session_argv(
+            instance_id="i-x", local_port=1, profile="p", region="r"
+        )
 
 
 @pytest.mark.parametrize("raw_value", ["0", "-1", "65536", "100000"])
@@ -868,7 +931,9 @@ def test_build_start_session_argv_rejects_an_out_of_range_docker_tls_port(
     monkeypatch.setenv("DOCKER_TLS_PORT", raw_value)
 
     with pytest.raises(transport.TransportError, match="DOCKER_TLS_PORT"):
-        transport.build_start_session_argv(instance_id="i-x", local_port=1, profile="p", region="r")
+        transport.build_start_session_argv(
+            instance_id="i-x", local_port=1, profile="p", region="r"
+        )
 
 
 def test_start_forward_invokes_the_launcher_with_the_built_argv() -> None:
@@ -884,7 +949,10 @@ def test_start_forward_invokes_the_launcher_with_the_built_argv() -> None:
     )
 
     expected = transport.build_start_session_argv(
-        instance_id=_INSTANCE_ID, local_port=54321, profile="sandbox", region="us-east-1"
+        instance_id=_INSTANCE_ID,
+        local_port=54321,
+        profile="sandbox",
+        region="us-east-1",
     )
     assert launcher.calls == [tuple(expected)]
 
@@ -905,7 +973,10 @@ def test_start_session_argv_contains_no_ssh_element_and_reaches_the_daemon_port(
     monkeypatch.delenv("DOCKER_TLS_PORT", raising=False)
 
     argv = transport.build_start_session_argv(
-        instance_id=_INSTANCE_ID, local_port=54321, profile="sandbox", region="us-east-1"
+        instance_id=_INSTANCE_ID,
+        local_port=54321,
+        profile="sandbox",
+        region="us-east-1",
     )
 
     lowered = [element.lower() for element in argv]
@@ -940,7 +1011,9 @@ def test_subprocess_command_runner_invokes_a_real_process_and_captures_output() 
 def test_subprocess_command_runner_reports_binary_missing() -> None:
     transport = _import_transport()
 
-    result = transport.subprocess_command_runner(["definitely-not-a-real-binary-xyz"], None)
+    result = transport.subprocess_command_runner(
+        ["definitely-not-a-real-binary-xyz"], None
+    )
 
     assert result.binary_missing is True
     assert result.exit_code == 127
@@ -966,7 +1039,8 @@ def test_default_process_launcher_and_stop_forward_terminate_a_real_process() ->
 
 
 class _StubbornFakeProcess:
-    """A `stop_forward` target whose `.wait()` never returns until `.kill()` is called."""
+    """A `stop_forward` target whose `.wait()` never returns until `.kill()` is
+    called."""
 
     def __init__(self) -> None:
         self.killed = False
@@ -1000,7 +1074,11 @@ def test_main_start_command_reports_agent_not_online_as_a_clean_exit(
     transport = _import_transport()
     command = _identity_command(_INSTANCE_ID, "sandbox", "us-east-1")
     runner = FakeRunner(
-        {command: transport.CommandResult(exit_code=0, stdout='{"InstanceInformationList": []}')}
+        {
+            command: transport.CommandResult(
+                exit_code=0, stdout='{"InstanceInformationList": []}'
+            )
+        }
     )
     monkeypatch.setattr(transport, "subprocess_command_runner", runner)
 
@@ -1047,7 +1125,9 @@ class _FakeForwardProcess:
     rather than an immediate EOF.
     """
 
-    def __init__(self, interrupt_on_first_wait: bool = False, announce_ready: bool = True) -> None:
+    def __init__(
+        self, interrupt_on_first_wait: bool = False, announce_ready: bool = True
+    ) -> None:
         self.terminated = False
         self.wait_calls = 0
         self._interrupt_on_first_wait = interrupt_on_first_wait
@@ -1092,7 +1172,9 @@ class _LargeOutputFakeForwardProcess:
     def __init__(self, payload_size: int) -> None:
         self.terminated = False
         self.stdout, self._writer = _readiness_pipe()
-        self._thread = threading.Thread(target=self._produce, args=(payload_size,), daemon=True)
+        self._thread = threading.Thread(
+            target=self._produce, args=(payload_size,), daemon=True
+        )
         self._thread.start()
 
     def _produce(self, payload_size: int) -> None:
@@ -1104,7 +1186,9 @@ class _LargeOutputFakeForwardProcess:
     def wait(self, timeout: float | None = None) -> int:
         self._thread.join(timeout=timeout)
         if self._thread.is_alive():
-            raise subprocess.TimeoutExpired(cmd="fake-session-process", timeout=timeout or 0)
+            raise subprocess.TimeoutExpired(
+                cmd="fake-session-process", timeout=timeout or 0
+            )
         return 0
 
     def terminate(self) -> None:
@@ -1118,7 +1202,8 @@ def _run_main_start_with_fake_process(
     monkeypatch: pytest.MonkeyPatch,
     fake_process: _FakeForwardProcess | _LargeOutputFakeForwardProcess,
 ) -> int:
-    """Wire `main(["start", ...])` to `fake_process` and a fresh-port allocation, and run it.
+    """Wire `main(["start", ...])` to `fake_process` and a fresh-port allocation, and
+    run it.
 
     Shared by the happy-path, the `KeyboardInterrupt` variant and the
     large-output-drain variant below, all of which exercise `main`/
@@ -1201,10 +1286,11 @@ def test_main_start_tears_down_cleanly_on_keyboard_interrupt(
     assert fake_process.terminated is True
 
 
-def test_main_start_stops_the_forward_when_a_keyboard_interrupt_arrives_during_wait_ready(
+def test_main_start_stops_the_forward_when_a_keyboard_interrupt_arrives_in_wait_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Regression test: Ctrl-C while `wait_ready` is still blocked must not leak the child.
+    """Regression test: Ctrl-C while `wait_ready` is still blocked must not leak the
+    child.
 
     Before this fix, `_run_start` wrapped `wait_ready` in a `try`/`except
     ForwardTimeoutError` only; a `KeyboardInterrupt` arriving while
@@ -1226,10 +1312,11 @@ def test_main_start_stops_the_forward_when_a_keyboard_interrupt_arrives_during_w
     assert fake_process.terminated is True
 
 
-def test_main_start_drains_more_than_one_pipe_buffer_of_output_after_announcing_and_tears_down(
+def test_main_start_drains_over_a_pipe_buffer_of_output_after_announcing_and_tears_down(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Regression for the `process.wait()` pipe-buffer deadlock `code_review` reproduced.
+    """Regression for the `process.wait()` pipe-buffer deadlock `code_review`
+    reproduced.
 
     Runs `main(["start", ...])` on a background thread bounded by a join
     timeout instead of asserting in the main thread directly: if `_run_start`
@@ -1243,13 +1330,17 @@ def test_main_start_drains_more_than_one_pipe_buffer_of_output_after_announcing_
     result: dict[str, int] = {}
 
     def run() -> None:
-        result["exit_code"] = _run_main_start_with_fake_process(monkeypatch, fake_process)
+        result["exit_code"] = _run_main_start_with_fake_process(
+            monkeypatch, fake_process
+        )
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
     thread.join(timeout=_HANG_GUARD_SECONDS)
 
-    assert not thread.is_alive(), "main(['start', ...]) hung: process.stdout was not drained"
+    assert not thread.is_alive(), (
+        "main(['start', ...]) hung: process.stdout was not drained"
+    )
     assert result.get("exit_code") == 0
     assert fake_process.terminated is True
     captured = capsys.readouterr()
@@ -1276,7 +1367,9 @@ def test_main_start_stops_the_forward_and_exits_non_zero_on_a_forward_timeout(
     )
     monkeypatch.setattr(transport, "subprocess_command_runner", runner)
     fake_process = _FakeForwardProcess(announce_ready=False)
-    monkeypatch.setattr(transport, "default_process_launcher", lambda command: fake_process)
+    monkeypatch.setattr(
+        transport, "default_process_launcher", lambda command: fake_process
+    )
 
     exit_code = transport.main(
         [
@@ -1299,7 +1392,8 @@ def test_main_start_stops_the_forward_and_exits_non_zero_on_a_forward_timeout(
 
 
 class _NoStdoutFakeProcess:
-    """A launcher-returned process with no piped `stdout` -- a `default_process_launcher` bug."""
+    """A launcher-returned process with no piped `stdout` -- a
+    `default_process_launcher` bug."""
 
     stdout = None
 
@@ -1313,7 +1407,8 @@ class _NoStdoutFakeProcess:
 def test_main_start_fails_fast_when_the_launched_process_has_no_stdout_pipe(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Defensive fail-fast: `wait_ready` needs a real pipe to select on to detect readiness."""
+    """Defensive fail-fast: `wait_ready` needs a real pipe to select on to detect
+    readiness."""
     transport = _import_transport()
     instance_id = _INSTANCE_ID
     identity_command = _identity_command(instance_id, "sandbox", "us-east-1")
@@ -1359,7 +1454,8 @@ def test_main_start_fails_fast_when_the_launched_process_has_no_stdout_pipe(
 
 
 def _issue_client_material(root: Path, instance: str) -> certs.CertPaths:
-    """A real CA and client certificate under `root`, for one instance, via real openssl calls.
+    """A real CA and client certificate under `root`, for one instance, via real openssl
+    calls.
 
     Uses `devcontainer_config.certs` (E6-F1-S1-T1) directly, the same public
     API `tests/test_certs.py` itself drives, rather than hand-writing PEM
@@ -1375,9 +1471,9 @@ def _issue_client_material(root: Path, instance: str) -> certs.CertPaths:
 
 def test_context_name_for_returns_the_general_dev_prefixed_name() -> None:
     """This repository's own `repo.repo_slug` resolves to `general-dev` (AC-FUNC-002:
-    `context_name_for` delegates to `devcontainer_config.instances.docker_context`, never a
-    literal), so the worked example spec Section 9 names is what this checkout actually
-    produces.
+    `context_name_for` delegates to `devcontainer_config.instances.docker_context`,
+    never a literal), so the worked example spec Section 9 names is what this checkout
+    actually produces.
     """
     transport = _import_transport()
 
@@ -1388,9 +1484,13 @@ def test_instance_from_context_name_is_the_inverse_of_context_name_for() -> None
     transport = _import_transport()
     root = _repo_root()
 
-    assert transport.instance_from_context_name(root, "general-dev-sandbox") == "sandbox"
     assert (
-        transport.instance_from_context_name(root, transport.context_name_for("remote", root))
+        transport.instance_from_context_name(root, "general-dev-sandbox") == "sandbox"
+    )
+    assert (
+        transport.instance_from_context_name(
+            root, transport.context_name_for("remote", root)
+        )
         == "remote"
     )
 
@@ -1402,9 +1502,15 @@ def test_instance_from_context_name_rejects_a_name_without_the_prefix() -> None:
         transport.instance_from_context_name(_repo_root(), "custom-context")
 
 
-def test_build_context_create_argv_contains_all_four_endpoint_components(tmp_path: Path) -> None:
+def test_build_context_create_argv_contains_all_four_endpoint_components(
+    tmp_path: Path,
+) -> None:
     transport = _import_transport()
-    ca_path, cert_path, key_path = tmp_path / "ca.pem", tmp_path / "cert.pem", tmp_path / "key.pem"
+    ca_path, cert_path, key_path = (
+        tmp_path / "ca.pem",
+        tmp_path / "cert.pem",
+        tmp_path / "key.pem",
+    )
 
     argv = transport.build_context_create_argv(
         context_name="general-dev-sandbox",
@@ -1425,7 +1531,11 @@ def test_build_context_create_argv_contains_all_four_endpoint_components(tmp_pat
 
 def test_build_context_update_argv_uses_update_not_create(tmp_path: Path) -> None:
     transport = _import_transport()
-    ca_path, cert_path, key_path = tmp_path / "ca.pem", tmp_path / "cert.pem", tmp_path / "key.pem"
+    ca_path, cert_path, key_path = (
+        tmp_path / "ca.pem",
+        tmp_path / "cert.pem",
+        tmp_path / "key.pem",
+    )
 
     argv = transport.build_context_update_argv(
         context_name="general-dev-sandbox",
@@ -1454,7 +1564,9 @@ def test_ensure_context_creates_a_context_when_absent(tmp_path: Path) -> None:
     runner = FakeRunner(
         {
             inspect_command: _no_such_context_result(transport, "general-dev-sandbox"),
-            create_argv: transport.CommandResult(exit_code=0, stdout="general-dev-sandbox\n"),
+            create_argv: transport.CommandResult(
+                exit_code=0, stdout="general-dev-sandbox\n"
+            ),
         }
     )
 
@@ -1471,7 +1583,9 @@ def test_ensure_context_creates_a_context_when_absent(tmp_path: Path) -> None:
     assert runner.calls == [(inspect_command, None), (create_argv, None)]
 
 
-def test_ensure_context_updates_an_existing_tcp_context_in_place(tmp_path: Path) -> None:
+def test_ensure_context_updates_an_existing_tcp_context_in_place(
+    tmp_path: Path,
+) -> None:
     transport = _import_transport()
     paths = _issue_client_material(tmp_path, "sandbox")
     inspect_command = _context_inspect_command("general-dev-sandbox")
@@ -1489,7 +1603,9 @@ def test_ensure_context_updates_an_existing_tcp_context_in_place(tmp_path: Path)
             inspect_command: transport.CommandResult(
                 exit_code=0, stdout='{"docker":{"Host":"tcp://127.0.0.1:9999"}}'
             ),
-            update_argv: transport.CommandResult(exit_code=0, stdout="general-dev-sandbox\n"),
+            update_argv: transport.CommandResult(
+                exit_code=0, stdout="general-dev-sandbox\n"
+            ),
         }
     )
 
@@ -1521,7 +1637,9 @@ def test_ensure_context_refuses_an_existing_ssh_context_by_name(tmp_path: Path) 
         }
     )
 
-    with pytest.raises(transport.LegacyContextError, match="general-dev-sandbox") as excinfo:
+    with pytest.raises(
+        transport.LegacyContextError, match="general-dev-sandbox"
+    ) as excinfo:
         transport.ensure_context(
             runner,
             instance="sandbox",
@@ -1572,11 +1690,15 @@ def test_ensure_context_raises_naming_the_context_when_the_create_command_fails(
     runner = FakeRunner(
         {
             inspect_command: _no_such_context_result(transport, "general-dev-sandbox"),
-            create_argv: transport.CommandResult(exit_code=1, stderr="ca.pem seems invalid"),
+            create_argv: transport.CommandResult(
+                exit_code=1, stderr="ca.pem seems invalid"
+            ),
         }
     )
 
-    with pytest.raises(transport.TransportError, match="general-dev-sandbox") as excinfo:
+    with pytest.raises(
+        transport.TransportError, match="general-dev-sandbox"
+    ) as excinfo:
         transport.ensure_context(
             runner,
             instance="sandbox",
@@ -1592,7 +1714,8 @@ def test_ensure_context_raises_naming_the_context_when_the_create_command_fails(
 def test_ensure_context_raises_when_docker_is_not_on_path_for_the_create_command(
     tmp_path: Path,
 ) -> None:
-    """Distinct from the 'inspect' binary_missing case: the create command's own branch."""
+    """Distinct from the 'inspect' binary_missing case: the create command's own
+    branch."""
     transport = _import_transport()
     paths = _issue_client_material(tmp_path, "sandbox")
     inspect_command = _context_inspect_command("general-dev-sandbox")
@@ -1668,14 +1791,17 @@ def test_ensure_context_refuses_before_touching_docker_when_certificate_is_expir
 def test_ensure_context_expiry_precondition_calls_certs_classify(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """AC-TEST-004: the precondition reuses `certs.classify` rather than reimplementing it."""
+    """AC-TEST-004: the precondition reuses `certs.classify` rather than reimplementing
+    it."""
     transport = _import_transport()
     paths = _issue_client_material(tmp_path, "sandbox")
     real_classify = certs.classify
     calls: list[tuple[object, object, object]] = []
 
     def spy_classify(
-        cert_not_after: datetime.datetime, reference_time: datetime.datetime, warn_days: int
+        cert_not_after: datetime.datetime,
+        reference_time: datetime.datetime,
+        warn_days: int,
     ) -> str:
         calls.append((cert_not_after, reference_time, warn_days))
         return real_classify(cert_not_after, reference_time, warn_days)
@@ -1694,7 +1820,9 @@ def test_ensure_context_expiry_precondition_calls_certs_classify(
     runner = FakeRunner(
         {
             inspect_command: _no_such_context_result(transport, "general-dev-sandbox"),
-            create_argv: transport.CommandResult(exit_code=0, stdout="general-dev-sandbox\n"),
+            create_argv: transport.CommandResult(
+                exit_code=0, stdout="general-dev-sandbox\n"
+            ),
         }
     )
     reference_time = datetime.datetime.now(datetime.UTC)
@@ -1730,7 +1858,14 @@ def test_ensure_context_expiry_precondition_calls_certs_classify(
 def test_use_context_issues_the_docker_context_use_command() -> None:
     transport = _import_transport()
     runner = FakeRunner(
-        {("docker", "context", "use", "general-dev-sandbox"): transport.CommandResult(exit_code=0)}
+        {
+            (
+                "docker",
+                "context",
+                "use",
+                "general-dev-sandbox",
+            ): transport.CommandResult(exit_code=0)
+        }
     )
 
     transport._use_context(runner, "general-dev-sandbox")
@@ -1742,13 +1877,18 @@ def test_use_context_raises_naming_the_context_when_the_command_fails() -> None:
     transport = _import_transport()
     runner = FakeRunner(
         {
-            ("docker", "context", "use", "general-dev-sandbox"): transport.CommandResult(
-                exit_code=1, stderr="context not found"
-            )
+            (
+                "docker",
+                "context",
+                "use",
+                "general-dev-sandbox",
+            ): transport.CommandResult(exit_code=1, stderr="context not found")
         }
     )
 
-    with pytest.raises(transport.TransportError, match="general-dev-sandbox") as excinfo:
+    with pytest.raises(
+        transport.TransportError, match="general-dev-sandbox"
+    ) as excinfo:
         transport._use_context(runner, "general-dev-sandbox")
 
     assert "context not found" in str(excinfo.value)
@@ -1758,9 +1898,12 @@ def test_use_context_raises_when_docker_is_not_on_path() -> None:
     transport = _import_transport()
     runner = FakeRunner(
         {
-            ("docker", "context", "use", "general-dev-sandbox"): transport.CommandResult(
-                exit_code=127, binary_missing=True
-            )
+            (
+                "docker",
+                "context",
+                "use",
+                "general-dev-sandbox",
+            ): transport.CommandResult(exit_code=127, binary_missing=True)
         }
     )
 
@@ -1778,15 +1921,17 @@ def test_use_context_raises_when_docker_is_not_on_path() -> None:
 
 _REAL_SAN_MISMATCH_WRONG_IP_STDERR = (
     'error during connect: Get "https://127.0.0.1:18444/v1.54/version": '
-    "tls: failed to verify certificate: x509: certificate is valid for 10.0.0.5, not 127.0.0.1"
+    "tls: failed to verify certificate: x509: certificate is valid for 10.0.0.5, not "
+    "127.0.0.1"
 )
 _REAL_SAN_MISMATCH_NO_IP_SAN_STDERR = (
     'error during connect: Get "https://127.0.0.1:18443/v1.54/version": '
-    "tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 "
-    "because it doesn't contain any IP SANs"
+    "tls: failed to verify certificate: x509: cannot validate certificate for "
+    "127.0.0.1 because it doesn't contain any IP SANs"
 )
 _REAL_CONNECTION_REFUSED_STDERR = (
-    "Cannot connect to the Docker daemon at tcp://127.0.0.1:63441. Is the docker daemon running?"
+    "Cannot connect to the Docker daemon at tcp://127.0.0.1:63441. Is the docker "
+    "daemon running?"
 )
 
 
@@ -1805,14 +1950,14 @@ def test_diagnose_handshake_failure_states_the_san_requirement(stderr: str) -> N
     assert "gd-cert-lifecycle INSTANCE=sandbox" in message
 
 
-def test_diagnose_handshake_failure_produces_the_forward_diagnosis_for_a_connection_failure() -> (
-    None
-):
+def test_diagnose_handshake_failure_forward_diagnosis_for_connection_failure() -> None:
     """AC-FUNC-005: a connection failure is never conflated with the SAN diagnosis."""
     transport = _import_transport()
 
     message = transport.diagnose_handshake_failure(
-        _REAL_CONNECTION_REFUSED_STDERR, context_name="general-dev-sandbox", instance="sandbox"
+        _REAL_CONNECTION_REFUSED_STDERR,
+        context_name="general-dev-sandbox",
+        instance="sandbox",
     )
 
     assert "IP:127.0.0.1" not in message
@@ -1827,7 +1972,8 @@ def test_diagnose_handshake_failure_produces_the_forward_diagnosis_for_a_connect
 
 
 class _SequencedRunner:
-    """Answers the identical command with a different `CommandResult` on each successive call.
+    """Answers the identical command with a different `CommandResult` on each successive
+    call.
 
     `FakeRunner` (`tests/conftest.py`) maps one fixed result per exact
     command tuple, which cannot express `handshake`'s retry-until-it-answers
@@ -1846,37 +1992,64 @@ class _SequencedRunner:
         self.calls.append((tuple(command), timeout_seconds))
         if not self._results:
             raise AssertionError(
-                f"_SequencedRunner exhausted its recorded results at command {tuple(command)!r}"
+                "_SequencedRunner exhausted its recorded results at command "
+                f"{tuple(command)!r}"
             )
         return self._results.pop(0)
 
 
 def _version_command(context_name: str) -> tuple[str, ...]:
-    return ("docker", "--context", context_name, "version", "--format", "{{json .Server}}")
+    return (
+        "docker",
+        "--context",
+        context_name,
+        "version",
+        "--format",
+        "{{json .Server}}",
+    )
 
 
 def _info_command(context_name: str) -> tuple[str, ...]:
-    return ("docker", "--context", context_name, "info", "--format", "{{json .SecurityOptions}}")
+    return (
+        "docker",
+        "--context",
+        context_name,
+        "info",
+        "--format",
+        "{{json .SecurityOptions}}",
+    )
 
 
 def test_handshake_retries_the_version_call_until_it_answers() -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
-            transport.CommandResult(exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR),
-            transport.CommandResult(exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR),
-            transport.CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'),
-            transport.CommandResult(exit_code=0, stdout='["name=seccomp,profile=builtin"]'),
+            transport.CommandResult(
+                exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR
+            ),
+            transport.CommandResult(
+                exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR
+            ),
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
+            ),
+            transport.CommandResult(
+                exit_code=0, stdout='["name=seccomp,profile=builtin"]'
+            ),
         ]
     )
 
-    result = transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+    result = transport.handshake(
+        runner, instance="sandbox", root=_repo_root(), port=54321
+    )
 
     assert result.server_version == "28.6.0"
     assert result.api_version == "1.51"
     assert result.rootless is False
     expected_version_command = _version_command("general-dev-sandbox")
-    version_calls = [call for call in runner.calls if call[0] == expected_version_command]
+    version_calls = [
+        call for call in runner.calls if call[0] == expected_version_command
+    ]
     assert len(version_calls) == 3
 
 
@@ -1884,23 +2057,32 @@ def test_handshake_reports_rootless_true_when_security_options_name_it() -> None
     transport = _import_transport()
     runner = _SequencedRunner(
         [
-            transport.CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'),
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
+            ),
             transport.CommandResult(
                 exit_code=0, stdout='["name=rootless","name=seccomp,profile=builtin"]'
             ),
         ]
     )
 
-    result = transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+    result = transport.handshake(
+        runner, instance="sandbox", root=_repo_root(), port=54321
+    )
 
     assert result.rootless is True
 
 
-def test_handshake_raises_immediately_on_a_certificate_name_mismatch_without_retrying() -> None:
-    """The retry loop must never spend the timeout budget on a permanent, non-transient cause."""
+def test_handshake_raises_at_once_on_a_certificate_name_mismatch_no_retry() -> None:
+    """The retry loop must never spend the timeout budget on a permanent, non-transient
+    cause."""
     transport = _import_transport()
     runner = _SequencedRunner(
-        [transport.CommandResult(exit_code=1, stderr=_REAL_SAN_MISMATCH_WRONG_IP_STDERR)]
+        [
+            transport.CommandResult(
+                exit_code=1, stderr=_REAL_SAN_MISMATCH_WRONG_IP_STDERR
+            )
+        ]
     )
 
     with pytest.raises(transport.TransportError, match="IP:127.0.0.1"):
@@ -1912,7 +2094,11 @@ def test_handshake_raises_immediately_on_a_certificate_name_mismatch_without_ret
 def test_handshake_raises_version_floor_error_naming_both_versions() -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
-        [transport.CommandResult(exit_code=0, stdout='{"Version":"20.10.0","ApiVersion":"1.41"}')]
+        [
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"20.10.0","ApiVersion":"1.41"}'
+            )
+        ]
     )
 
     with pytest.raises(transport.DockerVersionFloorError) as excinfo:
@@ -1926,7 +2112,11 @@ def test_handshake_raises_version_floor_error_naming_both_versions() -> None:
 def test_handshake_raises_on_an_unparsable_api_version() -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
-        [transport.CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"bogus"}')]
+        [
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"bogus"}'
+            )
+        ]
     )
 
     with pytest.raises(transport.TransportError, match="bogus"):
@@ -1941,12 +2131,18 @@ def test_handshake_raises_on_unparsable_server_payload() -> None:
         transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
 
 
-def test_handshake_raises_when_docker_info_fails_after_a_successful_version_call() -> None:
+def test_handshake_raises_when_docker_info_fails_after_a_successful_version_call() -> (
+    None
+):
     transport = _import_transport()
     runner = _SequencedRunner(
         [
-            transport.CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'),
-            transport.CommandResult(exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR),
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
+            ),
+            transport.CommandResult(
+                exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR
+            ),
         ]
     )
 
@@ -1956,18 +2152,23 @@ def test_handshake_raises_when_docker_info_fails_after_a_successful_version_call
 
 def test_handshake_raises_when_docker_is_not_on_path() -> None:
     transport = _import_transport()
-    runner = _SequencedRunner([transport.CommandResult(exit_code=127, binary_missing=True)])
+    runner = _SequencedRunner(
+        [transport.CommandResult(exit_code=127, binary_missing=True)]
+    )
 
     with pytest.raises(transport.TransportError, match="docker is not on PATH"):
         transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
 
 
 def test_handshake_raises_when_docker_is_not_on_path_for_the_info_command() -> None:
-    """Distinct from the version call's own binary_missing branch: the info call's own branch."""
+    """Distinct from the version call's own binary_missing branch: the info call's own
+    branch."""
     transport = _import_transport()
     runner = _SequencedRunner(
         [
-            transport.CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'),
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
+            ),
             transport.CommandResult(exit_code=127, binary_missing=True),
         ]
     )
@@ -1980,7 +2181,9 @@ def test_handshake_raises_on_unparsable_security_options() -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
-            transport.CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'),
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
+            ),
             transport.CommandResult(exit_code=0, stdout="not json"),
         ]
     )
@@ -1996,11 +2199,15 @@ def test_handshake_raises_timeout_naming_context_port_and_variable(
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "0.2")
 
     def never_answers(command: Sequence[str], timeout_seconds: float | None) -> object:
-        return transport.CommandResult(exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR)
+        return transport.CommandResult(
+            exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR
+        )
 
     start = time.monotonic()
     with pytest.raises(transport.DockerHandshakeTimeoutError) as excinfo:
-        transport.handshake(never_answers, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(
+            never_answers, instance="sandbox", root=_repo_root(), port=54321
+        )
     elapsed = time.monotonic() - start
 
     assert elapsed < _HANG_GUARD_SECONDS
@@ -2013,7 +2220,8 @@ def test_handshake_raises_timeout_naming_context_port_and_variable(
 def test_handshake_reads_the_timeout_through_the_shared_hostprobe_reader(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AC-FUNC-007: DOCKER_HANDSHAKE_TIMEOUT has exactly one reader, hostprobe's shared one.
+    """AC-FUNC-007: DOCKER_HANDSHAKE_TIMEOUT has exactly one reader, hostprobe's shared
+    one.
 
     code_review round 1 (BLOCKING, DRY): this module must not declare a
     second, independent copy of the env-var name, the default, or the
@@ -2032,10 +2240,14 @@ def test_handshake_reads_the_timeout_through_the_shared_hostprobe_reader(
     monkeypatch.setattr(transport, "read_positive_seconds", spy_read_positive_seconds)
 
     def never_answers(command: Sequence[str], timeout_seconds: float | None) -> object:
-        return transport.CommandResult(exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR)
+        return transport.CommandResult(
+            exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR
+        )
 
     with pytest.raises(transport.DockerHandshakeTimeoutError):
-        transport.handshake(never_answers, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(
+            never_answers, instance="sandbox", root=_repo_root(), port=54321
+        )
 
     assert calls == [
         (
@@ -2045,10 +2257,11 @@ def test_handshake_reads_the_timeout_through_the_shared_hostprobe_reader(
     ]
 
 
-def test_handshake_passes_the_remaining_deadline_not_the_full_timeout_to_the_rootless_probe(
+def test_handshake_passes_the_remaining_deadline_not_the_timeout_to_the_rootless_probe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """code_review round 1 (WARN): worst-case wall time must not approach 2x the timeout.
+    """code_review round 1 (WARN): worst-case wall time must not approach 2x the
+    timeout.
 
     Passing the full timeout a second time to `_probe_rootless`'s `docker
     info` call would let total handshake wall time approach 2x
@@ -2061,7 +2274,9 @@ def test_handshake_passes_the_remaining_deadline_not_the_full_timeout_to_the_roo
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "10")
     runner = _SequencedRunner(
         [
-            transport.CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'),
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
+            ),
             transport.CommandResult(exit_code=0, stdout="[]"),
         ]
     )
@@ -2072,15 +2287,18 @@ def test_handshake_passes_the_remaining_deadline_not_the_full_timeout_to_the_roo
 
     transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
 
-    info_calls = [call for call in runner.calls if call[0] == _info_command("general-dev-sandbox")]
+    info_calls = [
+        call for call in runner.calls if call[0] == _info_command("general-dev-sandbox")
+    ]
     assert len(info_calls) == 1
     assert info_calls[0][1] == pytest.approx(6.0)
 
 
-def test_handshake_raises_timeout_instead_of_probing_rootless_with_a_zero_remaining_deadline(
+def test_handshake_raises_timeout_instead_of_probing_rootless_with_zero_time_left(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """code_review round 2 (WARN): an exhausted deadline must not reach `_probe_rootless` as 0.0.
+    """code_review round 2 (WARN): an exhausted deadline must not reach
+    `_probe_rootless` as 0.0.
 
     `subprocess.run(timeout=0.0)` expires immediately, so a `docker info`
     call issued with the leftover budget from an already-exhausted deadline
@@ -2096,10 +2314,15 @@ def test_handshake_raises_timeout_instead_of_probing_rootless_with_a_zero_remain
     transport = _import_transport()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "10")
     runner = _SequencedRunner(
-        [transport.CommandResult(exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}')]
+        [
+            transport.CommandResult(
+                exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
+            )
+        ]
     )
-    # deadline = 0.0 + 10 = 10.0; version call sees remaining = 10.0 - 1.0 = 9.0 and answers;
-    # the rootless-probe budget check then sees remaining = 10.0 - 10.0 = 0.0, exhausted.
+    # deadline = 0.0 + 10 = 10.0; version call sees remaining = 10.0 - 1.0 = 9.0 and
+    # answers; the rootless-probe budget check then sees remaining = 10.0 - 10.0 = 0.0,
+    # exhausted.
     clock = iter([0.0, 1.0, 10.0])
     monkeypatch.setattr(transport.time, "monotonic", lambda: next(clock))
 
@@ -2110,7 +2333,9 @@ def test_handshake_raises_timeout_instead_of_probing_rootless_with_a_zero_remain
     assert "general-dev-sandbox" in message
     assert "54321" in message
     assert "DOCKER_HANDSHAKE_TIMEOUT" in message
-    info_calls = [call for call in runner.calls if call[0] == _info_command("general-dev-sandbox")]
+    info_calls = [
+        call for call in runner.calls if call[0] == _info_command("general-dev-sandbox")
+    ]
     assert info_calls == []
 
 
@@ -2126,7 +2351,11 @@ def test_handshake_timeout_error_message_is_produced_by_diagnose_handshake_failu
     calls: list[tuple[str, str, str, str]] = []
 
     def spy_diagnose(
-        stderr: str, *, context_name: str, instance: str, failure_summary: str = "failed"
+        stderr: str,
+        *,
+        context_name: str,
+        instance: str,
+        failure_summary: str = "failed",
     ) -> str:
         calls.append((stderr, context_name, instance, failure_summary))
         return "SENTINEL_DIAGNOSIS"
@@ -2134,10 +2363,14 @@ def test_handshake_timeout_error_message_is_produced_by_diagnose_handshake_failu
     monkeypatch.setattr(transport, "diagnose_handshake_failure", spy_diagnose)
 
     def never_answers(command: Sequence[str], timeout_seconds: float | None) -> object:
-        return transport.CommandResult(exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR)
+        return transport.CommandResult(
+            exit_code=1, stderr=_REAL_CONNECTION_REFUSED_STDERR
+        )
 
     with pytest.raises(transport.DockerHandshakeTimeoutError) as excinfo:
-        transport.handshake(never_answers, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(
+            never_answers, instance="sandbox", root=_repo_root(), port=54321
+        )
 
     assert str(excinfo.value) == "SENTINEL_DIAGNOSIS"
     assert len(calls) == 1
@@ -2149,7 +2382,9 @@ def test_handshake_timeout_error_message_is_produced_by_diagnose_handshake_failu
     assert "54321" in failure_summary
 
 
-def test_handshake_reads_the_default_timeout_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_handshake_reads_the_default_timeout_when_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport = _import_transport()
     monkeypatch.delenv("DOCKER_HANDSHAKE_TIMEOUT", raising=False)
     recorded: list[float | None] = []
@@ -2167,7 +2402,9 @@ def test_handshake_reads_the_default_timeout_when_unset(monkeypatch: pytest.Monk
     assert recorded[0] == pytest.approx(30.0, abs=0.5)
 
 
-def test_handshake_rejects_an_unparsable_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_handshake_rejects_an_unparsable_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport = _import_transport()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "not-a-number")
 
@@ -2201,10 +2438,14 @@ def test_handshake_rejects_a_non_positive_or_non_finite_timeout(
 # ---------------------------------------------------------------------------
 
 
-def test_handshake_san_diagnosis_names_the_reissue_invocation_for_the_created_instance() -> None:
+def test_handshake_san_diagnosis_names_reissue_command_for_created_instance() -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
-        [transport.CommandResult(exit_code=1, stderr=_REAL_SAN_MISMATCH_NO_IP_SAN_STDERR)]
+        [
+            transport.CommandResult(
+                exit_code=1, stderr=_REAL_SAN_MISMATCH_NO_IP_SAN_STDERR
+            )
+        ]
     )
 
     with pytest.raises(transport.TransportError) as excinfo:
@@ -2250,7 +2491,9 @@ def test_connect_touches_nothing_when_the_selector_is_invalid(
         transport.resolve_transport()
 
 
-def test_resolve_transport_defaults_to_ssm_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_transport_defaults_to_ssm_when_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Unset selects the only transport there is.
 
     Before the cutover this asserted the opposite: unset meant `ssh`, so a
@@ -2284,29 +2527,41 @@ def test_resolve_transport_tells_a_caller_where_the_ssh_value_belongs(
     assert transport.DEVCONTAINER_TRANSPORT_ENV_VAR in message, (
         "the message must name the variable it refuses"
     )
-    assert transport.TRANSPORT_SSM in message, "the message must name the accepted value"
+    assert transport.TRANSPORT_SSM in message, (
+        "the message must name the accepted value"
+    )
     assert "removed" not in message, (
-        "ssh is an engine kind, not a removed surface; the message must not claim otherwise"
+        "ssh is an engine kind, not a removed surface; the message must not claim "
+        "otherwise"
     )
 
 
-def test_resolve_transport_reads_the_opt_in_ssm_value(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_transport_reads_the_opt_in_ssm_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport = _import_transport()
-    monkeypatch.setenv(transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM)
+    monkeypatch.setenv(
+        transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
+    )
 
     assert transport.resolve_transport() == transport.TRANSPORT_SSM
 
 
-def test_resolve_transport_rejects_an_unrecognized_value(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_transport_rejects_an_unrecognized_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     transport = _import_transport()
     monkeypatch.setenv(transport.DEVCONTAINER_TRANSPORT_ENV_VAR, "vpn")
 
-    with pytest.raises(transport.TransportError, match=transport.DEVCONTAINER_TRANSPORT_ENV_VAR):
+    with pytest.raises(
+        transport.TransportError, match=transport.DEVCONTAINER_TRANSPORT_ENV_VAR
+    ):
         transport.resolve_transport()
 
 
 def _non_comment_transport_call_sites(root: Path) -> list[str]:
-    """Every non-comment `Makefile`/`.devcontainer/` line naming `devcontainer_config.transport`.
+    """Every non-comment `Makefile`/`.devcontainer/` line naming
+    `devcontainer_config.transport`.
 
     The exact grep Approach step 1 and the Description specify (`grep -rn
     devcontainer_config.transport Makefile .devcontainer`), narrowed to
@@ -2359,7 +2614,9 @@ def test_build_path_no_longer_invokes_the_foreground_transport_connect() -> None
         "grep -rn devcontainer_config.transport Makefile .devcontainer found no "
         "non-comment call site: the inventory this test reasons over is broken."
     )
-    assert not any("devcontainer_config.transport connect" in site for site in call_sites), (
+    assert not any(
+        "devcontainer_config.transport connect" in site for site in call_sites
+    ), (
         f"a build-path call site still invokes the foreground 'transport connect' "
         f"({call_sites}): the daemonized devcontainer_config.forwards open -- "
         "idempotent, returning after readiness -- is the only forward opener the "
@@ -2393,7 +2650,9 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
     docker context actually gets created, at the allocated `tcp://` port.
     """
     transport = _import_transport()
-    monkeypatch.setenv(transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM)
+    monkeypatch.setenv(
+        transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
+    )
     instance_id = _INSTANCE_ID
     context_name = "general-dev-sandbox"
     paths = _issue_client_material(tmp_path, "sandbox")
@@ -2416,26 +2675,34 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
         )
         runner = FakeRunner(
             {
-                _identity_command(instance_id, "sandbox", "us-east-1"): transport.CommandResult(
+                _identity_command(
+                    instance_id, "sandbox", "us-east-1"
+                ): transport.CommandResult(
                     exit_code=0,
                     stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}',
                 ),
                 _context_inspect_command(context_name): _no_such_context_result(
                     transport, context_name
                 ),
-                create_argv: transport.CommandResult(exit_code=0, stdout=f"{context_name}\n"),
+                create_argv: transport.CommandResult(
+                    exit_code=0, stdout=f"{context_name}\n"
+                ),
                 ("docker", "context", "use", context_name): transport.CommandResult(
                     exit_code=0, stdout=f"{context_name}\n"
                 ),
                 _version_command(context_name): transport.CommandResult(
                     exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
                 ),
-                _info_command(context_name): transport.CommandResult(exit_code=0, stdout="[]"),
+                _info_command(context_name): transport.CommandResult(
+                    exit_code=0, stdout="[]"
+                ),
             }
         )
         monkeypatch.setattr(transport, "subprocess_command_runner", runner)
         monkeypatch.setattr(
-            transport, "default_process_launcher", _no_ssh_forward_launcher(launcher_calls)
+            transport,
+            "default_process_launcher",
+            _no_ssh_forward_launcher(launcher_calls),
         )
 
         exit_code = transport.main(
@@ -2490,11 +2757,14 @@ def test_connect_refuses_before_touching_aws_when_the_client_certificate_is_miss
     for the opt-in gate itself.
     """
     transport = _import_transport()
-    monkeypatch.setenv(transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM)
+    monkeypatch.setenv(
+        transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
+    )
 
     def _fail_if_called(*args: object, **kwargs: object) -> None:
         raise AssertionError(
-            "connect must not touch AWS before the client certificate precondition is checked"
+            "connect must not touch AWS before the client certificate precondition is "
+            "checked"
         )
 
     monkeypatch.setattr(transport, "ensure_agent_online", _fail_if_called)
@@ -2521,7 +2791,8 @@ def test_connect_refuses_before_touching_aws_when_the_client_certificate_is_miss
 def test_connect_stops_the_forward_when_ensure_context_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A failure between an established forward and `_run_until_interrupted` must not leak it.
+    """A failure between an established forward and `_run_until_interrupted` must not
+    leak it.
 
     `ensure_context` can fail for reasons the earlier, pre-forward
     certificate precondition cannot catch -- a pre-existing `ssh://`
@@ -2535,7 +2806,9 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
     `.terminate()` on it.
     """
     transport = _import_transport()
-    monkeypatch.setenv(transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM)
+    monkeypatch.setenv(
+        transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
+    )
     instance_id = _INSTANCE_ID
     context_name = "general-dev-sandbox"
     _issue_client_material(tmp_path, "sandbox")
@@ -2544,7 +2817,8 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
     runner = FakeRunner(
         {
             identity_command: transport.CommandResult(
-                exit_code=0, stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}'
+                exit_code=0,
+                stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}',
             ),
             context_command: _no_such_context_result(transport, context_name),
         }
@@ -2552,12 +2826,16 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
     monkeypatch.setattr(transport, "subprocess_command_runner", runner)
 
     def _raise_legacy_context_error(*args: object, **kwargs: object) -> None:
-        raise transport.LegacyContextError("ERROR: pretend a legacy ssh:// context exists")
+        raise transport.LegacyContextError(
+            "ERROR: pretend a legacy ssh:// context exists"
+        )
 
     monkeypatch.setattr(transport, "ensure_context", _raise_legacy_context_error)
 
     def _fail_if_called(*args: object, **kwargs: object) -> None:
-        raise AssertionError("_use_context/handshake must not run once ensure_context raised")
+        raise AssertionError(
+            "_use_context/handshake must not run once ensure_context raised"
+        )
 
     monkeypatch.setattr(transport, "_use_context", _fail_if_called)
     monkeypatch.setattr(transport, "handshake", _fail_if_called)
@@ -2568,7 +2846,9 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
         listener.listen(1)
         monkeypatch.setattr(transport, "_bind_free_port", lambda: fixed_port)
         fake_process = _FakeForwardProcess()
-        monkeypatch.setattr(transport, "default_process_launcher", lambda command: fake_process)
+        monkeypatch.setattr(
+            transport, "default_process_launcher", lambda command: fake_process
+        )
 
         exit_code = transport.main(
             [
@@ -2595,7 +2875,8 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
 def test_connect_stops_the_forward_when_handshake_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The same no-leak guarantee as above, for a failure after the context is created and active.
+    """The same no-leak guarantee as above, for a failure after the context is created
+    and active.
 
     A SAN-mismatch handshake failure is one of this task's own named error
     paths (Error Handling Contract): TLS validates the name the client
@@ -2603,7 +2884,9 @@ def test_connect_stops_the_forward_when_handshake_raises(
     leave the forward open with nothing left using it.
     """
     transport = _import_transport()
-    monkeypatch.setenv(transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM)
+    monkeypatch.setenv(
+        transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
+    )
     instance_id = _INSTANCE_ID
     context_name = "general-dev-sandbox"
     _issue_client_material(tmp_path, "sandbox")
@@ -2612,17 +2895,22 @@ def test_connect_stops_the_forward_when_handshake_raises(
     runner = FakeRunner(
         {
             identity_command: transport.CommandResult(
-                exit_code=0, stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}'
+                exit_code=0,
+                stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}',
             ),
             context_command: _no_such_context_result(transport, context_name),
         }
     )
     monkeypatch.setattr(transport, "subprocess_command_runner", runner)
-    monkeypatch.setattr(transport, "ensure_context", lambda *args, **kwargs: context_name)
+    monkeypatch.setattr(
+        transport, "ensure_context", lambda *args, **kwargs: context_name
+    )
     monkeypatch.setattr(transport, "_use_context", lambda *args, **kwargs: None)
 
     def _raise_handshake_failure(*args: object, **kwargs: object) -> None:
-        raise transport.DockerHandshakeTimeoutError("ERROR: pretend the handshake never completed")
+        raise transport.DockerHandshakeTimeoutError(
+            "ERROR: pretend the handshake never completed"
+        )
 
     monkeypatch.setattr(transport, "handshake", _raise_handshake_failure)
 
@@ -2632,7 +2920,9 @@ def test_connect_stops_the_forward_when_handshake_raises(
         listener.listen(1)
         monkeypatch.setattr(transport, "_bind_free_port", lambda: fixed_port)
         fake_process = _FakeForwardProcess()
-        monkeypatch.setattr(transport, "default_process_launcher", lambda command: fake_process)
+        monkeypatch.setattr(
+            transport, "default_process_launcher", lambda command: fake_process
+        )
 
         exit_code = transport.main(
             [
@@ -2673,16 +2963,19 @@ def test_transport_module_never_references_an_ssh_config_path() -> None:
     assert "known_hosts" not in source
 
 
-def test_connect_returns_immediately_when_wait_ready_is_interrupted_before_the_context_is_touched(
+def test_connect_returns_at_once_if_wait_ready_is_interrupted_before_context_is_touched(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """`_establish_forward` returning `None`: a `KeyboardInterrupt` during `wait_ready` must stop
-    `connect` before it ever calls `ensure_context` or `handshake` -- the same guarantee
-    `test_main_start_stops_the_forward_when_a_keyboard_interrupt_arrives_during_wait_ready`
+    """`_establish_forward` returning `None`: a `KeyboardInterrupt` during `wait_ready`
+    must stop `connect` before it ever calls `ensure_context` or `handshake` -- the
+    same guarantee
+    `test_main_start_stops_the_forward_when_a_keyboard_interrupt_arrives_in_wait_ready`
     already proves for `start`'s own use of the now-shared `_establish_forward`.
     """
     transport = _import_transport()
-    monkeypatch.setenv(transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM)
+    monkeypatch.setenv(
+        transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
+    )
     instance_id = _INSTANCE_ID
     context_name = "general-dev-sandbox"
     _issue_client_material(tmp_path, "sandbox")
@@ -2691,14 +2984,17 @@ def test_connect_returns_immediately_when_wait_ready_is_interrupted_before_the_c
     runner = FakeRunner(
         {
             identity_command: transport.CommandResult(
-                exit_code=0, stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}'
+                exit_code=0,
+                stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}',
             ),
             context_command: _no_such_context_result(transport, context_name),
         }
     )
     monkeypatch.setattr(transport, "subprocess_command_runner", runner)
     fake_process = _FakeForwardProcess(announce_ready=False)
-    monkeypatch.setattr(transport, "default_process_launcher", lambda command: fake_process)
+    monkeypatch.setattr(
+        transport, "default_process_launcher", lambda command: fake_process
+    )
 
     def raise_keyboard_interrupt(*args: object, **kwargs: object) -> None:
         raise KeyboardInterrupt
@@ -2706,7 +3002,9 @@ def test_connect_returns_immediately_when_wait_ready_is_interrupted_before_the_c
     monkeypatch.setattr(transport, "wait_ready", raise_keyboard_interrupt)
 
     def fail_if_called(*args: object, **kwargs: object) -> None:
-        raise AssertionError("ensure_context/handshake must not run when wait_ready is interrupted")
+        raise AssertionError(
+            "ensure_context/handshake must not run when wait_ready is interrupted"
+        )
 
     monkeypatch.setattr(transport, "ensure_context", fail_if_called)
     monkeypatch.setattr(transport, "handshake", fail_if_called)

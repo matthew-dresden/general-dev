@@ -1,14 +1,17 @@
-"""The `bundles` and `tool_ref` keys of the profile schema, and the vocabulary behind them.
+"""The `bundles` and `tool_ref` keys of the profile schema, and the vocabulary behind
+them.
 
-Both keys are optional and additive, so `schema` stays `1` and a profile that holds neither is the
-profile it always was. `bundles` names the optional sets of tools a container gets on top of its
-core: a profile that leaves it out gets the four default bundles, `aws`, `azure`, `k8s` and
-`terraform`, `[]` is the core only, and a list is kept in canonical order whatever order the file
-gives. `tool_ref` is a git ref as plain text. The validator checks its shape and nothing else,
-because whether the ref is on origin and recent enough needs origin.
+Both keys are optional and additive, so `schema` stays `1` and a profile that holds
+neither is the profile it always was. `bundles` names the optional sets of tools a
+container gets on top of its core: a profile that leaves it out gets the four default
+bundles, `aws`, `azure`, `k8s` and `terraform`, `[]` is the core only, and a list is
+kept in canonical order whatever order the file gives. `tool_ref` is a git ref as plain
+text. The validator checks its shape and nothing else, because whether the ref is on
+origin and recent enough needs origin.
 
-Every case starts from the fixture profile, which holds neither key, and changes the one thing the
-case is about. A problem is compared whole, since its text is what a person reads.
+Every case starts from the fixture profile, which holds neither key, and changes the one
+thing the case is about. A problem is compared whole, since its text is what a person
+reads.
 """
 
 from __future__ import annotations
@@ -35,8 +38,9 @@ from profile_support import (
 _DEFAULT_BUNDLES = ("aws", "azure", "k8s", "terraform")
 # The other bundles, each of which a profile installs only by listing it.
 _OTHER_BUNDLES = ("gcp", "google-workspace", "node", "python")
-# The core holds the runtimes of Python and Node, and the `python` and `node` bundles hold the tools
-# around them, so these two names are a core feature and a bundle at once.
+# The core holds the runtimes of Python and Node, and the `python` and `node` bundles
+# hold the tools around them, so these two names are a core feature and a bundle at
+# once.
 _CORE_RUNTIMES_WITH_A_BUNDLE = {"python", "node"}
 
 # The features every container has, by the name that ends the feature's id.
@@ -63,19 +67,20 @@ _COMMANDS = {
     "terraform": ("terraform", "terragrunt", "tflint"),
 }
 
-# The bundles whose tools a step of the Dockerfile installs, by the command the step puts on the
-# path.
+# The bundles whose tools a step of the Dockerfile installs, by the command the step
+# puts on the path.
 _DOCKERFILE_STEPS = {"aws": "session-manager-plugin", "gcp": "gcloud"}
 
-# The oldest release this tool builds a container from: the first one whose `.devcontainer` has a
-# `bundles` folder. The one place a test spells it.
+# The oldest release this tool builds a container from: the first one whose
+# `.devcontainer` has a `bundles` folder. The one place a test spells it.
 _FLOOR = "devcontainer--v2.0.0"
 
 _NOT_A_LIST = "bundles: must be a list of bundle names"
 _NOT_A_REF_TEXT = "tool_ref: must be a non-empty string"
 
-# A commit id is 40 hex digits in a repository that hashes with SHA-1 and 64 in one that hashes
-# with SHA-256. Derived here, so the case does not depend on a value somebody typed.
+# A commit id is 40 hex digits in a repository that hashes with SHA-1 and 64 in one that
+# hashes with SHA-256. Derived here, so the case does not depend on a value somebody
+# typed.
 _COMMIT_ID_40 = hashlib.sha1(b"a commit", usedforsecurity=False).hexdigest()
 _COMMIT_ID_64 = hashlib.sha256(b"a commit").hexdigest()
 
@@ -91,15 +96,18 @@ def _names() -> str:
 
 def _document(**keys: object) -> dict[str, object]:
     """The fixture profile with the given top-level keys set, which it does not hold."""
-    return changed(fixture_document(), *(((key,), value) for key, value in keys.items()))
+    return changed(
+        fixture_document(), *(((key,), value) for key, value in keys.items())
+    )
 
 
 def _shape_problem() -> str:
     """The one problem a `tool_ref` that is not shaped like a git ref name has."""
     return (
-        "tool_ref: is not a git ref name: use letters, digits, '.', '_', '-' and '/', start with "
-        "a letter or digit, use at most 200 characters, and do not use '..', '//', a trailing "
-        "'/' or '.', a part between slashes that starts with '.', or one that ends with '.lock'"
+        "tool_ref: is not a git ref name: use letters, digits, '.', '_', '-' and '/', "
+        "start with a letter or digit, use at most 200 characters, and do not use "
+        "'..', '//', a trailing '/' or '.', a part between slashes that starts with "
+        "'.', or one that ends with '.lock'"
     )
 
 
@@ -136,12 +144,20 @@ def test_the_core_is_the_eight_features_every_container_has() -> None:
 
 
 def test_only_the_two_runtimes_of_the_core_share_a_name_with_a_bundle() -> None:
-    assert set(_vocabulary().CORE) & set(_vocabulary().BUNDLES) == _CORE_RUNTIMES_WITH_A_BUNDLE
+    assert (
+        set(_vocabulary().CORE) & set(_vocabulary().BUNDLES)
+        == _CORE_RUNTIMES_WITH_A_BUNDLE
+    )
 
 
 def test_every_core_name_is_a_feature_the_static_devcontainer_json_holds() -> None:
-    """Whatever else moves out of the static file, the core stays in it, under these names."""
-    path = find_root(Path(__file__).resolve().parent) / ".devcontainer" / "devcontainer.json"
+    """Whatever else moves out of the static file, the core stays in it, under these
+    names."""
+    path = (
+        find_root(Path(__file__).resolve().parent)
+        / ".devcontainer"
+        / "devcontainer.json"
+    )
     features = json.loads(path.read_text(encoding="utf-8"))["features"]
     held = {feature_id.rsplit("/", 1)[1].split(":")[0] for feature_id in features}
 
@@ -156,26 +172,36 @@ def test_each_bundle_holds_the_commands_verify_container_looks_for() -> None:
 
 
 def test_no_command_belongs_to_two_bundles() -> None:
-    every = [command for commands in _vocabulary().BUNDLE_COMMANDS.values() for command in commands]
+    every = [
+        command
+        for commands in _vocabulary().BUNDLE_COMMANDS.values()
+        for command in commands
+    ]
 
     assert len(every) == len(set(every))
 
 
-def test_a_bundle_with_a_dockerfile_step_names_the_command_the_step_puts_on_the_path() -> None:
+def test_a_dockerfile_step_bundle_names_the_command_it_puts_on_the_path() -> None:
     vocabulary = _vocabulary()
 
     assert dict(vocabulary.DOCKERFILE_STEPS) == _DOCKERFILE_STEPS
     for name, command in vocabulary.DOCKERFILE_STEPS.items():
         assert name in vocabulary.BUNDLES
         assert command in vocabulary.BUNDLE_COMMANDS[name], (
-            f"the {name} bundle's step installs {command}, which the probe must look for"
+            f"the {name} bundle's step installs {command}, which the probe must look "
+            "for"
         )
 
 
 def test_the_vocabulary_holds_the_names_a_build_and_a_check_read_and_no_other() -> None:
-    """A name here has a reader: the validator, the override or a check of a built container. A
-    name nothing reads is dead, so the set is pinned and a name is added with its reader."""
-    names = {name for name in vars(_vocabulary()) if name.isupper() and not name.startswith("_")}
+    """A name here has a reader: the validator, the override or a check of a built
+    container. A name nothing reads is dead, so the set is pinned and a name is added
+    with its reader."""
+    names = {
+        name
+        for name in vars(_vocabulary())
+        if name.isupper() and not name.startswith("_")
+    }
 
     assert names == {
         "CORE",
@@ -204,7 +230,7 @@ def test_the_vocabulary_cannot_be_changed_by_a_caller() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_oldest_release_the_tool_builds_a_profile_of_the_current_schema_from_is_2_0_0() -> None:
+def test_the_oldest_release_to_build_a_current_schema_profile_from_is_2_0_0() -> None:
     model = profile_module("model")
 
     assert model.TOOL_REF_FLOOR[model.SCHEMA_VERSION] == _FLOOR
@@ -220,7 +246,9 @@ def test_the_floor_table_cannot_be_changed_by_a_caller() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_fixture_holds_neither_key_so_the_documented_example_stays_as_it_was() -> None:
+def test_the_fixture_holds_neither_key_so_the_documented_example_stays_as_it_was() -> (
+    None
+):
     document = fixture_document()
 
     assert "bundles" not in document
@@ -247,7 +275,9 @@ def test_an_empty_list_is_the_core_only(tmp_path: Path) -> None:
         pytest.param(["terraform", "aws"], ("aws", "terraform"), id="two-reversed"),
         pytest.param(["aws"], ("aws",), id="one-is-not-the-default-plus-it"),
         pytest.param(["node"], ("node",), id="a-bundle-named-for-a-core-runtime"),
-        pytest.param(["python"], ("python",), id="the-other-bundle-named-for-a-core-runtime"),
+        pytest.param(
+            ["python"], ("python",), id="the-other-bundle-named-for-a-core-runtime"
+        ),
         pytest.param(["k8s"], ("k8s",), id="k8s"),
         pytest.param(
             ["terraform", "k8s", "azure", "aws"],
@@ -255,7 +285,16 @@ def test_an_empty_list_is_the_core_only(tmp_path: Path) -> None:
             id="the-default-by-hand",
         ),
         pytest.param(
-            ["terraform", "python", "node", "k8s", "google-workspace", "gcp", "azure", "aws"],
+            [
+                "terraform",
+                "python",
+                "node",
+                "k8s",
+                "google-workspace",
+                "gcp",
+                "azure",
+                "aws",
+            ],
             (
                 "aws",
                 "azure",
@@ -297,7 +336,9 @@ def test_two_orders_of_one_list_are_one_profile(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("value", ["aws", {"aws": True}, None, 5, 1.5, True, ""])
-def test_bundles_that_is_not_a_list_is_one_problem(tmp_path: Path, value: object) -> None:
+def test_bundles_that_is_not_a_list_is_one_problem(
+    tmp_path: Path, value: object
+) -> None:
     assert problems_of(tmp_path, _document(bundles=value)) == (_NOT_A_LIST,)
 
 
@@ -305,24 +346,31 @@ def test_bundles_that_is_not_a_list_is_one_problem(tmp_path: Path, value: object
 def test_an_entry_that_is_not_a_string_is_a_problem_at_its_place(
     tmp_path: Path, entry: object
 ) -> None:
-    assert problems_of(tmp_path, _document(bundles=[entry])) == ("bundles[0]: must be a string",)
+    assert problems_of(tmp_path, _document(bundles=[entry])) == (
+        "bundles[0]: must be a string",
+    )
 
 
 @pytest.mark.parametrize(
-    "name", ["gcloud", "AWS", "node_extra", "aws ", "", "node-2", "microsoft", "workspace"]
+    "name",
+    ["gcloud", "AWS", "node_extra", "aws ", "", "node-2", "microsoft", "workspace"],
 )
-def test_an_entry_that_is_not_a_bundle_lists_the_bundles(tmp_path: Path, name: str) -> None:
+def test_an_entry_that_is_not_a_bundle_lists_the_bundles(
+    tmp_path: Path, name: str
+) -> None:
     problems = problems_of(tmp_path, _document(bundles=[name]))
 
     assert problems == (f"bundles[0]: must be one of {_names()}",)
 
 
-def test_the_valid_names_are_listed_in_canonical_order_in_the_problem(tmp_path: Path) -> None:
+def test_the_valid_names_are_listed_in_canonical_order_in_the_problem(
+    tmp_path: Path,
+) -> None:
     problems = problems_of(tmp_path, _document(bundles=["gcloud"]))
 
     assert problems == (
-        "bundles[0]: must be one of aws, azure, gcp, google-workspace, k8s, node, python, "
-        "terraform",
+        "bundles[0]: must be one of aws, azure, gcp, google-workspace, k8s, node, "
+        "python, terraform",
     )
 
 
@@ -335,7 +383,8 @@ def test_a_core_name_that_is_no_bundle_is_refused_with_the_reason_and_the_bundle
         problems = problems_of(tmp_path, _document(bundles=["aws", name]))
 
         assert problems == (
-            f"bundles[1]: {name!r} is part of the core, which every container has, so it is not "
+            f"bundles[1]: {name!r} is part of the core, which every container has, so "
+            "it is not "
             f"listed; the bundles are {_names()}",
         ), name
 
@@ -344,8 +393,9 @@ def test_a_core_name_that_is_no_bundle_is_refused_with_the_reason_and_the_bundle
 def test_a_name_that_is_a_core_runtime_and_a_bundle_is_the_bundle(
     tmp_path: Path, name: str
 ) -> None:
-    """`python` and `node` are the runtimes the core always has, and also the bundles of the tools
-    around them, so listing one asks for the bundle and is never refused as a core name."""
+    """`python` and `node` are the runtimes the core always has, and also the bundles of
+    the tools around them, so listing one asks for the bundle and is never refused as a
+    core name."""
     assert load(tmp_path, _document(bundles=[name])).bundles == (name,)
 
 
@@ -356,12 +406,15 @@ def test_a_bundle_listed_twice_is_one_problem_naming_it(tmp_path: Path) -> None:
 
 
 def test_every_entry_that_is_wrong_is_reported_in_one_error(tmp_path: Path) -> None:
-    problems = problems_of(tmp_path, _document(bundles=["gcloud", 1, "uv", "aws", "aws"]))
+    problems = problems_of(
+        tmp_path, _document(bundles=["gcloud", 1, "uv", "aws", "aws"])
+    )
 
     assert problems == (
         f"bundles[0]: must be one of {_names()}",
         "bundles[1]: must be a string",
-        f"bundles[2]: 'uv' is part of the core, which every container has, so it is not "
+        "bundles[2]: 'uv' is part of the core, which every container has, so it is "
+        "not "
         f"listed; the bundles are {_names()}",
         "bundles: 'aws' is listed more than once",
     )
@@ -394,11 +447,15 @@ def test_a_ref_name_loads_unchanged(tmp_path: Path, text: str) -> None:
     assert load(tmp_path, _document(tool_ref=text)).tool_ref == text
 
 
-def test_a_ref_at_the_length_limit_loads_and_one_character_more_does_not(tmp_path: Path) -> None:
+def test_a_ref_at_the_length_limit_loads_and_one_character_more_does_not(
+    tmp_path: Path,
+) -> None:
     limit = profile_module("fields").TOOL_REF_MAX_LENGTH
 
     assert load(tmp_path, _document(tool_ref="a" * limit)).tool_ref == "a" * limit
-    assert problems_of(tmp_path, _document(tool_ref="a" * (limit + 1))) == (_shape_problem(),)
+    assert problems_of(tmp_path, _document(tool_ref="a" * (limit + 1))) == (
+        _shape_problem(),
+    )
 
 
 def test_the_length_limit_is_two_hundred_characters() -> None:
@@ -447,7 +504,9 @@ def test_text_that_is_not_a_git_ref_name_is_one_problem_that_says_what_the_rule_
     assert problems_of(tmp_path, _document(tool_ref=text)) == (_shape_problem(),)
 
 
-@pytest.mark.parametrize("pattern", ["-{m}", "{m} {m}", "a..{m}", "{m}.lock", "{m}//{m}", "{m}/"])
+@pytest.mark.parametrize(
+    "pattern", ["-{m}", "{m} {m}", "a..{m}", "{m}.lock", "{m}//{m}", "{m}/"]
+)
 def test_a_ref_that_is_refused_is_never_repeated_in_the_problem(
     tmp_path: Path, pattern: str
 ) -> None:
@@ -480,7 +539,9 @@ def test_a_tool_ref_that_is_not_a_non_empty_string_is_one_problem(
     assert problems_of(tmp_path, _document(tool_ref=value)) == (_NOT_A_REF_TEXT,)
 
 
-def test_a_credential_in_tool_ref_is_one_problem_that_never_repeats_it(tmp_path: Path) -> None:
+def test_a_credential_in_tool_ref_is_one_problem_that_never_repeats_it(
+    tmp_path: Path,
+) -> None:
     prefix = secrets_scan.SAMPLE_PREFIXES["github-token"][0]
     token = f"{prefix}{uuid.uuid4().hex}{uuid.uuid4().hex[:8]}"
 
@@ -508,10 +569,14 @@ def test_both_keys_load_together(tmp_path: Path) -> None:
     assert profile.tool_ref == _FLOOR
 
 
-def test_a_bad_bundles_and_a_bad_tool_ref_are_reported_in_one_error(tmp_path: Path) -> None:
+def test_a_bad_bundles_and_a_bad_tool_ref_are_reported_in_one_error(
+    tmp_path: Path,
+) -> None:
     problems = problems_of(tmp_path, _document(bundles=["gcloud"], tool_ref="-x"))
 
-    assert sorted(problems) == sorted([f"bundles[0]: must be one of {_names()}", _shape_problem()])
+    assert sorted(problems) == sorted(
+        [f"bundles[0]: must be one of {_names()}", _shape_problem()]
+    )
 
 
 def test_a_bad_bundles_and_a_bad_tool_ref_are_reported_with_a_problem_elsewhere(
@@ -542,27 +607,32 @@ def test_a_key_written_twice_is_a_problem_for_the_new_keys_too(tmp_path: Path) -
         with pytest.raises(profile_module().ProfileError) as raised:
             profile_module().load_profile(path)
 
-        assert raised.value.problems == (f"profile: the key '{key}' appears more than once",)
+        assert raised.value.problems == (
+            f"profile: the key '{key}' appears more than once",
+        )
 
 
 def test_the_unknown_key_problem_lists_the_two_new_keys_last(tmp_path: Path) -> None:
     problems = problems_of(tmp_path, _document(surprise=1))
 
     assert problems == (
-        "profile: unknown key 'surprise'; the keys are schema, engine, github, secrets, aws, "
-        "claude, bundles, tool_ref",
+        "profile: unknown key 'surprise'; the keys are schema, engine, github, "
+        "secrets, aws, claude, bundles, tool_ref",
     )
 
 
 def test_the_new_keys_are_optional_where_the_others_are_not(tmp_path: Path) -> None:
-    """Leaving either out is valid, and leaving out any other top-level key is still not."""
+    """Leaving either out is valid, and leaving out any other top-level key is still
+    not."""
     assert load(tmp_path, _document(bundles=[]), "only-bundles").tool_ref is None
     assert load(tmp_path, _document(tool_ref="main"), "only-tool-ref").bundles == (
         _vocabulary().DEFAULT_BUNDLES
     )
     without_claude = {k: v for k, v in _document(bundles=[]).items() if k != "claude"}
 
-    assert problems_of(tmp_path, without_claude) == ("profile: missing required key 'claude'",)
+    assert problems_of(tmp_path, without_claude) == (
+        "profile: missing required key 'claude'",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -573,7 +643,9 @@ def test_the_new_keys_are_optional_where_the_others_are_not(tmp_path: Path) -> N
 def test_the_command_approves_a_profile_with_both_keys(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = write_profile(tmp_path, _document(bundles=["terraform", "aws"], tool_ref=_FLOOR))
+    path = write_profile(
+        tmp_path, _document(bundles=["terraform", "aws"], tool_ref=_FLOOR)
+    )
 
     code = profile_module("cli").main(["validate", str(path)])
 

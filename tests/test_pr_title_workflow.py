@@ -1,11 +1,12 @@
 """Contract tests for `.github/workflows/pr-title.yml`.
 
-The main ruleset requires the status check this workflow reports, by the job's name, and the release
-decides the next version from the titles it lets through. A change that renamed the job, stopped it
-rerunning when only the title is edited, or put the title into the shell command would either block
-every merge, let an unapproved title reach main, or let a title run as code, with no failing build
-to say so. As in `tests/test_release_workflow.py`, each assertion indexes into the parsed YAML, so
-only a key GitHub Actions itself would act on can satisfy it.
+The main ruleset requires the status check this workflow reports, by the job's name, and
+the release decides the next version from the titles it lets through. A change that
+renamed the job, stopped it rerunning when only the title is edited, or put the title
+into the shell command would either block every merge, let an unapproved title reach
+main, or let a title run as code, with no failing build to say so. As in
+`tests/test_release_workflow.py`, each assertion indexes into the parsed YAML, so only a
+key GitHub Actions itself would act on can satisfy it.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from devcontainer_config import repo
 
 _WORKFLOW_RELATIVE = Path(".github") / "workflows" / "pr-title.yml"
 
-# The status check name the main ruleset requires; docs/skills.md documents the same name.
+# The status check name the main ruleset requires; docs/skills.md documents the same
+# name.
 _CHECK = "pr-title"
 
 

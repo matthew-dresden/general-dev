@@ -36,7 +36,13 @@ from conftest import (
 from devcontainer_config.repo import find_root
 from gd_kit.githooks import HOOK_NAMES, hook_body
 
-_FORGIVING_SUFFIXES: tuple[str, ...] = ("|| true", "|| :", "; true", "2>/dev/null", "> /dev/null")
+_FORGIVING_SUFFIXES: tuple[str, ...] = (
+    "|| true",
+    "|| :",
+    "; true",
+    "2>/dev/null",
+    "> /dev/null",
+)
 
 
 def _repo_root() -> Path:
@@ -111,7 +117,8 @@ def test_function_body_includes_text_after_a_nested_brace_group() -> None:
 
 
 def test_postcreate_keeps_set_euo_pipefail() -> None:
-    """The step relies on the script's own failure semantics (Section 7.1), not its own."""
+    """The step relies on the script's own failure semantics (Section 7.1), not its
+    own."""
     assert "set -euo pipefail" in _postcreate_text()
 
 
@@ -121,7 +128,8 @@ def test_postcreate_defines_a_git_hooks_step() -> None:
 
 
 def test_git_hooks_step_is_called_from_main() -> None:
-    """AC-FUNC-001 / AC-FUNC-002: main() actually invokes the step, not just defines it."""
+    """AC-FUNC-001 / AC-FUNC-002: main() actually invokes the step, not just defines
+    it."""
     assert re.search(r"^\s*install_git_hooks\s*$", _main_body(), re.MULTILINE)
 
 
@@ -132,7 +140,8 @@ def test_git_hooks_step_invokes_the_host_installation_target() -> None:
 
 
 def test_git_hooks_step_uses_the_shared_printers() -> None:
-    """AC-FUNC-002 / AC-3.1: reports through log_section / log_section_done, no new printer."""
+    """AC-FUNC-002 / AC-3.1: reports through log_section / log_section_done, no new
+    printer."""
     step = _git_hooks_step()
     assert re.search(r"\blog_section\b", step)
     assert re.search(r"\blog_section_done\b", step)
@@ -175,7 +184,9 @@ def test_git_hooks_step_checks_for_the_git_directory_before_installing() -> None
     install_idx = step.index(f"make {target}")
     assert guard_idx < install_idx, "the .git check must run before the install command"
     error_idx = step.index("exit_with_error", guard_idx)
-    assert error_idx < install_idx, "the .git guard must reach exit_with_error before installing"
+    assert error_idx < install_idx, (
+        "the .git guard must reach exit_with_error before installing"
+    )
     handler = step[error_idx:install_idx]
     assert "${WORK_DIR}" in handler
 
@@ -200,7 +211,8 @@ def test_git_hooks_step_restores_container_user_ownership_after_install() -> Non
 
 
 def test_postcreate_contains_no_hook_body_text() -> None:
-    """AC-FUNC-006 / AC-TEST-005: the container renders content from githooks, not a copy."""
+    """AC-FUNC-006 / AC-TEST-005: the container renders content from githooks, not a
+    copy."""
     text = _postcreate_text()
     for hook_name in HOOK_NAMES:
         assert hook_body(hook_name, install_target=_hooks_install_target()) not in text
@@ -272,7 +284,9 @@ def test_provisioning_flow_intro_enumerates_every_required_step() -> None:
     required_row_count = sum(
         step.second.endswith(", required") for step in _provisioning_flow_steps()
     )
-    assert required_row_count > 0, "no `required` steps found in the provisioning-flow list"
+    assert required_row_count > 0, (
+        "no `required` steps found in the provisioning-flow list"
+    )
 
     intro = _provisioning_flow_required_steps_prose()
     enumerated_items = [item for item in intro.split("; ") if item.strip()]
@@ -285,21 +299,25 @@ def test_provisioning_flow_intro_enumerates_every_required_step() -> None:
 def test_git_provider_url_fails_with_a_named_error_not_an_unbound_variable() -> None:
     """`set -u` turns a missing shell.env value into a line number, not a remedy.
 
-    `configure_git` reads GIT_PROVIDER_URL straight out of the environment. With it unset
-    the script died with "GIT_PROVIDER_URL: unbound variable" and a line number, naming
-    neither where the value comes from nor how to supply it -- observed during a real
-    container bring-up. The fail-fast standard requires the error to be actionable, which
-    the sibling DEFAULT_GIT_BRANCH check already demonstrates. The commit identity is not
-    read here: the profile decides it (`tests/test_container_side_removals.py`).
+    `configure_git` reads GIT_PROVIDER_URL straight out of the environment. With it
+    unset the script died with "GIT_PROVIDER_URL: unbound variable" and a line number,
+    naming neither where the value comes from nor how to supply it -- observed during a
+    real container bring-up. The fail-fast standard requires the error to be actionable,
+    which the sibling DEFAULT_GIT_BRANCH check already demonstrates. The commit identity
+    is not read here: the profile decides it (`tests/test_container_side_removals.py`).
     """
     text = (_repo_root() / ".devcontainer" / ".devcontainer.postcreate.sh").read_text(
         encoding="utf-8"
     )
-    section = text[text.index("configure_git() {") : text.index("install_git_hooks() {")]
-    assert "GIT_PROVIDER_URL" in section, "GIT_PROVIDER_URL is no longer read here; update this"
+    section = text[
+        text.index("configure_git() {") : text.index("install_git_hooks() {")
+    ]
+    assert "GIT_PROVIDER_URL" in section, (
+        "GIT_PROVIDER_URL is no longer read here; update this"
+    )
     assert "is not set in the environment." in section, (
-        "configure_git must name the missing variable and where it comes from, rather than "
-        "letting set -u report an unbound variable"
+        "configure_git must name the missing variable and where it comes from, rather "
+        "than letting set -u report an unbound variable"
     )
     assert "shell.env" in section, "the error must name where the value comes from"
 
@@ -380,10 +398,14 @@ def test_configure_shell_env_does_not_swallow_a_render_failure() -> None:
         if "render_hostcreds_shell_block" not in line:
             continue
         for suffix in _FORGIVING_SUFFIXES:
-            assert suffix not in line, f"{suffix!r} would swallow a non-zero render status"
+            assert suffix not in line, (
+                f"{suffix!r} would swallow a non-zero render status"
+            )
 
 
-def test_configure_shell_env_aborts_through_exit_with_error_on_a_render_failure() -> None:
+def test_configure_shell_env_aborts_through_exit_with_error_on_a_render_failure() -> (
+    None
+):
     """A non-zero render is fatal through exit_with_error, not warned about."""
     body = _configure_shell_env_body()
     render_idx = body.index("render_hostcreds_shell_block")
@@ -407,11 +429,14 @@ def test_configure_shell_env_derives_the_marker_from_the_rendered_block() -> Non
     """
     body = _configure_shell_env_body()
     assert re.search(
-        r'startup_marker="\$\(printf[^\n]*startup_block[^\n]*\|\s*head\s+-n\s*1\)"', body
+        r'startup_marker="\$\(printf[^\n]*startup_block[^\n]*\|\s*head\s+-n\s*1\)"',
+        body,
     )
 
 
-def test_configure_shell_env_guards_the_bash_append_against_a_second_application() -> None:
+def test_configure_shell_env_guards_the_bash_append_against_a_second_application() -> (
+    None
+):
     """Idempotence: a second configure_shell_env run must not duplicate the
     block in BASH_RC. The append is guarded by a grep for the block's own
     marker line, the same `grep -q ... || <action>` guard style this file
@@ -424,7 +449,9 @@ def test_configure_shell_env_guards_the_bash_append_against_a_second_application
     ), "the bash append is not guarded by a marker grep"
 
 
-def test_configure_shell_env_guards_the_zsh_append_against_a_second_application() -> None:
+def test_configure_shell_env_guards_the_zsh_append_against_a_second_application() -> (
+    None
+):
     """Same idempotence guard as the bash case, for ZSH_ENV."""
     body = _configure_shell_env_body()
     assert re.search(
@@ -460,13 +487,13 @@ def test_run_project_setup_sources_the_per_user_seam_file() -> None:
 
 # ---------------------------------------------------------------- scrub rule
 
-# Organization-specific names that must never appear in a committed file: the org's SSM prefix and
-# the shape of the name of a private GitHub App, which is the account, one word and `-mcp`. The
-# history-scrub rule allows zero occurrences under .devcontainer/, tests/ and shell.env.example.
-# Runtime-construction rule: the scrub forbids these tokens in committed bytes, so each forbidden
-# token is built at runtime from fragments below (the same pattern conftest.py's
-# `_synthetic_account_id` uses), and the App name is matched by its shape so that no file holds
-# the name of an App whole.
+# Organization-specific names that must never appear in a committed file: the org's SSM
+# prefix and the shape of the name of a private GitHub App, which is the account, one
+# word and `-mcp`. The history-scrub rule allows zero occurrences under .devcontainer/,
+# tests/ and shell.env.example. Runtime-construction rule: the scrub forbids these
+# tokens in committed bytes, so each forbidden token is built at runtime from fragments
+# below (the same pattern conftest.py's `_synthetic_account_id` uses), and the App name
+# is matched by its shape so that no file holds the name of an App whole.
 _APP_NAME_SHAPE = re.compile("matthew" + "dresden-" + "[a-z0-9]+" + "-mcp")
 _ORGANIZATION_PATTERNS = (
     re.compile(re.escape("brim" + "capitalgroup")),
@@ -483,7 +510,9 @@ def _scrub_scoped_files() -> list[Path]:
     exclude their own enforcement mechanism).
     """
     root = _repo_root()
-    files = list((root / ".devcontainer").rglob("*")) + list((root / "tests").rglob("*"))
+    files = list((root / ".devcontainer").rglob("*")) + list(
+        (root / "tests").rglob("*")
+    )
     files.append(root / "shell.env.example")
     return [
         path
@@ -512,12 +541,15 @@ def test_no_organization_literal_in_committed_files(pattern: re.Pattern[str]) ->
         if pattern.search(path.read_text(encoding="utf-8", errors="replace"))
     ]
     assert not offenders, (
-        f"the organization pattern {pattern.pattern!r} matches committed file(s) {offenders}; "
+        f"the organization pattern {pattern.pattern!r} matches committed file(s) "
+        f"{offenders}; "
         "parameterize it (env vars read from shell.env) or strip it"
     )
 
 
-def test_the_app_name_shape_matches_a_name_of_that_shape_and_nothing_unrelated() -> None:
+def test_the_app_name_shape_matches_a_name_of_that_shape_and_nothing_unrelated() -> (
+    None
+):
     """The rule can fail: a made-up name of the shape is found, and a string that
     is not an App name, or has two words in the middle, is not."""
     made_up = "matthew" + "dresden-" + "foo" + "-mcp"

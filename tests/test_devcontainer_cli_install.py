@@ -1,18 +1,21 @@
-"""`make devcontainer-cli` installs the devcontainer CLI at one pinned version, for every caller.
+"""`make devcontainer-cli` installs the devcontainer CLI at one pinned version, for
+every caller.
 
-A build reads its configuration through the devcontainer CLI, so a CLI that moves under a required
-check can change what the check builds with. One Makefile variable pins the version, one target
-installs exactly that version, and every place that needs the CLI asks the target: a developer
-after a build refused for the lack of it, and the three workflows that build.
+A build reads its configuration through the devcontainer CLI, so a CLI that moves under
+a required check can change what the check builds with. One Makefile variable pins the
+version, one target installs exactly that version, and every place that needs the CLI
+asks the target: a developer after a build refused for the lack of it, and the three
+workflows that build.
 
-The target is run for real over the real Makefile. A stand-in `npm` records what it is asked and
-answers as the case says, and the installed CLI a real `npm` would have left under the prefix is a
-script the case writes there, so what is observed is the argv `npm` receives, what the target does
-with the version the installed CLI reports, and what it tells the runner and the reader.
+The target is run for real over the real Makefile. A stand-in `npm` records what it is
+asked and answers as the case says, and the installed CLI a real `npm` would have left
+under the prefix is a script the case writes there, so what is observed is the argv
+`npm` receives, what the target does with the version the installed CLI reports, and
+what it tells the runner and the reader.
 
-The install is into a folder the user owns (`DEVCONTAINER_CLI_PREFIX`, `~/.local` by default), and
-a hosted runner's own global folder is not one, which is why the install the workflows ran before
-needed `sudo` and this one does not.
+The install is into a folder the user owns (`DEVCONTAINER_CLI_PREFIX`, `~/.local` by
+default), and a hosted runner's own global folder is not one, which is why the install
+the workflows ran before needed `sudo` and this one does not.
 """
 
 from __future__ import annotations
@@ -55,7 +58,8 @@ def _pin() -> str:
 
 @dataclass
 class Install:
-    """One run of the target: a stand-in npm, a prefix, and the CLI an install would leave there."""
+    """One run of the target: a stand-in npm, a prefix, and the CLI an install would
+    leave there."""
 
     root: Path
     npm: CommandStub
@@ -64,7 +68,8 @@ class Install:
     home: Path
 
     def installed_cli_reports(self, version: str) -> None:
-        """Leave the CLI a real `npm install` would have put under the prefix, as `version`."""
+        """Leave the CLI a real `npm install` would have put under the prefix, as
+        `version`."""
         executable = self.prefix / "bin" / "devcontainer"
         executable.parent.mkdir(parents=True, exist_ok=True)
         executable.write_text(
@@ -73,10 +78,18 @@ class Install:
         )
         executable.chmod(0o755)
 
-    def make(self, *arguments: str, with_npm: bool = True, github_path: bool = False) -> RunResult:
+    def make(
+        self, *arguments: str, with_npm: bool = True, github_path: bool = False
+    ) -> RunResult:
         make = shutil.which("make")
-        assert make is not None, "make must be installed on the machine running this test suite"
-        path = str(self.npm.executable.parent) if with_npm else str(self.root / "empty-path")
+        assert make is not None, (
+            "make must be installed on the machine running this test suite"
+        )
+        path = (
+            str(self.npm.executable.parent)
+            if with_npm
+            else str(self.root / "empty-path")
+        )
         environment = {"PATH": path, "HOME": str(self.home)}
         if github_path:
             environment["GITHUB_PATH"] = str(self.github_path)
@@ -132,7 +145,9 @@ def test_the_target_installs_the_pinned_version_under_the_prefix_and_says_so(
 
 def test_the_target_needs_no_sudo(tmp_path: Path) -> None:
     make = shutil.which("make")
-    assert make is not None, "make must be installed on the machine running this test suite"
+    assert make is not None, (
+        "make must be installed on the machine running this test suite"
+    )
     done = run(
         [make, "-n", "--no-print-directory", TARGET],
         {"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
@@ -170,7 +185,9 @@ def test_a_developer_is_told_to_put_the_folder_on_their_path(tmp_path: Path) -> 
     assert not install.github_path.exists()
 
 
-def test_an_installed_cli_that_reports_another_version_fails_naming_both(tmp_path: Path) -> None:
+def test_an_installed_cli_that_reports_another_version_fails_naming_both(
+    tmp_path: Path,
+) -> None:
     install = _install(tmp_path)
     install.installed_cli_reports("0.0.1")
 
@@ -178,7 +195,9 @@ def test_an_installed_cli_that_reports_another_version_fails_naming_both(tmp_pat
 
     assert done.returncode != 0, done.stdout
     assert "0.0.1" in done.stderr and _pin() in done.stderr, done.stderr
-    assert not install.github_path.exists(), "a wrong version must not be put on the runner's path"
+    assert not install.github_path.exists(), (
+        "a wrong version must not be put on the runner's path"
+    )
 
 
 def test_a_failed_install_fails_and_puts_nothing_on_the_path(tmp_path: Path) -> None:
@@ -193,7 +212,9 @@ def test_a_failed_install_fails_and_puts_nothing_on_the_path(tmp_path: Path) -> 
     assert not install.github_path.exists()
 
 
-def test_a_machine_without_npm_is_refused_before_anything_is_installed(tmp_path: Path) -> None:
+def test_a_machine_without_npm_is_refused_before_anything_is_installed(
+    tmp_path: Path,
+) -> None:
     install = _install(tmp_path)
 
     done = install.make(*_target(install), with_npm=False)
@@ -214,12 +235,16 @@ def test_a_workflow_that_builds_installs_the_cli_through_the_target(name: str) -
         if f"make {TARGET}" in [line.strip() for line in script.splitlines()]
     ]
 
-    assert len(installing) == 1, f"{name} installs the CLI in {len(installing)} steps, not one"
+    assert len(installing) == 1, (
+        f"{name} installs the CLI in {len(installing)} steps, not one"
+    )
 
 
 @pytest.mark.parametrize("name", workflow_names())
 def test_no_workflow_installs_a_package_with_npm_itself(name: str) -> None:
-    offending = [step["run"] for _, step in run_steps(name) if _NPM_INSTALL.search(step["run"])]
+    offending = [
+        step["run"] for _, step in run_steps(name) if _NPM_INSTALL.search(step["run"])
+    ]
 
     assert offending == []
 
@@ -229,9 +254,15 @@ def test_the_build_names_the_target_where_it_asks_for_the_cli() -> None:
         encoding="utf-8"
     )
 
-    asks = [line for line in script.splitlines() if 'rd_require_cmd "$DEVCONTAINER_CLI"' in line]
+    asks = [
+        line
+        for line in script.splitlines()
+        if 'rd_require_cmd "$DEVCONTAINER_CLI"' in line
+    ]
 
-    assert asks, "container.sh no longer checks for the devcontainer CLI where this case looks"
+    assert asks, (
+        "container.sh no longer checks for the devcontainer CLI where this case looks"
+    )
     for line in asks:
         assert f"make {TARGET}" in line, line
         assert "npm install" not in line, line

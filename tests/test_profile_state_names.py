@@ -1,20 +1,21 @@
 """A name read out of a container is printed only when it is a GitHub user name.
 
-A line of `~/.git-credentials` is `https://<user>:<password>@<host>`, and the collector reads the
-user part as the name of an account. The push writes a real user name there, but a person or
-another tool can leave the older form that puts a token in the user part
-(`https://<token>:x-oauth-basic@github.com`), and `make profile-diff` and `make verify-container`
-run exactly then: before the first push, and against a container someone has been in. So a user
-part that is not a GitHub user name is never printed. The state holds the word `(unrecognized)` in
-its place, and so does every report built from the state: the diff, the verify output and the
-state itself.
+A line of `~/.git-credentials` is `https://<user>:<password>@<host>`, and the collector
+reads the user part as the name of an account. The push writes a real user name there,
+but a person or another tool can leave the older form that puts a token in the user part
+(`https://<token>:x-oauth-basic@github.com`), and `make profile-diff` and
+`make verify-container` run exactly then: before the first push, and against a
+container someone has been in. So a user part that is not a GitHub user name is never
+printed. The state holds the word `(unrecognized)` in its place, and so does every
+report built from the state: the diff, the verify output and the state itself.
 
-Only the lines for `github.com` are read. A token of another service can fit the user-name grammar
-(a GitLab access token is 26 characters of letters, digits and one hyphen), so a line for any other
-host is never collected, and what is not collected cannot print.
+Only the lines for `github.com` are read. A token of another service can fit the
+user-name grammar (a GitLab access token is 26 characters of letters, digits and one
+hyphen), so a line for any other host is never collected, and what is not collected
+cannot print.
 
-The container is a folder and the collector is the real script (`profile_push_support`). Every
-credential-shaped value is generated for the run, so no source file holds one.
+The container is a folder and the collector is the real script (`profile_push_support`).
+Every credential-shaped value is generated for the run, so no source file holds one.
 """
 
 from __future__ import annotations
@@ -52,7 +53,8 @@ def _token(prefix: str, length: int) -> str:
 
 
 def _github_pat() -> str:
-    """The shape of a fine-grained token: a prefix, 22 characters, an underscore and 59."""
+    """The shape of a fine-grained token: a prefix, 22 characters, an underscore and
+    59."""
     return _token("github_pat_", 22) + "_" + _token("", 59)
 
 
@@ -65,9 +67,9 @@ TOKEN_SHAPES: dict[str, Callable[[], str]] = {
     "classic-hex": lambda: _token("", 40),
 }
 
-# User parts that are not a GitHub user name for a reason other than a token's shape: empty, a
-# character outside letters, digits and hyphens, a hyphen at either end or twice in a row, and one
-# character more than the longest name.
+# User parts that are not a GitHub user name for a reason other than a token's shape:
+# empty, a character outside letters, digits and hyphens, a hyphen at either end or
+# twice in a row, and one character more than the longest name.
 NOT_A_NAME = {
     "empty": "",
     "space": "has space",
@@ -80,8 +82,9 @@ NOT_A_NAME = {
     "forty-characters": "a" * (GITHUB_MAX_NAME + 1),
 }
 
-# User parts that are a GitHub user name and still print: a plain one, the longest, one with
-# single hyphens, and an enterprise managed user's, which ends in an underscore and a code.
+# User parts that are a GitHub user name and still print: a plain one, the longest, one
+# with single hyphens, and an enterprise managed user's, which ends in an underscore and
+# a code.
 A_NAME = {
     "plain": "old-user",
     "longest": "a" * GITHUB_MAX_NAME,
@@ -92,11 +95,14 @@ A_NAME = {
 
 
 @pytest.fixture(scope="module")
-def _pushed_once(tmp_path_factory: pytest.TempPathFactory) -> tuple[Profile, FakeContainer]:
-    """A container the fixture profile was pushed into, with a Mac's worth of values behind it.
+def _pushed_once(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[Profile, FakeContainer]:
+    """A container the fixture profile was pushed into, with a Mac's worth of values
+    behind it.
 
-    One push serves the module: each case adds a line to the credentials file and the fixture
-    below puts the file back as the push wrote it.
+    One push serves the module: each case adds a line to the credentials file and the
+    fixture below puts the file back as the push wrote it.
     """
     profile = profile_of()
     mac, values = a_mac()
@@ -116,7 +122,8 @@ def pushed(
 
 
 def _with_credential_line(container: FakeContainer, user: str) -> str:
-    """The container's credentials file with one more line for `user`, and that line's password."""
+    """The container's credentials file with one more line for `user`, and that line's
+    password."""
     password = sentinel("credential-password")
     line = f"https://{user}:{password}@github.com\n"
     container.write(".git-credentials", container.read(".git-credentials") + line)
@@ -125,7 +132,9 @@ def _with_credential_line(container: FakeContainer, user: str) -> str:
 
 def _diff_text(profile: Profile, container: FakeContainer) -> str:
     push = module("profile_push")
-    difference = push.diff_profile(profile, templates_dir=TEMPLATES, container=container)
+    difference = push.diff_profile(
+        profile, templates_dir=TEMPLATES, container=container
+    )
     return "\n".join(push.diff_lines(profile.name, difference))
 
 
@@ -156,10 +165,12 @@ def test_a_token_in_the_user_position_is_in_no_report(
     for report, text in reports.items():
         assert token not in text, f"the {report} output holds the token"
         assert password not in text, f"the {report} output holds the password"
-    assert f"- {UNDECLARED_SECTION} {UNRECOGNIZED}" in reports["profile-diff"].splitlines()
     assert (
-        f"FAIL {UNDECLARED_SECTION} {UNRECOGNIZED}: is in the container and the profile does not "
-        "declare it"
+        f"- {UNDECLARED_SECTION} {UNRECOGNIZED}" in reports["profile-diff"].splitlines()
+    )
+    assert (
+        f"FAIL {UNDECLARED_SECTION} {UNRECOGNIZED}: is in the container and the "
+        "profile does not declare it"
     ) in reports["verify-container"].splitlines()
 
 
@@ -213,7 +224,12 @@ def test_every_unrecognized_user_part_is_one_entry_and_the_names_beside_it_stay(
         profile, container, module("profile_push").settings_for(profile, TEMPLATES)
     )
 
-    assert state.git_accounts == {"personal-user", "work-user", "old-user", UNRECOGNIZED}
+    assert state.git_accounts == {
+        "personal-user",
+        "work-user",
+        "old-user",
+        UNRECOGNIZED,
+    }
     assert first not in repr(state)
     assert second not in repr(state)
 
@@ -222,10 +238,11 @@ def test_every_unrecognized_user_part_is_one_entry_and_the_names_beside_it_stay(
 # a line for another host is not read
 # ---------------------------------------------------------------------------
 
-# The profile's accounts are GitHub accounts, so the collector reads `github.com` lines and no
-# other. A token of another service can fit the user-name grammar (a GitLab `glpat-` token is 26
-# characters of letters, digits and one hyphen), and a name that fits the grammar is printed, so
-# the only line that keeps such a token out of a report is one that is never read.
+# The profile's accounts are GitHub accounts, so the collector reads `github.com` lines
+# and no other. A token of another service can fit the user-name grammar (a GitLab
+# `glpat-` token is 26 characters of letters, digits and one hyphen), and a name that
+# fits the grammar is printed, so the only line that keeps such a token out of a report
+# is one that is never read.
 OTHER_HOSTS = {
     "gitlab": "gitlab.com",
     "an unrelated host": "git.example.invalid",
@@ -236,9 +253,12 @@ OTHER_HOSTS = {
 
 
 def _other_services_token() -> str:
-    """A 26-character token in the shape a GitLab access token has, generated for this run."""
+    """A 26-character token in the shape a GitLab access token has, generated for this
+    run."""
     token = _token("glpat-", 20)
-    assert github_username_problem(token) is None, "the case needs a token that fits the grammar"
+    assert github_username_problem(token) is None, (
+        "the case needs a token that fits the grammar"
+    )
     return token
 
 
@@ -288,9 +308,10 @@ def test_the_accounts_read_are_those_of_github_with_a_line_for_another_host_besi
 def test_a_push_removes_a_credential_line_for_another_host_that_the_diff_never_listed(
     tmp_path: Path,
 ) -> None:
-    """The collector reads `github.com` lines only, so the diff has nothing to say of a line for
-    another host, and the push writes the file whole from the profile's accounts, so the line is
-    gone afterwards. The documents say both, so a person who keeps such a line there is told."""
+    """The collector reads `github.com` lines only, so the diff has nothing to say of a
+    line for another host, and the push writes the file whole from the profile's
+    accounts, so the line is gone afterwards. The documents say both, so a person who
+    keeps such a line there is told."""
     profile = profile_of()
     mac, values = a_mac()
     container = a_container(tmp_path, values)
@@ -303,15 +324,17 @@ def test_a_push_removes_a_credential_line_for_another_host_that_the_diff_never_l
     assert "gitlab.com" not in listed and UNDECLARED_SECTION not in listed
     push_profile(profile, container, mac)
     assert "gitlab.com" not in container.read(".git-credentials")
-    assert "@github.com" in container.read(".git-credentials"), "the profile's own lines remain"
+    assert "@github.com" in container.read(".git-credentials"), (
+        "the profile's own lines remain"
+    )
 
 
 @pytest.mark.parametrize("path", ["", "/org/repository"], ids=["no path", "a path"])
 def test_a_github_line_is_read_with_or_without_the_path_a_helper_may_add(
     pushed: tuple[Profile, FakeContainer], path: str
 ) -> None:
-    """`credential.useHttpPath` makes git store a line for one repository, which is still an
-    account of `github.com`."""
+    """`credential.useHttpPath` makes git store a line for one repository, which is
+    still an account of `github.com`."""
     profile, container = pushed
     container.write(
         ".git-credentials",

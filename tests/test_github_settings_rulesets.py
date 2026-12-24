@@ -1,12 +1,13 @@
-"""A declaration that holds a branch ruleset and a tag ruleset, loaded, verified and applied.
+"""A declaration that holds a branch ruleset and a tag ruleset, loaded, verified and
+applied.
 
-`config/github-settings.json` holds a list of rulesets. Exactly one targets a branch, and the
-auto-merge gate reads that one only; any number may target tags, such as the one that stops a
-release tag from being moved or deleted. These cases drive the command line, the way `make
-github-verify` and `make github-apply` do, so they say what a person sees: what is printed, the
-exit status, what is written to GitHub, and what the backup holds. The loader's refusals are driven
-through `load_settings`. The `gh` runner is the shared fake in `tests/github_fakes.py`, so nothing
-here touches the network.
+`config/github-settings.json` holds a list of rulesets. Exactly one targets a branch,
+and the auto-merge gate reads that one only; any number may target tags, such as the one
+that stops a release tag from being moved or deleted. These cases drive the command
+line, the way `make github-verify` and `make github-apply` do, so they say what a person
+sees: what is printed, the exit status, what is written to GitHub, and what the backup
+holds. The loader's refusals are driven through `load_settings`. The `gh` runner is the
+shared fake in `tests/github_fakes.py`, so nothing here touches the network.
 """
 
 from __future__ import annotations
@@ -44,7 +45,9 @@ class _Result(NamedTuple):
     err: str
 
 
-def _run(capsys: pytest.CaptureFixture[str], argv: list[str], live: FakeGitHub) -> _Result:
+def _run(
+    capsys: pytest.CaptureFixture[str], argv: list[str], live: FakeGitHub
+) -> _Result:
     code = main(argv, env={}, runner=live)
     captured = capsys.readouterr()
     return _Result(code, captured.out.splitlines(), captured.err)
@@ -66,7 +69,15 @@ def _apply(
     backup: Path,
     live: FakeGitHub,
 ) -> _Result:
-    argv = ["apply", "--config", str(config), "--repo", OWNER_NAME, "--backup", str(backup)]
+    argv = [
+        "apply",
+        "--config",
+        str(config),
+        "--repo",
+        OWNER_NAME,
+        "--backup",
+        str(backup),
+    ]
     return _run(capsys, argv, live)
 
 
@@ -116,11 +127,18 @@ def test_a_declaration_with_several_tag_rulesets_is_read_and_each_is_verified(
     result = _verify(capsys, tmp_path, live, declaration)
 
     assert result == _Result(
-        1, [DRIFT, '  ruleset frozen-tags.enforcement: live "disabled", declared "active"'], ""
+        1,
+        [
+            DRIFT,
+            '  ruleset frozen-tags.enforcement: live "disabled", declared "active"',
+        ],
+        "",
     )
 
 
-def test_the_singular_ruleset_key_is_refused_like_any_unknown_key(tmp_path: Path) -> None:
+def test_the_singular_ruleset_key_is_refused_like_any_unknown_key(
+    tmp_path: Path,
+) -> None:
     old_shape = {"repository": declared()["repository"], "ruleset": branch_ruleset()}
     path = write_config(generated_root(tmp_path), old_shape)
 
@@ -133,7 +151,9 @@ def test_the_singular_ruleset_key_is_refused_like_any_unknown_key(tmp_path: Path
 
 
 def _second_branch_entry(declaration: dict[str, Any]) -> None:
-    declaration["rulesets"].append({**tag_ruleset(), "name": "other", "target": "branch"})
+    declaration["rulesets"].append(
+        {**tag_ruleset(), "name": "other", "target": "branch"}
+    )
 
 
 def _repeated_name(declaration: dict[str, Any]) -> None:
@@ -212,12 +232,24 @@ def _blank_name(declaration: dict[str, Any]) -> None:
             "no ruleset that targets 'branch'",
             id="a-tag-ruleset-that-requires-checks-is-no-branch-ruleset",
         ),
-        pytest.param(_only_a_tag, "no ruleset that targets 'branch'", id="no-branch-entry"),
-        pytest.param(_no_rulesets, "no ruleset that targets 'branch'", id="an-empty-list"),
-        pytest.param(_rulesets_not_a_list, "'rulesets' must be a list", id="not-a-list"),
-        pytest.param(_entry_not_an_object, r"rulesets\[1\] must be an object", id="not-an-object"),
-        pytest.param(_no_name, r"rulesets\[1\] must have a non-blank 'name'", id="no-name"),
-        pytest.param(_blank_name, r"rulesets\[1\] must have a non-blank 'name'", id="blank-name"),
+        pytest.param(
+            _only_a_tag, "no ruleset that targets 'branch'", id="no-branch-entry"
+        ),
+        pytest.param(
+            _no_rulesets, "no ruleset that targets 'branch'", id="an-empty-list"
+        ),
+        pytest.param(
+            _rulesets_not_a_list, "'rulesets' must be a list", id="not-a-list"
+        ),
+        pytest.param(
+            _entry_not_an_object, r"rulesets\[1\] must be an object", id="not-an-object"
+        ),
+        pytest.param(
+            _no_name, r"rulesets\[1\] must have a non-blank 'name'", id="no-name"
+        ),
+        pytest.param(
+            _blank_name, r"rulesets\[1\] must have a non-blank 'name'", id="blank-name"
+        ),
     ],
 )
 def test_a_list_of_rulesets_that_breaks_a_rule_is_refused_naming_the_file_and_the_entry(
@@ -249,7 +281,7 @@ def _leave_out(declaration: dict[str, Any], entry: int, path: tuple[str, ...]) -
         pytest.param(("bypass_actors",), id="bypass-actors"),
     ],
 )
-def test_a_tag_entry_that_leaves_a_key_out_is_refused_before_anything_is_read_or_written(
+def test_a_tag_entry_missing_a_key_is_refused_before_anything_is_read_or_written(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, path: tuple[str, ...]
 ) -> None:
     declaration = declared(tag=True)
@@ -315,8 +347,10 @@ def test_a_tag_ruleset_that_is_not_enforced_does_not_trip_the_auto_merge_gate(
     assert result.code == 0
 
 
-@pytest.mark.parametrize("branch_first", [True, False], ids=["branch-first", "branch-last"])
-def test_a_branch_ruleset_that_would_not_gate_auto_merge_is_refused_whatever_the_tag_entry_says(
+@pytest.mark.parametrize(
+    "branch_first", [True, False], ids=["branch-first", "branch-last"]
+)
+def test_a_branch_ruleset_not_gating_auto_merge_is_refused_whatever_the_tag_entry_says(
     tmp_path: Path, branch_first: bool
 ) -> None:
     declaration = declared(tag=True)
@@ -375,11 +409,13 @@ def test_a_tag_ruleset_that_changed_live_has_every_changed_field_named(
         [
             DRIFT,
             f'  {path}.enforcement: live "evaluate", declared "active"',
-            f'  {path}.conditions.ref_name.exclude: live ["refs/tags/v0*"], declared []',
+            f'  {path}.conditions.ref_name.exclude: live ["refs/tags/v0*"], declared '
+            "[]",
             f"  {path}.conditions.ref_name.include: "
             f'live ["refs/tags/other--v*"], declared ["{TAG_PATTERN}"]',
             f"  {path}.bypass_actors: "
-            f"live {_dump([{'actor_id': 5, 'actor_type': 'RepositoryRole'}])}, declared []",
+            f"live {_dump([{'actor_id': 5, 'actor_type': 'RepositoryRole'}])}, "
+            "declared []",
             f"  {path}.rules.update: missing live, declared {{}}",
             f"  {path}.rules.creation: not declared, live {{}}",
         ],
@@ -387,7 +423,7 @@ def test_a_tag_ruleset_that_changed_live_has_every_changed_field_named(
     )
 
 
-def test_a_branch_ruleset_that_differs_and_a_tag_ruleset_that_matches_print_only_the_branch(
+def test_a_differing_branch_ruleset_and_a_matching_tag_ruleset_print_only_the_branch(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     declaration = declared(tag=True)
@@ -398,12 +434,16 @@ def test_a_branch_ruleset_that_differs_and_a_tag_ruleset_that_matches_print_only
 
     assert result == _Result(
         1,
-        [DRIFT, f'  ruleset {BRANCH_RULESET}.enforcement: live "evaluate", declared "active"'],
+        [
+            DRIFT,
+            f'  ruleset {BRANCH_RULESET}.enforcement: live "evaluate", declared '
+            '"active"',
+        ],
         "",
     )
 
 
-def test_the_differences_of_every_ruleset_are_printed_in_the_order_the_file_declares_them(
+def test_the_differences_of_every_ruleset_are_printed_in_the_order_of_the_file(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     declaration = declared(tag=True)
@@ -428,12 +468,19 @@ def test_a_live_ruleset_the_declaration_does_not_name_is_not_a_difference(
 ) -> None:
     declaration = declared(tag=True)
     live = FakeGitHub(declaration)
-    live.rulesets[99] = {"id": 99, "name": "legacy", "source_type": "Repository", "rules": []}
+    live.rulesets[99] = {
+        "id": 99,
+        "name": "legacy",
+        "source_type": "Repository",
+        "rules": [],
+    }
 
     result = _verify(capsys, tmp_path, live, declaration)
 
     assert result == _Result(0, [MATCH], "")
-    assert f"repos/{OWNER_NAME}/rulesets/99" not in " ".join(" ".join(c) for c in live.calls)
+    assert f"repos/{OWNER_NAME}/rulesets/99" not in " ".join(
+        " ".join(c) for c in live.calls
+    )
 
 
 def test_a_tag_ruleset_of_the_organization_is_not_the_one_declared(
@@ -466,7 +513,7 @@ def test_two_tag_rulesets_of_the_declared_name_are_refused(
 # ---------------------------------------------------------------------------
 
 
-def test_apply_creates_a_tag_ruleset_that_is_missing_and_leaves_the_branch_ruleset_alone(
+def test_apply_creates_a_missing_tag_ruleset_and_leaves_the_branch_ruleset_alone(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     declaration = declared(tag=True)
@@ -478,7 +525,8 @@ def test_apply_creates_a_tag_ruleset_that_is_missing_and_leaves_the_branch_rules
     assert result == _Result(
         0,
         [
-            f"backed up the live repository settings and ruleset {BRANCH_RULESET} to {backup} "
+            f"backed up the live repository settings and ruleset {BRANCH_RULESET} to "
+            f"{backup} "
             f"(no ruleset {TAG_RULESET} exists yet)",
             f"created ruleset {TAG_RULESET}",
             f"read ruleset {TAG_RULESET} back: it matches the declaration",
@@ -512,7 +560,9 @@ def test_apply_updates_a_tag_ruleset_that_changed_and_leaves_the_branch_ruleset_
         ],
         "",
     )
-    assert live.writes() == [f"PUT repos/{OWNER_NAME}/rulesets/{live.live_id(TAG_RULESET)}"]
+    assert live.writes() == [
+        f"PUT repos/{OWNER_NAME}/rulesets/{live.live_id(TAG_RULESET)}"
+    ]
     assert live.bodies == [tag_ruleset()]
     assert live.live_ruleset(TAG_RULESET)["enforcement"] == "active"
 
@@ -557,10 +607,16 @@ def _auto_merge_off(declaration: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("arrange", "order"),
     [
-        pytest.param(None, ["PUT branch", "PUT tag", "PATCH repository"], id="declared-order"),
-        pytest.param(_tag_first, ["PUT tag", "PUT branch", "PATCH repository"], id="tag-first"),
         pytest.param(
-            _auto_merge_off, ["PATCH repository", "PUT branch", "PUT tag"], id="auto-merge-off"
+            None, ["PUT branch", "PUT tag", "PATCH repository"], id="declared-order"
+        ),
+        pytest.param(
+            _tag_first, ["PUT tag", "PUT branch", "PATCH repository"], id="tag-first"
+        ),
+        pytest.param(
+            _auto_merge_off,
+            ["PATCH repository", "PUT branch", "PUT tag"],
+            id="auto-merge-off",
         ),
     ],
 )
@@ -576,7 +632,9 @@ def test_the_rulesets_are_written_in_declared_order_and_auto_merge_only_after_th
     config, backup = _paths(tmp_path, declaration)
     live = FakeGitHub(declaration)
     _drift_everything(live)
-    live.repository.update(allow_auto_merge=not declaration["repository"]["allow_auto_merge"])
+    live.repository.update(
+        allow_auto_merge=not declaration["repository"]["allow_auto_merge"]
+    )
 
     result = _apply(capsys, config, backup, live)
 
@@ -661,7 +719,7 @@ def test_a_backup_path_that_exists_stops_before_any_write_to_either_ruleset(
     assert backup.read_text(encoding="utf-8") == "an earlier backup"
 
 
-def test_a_tag_ruleset_write_that_took_no_effect_stops_apply_before_the_repository_is_written(
+def test_a_tag_ruleset_write_with_no_effect_stops_apply_before_the_repository_write(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     declaration = declared(tag=True)
@@ -678,7 +736,7 @@ def test_a_tag_ruleset_write_that_took_no_effect_stops_apply_before_the_reposito
     assert live.repository["allow_auto_merge"] is False
 
 
-def test_a_failed_tag_ruleset_write_is_named_beside_the_branch_ruleset_write_already_made(
+def test_a_failed_tag_ruleset_write_is_named_beside_the_branch_write_already_made(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     declaration = declared(tag=True)

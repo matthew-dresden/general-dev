@@ -83,7 +83,8 @@ def _docker_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 class _NoCommandRunner:
-    """A Runner double that records and refuses: an SSH engine scaffold issues no command.
+    """A Runner double that records and refuses: an SSH engine scaffold issues no
+    command.
 
     `scaffold_engine` takes a `runner` for call-site uniformity with
     `scaffold` and must never use it. An invocation is therefore a test
@@ -95,10 +96,16 @@ class _NoCommandRunner:
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> object:
         self.calls.append(tuple(argv))
-        raise AssertionError(f"an SSH engine scaffold issued a command: {tuple(argv)!r}")
+        raise AssertionError(
+            f"an SSH engine scaffold issued a command: {tuple(argv)!r}"
+        )
 
 
 def _instance_name(prefix: str = "engine") -> str:
@@ -107,7 +114,8 @@ def _instance_name(prefix: str = "engine") -> str:
 
 
 def _engine_host() -> str:
-    """A host-shaped value unique per call, under the reserved example.invalid domain."""
+    """A host-shaped value unique per call, under the reserved example.invalid
+    domain."""
     return f"engine-{uuid.uuid4().hex[:8]}.example.invalid"
 
 
@@ -241,7 +249,9 @@ def test_read_kind_reports_ssh_when_the_manifest_is_present(tmp_path: Path) -> N
     assert instances.read_kind(root, name) == instances.ENGINE_KIND_SSH
 
 
-def test_read_kind_reports_ec2_for_a_directory_with_neither_file(tmp_path: Path) -> None:
+def test_read_kind_reports_ec2_for_a_directory_with_neither_file(
+    tmp_path: Path,
+) -> None:
     """Backward compatibility of `discover`: a bare directory stays the EC2 kind."""
     instances = _import_instances()
     root = generated_root(tmp_path)
@@ -273,7 +283,8 @@ def test_read_kind_reports_ec2_for_the_remote_ec2_include(tmp_path: Path) -> Non
     instance_dir.mkdir(parents=True)
     (instance_dir / "terragrunt.hcl").write_text(
         'include "envcommon" {\n'
-        '  path = "${dirname(find_in_parent_folders("root.hcl"))}/_envcommon/remote-ec2.hcl"\n'
+        "  path = "
+        '"${dirname(find_in_parent_folders("root.hcl"))}/_envcommon/remote-ec2.hcl"\n'
         "}\n",
         encoding="utf-8",
     )
@@ -352,7 +363,9 @@ def test_engine_manifest_accepts_a_tcp_docker_addr(tmp_path: Path) -> None:
     assert instances.engine_manifest(root, name) == payload
 
 
-def test_engine_manifest_applies_the_port_and_docker_addr_defaults(tmp_path: Path) -> None:
+def test_engine_manifest_applies_the_port_and_docker_addr_defaults(
+    tmp_path: Path,
+) -> None:
     instances = _import_instances()
     root = generated_root(tmp_path)
     name = _instance_name()
@@ -377,7 +390,9 @@ def test_the_default_constants_carry_the_specified_values() -> None:
     assert instances.DEFAULT_ENGINE_DOCKER_ADDR == "/var/run/docker.sock"
 
 
-def test_engine_manifest_refuses_a_payload_that_is_not_an_object(tmp_path: Path) -> None:
+def test_engine_manifest_refuses_a_payload_that_is_not_an_object(
+    tmp_path: Path,
+) -> None:
     instances = _import_instances()
     root = generated_root(tmp_path)
     name = _instance_name()
@@ -403,14 +418,32 @@ def test_engine_manifest_refuses_a_missing_manifest_naming_the_file(
 # Each case mutates a valid payload into one specific violation; the second
 # element is the manifest field the refusal must name. The mutators run at
 # test time on a generated payload, never at collection time.
-_MANIFEST_REFUSALS: tuple[tuple[str, Callable[[dict[str, object]], object], str], ...] = (
-    ("kind missing", lambda values: {k: values[k] for k in values if k != "kind"}, "kind"),
+_MANIFEST_REFUSALS: tuple[
+    tuple[str, Callable[[dict[str, object]], object], str], ...
+] = (
+    (
+        "kind missing",
+        lambda values: {k: values[k] for k in values if k != "kind"},
+        "kind",
+    ),
     ("kind is not ssh", lambda values: {**values, "kind": "ec2"}, "kind"),
-    ("host missing", lambda values: {k: values[k] for k in values if k != "host"}, "host"),
+    (
+        "host missing",
+        lambda values: {k: values[k] for k in values if k != "host"},
+        "host",
+    ),
     ("host empty", lambda values: {**values, "host": ""}, "host"),
     ("host not a string", lambda values: {**values, "host": 22}, "host"),
-    ("host carries a scheme", lambda values: {**values, "host": "ssh://h.example.invalid"}, "host"),
-    ("user missing", lambda values: {k: values[k] for k in values if k != "user"}, "user"),
+    (
+        "host carries a scheme",
+        lambda values: {**values, "host": "ssh://h.example.invalid"},
+        "host",
+    ),
+    (
+        "user missing",
+        lambda values: {k: values[k] for k in values if k != "user"},
+        "user",
+    ),
     ("user empty", lambda values: {**values, "user": ""}, "user"),
     ("port below range", lambda values: {**values, "port": 0}, "port"),
     ("port above range", lambda values: {**values, "port": 65536}, "port"),
@@ -490,7 +523,10 @@ _MANIFEST_REFUSALS: tuple[tuple[str, Callable[[dict[str, object]], object], str]
     ids=[label for label, _mutate, _field in _MANIFEST_REFUSALS],
 )
 def test_engine_manifest_refusals_name_the_field_and_the_rule(
-    tmp_path: Path, label: str, mutate: Callable[[dict[str, object]], object], field: str
+    tmp_path: Path,
+    label: str,
+    mutate: Callable[[dict[str, object]], object],
+    field: str,
 ) -> None:
     instances = _import_instances()
     root = generated_root(tmp_path)
@@ -566,7 +602,9 @@ def test_engine_endpoint_is_ssh_user_host_port(tmp_path: Path) -> None:
     root = generated_root(tmp_path)
     name = _instance_name()
     host, user, port = _engine_host(), _engine_user(), _engine_port()
-    _write_manifest(root, name, {"kind": "ssh", "host": host, "user": user, "port": port})
+    _write_manifest(
+        root, name, {"kind": "ssh", "host": host, "user": user, "port": port}
+    )
 
     assert instances.engine_endpoint(root, name) == f"ssh://{user}@{host}:{port}"
 
@@ -627,7 +665,13 @@ def test_resolve_instance_ssh_block_is_the_nine_engine_lines_without_ec2_rows(
     _write_manifest(
         root,
         name,
-        {"kind": "ssh", "host": host, "user": user, "port": port, "docker_addr": docker_addr},
+        {
+            "kind": "ssh",
+            "host": host,
+            "user": user,
+            "port": port,
+            "docker_addr": docker_addr,
+        },
     )
     _clear_resolution_env(monkeypatch)
 
@@ -688,7 +732,9 @@ def test_resolve_instance_azure_block_is_the_five_lines_without_ec2_rows(
 # ---------------------------------------------------------------------------
 
 
-def test_scaffold_engine_writes_the_manifest_with_the_given_inputs(tmp_path: Path) -> None:
+def test_scaffold_engine_writes_the_manifest_with_the_given_inputs(
+    tmp_path: Path,
+) -> None:
     ops = _import_instance_ops()
     instances = _import_instances()
     root = _git_root(tmp_path)
@@ -698,7 +744,13 @@ def test_scaffold_engine_writes_the_manifest_with_the_given_inputs(tmp_path: Pat
     runner = _NoCommandRunner()
 
     result = ops.scaffold_engine(
-        root, name, host=host, port=port, user=user, docker_addr=docker_addr, runner=runner
+        root,
+        name,
+        host=host,
+        port=port,
+        user=user,
+        docker_addr=docker_addr,
+        runner=runner,
     )
 
     expected_values = {
@@ -713,9 +765,9 @@ def test_scaffold_engine_writes_the_manifest_with_the_given_inputs(tmp_path: Pat
     assert text == json.dumps(expected_values, indent=2) + "\n"
     assert json.loads(text) == expected_values
     assert any(f"created {result.path}" in message for message in result.messages)
-    assert any(f"ssh://{user}@{host}:{port}" in message for message in result.messages), (
-        result.messages
-    )
+    assert any(
+        f"ssh://{user}@{host}:{port}" in message for message in result.messages
+    ), result.messages
     assert runner.calls == []
 
 
@@ -726,7 +778,9 @@ def test_scaffold_engine_defaults_land_in_the_manifest(tmp_path: Path) -> None:
     name = _instance_name()
     host, user = _engine_host(), _engine_user()
 
-    result = ops.scaffold_engine(root, name, host=host, user=user, runner=_NoCommandRunner())
+    result = ops.scaffold_engine(
+        root, name, host=host, user=user, runner=_NoCommandRunner()
+    )
 
     values = json.loads(result.path.read_text(encoding="utf-8"))
     assert values["port"] == instances.DEFAULT_ENGINE_PORT
@@ -745,7 +799,11 @@ def test_scaffold_engine_refuses_an_existing_directory(tmp_path: Path) -> None:
 
     with pytest.raises(ops.ScaffoldError) as exc_info:
         ops.scaffold_engine(
-            root, name, host=_engine_host(), user=_engine_user(), runner=_NoCommandRunner()
+            root,
+            name,
+            host=_engine_host(),
+            user=_engine_user(),
+            runner=_NoCommandRunner(),
         )
 
     assert str(directory) in str(exc_info.value)
@@ -771,7 +829,9 @@ def test_scaffold_engine_appends_exactly_one_gitignore_entry_below_the_anchor(
     assert lines.index(entry) == lines.index(ops.GITIGNORE_SCAFFOLD_ANCHOR) + 1
 
 
-def test_scaffold_engine_rejects_an_invalid_name_before_anything_runs(tmp_path: Path) -> None:
+def test_scaffold_engine_rejects_an_invalid_name_before_anything_runs(
+    tmp_path: Path,
+) -> None:
     ops = _import_instance_ops()
     root = generated_root(tmp_path)
     runner = _NoCommandRunner()
@@ -795,13 +855,21 @@ def test_scaffold_engine_context_name_length_headroom(tmp_path: Path) -> None:
     too_long = "a" * 52  # 64 > 63
 
     accepted = ops.scaffold_engine(
-        root, longest_ok, host=_engine_host(), user=_engine_user(), runner=_NoCommandRunner()
+        root,
+        longest_ok,
+        host=_engine_host(),
+        user=_engine_user(),
+        runner=_NoCommandRunner(),
     )
     assert accepted.path.is_file()
 
     with pytest.raises(ops.ScaffoldError) as exc_info:
         ops.scaffold_engine(
-            root, too_long, host=_engine_host(), user=_engine_user(), runner=_NoCommandRunner()
+            root,
+            too_long,
+            host=_engine_host(),
+            user=_engine_user(),
+            runner=_NoCommandRunner(),
         )
 
     message = str(exc_info.value)
@@ -844,7 +912,11 @@ def test_scaffold_engine_refusal_leaves_gitignore_untouched(tmp_path: Path) -> N
 
     with pytest.raises(ops.ScaffoldError):
         ops.scaffold_engine(
-            root, name, host=_engine_host(), user=_engine_user(), runner=_NoCommandRunner()
+            root,
+            name,
+            host=_engine_host(),
+            user=_engine_user(),
+            runner=_NoCommandRunner(),
         )
 
     assert (root / ".gitignore").read_text(encoding="utf-8") == before
@@ -862,7 +934,9 @@ def test_engine_init_cli_writes_the_manifest_with_defaults(
     root = _git_root(tmp_path)
     name, host, user = _instance_name(), _engine_host(), _engine_user()
 
-    exit_code = run_cli(monkeypatch, root, ["engine-init", name, "--host", host, "--user", user])
+    exit_code = run_cli(
+        monkeypatch, root, ["engine-init", name, "--host", host, "--user", user]
+    )
 
     out = capsys.readouterr().out
     assert exit_code == 0
@@ -885,7 +959,12 @@ def test_engine_init_cli_passes_explicit_port_and_docker_addr(
 ) -> None:
     instances = _import_instances()
     root = _git_root(tmp_path)
-    name, host, user, port = _instance_name(), _engine_host(), _engine_user(), _engine_port()
+    name, host, user, port = (
+        _instance_name(),
+        _engine_host(),
+        _engine_user(),
+        _engine_port(),
+    )
     docker_addr = f"/var/run/docker-{uuid.uuid4().hex[:8]}.sock"
 
     exit_code = run_cli(
@@ -906,7 +985,9 @@ def test_engine_init_cli_passes_explicit_port_and_docker_addr(
     )
 
     assert exit_code == 0
-    values = json.loads(instances.engine_manifest_path(root, name).read_text(encoding="utf-8"))
+    values = json.loads(
+        instances.engine_manifest_path(root, name).read_text(encoding="utf-8")
+    )
     assert values["port"] == port
     assert values["docker_addr"] == docker_addr
 
@@ -989,7 +1070,9 @@ def _seed_registered_engine(root: Path, name: str) -> Path:
     )
     cert_directory: Path = instances.certs_dir(name)
     cert_directory.mkdir(parents=True, exist_ok=True)
-    (cert_directory / instance_ops.INSTANCE_ID_FILENAME).write_text("i-stale\n", encoding="utf-8")
+    (cert_directory / instance_ops.INSTANCE_ID_FILENAME).write_text(
+        "i-stale\n", encoding="utf-8"
+    )
     (cert_directory / "forward.json").write_text("{}\n", encoding="utf-8")
     return cert_directory
 
@@ -1013,10 +1096,16 @@ class _EngineRunner:
         self._queue = list(results)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(argv))
-        assert self._queue, f"_EngineRunner was invoked with no queued response: {tuple(argv)!r}"
+        assert self._queue, (
+            f"_EngineRunner was invoked with no queued response: {tuple(argv)!r}"
+        )
         return self._queue.pop(0)
 
 

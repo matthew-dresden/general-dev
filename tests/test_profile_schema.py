@@ -1,15 +1,17 @@
 """`gd_kit.profile.load_profile`: schema version 1, validated completely and fail-fast.
 
-A profile is one JSON file that names everything a container is built with and holds no value: no
-secret, no token, no password. The loader returns a frozen, typed `Profile`, or it raises one
-`ProfileError` that lists every problem in the file, so a person fixes the whole file in one pass.
-Every field is required, no default is invented for one, and a key the schema does not know is a
-problem wherever it sits. The two optional keys, `bundles` and `tool_ref`, are the exception, and
-`tests/test_profile_bundles.py` holds their cases.
+A profile is one JSON file that names everything a container is built with and holds no
+value: no secret, no token, no password. The loader returns a frozen, typed `Profile`,
+or it raises one `ProfileError` that lists every problem in the file, so a person fixes
+the whole file in one pass. Every field is required, no default is invented for one, and
+a key the schema does not know is a problem wherever it sits. The two optional keys,
+`bundles` and `tool_ref`, are the exception, and `tests/test_profile_bundles.py` holds
+their cases.
 
-Every case starts from the fixture profile (`tests/data/fixture-root/profiles/fixture/profile.json`
-with its account numbers swapped in), which is valid, and changes the one thing the case is about.
-The cases read the expected values from the document they changed, so no value is stated twice.
+Every case starts from the fixture profile
+(`tests/data/fixture-root/profiles/fixture/profile.json` with its account numbers
+swapped in), which is valid, and changes the one thing the case is about. The cases read
+the expected values from the document they changed, so no value is stated twice.
 """
 
 from __future__ import annotations
@@ -61,7 +63,9 @@ def test_the_fixture_profile_loads_as_a_typed_profile() -> None:
         document["github"]["accounts"][default.username]["email"],
     )
     assert profile.github.default == document["github"]["default"]
-    assert {route.org: route.account for route in profile.github.orgs} == document["github"]["orgs"]
+    assert {route.org: route.account for route in profile.github.orgs} == document[
+        "github"
+    ]["orgs"]
     assert profile.github.gh is document["github"]["gh"]
     assert [secret.name for secret in profile.secrets] == list(document["secrets"])
     assert profile.claude.provider == document["claude"]["provider"]
@@ -74,7 +78,9 @@ def test_the_aws_section_keeps_every_field_and_the_declared_order() -> None:
 
     profile = module.load_profile(FIXTURE)
 
-    assert [aws.name for aws in profile.aws.profiles] == list(document["aws"]["profiles"])
+    assert [aws.name for aws in profile.aws.profiles] == list(
+        document["aws"]["profiles"]
+    )
     for loaded in profile.aws.profiles:
         declared = document["aws"]["profiles"][loaded.name]
         assert dataclasses.asdict(loaded) == {"name": loaded.name, **declared}
@@ -140,7 +146,9 @@ def test_the_bedrock_provider_loads_with_its_profile_and_region(tmp_path: Path) 
     assert profile.claude.bedrock.region == "us-east-1"
 
 
-def test_empty_orgs_secrets_and_exports_are_valid_when_nothing_needs_them(tmp_path: Path) -> None:
+def test_empty_orgs_secrets_and_exports_are_valid_when_nothing_needs_them(
+    tmp_path: Path,
+) -> None:
     document = changed(
         fixture_document(),
         (("github", "orgs"), {}),
@@ -155,7 +163,9 @@ def test_empty_orgs_secrets_and_exports_are_valid_when_nothing_needs_them(tmp_pa
     assert profile.aws.export == ()
 
 
-def test_the_aws_output_is_optional_while_there_are_no_aws_profiles(tmp_path: Path) -> None:
+def test_the_aws_output_is_optional_while_there_are_no_aws_profiles(
+    tmp_path: Path,
+) -> None:
     document = changed(
         fixture_document(),
         (("aws", "profiles"), {}),
@@ -199,7 +209,9 @@ def test_a_file_that_does_not_exist_is_one_problem_naming_it(tmp_path: Path) -> 
     assert str(absent) in str(raised.value)
 
 
-def test_a_directory_in_place_of_the_file_is_a_problem_not_a_crash(tmp_path: Path) -> None:
+def test_a_directory_in_place_of_the_file_is_a_problem_not_a_crash(
+    tmp_path: Path,
+) -> None:
     module = profile_module()
     (tmp_path / "demo").mkdir()
 
@@ -235,11 +247,14 @@ def test_text_that_is_not_json_is_one_problem_with_the_line(tmp_path: Path) -> N
     assert "line 3" in problem
 
 
-def test_json_nested_too_deeply_to_parse_is_one_problem_not_a_crash(tmp_path: Path) -> None:
+def test_json_nested_too_deeply_to_parse_is_one_problem_not_a_crash(
+    tmp_path: Path,
+) -> None:
     module = profile_module()
     path = tmp_path / "demo" / "profile.json"
     path.parent.mkdir()
-    # Far past the depth at which the JSON parser gives up, whatever the interpreter's limits.
+    # Far past the depth at which the JSON parser gives up, whatever the interpreter's
+    # limits.
     depth = sys.getrecursionlimit() * 100
     path.write_text("[" * depth + "]" * depth, encoding="utf-8")
 
@@ -250,7 +265,9 @@ def test_json_nested_too_deeply_to_parse_is_one_problem_not_a_crash(tmp_path: Pa
     assert "nested too deeply" in problem
 
 
-def test_an_integer_with_more_digits_than_python_converts_is_one_problem(tmp_path: Path) -> None:
+def test_an_integer_with_more_digits_than_python_converts_is_one_problem(
+    tmp_path: Path,
+) -> None:
     module = profile_module()
     path = tmp_path / "demo" / "profile.json"
     path.parent.mkdir()
@@ -277,7 +294,9 @@ def test_a_document_that_is_not_an_object_is_refused(tmp_path: Path, text: str) 
     assert mentioning(raised.value.problems, "must be a JSON object")
 
 
-def test_a_key_written_twice_is_a_problem_in_the_object_that_holds_it(tmp_path: Path) -> None:
+def test_a_key_written_twice_is_a_problem_in_the_object_that_holds_it(
+    tmp_path: Path,
+) -> None:
     module = profile_module()
     text = FIXTURE.read_text(encoding="utf-8").replace(
         '"gh": true', '"gh": true,\n    "gh": false', 1
@@ -355,7 +374,16 @@ def test_the_name_of_a_bare_relative_path_is_the_working_folder(
 
 @pytest.mark.parametrize(
     "name",
-    ["Client", "client_x", "-client", "client-", "cli--ent", "cli ent", "cli.ent", "repo"],
+    [
+        "Client",
+        "client_x",
+        "-client",
+        "client-",
+        "cli--ent",
+        "cli ent",
+        "cli.ent",
+        "repo",
+    ],
 )
 def test_a_folder_name_outside_the_grammar_or_reserved_is_a_problem(
     tmp_path: Path, name: str
@@ -388,11 +416,17 @@ _UNKNOWN_KEY_SITES = [
     pytest.param((), "profile", id="top-level"),
     pytest.param(("engine",), "engine", id="engine-object"),
     pytest.param(("github",), "github", id="github"),
-    pytest.param(("github", "accounts", "work-user"), "github.accounts['work-user']", id="account"),
+    pytest.param(
+        ("github", "accounts", "work-user"),
+        "github.accounts['work-user']",
+        id="account",
+    ),
     pytest.param(("secrets", "ZAI_API_KEY"), "secrets['ZAI_API_KEY']", id="secret"),
     pytest.param(("aws",), "aws", id="aws"),
     pytest.param(
-        ("aws", "profiles", "example-dev"), "aws.profiles['example-dev']", id="aws-profile"
+        ("aws", "profiles", "example-dev"),
+        "aws.profiles['example-dev']",
+        id="aws-profile",
     ),
     pytest.param(("claude",), "claude", id="claude"),
     pytest.param(("claude", "bedrock"), "claude.bedrock", id="bedrock"),
@@ -418,24 +452,33 @@ def test_an_unknown_key_is_a_problem_wherever_it_sits(
 @pytest.mark.parametrize(
     "content",
     [None, 7, "text", [], {}, {"anything": [1, {"deep": {"deeper": [2]}}]}],
-    ids=["null", "a number", "text", "an empty list", "an empty object", "a nested object"],
+    ids=[
+        "null",
+        "a number",
+        "text",
+        "an empty list",
+        "an empty object",
+        "a nested object",
+    ],
 )
-def test_a_section_the_schema_does_not_know_is_one_unknown_key_problem_whatever_it_holds(
+def test_a_section_unknown_to_the_schema_is_one_unknown_key_problem_whatever_it_holds(
     tmp_path: Path, content: object
 ) -> None:
-    """The top level has one message for a key the schema does not know, whatever the key holds."""
+    """The top level has one message for a key the schema does not know, whatever the
+    key holds."""
     document = changed(fixture_document(), (("no_such_section",), content))
 
     problems = problems_of(tmp_path, document)
 
     assert problems == (
-        "profile: unknown key 'no_such_section'; the keys are schema, engine, github, secrets, "
-        "aws, claude, bundles, tool_ref",
+        "profile: unknown key 'no_such_section'; the keys are schema, engine, github, "
+        "secrets, aws, claude, bundles, tool_ref",
     )
 
 
 def test_the_validator_keeps_no_table_of_keys_the_schema_once_had() -> None:
-    """A key that is not in the schema is unknown, so no key has a message of its own."""
+    """A key that is not in the schema is unknown, so no key has a message of its
+    own."""
     validate = profile_module("validate")
 
     assert [name for name in vars(validate) if "REMOVED" in name] == []
@@ -454,18 +497,26 @@ _MISSING_KEY_SITES = [
     pytest.param(("github", "orgs"), "github", id="orgs"),
     pytest.param(("github", "gh"), "github", id="gh"),
     pytest.param(
-        ("github", "accounts", "work-user", "name"), "github.accounts['work-user']", id="name"
+        ("github", "accounts", "work-user", "name"),
+        "github.accounts['work-user']",
+        id="name",
     ),
     pytest.param(
-        ("github", "accounts", "work-user", "email"), "github.accounts['work-user']", id="email"
+        ("github", "accounts", "work-user", "email"),
+        "github.accounts['work-user']",
+        id="email",
     ),
-    pytest.param(("secrets", "ZAI_API_KEY", "source"), "secrets['ZAI_API_KEY']", id="source"),
+    pytest.param(
+        ("secrets", "ZAI_API_KEY", "source"), "secrets['ZAI_API_KEY']", id="source"
+    ),
     pytest.param(("aws", "profiles"), "aws", id="aws-profiles"),
     pytest.param(("aws", "export"), "aws", id="aws-export"),
     pytest.param(("claude", "provider"), "claude", id="provider"),
     *[
         pytest.param(
-            ("aws", "profiles", "example-dev", field), "aws.profiles['example-dev']", id=field
+            ("aws", "profiles", "example-dev", field),
+            "aws.profiles['example-dev']",
+            id=field,
         )
         for field in (
             "sso_start_url",
@@ -492,7 +543,9 @@ def test_a_missing_required_key_is_a_problem_naming_it(
 def test_a_missing_bedrock_key_is_a_problem_naming_it(tmp_path: Path, key: str) -> None:
     document = changed(_bedrock_document(), (("claude", "bedrock", key), DELETE))
 
-    assert mentioning(problems_of(tmp_path, document), "claude.bedrock", "missing", f"'{key}'")
+    assert mentioning(
+        problems_of(tmp_path, document), "claude.bedrock", "missing", f"'{key}'"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -502,8 +555,11 @@ def test_a_missing_bedrock_key_is_a_problem_naming_it(tmp_path: Path, key: str) 
 _JUNK: list[object] = [None, 0, 1.5, True, "", "x", [], {}, [1], {"a": 1}]
 
 
-def _paths(node: object, prefix: tuple[str | int, ...] = ()) -> Iterator[tuple[str | int, ...]]:
-    """Every path to a value in `node`, objects and lists included, the root excluded."""
+def _paths(
+    node: object, prefix: tuple[str | int, ...] = ()
+) -> Iterator[tuple[str | int, ...]]:
+    """Every path to a value in `node`, objects and lists included, the root
+    excluded."""
     if isinstance(node, dict):
         for key, value in node.items():
             yield (*prefix, key)
@@ -537,7 +593,10 @@ def _junk_cases() -> Iterator[Any]:
         for path in _paths(document):
             for junk in _JUNK:
                 yield pytest.param(
-                    document, path, junk, id=f"{document_id}-{'.'.join(map(str, path))}-{junk!r}"
+                    document,
+                    path,
+                    junk,
+                    id=f"{document_id}-{'.'.join(map(str, path))}-{junk!r}",
                 )
 
 
@@ -556,7 +615,9 @@ def test_a_value_of_the_wrong_kind_is_a_problem_never_a_crash(
 
 
 @pytest.mark.parametrize("document", [None, 1, "text", [], [{}]])
-def test_parse_profile_refuses_a_document_that_is_not_an_object(document: object) -> None:
+def test_parse_profile_refuses_a_document_that_is_not_an_object(
+    document: object,
+) -> None:
     module = profile_module()
 
     with pytest.raises(module.ProfileError) as raised:
@@ -572,7 +633,9 @@ def test_parse_profile_refuses_a_document_that_is_not_an_object(document: object
 
 @pytest.mark.parametrize("version", [0, -1, "1", 1.0, 2.0, True, None, [1]])
 def test_only_schema_version_one_is_read(tmp_path: Path, version: object) -> None:
-    problems = problems_of(tmp_path, changed(fixture_document(), (("schema",), version)))
+    problems = problems_of(
+        tmp_path, changed(fixture_document(), (("schema",), version))
+    )
 
     assert mentioning(problems, "schema", "must be the integer 1")
 
@@ -581,8 +644,11 @@ def test_only_schema_version_one_is_read(tmp_path: Path, version: object) -> Non
 def test_a_schema_version_newer_than_the_one_this_tool_reads_says_so(
     tmp_path: Path, version: int
 ) -> None:
-    """A newer number is a profile for a newer tool, so the remedy is a newer tool, not an edit."""
-    problems = problems_of(tmp_path, changed(fixture_document(), (("schema",), version)))
+    """A newer number is a profile for a newer tool, so the remedy is a newer tool, not
+    an edit."""
+    problems = problems_of(
+        tmp_path, changed(fixture_document(), (("schema",), version))
+    )
 
     assert problems == (
         "schema: is newer than the 1 this tool reads; update this checkout, or pin the "
@@ -591,7 +657,9 @@ def test_a_schema_version_newer_than_the_one_this_tool_reads_says_so(
     assert str(version) not in problems[0]
 
 
-@pytest.mark.parametrize("engine", ["remote", "Local", "", None, 5, [], {}, {"instance": 5}])
+@pytest.mark.parametrize(
+    "engine", ["remote", "Local", "", None, 5, [], {}, {"instance": 5}]
+)
 def test_an_engine_that_is_neither_local_nor_an_instance_is_refused(
     tmp_path: Path, engine: object
 ) -> None:
@@ -601,7 +669,9 @@ def test_an_engine_that_is_neither_local_nor_an_instance_is_refused(
 
 
 @pytest.mark.parametrize("instance", ["Bad_Name", "-x", "x-", "x--y", "x y", ""])
-def test_an_instance_name_follows_the_name_grammar(tmp_path: Path, instance: str) -> None:
+def test_an_instance_name_follows_the_name_grammar(
+    tmp_path: Path, instance: str
+) -> None:
     document = changed(fixture_document(), (("engine",), {"instance": instance}))
 
     problems = problems_of(tmp_path, document)
@@ -616,29 +686,51 @@ def test_an_instance_name_follows_the_name_grammar(tmp_path: Path, instance: str
 
 def _with_account(username: str) -> dict[str, Any]:
     document = fixture_document()
-    document["github"]["accounts"][username] = {"name": "Extra User", "email": "extra@example.com"}
+    document["github"]["accounts"][username] = {
+        "name": "Extra User",
+        "email": "extra@example.com",
+    }
     return document
 
 
 @pytest.mark.parametrize(
     "username",
-    ["-user", "user-", "us--er", "u" * 40, "user name", "user.name", "us/er", "us@er", "ünder", ""],
+    [
+        "-user",
+        "user-",
+        "us--er",
+        "u" * 40,
+        "user name",
+        "user.name",
+        "us/er",
+        "us@er",
+        "ünder",
+        "",
+    ],
 )
-def test_a_github_username_outside_the_grammar_is_refused(tmp_path: Path, username: str) -> None:
+def test_a_github_username_outside_the_grammar_is_refused(
+    tmp_path: Path, username: str
+) -> None:
     problems = problems_of(tmp_path, _with_account(username))
 
     assert mentioning(problems, "github.accounts", repr(username), "username")
 
 
-@pytest.mark.parametrize("username", ["a", "A1", "a-b", "u" * 39, "personal_ab", "a-b_c1"])
-def test_a_github_username_inside_the_grammar_loads(tmp_path: Path, username: str) -> None:
+@pytest.mark.parametrize(
+    "username", ["a", "A1", "a-b", "u" * 39, "personal_ab", "a-b_c1"]
+)
+def test_a_github_username_inside_the_grammar_loads(
+    tmp_path: Path, username: str
+) -> None:
     profile = load(tmp_path, _with_account(username))
 
     assert profile.github.account(username).username == username
 
 
 @pytest.mark.parametrize("username", ["a_b_c", "a__b", "_ab", "ab_", "a_-b"])
-def test_only_one_underscore_suffix_is_allowed_in_a_username(tmp_path: Path, username: str) -> None:
+def test_only_one_underscore_suffix_is_allowed_in_a_username(
+    tmp_path: Path, username: str
+) -> None:
     assert mentioning(problems_of(tmp_path, _with_account(username)), "username")
 
 
@@ -678,8 +770,12 @@ def test_at_least_one_account_is_required(tmp_path: Path) -> None:
         None,
     ],
 )
-def test_an_email_that_is_not_plausible_is_refused(tmp_path: Path, email: object) -> None:
-    document = changed(fixture_document(), (("github", "accounts", "work-user", "email"), email))
+def test_an_email_that_is_not_plausible_is_refused(
+    tmp_path: Path, email: object
+) -> None:
+    document = changed(
+        fixture_document(), (("github", "accounts", "work-user", "email"), email)
+    )
 
     problems = problems_of(tmp_path, document)
 
@@ -687,42 +783,64 @@ def test_an_email_that_is_not_plausible_is_refused(tmp_path: Path, email: object
 
 
 @pytest.mark.parametrize(
-    "email", ["a.b+c@sub.example.co.uk", "12345+user@users.noreply.example.com", "x_y%z@e-x.org"]
+    "email",
+    [
+        "a.b+c@sub.example.co.uk",
+        "12345+user@users.noreply.example.com",
+        "x_y%z@e-x.org",
+    ],
 )
 def test_a_plausible_email_loads(tmp_path: Path, email: str) -> None:
-    document = changed(fixture_document(), (("github", "accounts", "work-user", "email"), email))
+    document = changed(
+        fixture_document(), (("github", "accounts", "work-user", "email"), email)
+    )
 
     assert load(tmp_path, document).github.account("work-user").email == email
 
 
 @pytest.mark.parametrize(
-    "name", ["", "   ", "Line\nBreak", " Leading", "Trailing ", "Tab\tName", "\x00", 5, None]
+    "name",
+    ["", "   ", "Line\nBreak", " Leading", "Trailing ", "Tab\tName", "\x00", 5, None],
 )
 def test_a_display_name_that_is_blank_or_not_one_line_is_refused(
     tmp_path: Path, name: object
 ) -> None:
-    document = changed(fixture_document(), (("github", "accounts", "work-user", "name"), name))
+    document = changed(
+        fixture_document(), (("github", "accounts", "work-user", "name"), name)
+    )
 
-    assert mentioning(problems_of(tmp_path, document), "github.accounts['work-user'].name")
+    assert mentioning(
+        problems_of(tmp_path, document), "github.accounts['work-user'].name"
+    )
 
 
 @pytest.mark.parametrize(
     "name", ['Jane "JD" Doe', "O'Brien", "A#B", "C;D", "back\\slash", "Zoë Ünï", "A  B"]
 )
-def test_a_display_name_with_punctuation_loads_unchanged(tmp_path: Path, name: str) -> None:
-    document = changed(fixture_document(), (("github", "accounts", "work-user", "name"), name))
+def test_a_display_name_with_punctuation_loads_unchanged(
+    tmp_path: Path, name: str
+) -> None:
+    document = changed(
+        fixture_document(), (("github", "accounts", "work-user", "name"), name)
+    )
 
     assert load(tmp_path, document).github.account("work-user").name == name
 
 
 @pytest.mark.parametrize("default", ["nobody", "", None, 5, ["work-user"]])
-def test_the_default_account_must_be_one_of_the_accounts(tmp_path: Path, default: object) -> None:
-    problems = problems_of(tmp_path, changed(fixture_document(), (("github", "default"), default)))
+def test_the_default_account_must_be_one_of_the_accounts(
+    tmp_path: Path, default: object
+) -> None:
+    problems = problems_of(
+        tmp_path, changed(fixture_document(), (("github", "default"), default))
+    )
 
     assert mentioning(problems, "github.default")
 
 
-def test_the_default_is_not_checked_against_accounts_that_are_missing(tmp_path: Path) -> None:
+def test_the_default_is_not_checked_against_accounts_that_are_missing(
+    tmp_path: Path,
+) -> None:
     document = changed(fixture_document(), (("github", "accounts"), DELETE))
 
     problems = problems_of(tmp_path, document)
@@ -732,19 +850,24 @@ def test_the_default_is_not_checked_against_accounts_that_are_missing(tmp_path: 
 
 
 @pytest.mark.parametrize("account", ["nobody", "", None, 5])
-def test_an_org_must_route_to_one_of_the_accounts(tmp_path: Path, account: object) -> None:
+def test_an_org_must_route_to_one_of_the_accounts(
+    tmp_path: Path, account: object
+) -> None:
     document = changed(fixture_document(), (("github", "orgs", "example-org"), account))
 
     assert mentioning(problems_of(tmp_path, document), "github.orgs['example-org']")
 
 
 @pytest.mark.parametrize(
-    "org", ["example_org", "-org", "org-", "o--rg", "o" * 40, "org.name", "org name", ""]
+    "org",
+    ["example_org", "-org", "org-", "o--rg", "o" * 40, "org.name", "org name", ""],
 )
 def test_an_org_name_outside_the_grammar_is_refused(tmp_path: Path, org: str) -> None:
     document = changed(fixture_document(), (("github", "orgs"), {org: "work-user"}))
 
-    assert mentioning(problems_of(tmp_path, document), "github.orgs", repr(org), "organization")
+    assert mentioning(
+        problems_of(tmp_path, document), "github.orgs", repr(org), "organization"
+    )
 
 
 @pytest.mark.parametrize("org", ["o", "o" * 39, "example-org2", "A-B"])
@@ -754,16 +877,23 @@ def test_an_org_name_inside_the_grammar_loads(tmp_path: Path, org: str) -> None:
     assert {route.org for route in load(tmp_path, document).github.orgs} == {org}
 
 
-def test_accounts_that_differ_only_by_case_are_one_account_to_github(tmp_path: Path) -> None:
+def test_accounts_that_differ_only_by_case_are_one_account_to_github(
+    tmp_path: Path,
+) -> None:
     document = _with_account("Work-User")
 
-    assert mentioning(problems_of(tmp_path, document), "github.accounts", "only by case")
+    assert mentioning(
+        problems_of(tmp_path, document), "github.accounts", "only by case"
+    )
 
 
 def test_orgs_that_differ_only_by_case_are_one_org_to_github(tmp_path: Path) -> None:
     document = changed(
         fixture_document(),
-        (("github", "orgs"), {"example-org": "work-user", "Example-Org": "personal-user"}),
+        (
+            ("github", "orgs"),
+            {"example-org": "work-user", "Example-Org": "personal-user"},
+        ),
     )
 
     assert mentioning(problems_of(tmp_path, document), "github.orgs", "only by case")
@@ -771,15 +901,21 @@ def test_orgs_that_differ_only_by_case_are_one_org_to_github(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("gh", ["yes", "true", 1, 0, None, [], {}])
 def test_gh_must_be_a_boolean(tmp_path: Path, gh: object) -> None:
-    problems = problems_of(tmp_path, changed(fixture_document(), (("github", "gh"), gh)))
+    problems = problems_of(
+        tmp_path, changed(fixture_document(), (("github", "gh"), gh))
+    )
 
     assert mentioning(problems, "github.gh", "must be a boolean")
 
 
 @pytest.mark.parametrize("section", ["accounts", "orgs"])
 @pytest.mark.parametrize("value", ["x", [], 5, None, True])
-def test_accounts_and_orgs_must_be_objects(tmp_path: Path, section: str, value: object) -> None:
-    problems = problems_of(tmp_path, changed(fixture_document(), (("github", section), value)))
+def test_accounts_and_orgs_must_be_objects(
+    tmp_path: Path, section: str, value: object
+) -> None:
+    problems = problems_of(
+        tmp_path, changed(fixture_document(), (("github", section), value))
+    )
 
     assert mentioning(problems, f"github.{section}", "must be an object")
 
@@ -788,7 +924,9 @@ def test_accounts_and_orgs_must_be_objects(tmp_path: Path, section: str, value: 
 def test_an_account_entry_must_be_an_object(tmp_path: Path, entry: object) -> None:
     document = changed(fixture_document(), (("github", "accounts", "work-user"), entry))
 
-    assert mentioning(problems_of(tmp_path, document), "github.accounts['work-user']", "an object")
+    assert mentioning(
+        problems_of(tmp_path, document), "github.accounts['work-user']", "an object"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -802,8 +940,12 @@ def _with_secret(name: str, entry: object) -> dict[str, Any]:
     return document
 
 
-@pytest.mark.parametrize("name", ["lower", "1ABC", "A-B", "A B", "A/B", "", "a_B", "ÄB"])
-def test_a_secret_name_outside_the_grammar_is_refused(tmp_path: Path, name: str) -> None:
+@pytest.mark.parametrize(
+    "name", ["lower", "1ABC", "A-B", "A B", "A/B", "", "a_B", "ÄB"]
+)
+def test_a_secret_name_outside_the_grammar_is_refused(
+    tmp_path: Path, name: str
+) -> None:
     problems = problems_of(tmp_path, _with_secret(name, {"source": "keychain"}))
 
     assert mentioning(problems, "secrets", repr(name), "[A-Z][A-Z0-9_]*")
@@ -853,7 +995,9 @@ def test_a_label_that_is_empty_or_unsafe_is_refused(
 
 @pytest.mark.parametrize("label", ["service", "account"])
 @pytest.mark.parametrize(
-    "character", ["\x00", "\t", "\x1b", "\x85", "\u2028", "\u2029", "\u200b", "\xa0"], ids=repr
+    "character",
+    ["\x00", "\t", "\x1b", "\x85", "\u2028", "\u2029", "\u200b", "\xa0"],
+    ids=repr,
 )
 def test_a_label_with_a_character_that_does_not_print_is_refused(
     tmp_path: Path, label: str, character: str
@@ -910,12 +1054,17 @@ _AWS = ("aws", "profiles", "example-dev")
         ("account_id", "12345678901"),
         ("account_id", "1234567890123"),
         ("account_id", "12345678901a"),
-        # An account number generated for this process: an explicit id keeps the test id the same
-        # in every pytest-xdist worker, which collects the same tests only when the ids agree.
+        # An account number generated for this process: an explicit id keeps the test id
+        # the same in every pytest-xdist worker, which collects the same tests only when
+        # the ids agree.
         pytest.param(
-            "account_id", f" {ACCOUNT_ID_DEV}", id="account_id-generated-with-a-leading-space"
+            "account_id",
+            f" {ACCOUNT_ID_DEV}",
+            id="account_id-generated-with-a-leading-space",
         ),
-        pytest.param("account_id", int(ACCOUNT_ID_DEV), id="account_id-generated-as-an-integer"),
+        pytest.param(
+            "account_id", int(ACCOUNT_ID_DEV), id="account_id-generated-as-an-integer"
+        ),
         ("account_id", ""),
         ("account_name", ""),
         ("account_name", "   "),
@@ -961,7 +1110,9 @@ def test_an_aws_profile_field_inside_its_format_loads(
 
 
 @pytest.mark.parametrize("name", ["-x", "a b", "a]b", "a\nb", "", ".x", "a/b"])
-def test_an_aws_profile_name_outside_its_grammar_is_refused(tmp_path: Path, name: str) -> None:
+def test_an_aws_profile_name_outside_its_grammar_is_refused(
+    tmp_path: Path, name: str
+) -> None:
     entry = fixture_document()["aws"]["profiles"]["example-dev"]
     document = changed(
         fixture_document(),
@@ -975,13 +1126,18 @@ def test_an_aws_profile_name_outside_its_grammar_is_refused(tmp_path: Path, name
 @pytest.mark.parametrize(
     "name",
     [
-        # Generated for this process, so it carries an explicit id (see the account_id rows above).
-        pytest.param(f"AdministratorAccess-{ACCOUNT_ID_DEV}", id="AdministratorAccess-generated"),
+        # Generated for this process, so it carries an explicit id (see the account_id
+        # rows above).
+        pytest.param(
+            f"AdministratorAccess-{ACCOUNT_ID_DEV}", id="AdministratorAccess-generated"
+        ),
         "a.b_c",
         "X",
     ],
 )
-def test_an_aws_profile_name_inside_its_grammar_loads(tmp_path: Path, name: str) -> None:
+def test_an_aws_profile_name_inside_its_grammar_loads(
+    tmp_path: Path, name: str
+) -> None:
     entry = fixture_document()["aws"]["profiles"]["example-dev"]
     document = changed(
         fixture_document(),
@@ -996,18 +1152,26 @@ def test_an_aws_profile_name_inside_its_grammar_loads(tmp_path: Path, name: str)
 def test_an_aws_profile_must_be_an_object(tmp_path: Path, entry: object) -> None:
     document = changed(fixture_document(), (_AWS, entry))
 
-    assert mentioning(problems_of(tmp_path, document), "aws.profiles['example-dev']", "an object")
+    assert mentioning(
+        problems_of(tmp_path, document), "aws.profiles['example-dev']", "an object"
+    )
 
 
 def test_the_aws_output_is_required_when_there_are_profiles(tmp_path: Path) -> None:
-    problems = problems_of(tmp_path, changed(fixture_document(), (("aws", "output"), DELETE)))
+    problems = problems_of(
+        tmp_path, changed(fixture_document(), (("aws", "output"), DELETE))
+    )
 
     assert mentioning(problems, "aws.output", "required", "aws.profiles")
 
 
 @pytest.mark.parametrize("output", ["xml", "JSON", "", None, 5, []])
-def test_the_aws_output_must_be_a_format_the_cli_knows(tmp_path: Path, output: object) -> None:
-    problems = problems_of(tmp_path, changed(fixture_document(), (("aws", "output"), output)))
+def test_the_aws_output_must_be_a_format_the_cli_knows(
+    tmp_path: Path, output: object
+) -> None:
+    problems = problems_of(
+        tmp_path, changed(fixture_document(), (("aws", "output"), output))
+    )
 
     assert mentioning(problems, "aws.output", "json")
 
@@ -1015,12 +1179,16 @@ def test_the_aws_output_must_be_a_format_the_cli_knows(tmp_path: Path, output: o
 @pytest.mark.parametrize("output", ["json", "yaml", "yaml-stream", "text", "table"])
 def test_every_output_format_the_cli_knows_loads(tmp_path: Path, output: str) -> None:
     assert (
-        load(tmp_path, changed(fixture_document(), (("aws", "output"), output))).aws.output
+        load(
+            tmp_path, changed(fixture_document(), (("aws", "output"), output))
+        ).aws.output
         == output
     )
 
 
-def test_a_bad_aws_output_is_refused_even_when_there_are_no_profiles(tmp_path: Path) -> None:
+def test_a_bad_aws_output_is_refused_even_when_there_are_no_profiles(
+    tmp_path: Path,
+) -> None:
     document = changed(
         fixture_document(),
         (("aws", "profiles"), {}),
@@ -1038,47 +1206,63 @@ def test_aws_profiles_and_export_must_be_the_right_kind(
 ) -> None:
     kind = "an object" if section == "profiles" else "a list"
 
-    problems = problems_of(tmp_path, changed(fixture_document(), (("aws", section), value)))
+    problems = problems_of(
+        tmp_path, changed(fixture_document(), (("aws", section), value))
+    )
 
     assert mentioning(problems, f"aws.{section}", f"must be {kind}")
 
 
 @pytest.mark.parametrize("item", ["-x", "a b", "", 5, None, ["x"]])
-def test_an_exported_aws_profile_name_must_be_a_name(tmp_path: Path, item: object) -> None:
+def test_an_exported_aws_profile_name_must_be_a_name(
+    tmp_path: Path, item: object
+) -> None:
     document = changed(fixture_document(), (("aws", "export"), [item]))
 
     assert mentioning(problems_of(tmp_path, document), "aws.export[0]")
 
 
 def test_an_aws_profile_cannot_be_exported_twice(tmp_path: Path) -> None:
-    document = changed(fixture_document(), (("aws", "export"), ["example-dev", "example-dev"]))
+    document = changed(
+        fixture_document(), (("aws", "export"), ["example-dev", "example-dev"])
+    )
 
     assert mentioning(
         problems_of(tmp_path, document), "aws.export", "example-dev", "more than once"
     )
 
 
-def test_more_than_one_exported_profile_is_refused_because_their_sessions_share_variable_names(
+def test_more_than_one_exported_profile_is_refused_since_sessions_share_variable_names(
     tmp_path: Path,
 ) -> None:
-    """Every exported session sets AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN,
-    so the one sourced last would replace the others and no profile would say which."""
-    document = changed(fixture_document(), (("aws", "export"), ["example-dev", "example-prod"]))
+    """Every exported session sets AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and
+    AWS_SESSION_TOKEN, so the one sourced last would replace the others and no profile
+    would say which."""
+    document = changed(
+        fixture_document(), (("aws", "export"), ["example-dev", "example-prod"])
+    )
 
     problems = problems_of(tmp_path, document)
 
-    assert mentioning(problems, "aws.export", "AWS_ACCESS_KEY_ID", "one profile"), problems
+    assert mentioning(problems, "aws.export", "AWS_ACCESS_KEY_ID", "one profile"), (
+        problems
+    )
 
 
 @pytest.mark.parametrize("exported", [[], ["example-dev"]])
-def test_none_or_one_exported_profile_is_accepted(tmp_path: Path, exported: list[str]) -> None:
+def test_none_or_one_exported_profile_is_accepted(
+    tmp_path: Path, exported: list[str]
+) -> None:
     document = changed(fixture_document(), (("aws", "export"), exported))
 
     assert list(load(tmp_path, document).aws.export) == exported
 
 
-def test_an_exported_profile_need_not_be_one_the_container_defines(tmp_path: Path) -> None:
-    """`export` names profiles on the Mac; `profiles` names those written in the container."""
+def test_an_exported_profile_need_not_be_one_the_container_defines(
+    tmp_path: Path,
+) -> None:
+    """`export` names profiles on the Mac; `profiles` names those written in the
+    container."""
     document = changed(fixture_document(), (("aws", "export"), ["a-mac-only-profile"]))
 
     assert list(load(tmp_path, document).aws.export) == ["a-mac-only-profile"]
@@ -1118,7 +1302,9 @@ def test_the_provider_must_be_one_of_the_five(tmp_path: Path, provider: object) 
     assert mentioning(problems, "claude.provider", "anthropic-oauth")
 
 
-@pytest.mark.parametrize("provider", ["anthropic-oauth", "anthropic-api-key", "zai", "openrouter"])
+@pytest.mark.parametrize(
+    "provider", ["anthropic-oauth", "anthropic-api-key", "zai", "openrouter"]
+)
 def test_a_provider_without_cross_field_needs_or_with_them_met_loads(
     tmp_path: Path, provider: str
 ) -> None:
@@ -1151,15 +1337,21 @@ def test_the_oauth_provider_needs_no_secret(tmp_path: Path) -> None:
 def test_bedrock_needs_its_settings(tmp_path: Path) -> None:
     document = changed(fixture_document(), (("claude",), {"provider": "bedrock"}))
 
-    assert mentioning(problems_of(tmp_path, document), "claude.bedrock", "required", "bedrock")
+    assert mentioning(
+        problems_of(tmp_path, document), "claude.bedrock", "required", "bedrock"
+    )
 
 
 def test_bedrock_must_name_a_profile_the_mac_exports(tmp_path: Path) -> None:
-    document = changed(_bedrock_document(), (("claude", "bedrock", "aws_profile"), "example-prod"))
+    document = changed(
+        _bedrock_document(), (("claude", "bedrock", "aws_profile"), "example-prod")
+    )
 
     problems = problems_of(tmp_path, document)
 
-    assert mentioning(problems, "claude.bedrock.aws_profile", "is not one of aws.export")
+    assert mentioning(
+        problems, "claude.bedrock.aws_profile", "is not one of aws.export"
+    )
     assert all("example-prod" not in problem for problem in problems), problems
 
 
@@ -1188,7 +1380,9 @@ def test_the_bedrock_settings_must_be_an_object(tmp_path: Path, value: object) -
     assert mentioning(problems_of(tmp_path, document), "claude.bedrock", "an object")
 
 
-@pytest.mark.parametrize("provider", ["anthropic-oauth", "anthropic-api-key", "zai", "openrouter"])
+@pytest.mark.parametrize(
+    "provider", ["anthropic-oauth", "anthropic-api-key", "zai", "openrouter"]
+)
 def test_bedrock_settings_are_refused_for_every_other_provider(
     tmp_path: Path, provider: str
 ) -> None:
@@ -1202,9 +1396,12 @@ def test_bedrock_settings_are_refused_for_every_other_provider(
     assert mentioning(problems, "claude.bedrock", "only for", "bedrock")
 
 
-def test_a_broken_bedrock_block_is_still_checked_under_another_provider(tmp_path: Path) -> None:
+def test_a_broken_bedrock_block_is_still_checked_under_another_provider(
+    tmp_path: Path,
+) -> None:
     document = changed(
-        fixture_document(), (("claude",), {"provider": "anthropic-oauth", "bedrock": {"region": 5}})
+        fixture_document(),
+        (("claude",), {"provider": "anthropic-oauth", "bedrock": {"region": 5}}),
     )
 
     problems = problems_of(tmp_path, document)
@@ -1217,7 +1414,9 @@ def test_the_provider_needs_are_not_checked_against_secrets_that_are_not_an_obje
     tmp_path: Path,
 ) -> None:
     document = changed(
-        fixture_document(), (("secrets",), "not an object"), (("claude",), {"provider": "zai"})
+        fixture_document(),
+        (("secrets",), "not an object"),
+        (("claude",), {"provider": "zai"}),
     )
 
     problems = problems_of(tmp_path, document)

@@ -84,7 +84,8 @@ def main() -> None:
     max_workers = os.cpu_count() or 1
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {
-            executor.submit(convert_file, file_path): file_path for file_path in files_to_process
+            executor.submit(convert_file, file_path): file_path
+            for file_path in files_to_process
         }
 
         for future in as_completed(futures):

@@ -39,7 +39,9 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
-def _exit_message(function: object, capsys: pytest.CaptureFixture[str], *args: object) -> str:
+def _exit_message(
+    function: object, capsys: pytest.CaptureFixture[str], *args: object
+) -> str:
     assert callable(function)
     with pytest.raises(SystemExit) as raised:
         function(*args)
@@ -49,7 +51,9 @@ def _exit_message(function: object, capsys: pytest.CaptureFixture[str], *args: o
     return captured.err
 
 
-def _mounts(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str) -> None:
+def _mounts(
+    script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str
+) -> None:
     table = tmp_path / "mounts"
     table.write_text(text, encoding="utf-8")
     monkeypatch.setattr(script, "MOUNTS", str(table))
@@ -60,7 +64,8 @@ def _df(
     monkeypatch: pytest.MonkeyPatch,
     answers: dict[str, subprocess.CompletedProcess[str]],
 ) -> list[list[str]]:
-    """Stub `df` with a canned answer per mount point; returns the commands it was given."""
+    """Stub `df` with a canned answer per mount point; returns the commands it was
+    given."""
     seen: list[list[str]] = []
     real_run = subprocess.run
 
@@ -114,7 +119,8 @@ def test_an_unreadable_mount_table_is_refused_with_the_os_reason(
     with pytest.raises(OSError) as reason:
         unreadable.read_text(encoding="utf-8")
     assert _exit_message(script.mount_table, capsys) == (
-        f"{_PREFIX}{unreadable} could not be read ({reason.value}), so no mount can be resolved\n"
+        f"{_PREFIX}{unreadable} could not be read ({reason.value}), so no mount can be "
+        "resolved\n"
     )
 
 
@@ -135,15 +141,18 @@ def test_the_workspace_mount_is_the_shallowest_one_at_or_under_the_root(
     script: ModuleType,
 ) -> None:
     assert script.workspace_mount(_TABLE, "/workspaces") == "/workspaces"
-    assert script.workspace_mount(_TABLE[:1] + _TABLE[2:], "/workspaces") == "/workspaces/repo/deep"
+    assert (
+        script.workspace_mount(_TABLE[:1] + _TABLE[2:], "/workspaces")
+        == "/workspaces/repo/deep"
+    )
 
 
 def test_a_root_with_no_mount_under_it_is_refused_with_the_remedy(
     script: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert _exit_message(script.workspace_mount, capsys, _TABLE, "/absent") == (
-        f"{_PREFIX}nothing is mounted at or under /absent, so the filesystem holding the "
-        "workspace cannot be resolved. Name the mount points to report in "
+        f"{_PREFIX}nothing is mounted at or under /absent, so the filesystem holding "
+        "the workspace cannot be resolved. Name the mount points to report in "
         "RESMON_DISK_MOUNTS, or point RESMON_WORKSPACES at where this container mounts "
         "them.\n"
     )
@@ -165,11 +174,15 @@ def test_two_equally_shallow_mounts_are_refused_as_ambiguous(
 # ---------------------------------------------------------------------------
 
 
-def test_the_filesystem_of_a_path_is_its_device_id(script: ModuleType, tmp_path: Path) -> None:
+def test_the_filesystem_of_a_path_is_its_device_id(
+    script: ModuleType, tmp_path: Path
+) -> None:
     assert script.filesystem_of(str(tmp_path)) == tmp_path.stat().st_dev
 
 
-def test_the_filesystem_of_a_missing_path_is_unknown(script: ModuleType, tmp_path: Path) -> None:
+def test_the_filesystem_of_a_missing_path_is_unknown(
+    script: ModuleType, tmp_path: Path
+) -> None:
     assert script.filesystem_of(str(tmp_path / "absent")) is None
 
 
@@ -182,16 +195,19 @@ def test_a_source_shared_by_one_filesystem_is_reportable(
 
 
 def test_a_source_that_unrelated_filesystems_share_is_refused(
-    script: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     devices = {"/a": 1, "/b": 2, "/gone": None}
     monkeypatch.setattr(script, "filesystem_of", devices.get)
     table = [("tmpfs", "/b"), ("tmpfs", "/a"), ("tmpfs", "/gone")]
     assert _exit_message(script.check_reportable, capsys, "/a", "tmpfs", table) == (
-        f"{_PREFIX}/a is backed by 'tmpfs', which 2 unrelated filesystems report as their "
-        "source (/a, /b, /gone): resmon matches entries by that string, so this one would "
-        "show up matching all of them at once.\n"
-        "Name mount points whose source identifies one filesystem in RESMON_DISK_MOUNTS.\n"
+        f"{_PREFIX}/a is backed by 'tmpfs', which 2 unrelated filesystems report as "
+        "their source (/a, /b, /gone): resmon matches entries by that string, so this "
+        "one would show up matching all of them at once.\n"
+        "Name mount points whose source identifies one filesystem in "
+        "RESMON_DISK_MOUNTS.\n"
     )
 
 
@@ -209,7 +225,9 @@ def test_the_device_is_the_second_line_df_prints(
 
 
 def test_a_df_failure_is_refused_with_its_exit_code_and_stderr(
-    script: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     failed = subprocess.CompletedProcess([], 3, stdout="", stderr="  no such mount \n")
     _df(script, monkeypatch, {"/data": failed})
@@ -220,14 +238,22 @@ def test_a_df_failure_is_refused_with_its_exit_code_and_stderr(
 
 
 def test_a_df_failure_with_no_output_says_so(
-    script: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _df(script, monkeypatch, {"/data": subprocess.CompletedProcess([], 1, stdout="", stderr="")})
+    _df(
+        script,
+        monkeypatch,
+        {"/data": subprocess.CompletedProcess([], 1, stdout="", stderr="")},
+    )
     assert "(exit 1): no output\n" in _exit_message(script.device_for, capsys, "/data")
 
 
 def test_a_df_answer_with_no_device_line_is_refused(
-    script: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     only_header = subprocess.CompletedProcess([], 0, stdout="Filesystem\n\n", stderr="")
     _df(script, monkeypatch, {"/data": only_header})
@@ -241,13 +267,17 @@ def test_a_df_answer_with_no_device_line_is_refused(
 # ---------------------------------------------------------------------------
 
 
-def test_a_blank_settings_file_loads_as_an_empty_object(script: ModuleType, tmp_path: Path) -> None:
+def test_a_blank_settings_file_loads_as_an_empty_object(
+    script: ModuleType, tmp_path: Path
+) -> None:
     path = tmp_path / "settings.json"
     path.write_text(" \n", encoding="utf-8")
     assert script.load(str(path)) == {}
 
 
-def test_a_settings_file_loads_as_its_object(script: ModuleType, tmp_path: Path) -> None:
+def test_a_settings_file_loads_as_its_object(
+    script: ModuleType, tmp_path: Path
+) -> None:
     path = tmp_path / "settings.json"
     path.write_text('{"a": 1}', encoding="utf-8")
     assert script.load(str(path)) == {"a": 1}
@@ -259,9 +289,9 @@ def test_a_settings_file_that_is_not_json_is_refused_with_the_remedy(
     path = tmp_path / "settings.json"
     path.write_text("{", encoding="utf-8")
     assert _exit_message(script.load, capsys, str(path)) == (
-        f"{_PREFIX}{path} is not valid JSON (Expecting property name enclosed in double "
-        "quotes: line 1 column 2 (char 1)). It is written by VS Code; fix or remove it and "
-        "reattach.\n"
+        f"{_PREFIX}{path} is not valid JSON (Expecting property name enclosed in "
+        "double quotes: line 1 column 2 (char 1)). It is written by VS Code; fix or "
+        "remove it and reattach.\n"
     )
 
 
@@ -283,7 +313,9 @@ def test_a_settings_file_that_is_not_a_json_object_is_refused_with_the_remedy(
 
 
 @pytest.fixture
-def container(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def container(
+    script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Path:
     """A mount table, a `df` that knows two mounts, and a settings path to update."""
     _mounts(
         script,
@@ -313,8 +345,8 @@ def test_main_leaves_a_settings_file_that_does_not_exist_yet_alone(
     script.main()
     assert not container.exists()
     assert capsys.readouterr().out == (
-        f"{_PREFIX}{container} does not exist yet, so VS Code has not written its settings. "
-        "Leaving it alone; the next attach sets the drives.\n"
+        f"{_PREFIX}{container} does not exist yet, so VS Code has not written its "
+        "settings. Leaving it alone; the next attach sets the drives.\n"
     )
 
 
@@ -325,7 +357,10 @@ def test_main_reports_the_workspace_device_and_keeps_the_other_settings(
     container.write_text('{"editor.fontSize": 14}', encoding="utf-8")
     script.main()
     text = container.read_text(encoding="utf-8")
-    assert json.loads(text) == {"editor.fontSize": 14, "resmon.disk.drives": ["/dev/vda1"]}
+    assert json.loads(text) == {
+        "editor.fontSize": 14,
+        "resmon.disk.drives": ["/dev/vda1"],
+    }
     assert text.endswith("\n") and '\n    "editor.fontSize": 14' in text
     assert capsys.readouterr().out == (
         f"{_PREFIX}resmon.disk.drives = ['/dev/vda1'] (from /workspaces)\n"
@@ -359,7 +394,10 @@ def test_main_changes_nothing_when_the_devices_are_already_set(
     before = container.read_bytes()
     script.main()
     assert container.read_bytes() == before
-    assert capsys.readouterr().out == f"{_PREFIX}resmon.disk.drives already ['/dev/vda1']\n"
+    assert (
+        capsys.readouterr().out
+        == f"{_PREFIX}resmon.disk.drives already ['/dev/vda1']\n"
+    )
 
 
 def test_main_searches_the_workspaces_root_it_is_told_about(
@@ -400,13 +438,18 @@ def test_main_refuses_a_mount_whose_source_unrelated_filesystems_share(
     container.parent.mkdir()
     container.write_text("{}", encoding="utf-8")
     _mounts(
-        script, monkeypatch, tmp_path, "tmpfs /workspaces tmpfs rw 0 0\ntmpfs /other tmpfs rw 0 0\n"
+        script,
+        monkeypatch,
+        tmp_path,
+        "tmpfs /workspaces tmpfs rw 0 0\ntmpfs /other tmpfs rw 0 0\n",
     )
     _df(script, monkeypatch, {"/workspaces": _df_ok("tmpfs", "/workspaces")})
     devices = {"/workspaces": 1, "/other": 2}
     monkeypatch.setattr(script, "filesystem_of", devices.get)
     message = _exit_message(script.main, capsys)
-    assert message.startswith(f"{_PREFIX}/workspaces is backed by 'tmpfs', which 2 unrelated ")
+    assert message.startswith(
+        f"{_PREFIX}/workspaces is backed by 'tmpfs', which 2 unrelated "
+    )
     assert json.loads(container.read_text(encoding="utf-8")) == {}
 
 
@@ -429,11 +472,15 @@ def test_main_updates_the_settings_file_under_the_home_directory_by_default(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("RESMON_SETTINGS")
-    settings = tmp_path / "home" / ".vscode-server" / "data" / "Machine" / "settings.json"
+    settings = (
+        tmp_path / "home" / ".vscode-server" / "data" / "Machine" / "settings.json"
+    )
     settings.parent.mkdir(parents=True)
     settings.write_text("{}", encoding="utf-8")
     script.main()
-    assert json.loads(settings.read_text(encoding="utf-8")) == {"resmon.disk.drives": ["/dev/vda1"]}
+    assert json.loads(settings.read_text(encoding="utf-8")) == {
+        "resmon.disk.drives": ["/dev/vda1"]
+    }
     assert (
         capsys.readouterr().out
         == f"{_PREFIX}resmon.disk.drives = ['/dev/vda1'] (from /workspaces)\n"
@@ -446,9 +493,9 @@ def test_run_as_a_program_it_reports_the_workspace_device(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`runpy` runs a fresh copy of the script, so only what it shares with this module is stubbed:
-    the `subprocess` module `container` already replaced `run` on, and the one file it opens
-    by a fixed path, the kernel mount table."""
+    """`runpy` runs a fresh copy of the script, so only what it shares with this module
+    is stubbed: the `subprocess` module `container` already replaced `run` on, and the
+    one file it opens by a fixed path, the kernel mount table."""
     container.parent.mkdir()
     container.write_text("{}", encoding="utf-8")
     table = tmp_path / "program-mounts"

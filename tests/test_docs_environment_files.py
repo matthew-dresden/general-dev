@@ -121,7 +121,9 @@ _DOC_RELATIVE_PATH = "docs/environment-files.md"
 # The sentence this task retires (pre-E3 text, still present verbatim until
 # the GREEN rewrite lands): anything in `shell.env` reaches AWS and that is
 # acceptable for a value that belongs in the catalog instead.
-_RETIRED_CAVEAT_NEEDLE = "acceptable for secrets you would store in Parameter Store anyway"
+_RETIRED_CAVEAT_NEEDLE = (
+    "acceptable for secrets you would store in Parameter Store anyway"
+)
 
 
 def _doc_path() -> Path:
@@ -159,7 +161,8 @@ def test_retired_shell_env_caveat_is_absent() -> None:
     text = _doc_text()
     offending = [line for line in text.splitlines() if _RETIRED_CAVEAT_NEEDLE in line]
     assert not offending, (
-        f"{_DOC_RELATIVE_PATH} still carries the retired shell.env-reaches-AWS-and-that-is-"
+        f"{_DOC_RELATIVE_PATH} still carries the retired "
+        "shell.env-reaches-AWS-and-that-is-"
         f"acceptable-for-a-secret caveat (spec Section 0 row B5): {offending!r}"
     )
 
@@ -184,7 +187,7 @@ def test_intro_does_not_claim_the_files_carry_secrets() -> None:
     )
     assert _INTRO_CORRECTED_CLAIM_NEEDLE in text, (
         f"{_DOC_RELATIVE_PATH} intro no longer states the corrected claim that the two "
-        f"gitignored files carry per-developer identity and configuration that must not "
+        "gitignored files carry per-developer identity and configuration that must not "
         f"reach git: expected {_INTRO_CORRECTED_CLAIM_NEEDLE!r}."
     )
 
@@ -198,9 +201,9 @@ _CALLOUT_RETIRED_SECRETS_CLAIM_NEEDLE = "fill in secrets it invents"
 def test_claude_callout_does_not_claim_secrets_it_invents() -> None:
     text = _doc_text()
     assert _CALLOUT_RETIRED_SECRETS_CLAIM_NEEDLE not in text, (
-        f"{_DOC_RELATIVE_PATH} 'Filling them out with Claude' callout still claims Claude "
-        f"might invent 'secrets', the same pre-E3 presumption the intro claim retired: "
-        f"{_CALLOUT_RETIRED_SECRETS_CLAIM_NEEDLE!r}"
+        f"{_DOC_RELATIVE_PATH} 'Filling them out with Claude' callout still claims "
+        "Claude might invent 'secrets', the same pre-E3 presumption the intro claim "
+        f"retired: {_CALLOUT_RETIRED_SECRETS_CLAIM_NEEDLE!r}"
     )
     assert "invent configuration values" in text, (
         f"{_DOC_RELATIVE_PATH} callout no longer states the corrected warning against "
@@ -217,7 +220,10 @@ _SECRETS_FACTS: tuple[tuple[str, str], ...] = (
     ("no_offline_store", "no offline store"),
     ("no_fallback_to_local_copy", "no fallback to a local copy"),
     ("profile_names_the_secret_not_the_value", "names and labels and never a value"),
-    ("value_never_a_command_line_argument", "never accepted as a command-line argument"),
+    (
+        "value_never_a_command_line_argument",
+        "never accepted as a command-line argument",
+    ),
     ("value_never_reaches_the_process_table", "never reaches the process table"),
     ("local_engine_uses_sso_session", "developer's already-valid AWS SSO session"),
     ("failed_source_fails_the_push", "fails the push"),
@@ -256,7 +262,9 @@ _PROVIDER_KEY_FACTS: tuple[tuple[str, str], ...] = (
     ("optional_per_provider_wording", "optional per provider"),
 )
 
-_RETIRED_ONE_KEY_CLAIM = "The one entry this repository's committed configuration expects"
+_RETIRED_ONE_KEY_CLAIM = (
+    "The one entry this repository's committed configuration expects"
+)
 
 
 @pytest.mark.parametrize(
@@ -264,7 +272,9 @@ _RETIRED_ONE_KEY_CLAIM = "The one entry this repository's committed configuratio
     _PROVIDER_KEY_FACTS,
     ids=[fact_id for fact_id, _ in _PROVIDER_KEY_FACTS],
 )
-def test_secrets_section_states_both_provider_keys_as_optional(fact_id: str, needle: str) -> None:
+def test_secrets_section_states_both_provider_keys_as_optional(
+    fact_id: str, needle: str
+) -> None:
     """The Secrets section names both provider keys, the helper each Claude
     provider reads its key with, the setting that makes a key necessary and
     the optional-per-provider story.
@@ -292,7 +302,8 @@ def test_secrets_section_does_not_claim_one_expected_entry() -> None:
     assert _RETIRED_ONE_KEY_CLAIM not in text, (
         f"{_DOC_RELATIVE_PATH} still carries the retired one-key claim "
         f"({_RETIRED_ONE_KEY_CLAIM!r}) in the '## Secrets' section: the zai and "
-        "openrouter providers read ZAI_API_KEY and OPENROUTER_API_KEY, both optional per "
+        "openrouter providers read ZAI_API_KEY and OPENROUTER_API_KEY, both optional "
+        "per "
         "provider."
     )
 
@@ -300,36 +311,42 @@ def test_secrets_section_does_not_claim_one_expected_entry() -> None:
 def test_shell_env_still_published_for_remote_bootstrap() -> None:
     text = _secrets_section_text()
     assert "make push-secrets" in text, (
-        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that `make push-secrets` "
+        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that `make "
+        "push-secrets` "
         "publishes `shell.env` to Parameter Store, in the '## Secrets' section."
     )
     assert "bootstrap" in text, (
-        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that publishing `shell.env` "
-        "lets a remote container bootstrap itself, in the '## Secrets' section."
+        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that publishing "
+        "`shell.env` lets a remote container bootstrap itself, in the '## Secrets' "
+        "section."
     )
 
 
 def test_shell_env_republished_automatically_by_build_and_rebuild() -> None:
     text = _secrets_section_text_normalized()
     assert "build" in text and "rebuild" in text and "newer than" in text, (
-        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that `build` and `rebuild` "
-        "publish `shell.env` themselves when it is newer than the stored copy "
-        "(.devcontainer/remote-docker/container.sh republishes automatically on this condition)."
+        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that `build` and "
+        "`rebuild` publish `shell.env` themselves when it is newer than the stored "
+        "copy (.devcontainer/remote-docker/container.sh republishes automatically on "
+        "this condition)."
     )
 
 
 def test_git_credential_still_documented_as_not_from_shell_env() -> None:
     text = _secrets_section_text()
     assert "git credential" in text, (
-        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact about the container's git "
+        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact about the "
+        "container's git "
         "credential, in the '## Secrets' section."
     )
     assert "does not come from" in text, (
-        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that the git credential does "
+        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that the git "
+        "credential does "
         "not come from `shell.env`, in the '## Secrets' section."
     )
     assert "make push-creds" in text, (
-        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that the git credential is "
+        f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that the git "
+        "credential is "
         "copied by `make push-creds`, in the '## Secrets' section."
     )
 
@@ -411,16 +428,21 @@ def _section_variable_records(heading: str) -> list[Record]:
     bullet in the same section is never mistaken for a variable.
     """
     section = _section_text(heading)
-    return [record for record in records(section) if set(record.fields) == _VARIABLE_FIELDS]
+    return [
+        record for record in records(section) if set(record.fields) == _VARIABLE_FIELDS
+    ]
 
 
 def _section_variable_names(heading: str) -> tuple[str, ...]:
     """The variable names, in document order, of the list under `heading`."""
-    return tuple(strip_code(record.first) for record in _section_variable_records(heading))
+    return tuple(
+        strip_code(record.first) for record in _section_variable_records(heading)
+    )
 
 
 def _section_variable_defaults(heading: str) -> dict[str, str]:
-    """Maps each variable name under `heading` to its own backtick-stripped `Default` cell.
+    """Maps each variable name under `heading` to its own backtick-stripped `Default`
+    cell.
 
     `test_repo_section_documents_repo_slug_git_timeout_seconds` pairs
     `_section_variable_names` (which only proves the item exists) with this
@@ -540,8 +562,8 @@ def test_transport_section_enumeration_matches_the_list() -> None:
     )
     names = _transport_variable_names()
     assert stated_count == len(names), (
-        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section states {word!r} variables "
-        f"are optional but the table has {len(names)} row(s): {names!r}."
+        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section states {word!r} "
+        f"variables are optional but the table has {len(names)} row(s): {names!r}."
     )
 
 
@@ -561,17 +583,19 @@ def test_transport_list_documents_devcontainer_transport() -> None:
     """
     names = _transport_variable_names()
     assert "DEVCONTAINER_TRANSPORT" in names, (
-        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' table has no `DEVCONTAINER_TRANSPORT` "
+        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' table has no "
+        "`DEVCONTAINER_TRANSPORT` "
         f"row: {names!r}."
     )
     section = _transport_section_text_normalized()
     assert "`ssm`" in section, (
-        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not state `ssm` as "
+        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not state `ssm` "
+        "as "
         "DEVCONTAINER_TRANSPORT's default."
     )
     assert "`ssh`" in section, (
-        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not state `ssh` as "
-        "DEVCONTAINER_TRANSPORT's other accepted value, the ssh engine transport."
+        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not state `ssh` "
+        "as DEVCONTAINER_TRANSPORT's other accepted value, the ssh engine transport."
     )
     assert "resolve_transport" in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not name "
@@ -580,7 +604,8 @@ def test_transport_list_documents_devcontainer_transport() -> None:
 
 
 def _connect_recipe_body() -> str:
-    """The recipe lines (tab-indented) that follow the Makefile's `connect-start:` target header.
+    """The recipe lines (tab-indented) that follow the Makefile's `connect-start:`
+    target header.
 
     `_makefile_text` (imported from `tests/conftest.py`) already resolves
     the repository root through `devcontainer_config.repo.find_root` and
@@ -603,7 +628,9 @@ def _connect_recipe_body() -> str:
     call, and `_connect_recipe_reads_devcontainer_transport` below changes
     its answer with it.
     """
-    match = re.search(r"^connect-start:.*\n((?:\t.*\n?)*)", _makefile_text(), re.MULTILINE)
+    match = re.search(
+        r"^connect-start:.*\n((?:\t.*\n?)*)", _makefile_text(), re.MULTILINE
+    )
     assert match is not None, "no connect target found in Makefile"
     return match.group(1)
 
@@ -633,7 +660,9 @@ def _connect_recipe_reads_devcontainer_transport() -> bool:
 # (code_review REVIEW_FAIL, round 4); scoping each reader to its own
 # mentions via the shared `_mention_vicinities` helper below closes both
 # holes at once.
-_CONNECT_RECIPE_MENTION_PATTERN = re.compile(r"connect-start`?\s*recipe|\bconnect`?\s*recipe")
+_CONNECT_RECIPE_MENTION_PATTERN = re.compile(
+    r"connect-start`?\s*recipe|\bconnect`?\s*recipe"
+)
 
 # Matches a mention of `transport.py`'s `resolve_transport` reader.
 _RESOLVE_TRANSPORT_MENTION_PATTERN = re.compile(r"resolve_transport")
@@ -822,8 +851,11 @@ def _resolve_transport_blanket_neither_caveat_present(section: str) -> bool:
     )
 
 
-def _assert_transport_landed_caveat_state(section: str, *, makefile_reads_variable: bool) -> None:
-    """AC-DOC-003 caveat lifecycle guard, keyed to two independently SCOPED reader signals.
+def _assert_transport_landed_caveat_state(
+    section: str, *, makefile_reads_variable: bool
+) -> None:
+    """AC-DOC-003 caveat lifecycle guard, keyed to two independently SCOPED reader
+    signals.
 
     `DEVCONTAINER_TRANSPORT` has two independent readers-to-be, the
     Makefile's `connect` recipe (E6-F2-S1-T4, `makefile_reads_variable`,
@@ -895,31 +927,33 @@ def _assert_transport_landed_caveat_state(section: str, *, makefile_reads_variab
     if makefile_reads_variable:
         stale_caveated = _connect_recipe_mentions_with_landed_caveat(section)
         assert not stale_caveated, (
-            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section mentions the Makefile's "
-            "`connect` recipe still carrying a 'has not landed' / 'not yet landed' caveat "
-            f"within {_MENTION_CAVEAT_WINDOW} characters, while "
+            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section mentions the "
+            "Makefile's `connect` recipe still carrying a 'has not landed' / 'not yet "
+            f"landed' caveat within {_MENTION_CAVEAT_WINDOW} characters, while "
             "_connect_recipe_reads_devcontainer_transport() is True against the real "
             f"Makefile; stale-caveated mention(s): {stale_caveated!r}."
         )
     else:
         uncaveated = _connect_recipe_mentions_without_landed_caveat(section)
         assert not uncaveated, (
-            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section mentions the Makefile's "
-            "`connect` recipe with no 'has not landed' / 'not yet landed' caveat within "
-            f"{_MENTION_CAVEAT_WINDOW} characters, while "
+            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section mentions the "
+            "Makefile's `connect` recipe with no 'has not landed' / 'not yet landed' "
+            f"caveat within {_MENTION_CAVEAT_WINDOW} characters, while "
             "_connect_recipe_reads_devcontainer_transport() is False against the real "
             f"Makefile; uncaveated mention(s): {uncaveated!r}."
         )
 
     resolve_transport_landed = hasattr(transport, "resolve_transport")
 
-    stale_phrase_present = "no effect at all" in section or "not read by any code" in section
+    stale_phrase_present = (
+        "no effect at all" in section or "not read by any code" in section
+    )
     if makefile_reads_variable or resolve_transport_landed:
         assert not stale_phrase_present, (
-            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still contains the retired "
-            "'no effect at all' / 'not read by any code' phrasing (AC-FIX-001) even though a "
-            "reader has landed; describe the dispatch contract and name both readers instead "
-            "of claiming either one has, or has not, landed."
+            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still contains the "
+            "retired 'no effect at all' / 'not read by any code' phrasing (AC-FIX-001) "
+            "even though a reader has landed; describe the dispatch contract and name "
+            "both readers instead of claiming either one has, or has not, landed."
         )
 
     resolve_transport_caveated = _resolve_transport_mentions_with_landed_caveat(section)
@@ -931,20 +965,22 @@ def _assert_transport_landed_caveat_state(section: str, *, makefile_reads_variab
         )
     else:
         assert resolve_transport_caveated, (
-            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not state that "
-            "transport.resolve_transport has not landed in this repository yet, within "
-            f"{_MENTION_CAVEAT_WINDOW} characters of a `resolve_transport` mention."
+            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not state "
+            "that transport.resolve_transport has not landed in this repository yet, "
+            f"within {_MENTION_CAVEAT_WINDOW} characters of a `resolve_transport` "
+            "mention."
         )
         if makefile_reads_variable:
             assert not _resolve_transport_blanket_neither_caveat_present(section), (
-                f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section's pending-reader "
-                "caveat still uses blanket 'neither ... has/not yet landed' phrasing, but the "
-                "Makefile's `connect` recipe now reads DEVCONTAINER_TRANSPORT; scope the "
-                "remaining caveat to `transport.resolve_transport` alone."
+                f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section's "
+                "pending-reader caveat still uses blanket 'neither ... has/not yet "
+                "landed' phrasing, but the Makefile's `connect` recipe now reads "
+                "DEVCONTAINER_TRANSPORT; scope the remaining caveat to "
+                "`transport.resolve_transport` alone."
             )
 
 
-def test_connect_recipe_reads_devcontainer_transport_extracts_from_the_real_makefile() -> None:
+def test_connect_recipe_reads_transport_extracts_from_the_real_makefile() -> None:
     """AC-FIX-004: the helper parses the Makefile rather than returning a static value.
 
     Reads `_connect_recipe_body()` directly (not just the boolean helper
@@ -954,10 +990,12 @@ def test_connect_recipe_reads_devcontainer_transport_extracts_from_the_real_make
     """
     body = _connect_recipe_body()
     assert body.strip(), (
-        "_connect_recipe_body() returned an empty recipe body; the `connect-start:` target "
-        "extraction regex may be stale against the current Makefile."
+        "_connect_recipe_body() returned an empty recipe body; the `connect-start:` "
+        "target extraction regex may be stale against the current Makefile."
     )
-    assert _connect_recipe_reads_devcontainer_transport() == ("DEVCONTAINER_TRANSPORT" in body), (
+    assert _connect_recipe_reads_devcontainer_transport() == (
+        "DEVCONTAINER_TRANSPORT" in body
+    ), (
         "_connect_recipe_reads_devcontainer_transport() must equal "
         "'DEVCONTAINER_TRANSPORT' in _connect_recipe_body(), not a hardcoded literal: "
         f"body={body!r}."
@@ -965,8 +1003,9 @@ def test_connect_recipe_reads_devcontainer_transport_extracts_from_the_real_make
 
 
 def test_transport_section_describes_connect_entry_point() -> None:
-    """AC-DOC-003: the section describes `make connect-start` and states the DEVCONTAINER_TRANSPORT
-    dispatch contract, naming both readers without claiming either one's landed state.
+    """AC-DOC-003: the section describes `make connect-start` and states the
+    DEVCONTAINER_TRANSPORT dispatch contract, naming both readers without claiming
+    either one's landed state.
 
     Both caveats' presence is checked by `_assert_transport_landed_caveat_state`,
     fed the real, current state of both independent signals
@@ -999,19 +1038,25 @@ def test_transport_section_describes_connect_entry_point() -> None:
 # though a single-signal guard would have accepted it.
 _NEITHER_LANDED_TEXT = "make connect-start ... resolve_transport ... has not landed"
 _MAKEFILE_ONLY_TEXT = (
-    "make connect-start reads DEVCONTAINER_TRANSPORT ... resolve_transport has not landed"
+    "make connect-start reads DEVCONTAINER_TRANSPORT ... resolve_transport has not "
+    "landed"
 )
-_BLANKET_NEITHER_TEXT = "make connect-start ... resolve_transport ... neither reader has not landed"
+_BLANKET_NEITHER_TEXT = (
+    "make connect-start ... resolve_transport ... neither reader has not landed"
+)
 _BOTH_OR_RESOLVE_ONLY_TEXT = "make connect-start ... resolve_transport only"
 _STALE_NO_EFFECT_TEXT = "make connect-start ... resolve_transport ... no effect at all"
-_STALE_NOT_READ_TEXT = "make connect-start ... resolve_transport ... not read by any code"
+_STALE_NOT_READ_TEXT = (
+    "make connect-start ... resolve_transport ... not read by any code"
+)
 
 # AC-FIX-005 fix (code_review/doc_review REVIEW_FAIL, round 2): the retired
 # stale-phrase forbid must be permitted, not mechanically prohibited, while
 # neither reader has landed, so an accurate statement of the real current
 # state stays writable.
 _NEITHER_LANDED_TRUE_STATEMENT_TEXT = (
-    "make connect-start ... resolve_transport has not landed ... setting it has no effect at all"
+    "make connect-start ... resolve_transport has not landed ... setting it has no "
+    "effect at all"
 )
 
 # Proves `makefile_reads_variable` alone (independent of resolve_transport)
@@ -1082,7 +1127,9 @@ _RESOLVE_ONLY_RECIPE_UNCAVEATED_TEXT = (
 _MISSING_RESOLVE_TRANSPORT_CAVEAT_MATCH = (
     r"does not state that transport\.resolve_transport has not landed"
 )
-_UNCAVEATED_RECIPE_MENTION_MATCH = r"no 'has not landed' / 'not yet landed' caveat within"
+_UNCAVEATED_RECIPE_MENTION_MATCH = (
+    r"no 'has not landed' / 'not yet landed' caveat within"
+)
 _STALE_CAVEATED_RECIPE_MENTION_MATCH = (
     r"still carrying a 'has not landed' / 'not yet landed' caveat"
 )
@@ -1352,9 +1399,9 @@ def test_blanket_neither_caveat_pattern_does_not_match_real_section() -> None:
     """
     section = _transport_section_text_normalized()
     assert _BLANKET_NEITHER_CAVEAT_PATTERN.search(section) is None, (
-        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section false-positives against "
-        "_BLANKET_NEITHER_CAVEAT_PATTERN on a benign independence clause that makes no "
-        "claim about landed state."
+        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section false-positives "
+        "against _BLANKET_NEITHER_CAVEAT_PATTERN on a benign independence clause that "
+        "makes no claim about landed state."
     )
 
 
@@ -1371,8 +1418,9 @@ def test_transport_section_names_no_removed_script() -> None:
     section = _transport_section_text_normalized()
     for token in _removed_identifiers():
         assert token not in section, (
-            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still names {token!r}, "
-            "which was deleted at cutover. A reader would look for a script that is not there."
+            f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still names "
+            f"{token!r}, which was deleted at cutover. A reader would look for a "
+            "script that is not there."
         )
 
 
@@ -1405,33 +1453,31 @@ def test_transport_section_documents_the_kind_dispatch_and_fails_fast() -> None:
         "every ssh-engine invocation again."
     )
     assert not re.search(r"unset or the literal `ssh`", section), (
-        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still scopes a branch to the "
-        "literal `ssh` selector, which selects nothing on its own now."
+        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still scopes a branch "
+        "to the literal `ssh` selector, which selects nothing on its own now."
     )
     assert "ssh" in section.lower(), (
-        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section should still mention the "
-        "ssh transport, so a caller who exports the guard out of habit learns what it "
-        "guards rather than meeting an unexplained error."
+        f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section should still mention "
+        "the ssh transport, so a caller who exports the guard out of habit learns what "
+        "it guards rather than meeting an unexplained error."
     )
 
 
-# E8-F1-S1-T4: widens the doc-completeness gate this module already applies
-# and transport.py
-# (_transport_module_env_var_names) to devcontainer_config.repo, closing the
-# coverage gap that let REPO_SLUG_GIT_TIMEOUT_SECONDS (E8-F1-S1-T3) ship as a
-# production-read environment variable with no row in this document
-# (changes_manifest REVIEW_FAIL, E8-F1-S1-T3 round 1: "the existing doc-sync
-# tests in tests/test_docs_environment_files.py only scan catalog.py and
-# transport.py namespaces for *_ENV_VAR constants, so repo.py's new constant
-# escapes enforcement"). E8-F1-S1-T3 is Status: blocked pending this task, so
-# devcontainer_config.repo carries no *_ENV_VAR constant in this repository
-# right now; unlike `test_transport_section_documents_every_transport_environment_variable`,
-# `test_repo_section_documents_every_repo_environment_variable` below does
-# not assert `_repo_module_env_var_names()` is non-empty, since an empty
-# result is the correct, expected state today and must not fail this gate.
-# The gate still does real work: it is what fails, by name, the moment
-# GIT_REMOTE_TIMEOUT_ENV_VAR (or any future *_ENV_VAR constant) lands on
-# devcontainer_config.repo's namespace without a matching table row.
+# E8-F1-S1-T4: widens the doc-completeness gate this module already applies and
+# transport.py (_transport_module_env_var_names) to devcontainer_config.repo, closing
+# the coverage gap that let REPO_SLUG_GIT_TIMEOUT_SECONDS (E8-F1-S1-T3) ship as a
+# production-read environment variable with no row in this document (changes_manifest
+# REVIEW_FAIL, E8-F1-S1-T3 round 1: "the existing doc-sync tests in
+# tests/test_docs_environment_files.py only scan catalog.py and transport.py namespaces
+# for *_ENV_VAR constants, so repo.py's new constant escapes enforcement"). E8-F1-S1-T3
+# is Status: blocked pending this task, so devcontainer_config.repo carries no *_ENV_VAR
+# constant in this repository right now; unlike
+# `test_transport_section_documents_every_transport_environment_variable`,
+# `test_repo_section_documents_every_repo_environment_variable` below does not assert
+# `_repo_module_env_var_names()` is non-empty, since an empty result is the correct,
+# expected state today and must not fail this gate. The gate still does real work: it is
+# what fails, by name, the moment GIT_REMOTE_TIMEOUT_ENV_VAR (or any future *_ENV_VAR
+# constant) lands on devcontainer_config.repo's namespace without a matching table row.
 _REPO_HEADING = "### Repository slug derivation"
 
 
@@ -1456,7 +1502,8 @@ def _repo_variable_names() -> tuple[str, ...]:
 
 
 def _repo_variable_defaults() -> dict[str, str]:
-    """Maps each `### Repository slug derivation` variable name to its own `Default` cell.
+    """Maps each `### Repository slug derivation` variable name to its own `Default`
+    cell.
 
     Delegates to `_section_variable_defaults`, the same technique
     `_repo_variable_names` uses for `_section_variable_names`,
@@ -1512,26 +1559,28 @@ def test_repo_section_documents_every_repo_environment_variable() -> None:
 def test_repo_section_completeness_gate_fires_on_synthetic_undocumented_variable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Positive control for `test_repo_section_documents_every_repo_environment_variable`
-    (test_review REVIEW_FAIL round 2, mutation-proved vacuous): that test's
-    `declared` set is empty today, because `devcontainer_config.repo`
-    legitimately declares zero `*_ENV_VAR` constants while E8-F1-S1-T3
-    remains blocked, so it cannot demonstrate its own gate can ever fail.
+    """Positive control for
+    `test_repo_section_documents_every_repo_environment_variable` (test_review
+    REVIEW_FAIL round 2, mutation-proved vacuous): that test's `declared` set is empty
+    today, because `devcontainer_config.repo` legitimately declares zero `*_ENV_VAR`
+    constants while E8-F1-S1-T3 remains blocked, so it cannot demonstrate its own gate
+    can ever fail.
 
-    Uses the same synthetic-input discipline this module already established
-    for `test_connect_recipe_reads_devcontainer_transport_extracts_from_the_real_makefile`
-    (and `_NEITHER_LANDED_TRUE_STATEMENT_TEXT`/`_MAKEFILE_ONLY_STALE_TEXT`
-    elsewhere in this module): monkeypatch a `*_ENV_VAR` constant directly
-    onto `devcontainer_config.repo`'s namespace at call time, then prove
-    both halves of the extraction-and-comparison contract fire on it --
-    that `_module_env_var_names` picks it up, and that the same
-    `declared - documented` comparison
-    `test_repo_section_documents_every_repo_environment_variable` performs
-    flags it as undocumented by name. `vars(repo)` is read at call time
-    inside `_module_env_var_names`, so the monkeypatch is visible to it
-    without reimporting `devcontainer_config.repo`.
+    Uses the same synthetic-input discipline this module already established for
+    `test_connect_recipe_reads_transport_extracts_from_the_real_makefile`
+    (and `_NEITHER_LANDED_TRUE_STATEMENT_TEXT`/`_MAKEFILE_ONLY_STALE_TEXT` elsewhere in
+    this module): monkeypatch a `*_ENV_VAR` constant directly onto
+    `devcontainer_config.repo`'s namespace at call time, then prove both halves of the
+    extraction-and-comparison contract fire on it -- that `_module_env_var_names` picks
+    it up, and that the same `declared - documented` comparison
+    `test_repo_section_documents_every_repo_environment_variable` performs flags it as
+    undocumented by name. `vars(repo)` is read at call time inside
+    `_module_env_var_names`, so the monkeypatch is visible to it without reimporting
+    `devcontainer_config.repo`.
     """
-    monkeypatch.setattr(repo, "FAKE_TIMEOUT_ENV_VAR", "FAKE_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.setattr(
+        repo, "FAKE_TIMEOUT_ENV_VAR", "FAKE_TIMEOUT_SECONDS", raising=False
+    )
     declared = _repo_module_env_var_names()
     assert "FAKE_TIMEOUT_SECONDS" in declared, (
         "_repo_module_env_var_names() did not pick up a synthetic *_ENV_VAR constant "
@@ -1542,8 +1591,8 @@ def test_repo_section_completeness_gate_fires_on_synthetic_undocumented_variable
     undocumented = declared - documented
     assert "FAKE_TIMEOUT_SECONDS" in undocumented, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' completeness gate did not flag the "
-        "synthetic undocumented variable FAKE_TIMEOUT_SECONDS by name; the gate cannot be "
-        "trusted to fire the moment a real *_ENV_VAR constant lands on "
+        "synthetic undocumented variable FAKE_TIMEOUT_SECONDS by name; the gate cannot "
+        "be trusted to fire the moment a real *_ENV_VAR constant lands on "
         "devcontainer_config.repo's namespace without a matching table row."
     )
 
@@ -1577,7 +1626,9 @@ def _run_repo_slug_section_assertions() -> None:
     default_seconds = repo.GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS
     git_remote_timeout_env_var = repo.GIT_REMOTE_TIMEOUT_ENV_VAR
     expected_default_text = (
-        f"`{int(default_seconds)}`" if default_seconds.is_integer() else f"`{default_seconds}`"
+        f"`{int(default_seconds)}`"
+        if default_seconds.is_integer()
+        else f"`{default_seconds}`"
     )
 
     names = _repo_variable_names()
@@ -1592,19 +1643,20 @@ def _run_repo_slug_section_assertions() -> None:
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' table row for "
         f"{git_remote_timeout_env_var} states its Default cell as {row_default!r}, not "
         f"{expected_default_text.strip('`')!r}, matching devcontainer_config.repo's "
-        f"declared GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS ({default_seconds!r}); a table cell "
-        "can drift from the surrounding prose without this assertion, since it now checks "
-        "the ROW's own cell rather than the section as a whole (test_review WARN round 2)."
+        f"declared GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS ({default_seconds!r}); a table "
+        "cell can drift from the surrounding prose without this assertion, since it "
+        "now checks the ROW's own cell rather than the section as a whole (test_review "
+        "WARN round 2)."
     )
     assert expected_default_text in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section does not state "
-        f"{expected_default_text} as {git_remote_timeout_env_var}'s default anywhere in its "
-        "prose, matching devcontainer_config.repo's declared "
+        f"{expected_default_text} as {git_remote_timeout_env_var}'s default anywhere "
+        "in its prose, matching devcontainer_config.repo's declared "
         f"GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS ({default_seconds!r})."
     )
     assert "repo_slug" in section, (
-        f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section does not name `repo_slug` as "
-        f"{git_remote_timeout_env_var}'s derivation."
+        f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section does not name `repo_slug` "
+        f"as {git_remote_timeout_env_var}'s derivation."
     )
     assert "read_positive_seconds" in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section does not name "
@@ -1613,7 +1665,8 @@ def _run_repo_slug_section_assertions() -> None:
     )
     assert "devcontainer_config.repo.repo_slug" in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section does not name "
-        f"`devcontainer_config.repo.repo_slug` as the reader of {git_remote_timeout_env_var}."
+        "`devcontainer_config.repo.repo_slug` as the reader of "
+        f"{git_remote_timeout_env_var}."
     )
     _assert_repo_section_state_neutral(section)
     _assert_repo_section_attributes_transform_to_repo_slug(section)
@@ -1674,7 +1727,8 @@ def test_repo_section_assertions_are_state_independent(
 def test_repo_section_assertions_fail_when_repo_module_default_drifts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """AC-TEST-001: proves the drift path E8-F1-S1-T6 closes is real, not merely asserted.
+    """AC-TEST-001: proves the drift path E8-F1-S1-T6 closes is real, not merely
+    asserted.
 
     Monkeypatches `devcontainer_config.repo.GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS`,
     the single production declaration, to a value other than the documented
@@ -1736,20 +1790,22 @@ def _assert_repo_section_state_neutral(section: str) -> None:
     """
     work_unit_match = _REPO_WORK_UNIT_ID_PATTERN.search(section)
     assert work_unit_match is None, (
-        f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section names a work-unit identifier "
-        f"({work_unit_match.group(0)!r}); operator documentation describes the system, "
-        "not the backlog task that produced it."
+        f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section names a work-unit "
+        f"identifier ({work_unit_match.group(0)!r}); operator documentation describes "
+        "the system, not the backlog task that produced it."
     )
     for phrase in _REPO_FORBIDDEN_TRANSIENT_PHRASES:
         assert phrase not in section, (
             f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section still contains the "
-            f"transient-state phrase {phrase!r}; every remaining sentence in this section "
-            "must be true both before and after devcontainer_config.repo declares "
-            "repo_slug."
+            f"transient-state phrase {phrase!r}; every remaining sentence in this "
+            "section must be true both before and after devcontainer_config.repo "
+            "declares repo_slug."
         )
 
 
-_REPO_ATTRIBUTED_MODULE_REFERENCES: tuple[str, ...] = ("devcontainer_config.repo.repo_slug",)
+_REPO_ATTRIBUTED_MODULE_REFERENCES: tuple[str, ...] = (
+    "devcontainer_config.repo.repo_slug",
+)
 
 
 def _assert_repo_section_attributes_transform_to_repo_slug(section: str) -> None:
@@ -1775,11 +1831,11 @@ def _assert_repo_section_attributes_transform_to_repo_slug(section: str) -> None
     """
     for reference in _REPO_STALE_TRANSFORM_ATTRIBUTIONS:
         assert reference not in section, (
-            f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section names {reference!r} as the "
-            "git-remote transform's owner. The state bucket name is composed from the "
-            "instance name root.hcl derives, and the basename()-plus-trimsuffix('.git') "
-            "transform now lives only in devcontainer_config.repo.repo_slug; attribute "
-            "the transform there."
+            f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section names {reference!r} as "
+            "the git-remote transform's owner. The state bucket name is composed from "
+            "the instance name root.hcl derives, and the "
+            "basename()-plus-trimsuffix('.git') transform now lives only in "
+            "devcontainer_config.repo.repo_slug; attribute the transform there."
         )
     for reference in _REPO_ATTRIBUTED_MODULE_REFERENCES:
         assert reference in section, (

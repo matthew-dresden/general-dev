@@ -113,7 +113,10 @@ def _wrapped_first_line(target: str, scope: str) -> str:
     visible = f"  {target:<{TARGET_WIDTH}} {scope}".rstrip()
     if scope:
         target_width = len(visible) - len(scope) - 3
-        return f"  {_TARGET_ANSI_PREFIX}{target:<{target_width}}{_TARGET_ANSI_SUFFIX} {scope}"
+        return (
+            f"  {_TARGET_ANSI_PREFIX}{target:<{target_width}}{_TARGET_ANSI_SUFFIX} "
+            f"{scope}"
+        )
     return f"  {_TARGET_ANSI_PREFIX}{target}{_TARGET_ANSI_SUFFIX}"
 
 
@@ -136,7 +139,10 @@ def render_row(target: str, scope: str, description: str) -> str:
             f" {scope:<{SCOPE_WIDTH}} {description}\n"
         )
     lines = [_wrapped_first_line(target, scope)]
-    lines.extend(f"{' ' * INSTRUCTION_COLUMN}{chunk}" for chunk in _description_chunks(description))
+    lines.extend(
+        f"{' ' * INSTRUCTION_COLUMN}{chunk}"
+        for chunk in _description_chunks(description)
+    )
     return "\n".join(lines) + "\n"
 
 

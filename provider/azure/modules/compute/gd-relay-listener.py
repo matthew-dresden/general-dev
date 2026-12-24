@@ -273,7 +273,9 @@ class RelayWebSocket:
         mask = self._read_exact(4) if masked else b""
         payload = self._read_exact(length) if length else b""
         if masked:
-            payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload))
+            payload = bytes(
+                byte ^ mask[index % 4] for index, byte in enumerate(payload)
+            )
         return fin, opcode, payload
 
     def send_frame(self, opcode: int, payload: bytes) -> None:
@@ -390,7 +392,9 @@ def fetch_identity_token() -> str:
     last_error: Exception | None = None
     opener = _http_only_opener()
     for attempt in range(1, IMDS_ATTEMPTS + 1):
-        request = urllib.request.Request(IMDS_TOKEN_URL, headers={IMDS_METADATA_HEADER: "true"})
+        request = urllib.request.Request(
+            IMDS_TOKEN_URL, headers={IMDS_METADATA_HEADER: "true"}
+        )
         try:
             with opener.open(request, timeout=IMDS_TIMEOUT_SECONDS) as answer:
                 payload = json.loads(answer.read().decode("utf-8"))
@@ -404,10 +408,14 @@ def fetch_identity_token() -> str:
         if attempt < IMDS_ATTEMPTS:
             time.sleep(min(backoff, IMDS_BACKOFF_MAX_SECONDS))
             backoff = min(backoff * 2, IMDS_BACKOFF_MAX_SECONDS)
-    raise RuntimeError(f"identity token unavailable after {IMDS_ATTEMPTS} attempts: {last_error}")
+    raise RuntimeError(
+        f"identity token unavailable after {IMDS_ATTEMPTS} attempts: {last_error}"
+    )
 
 
-def bridge_to_target(websocket: RelayWebSocket, target_host: str, target_port: int) -> None:
+def bridge_to_target(
+    websocket: RelayWebSocket, target_host: str, target_port: int
+) -> None:
     """One coupled pipe: the rendezvous socket bridged to the daemon on `target`.
 
     Same half-close pipe discipline as the laptop side, in reverse: the
@@ -640,9 +648,16 @@ def serve_control_channel(
                     # Dialed AS-IS: no auth header, no extra headers. The
                     # service authenticates the couple through the control
                     # channel, and the accept address is single-use.
-                    rendezvous = RelayWebSocket(accept_address, None, timeout_seconds=30.0)
+                    rendezvous = RelayWebSocket(
+                        accept_address, None, timeout_seconds=30.0
+                    )
                     bridge_to_target(rendezvous, target_host, target_port)
-                except (RelayHandshakeError, ConnectionError, OSError, ValueError) as exc:
+                except (
+                    RelayHandshakeError,
+                    ConnectionError,
+                    OSError,
+                    ValueError,
+                ) as exc:
                     log(f"bridge ended: {type(exc).__name__}: {exc}")
                 finally:
                     if rendezvous is not None:
@@ -674,7 +689,9 @@ def main(argv: list[str] | None = None) -> int:
     control channel and bridge the process ever holds, so the idle
     measurement spans reconnects.
     """
-    parser = argparse.ArgumentParser(description="Azure Relay listener for the docker API.")
+    parser = argparse.ArgumentParser(
+        description="Azure Relay listener for the docker API."
+    )
     parser.add_argument(
         "--namespace",
         default=os.environ.get("GD_RELAY_NAMESPACE"),
@@ -713,7 +730,13 @@ def main(argv: list[str] | None = None) -> int:
                 idle_timeout_seconds=idle_timeout_seconds,
             )
             backoff = RECONNECT_BACKOFF_INITIAL_SECONDS
-        except (RelayHandshakeError, ConnectionError, OSError, ValueError, RuntimeError) as exc:
+        except (
+            RelayHandshakeError,
+            ConnectionError,
+            OSError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
             log(f"control channel dropped: {type(exc).__name__}: {exc}")
         log(f"reconnecting in {backoff:.0f}s (token refreshed on reconnect)")
         time.sleep(backoff)

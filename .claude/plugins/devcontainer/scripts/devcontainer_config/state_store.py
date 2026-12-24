@@ -96,7 +96,9 @@ _INTERPOLATION_TOKEN = re.compile(r"\$\{local\.([A-Za-z0-9_]+)\}")
 # template and the committed suffix. Both are matched as full-line
 # assignments so a commented-out or renamed declaration reads as missing
 # rather than half-parsed.
-_TEMPLATE_PATTERN = re.compile(r'^\s*state_storage_name_template\s*=\s*"([^"]*)"', re.MULTILINE)
+_TEMPLATE_PATTERN = re.compile(
+    r'^\s*state_storage_name_template\s*=\s*"([^"]*)"', re.MULTILINE
+)
 _SUFFIX_PATTERN = re.compile(r'^\s*state_store_suffix\s*=\s*"([^"]*)"', re.MULTILINE)
 
 # Azure's own law for a storage account name: lowercase alphanumerics only,
@@ -136,7 +138,12 @@ STATE_GROUP_SUFFIX = "-state"
 # `ERROR: Storage account '<name>' not found.` with exit 2, and the group
 # and container probes answer in the same shape, rather than the ARM
 # ResourceNotFound payloads the REST surface produces.
-_MISSING_ACCOUNT_MARKERS: tuple[str, ...] = ("ResourceNotFound", "(404)", "404", "not found")
+_MISSING_ACCOUNT_MARKERS: tuple[str, ...] = (
+    "ResourceNotFound",
+    "(404)",
+    "404",
+    "not found",
+)
 _MISSING_GROUP_MARKERS: tuple[str, ...] = (
     "ResourceGroupNotFound",
     "(404)",
@@ -144,7 +151,12 @@ _MISSING_GROUP_MARKERS: tuple[str, ...] = (
     "could not be found",
     "not found",
 )
-_MISSING_CONTAINER_MARKERS: tuple[str, ...] = ("ContainerNotFound", "(404)", "404", "not found")
+_MISSING_CONTAINER_MARKERS: tuple[str, ...] = (
+    "ContainerNotFound",
+    "(404)",
+    "404",
+    "not found",
+)
 
 # The provisioning state a created account must answer with before the
 # container step may run against it.
@@ -169,8 +181,10 @@ def declared_template(root_hcl_text: str) -> str:
     match = _TEMPLATE_PATTERN.search(root_hcl_text)
     if match is None:
         raise StateStoreError(
-            "no state_storage_name_template declaration found in remote-instances/root-azure.hcl; "
-            "the storage account name template is the declaration this module composes from"
+            "no state_storage_name_template declaration found in "
+            "remote-instances/root-azure.hcl; "
+            "the storage account name template is the declaration this module composes "
+            "from"
         )
     return match.group(1)
 
@@ -185,9 +199,9 @@ def declared_suffix(root_hcl_text: str) -> str:
     match = _SUFFIX_PATTERN.search(root_hcl_text)
     if match is None or not match.group(1):
         raise StateStoreError(
-            "no committed state_store_suffix found in remote-instances/root-azure.hcl; a missing "
-            "suffix means a fresh bootstrap would mint a new account instead of finding the "
-            "existing one"
+            "no committed state_store_suffix found in remote-instances/root-azure.hcl; "
+            "a missing suffix means a fresh bootstrap would mint a new account instead "
+            "of finding the existing one"
         )
     return match.group(1)
 
@@ -197,7 +211,9 @@ def sanitize_instance(instance_name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", instance_name.lower())
 
 
-def state_digest(instance_name: str, location: str, subscription_id: str, suffix: str) -> str:
+def state_digest(
+    instance_name: str, location: str, subscription_id: str, suffix: str
+) -> str:
     """The deterministic 8-hex disambiguator over the four composition components.
 
     The raw instance name (not the sanitized one) is digested, so two names
@@ -205,14 +221,17 @@ def state_digest(instance_name: str, location: str, subscription_id: str, suffix
     subscription separate the same name deployed twice; and the committed
     suffix is digested too, so a rotated suffix changes every name at once.
     """
-    material = _DIGEST_INPUT_SEPARATOR.join((instance_name, location, subscription_id, suffix))
+    material = _DIGEST_INPUT_SEPARATOR.join(
+        (instance_name, location, subscription_id, suffix)
+    )
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:DIGEST_LENGTH]
 
 
 def compose_from_root_hcl(
     root_hcl_text: str, instance_name: str, location: str, subscription_id: str
 ) -> str:
-    """The storage account name the azure root's template composes to for these components.
+    """The storage account name the azure root's template composes to for these
+    components.
 
     Substitutes every `${local.NAME}` token in the declared template: the
     instance component (sanitized per azure's lowercase-alphanumeric law,
@@ -239,15 +258,16 @@ def compose_from_root_hcl(
     budget = STORAGE_ACCOUNT_NAME_MAX - fixed_length - len(suffix) - DIGEST_LENGTH
     if budget < 1:
         raise StateStoreError(
-            f"remote-instances/root-azure.hcl's state_storage_name_template {template!r} carries "
-            f"{fixed_length} fixed characters plus the {len(suffix)}-character suffix, leaving "
-            f"no room for the instance component inside azure's "
-            f"{STORAGE_ACCOUNT_NAME_MAX}-character name law.\n"
+            "remote-instances/root-azure.hcl's state_storage_name_template "
+            f"{template!r} carries {fixed_length} fixed characters plus the "
+            f"{len(suffix)}-character suffix, leaving no room for the instance "
+            f"component inside azure's {STORAGE_ACCOUNT_NAME_MAX}-character name law.\n"
             "Shorten the template's fixed parts or the suffix in root-azure.hcl."
         )
     sanitized = sanitize_instance(instance_name)[: min(SANITIZED_INSTANCE_MAX, budget)]
     values = {
-        "instance_name": sanitized + state_digest(instance_name, location, subscription_id, suffix),
+        "instance_name": sanitized
+        + state_digest(instance_name, location, subscription_id, suffix),
         "state_store_suffix": suffix,
     }
 
@@ -255,8 +275,8 @@ def compose_from_root_hcl(
         name = match.group(1)
         if name not in values:
             raise StateStoreError(
-                f"remote-instances/root-azure.hcl's state_storage_name_template references "
-                f"local.{name}, which is not one of the composed components "
+                "remote-instances/root-azure.hcl's state_storage_name_template "
+                f"references local.{name}, which is not one of the composed components "
                 f"{sorted(values)}"
             )
         return values[name]
@@ -268,7 +288,8 @@ def compose_from_root_hcl(
     ):
         raise StateStoreError(
             f"the composed storage account name {name!r} breaks azure's law of "
-            f"{STORAGE_ACCOUNT_NAME_MIN}-{STORAGE_ACCOUNT_NAME_MAX} lowercase alphanumeric "
+            f"{STORAGE_ACCOUNT_NAME_MIN}-{STORAGE_ACCOUNT_NAME_MAX} lowercase "
+            "alphanumeric "
             "characters.\n"
             "Fix the template or suffix in remote-instances/root-azure.hcl."
         )
@@ -308,7 +329,8 @@ def _probe_text(runner: Runner, argv: Sequence[str], what: str) -> str:
 
 
 def root_azure_hcl_path(root: Path) -> Path:
-    """The `remote-instances/root-azure.hcl` this repository's azure instances include."""
+    """The `remote-instances/root-azure.hcl` this repository's azure instances
+    include."""
     return root / instances.INSTANCES_DIR_NAME / ROOT_AZURE_HCL_FILENAME
 
 
@@ -356,10 +378,14 @@ def storage_account_name(root: Path, instance: str, runner: Runner) -> str:
     """
     _validated_instance(instance)
     root_hcl_text = _root_hcl_text(
-        root, "the storage account name is composed from the template and suffix that file declares"
+        root,
+        "the storage account name is composed from the template and suffix that file "
+        "declares",
     )
     location = _instance_location(root, instance)
-    return compose_from_root_hcl(root_hcl_text, instance, location, subscription_id(runner))
+    return compose_from_root_hcl(
+        root_hcl_text, instance, location, subscription_id(runner)
+    )
 
 
 def state_resource_group(instance: str) -> str:
@@ -492,7 +518,9 @@ def _ensure_resource_group(runner: Runner, group: str, location: str) -> str:
         "--output",
         "none",
     ]
-    created = _probe_result(runner, create_argv, f"the resource group create for {group!r}")
+    created = _probe_result(
+        runner, create_argv, f"the resource group create for {group!r}"
+    )
     if created.returncode != 0:
         raise StateStoreError(
             f"creating resource group {group!r} failed: {' '.join(create_argv)} exited "
@@ -501,7 +529,9 @@ def _ensure_resource_group(runner: Runner, group: str, location: str) -> str:
     return f"created resource group {group} in {location}"
 
 
-def _ensure_storage_account(runner: Runner, name: str, group: str, location: str) -> str:
+def _ensure_storage_account(
+    runner: Runner, name: str, group: str, location: str
+) -> str:
     """Create the account when confirmed missing; report the existing one otherwise."""
     form = _account_form(runner, name)
     if form == "plain":
@@ -524,7 +554,9 @@ def _ensure_storage_account(runner: Runner, name: str, group: str, location: str
         "--output",
         "none",
     ]
-    created = _probe_result(runner, create_argv, f"the storage account create for {name!r}")
+    created = _probe_result(
+        runner, create_argv, f"the storage account create for {name!r}"
+    )
     if created.returncode != 0:
         raise StateStoreError(
             f"creating storage account {name!r} failed: {' '.join(create_argv)} exited "
@@ -615,7 +647,16 @@ def _signed_in_principal(runner: Runner) -> str:
     """
     user_probe = _probe_result(
         runner,
-        [AZ_EXECUTABLE, "ad", "signed-in-user", "show", "--query", "id", "--output", "tsv"],
+        [
+            AZ_EXECUTABLE,
+            "ad",
+            "signed-in-user",
+            "show",
+            "--query",
+            "id",
+            "--output",
+            "tsv",
+        ],
         "the signed-in principal probe",
     )
     if user_probe.returncode == 0:
@@ -627,8 +668,10 @@ def _signed_in_principal(runner: Runner) -> str:
     )
     if account_probe.returncode != 0:
         raise StateStoreError(
-            "could not resolve the signed-in principal: neither `az ad signed-in-user show` "
-            f"nor `az account show --query user.name` answered\n{_combined_output(account_probe)}"
+            "could not resolve the signed-in principal: neither `az ad signed-in-user "
+            "show` "
+            "nor `az account show --query user.name` "
+            f"answered\n{_combined_output(account_probe)}"
         )
     return account_probe.stdout.strip()
 
@@ -656,7 +699,9 @@ def _ensure_state_blob_role(runner: Runner, name: str, group: str) -> str:
         "--output",
         "tsv",
     ]
-    account_result = _probe_result(runner, account_argv, f"the account id probe for {name!r}")
+    account_result = _probe_result(
+        runner, account_argv, f"the account id probe for {name!r}"
+    )
     if account_result.returncode != 0:
         raise StateStoreError(
             f"reading the state account id for {name!r} failed: "
@@ -681,7 +726,9 @@ def _ensure_state_blob_role(runner: Runner, name: str, group: str) -> str:
         "--output",
         "tsv",
     ]
-    held_result = _probe_result(runner, held_argv, f"the role assignment probe for {name!r}")
+    held_result = _probe_result(
+        runner, held_argv, f"the role assignment probe for {name!r}"
+    )
     if held_result.returncode == 0 and held_result.stdout.strip() not in ("", "0"):
         return f"the signed-in principal already holds {_STATE_BLOB_ROLE} on {name}"
     grant_argv = [
@@ -723,7 +770,9 @@ def sidecar_path(root: Path, instance: str) -> Path:
     return instances.terragrunt_dir(root, instance) / STATE_STORE_SIDECAR_FILENAME
 
 
-def _write_sidecar(root: Path, instance: str, *, resource_group: str, storage_account: str) -> str:
+def _write_sidecar(
+    root: Path, instance: str, *, resource_group: str, storage_account: str
+) -> str:
     """Write the side-car atomically, and return the message saying so.
 
     The payload is the two backend names and nothing else -- the azure
@@ -738,7 +787,10 @@ def _write_sidecar(root: Path, instance: str, *, resource_group: str, storage_ac
             write failed for any other reason.
     """
     path = sidecar_path(root, instance)
-    payload = {"resource_group": resource_group, "storage_account_name": storage_account}
+    payload = {
+        "resource_group": resource_group,
+        "storage_account_name": storage_account,
+    }
     if not path.parent.is_dir():
         raise StateStoreError(
             f"ERROR: no instance directory at {path.parent}\n"
@@ -746,7 +798,9 @@ def _write_sidecar(root: Path, instance: str, *, resource_group: str, storage_ac
             "instance's terragrunt.hcl, which does not exist yet.\n"
             f"Scaffold it first: make instance-init INSTANCE={instance}"
         )
-    descriptor, temp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    descriptor, temp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=path.name, suffix=".tmp"
+    )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, indent=2, sort_keys=True)
@@ -772,7 +826,8 @@ def _remove_sidecar(root: Path, instance: str) -> bool:
 
 
 def ensure(root: Path, instance: str, runner: Runner) -> tuple[str, ...]:
-    """Provision `instance`'s state store: the group, the account, the container, the side-car.
+    """Provision `instance`'s state store: the group, the account, the container, the
+    side-car.
 
     Every step probes before it creates (missing means create, existing
     means skip, any other answer raises), so the operation is idempotent:
@@ -820,7 +875,8 @@ def storage_name_pattern(root: Path) -> re.Pattern[str]:
     declares both.
     """
     text = _root_hcl_text(
-        root, "the fleet pattern is composed from the template and suffix that file declares"
+        root,
+        "the fleet pattern is composed from the template and suffix that file declares",
     )
     template = declared_template(text)
     suffix = declared_suffix(text)
@@ -829,8 +885,10 @@ def storage_name_pattern(root: Path) -> re.Pattern[str]:
     budget = STORAGE_ACCOUNT_NAME_MAX - fixed_length - len(suffix) - DIGEST_LENGTH
     if budget < 1:
         raise StateStoreError(
-            f"remote-instances/root-azure.hcl's state_storage_name_template {template!r} cannot "
-            f"fit azure's {STORAGE_ACCOUNT_NAME_MAX}-character name law; the fleet pattern "
+            "remote-instances/root-azure.hcl's state_storage_name_template "
+            f"{template!r} cannot "
+            f"fit azure's {STORAGE_ACCOUNT_NAME_MAX}-character name law; the fleet "
+            "pattern "
             "is composed from it"
         )
     component_bound = min(SANITIZED_INSTANCE_MAX, budget)
@@ -849,9 +907,9 @@ def storage_name_pattern(root: Path) -> re.Pattern[str]:
                 pieces.append(component_patterns[name])
             except KeyError as exc:
                 raise StateStoreError(
-                    f"remote-instances/root-azure.hcl's state_storage_name_template references "
-                    f"local.{name}, which is not one of the composed components "
-                    f"{sorted(component_patterns) + ['state_store_suffix']}"
+                    "remote-instances/root-azure.hcl's state_storage_name_template "
+                    f"references local.{name}, which is not one of the composed "
+                    f"components {sorted(component_patterns) + ['state_store_suffix']}"
                 ) from exc
         position = match.end()
     pieces.append(re.escape(template[position:]))
@@ -877,7 +935,8 @@ class StoreListing:
 
 
 def list_stores(root: Path, runner: Runner) -> tuple[StoreListing, ...]:
-    """Every storage account in the subscription whose name this fleet's template matches.
+    """Every storage account in the subscription whose name this fleet's template
+    matches.
 
     Reads the subscription's account list (the ambient login, the same login
     `subscription_id` resolves the digest component from), keeps the names
@@ -907,7 +966,8 @@ def list_stores(root: Path, runner: Runner) -> tuple[StoreListing, ...]:
     result = _probe_result(runner, argv, "the storage account listing")
     if result.returncode != 0:
         raise StateStoreError(
-            f"listing storage accounts failed: {' '.join(argv)} exited {result.returncode}\n"
+            f"listing storage accounts failed: {' '.join(argv)} "
+            f"exited {result.returncode}\n"
             f"{_combined_output(result)}"
         )
     try:
@@ -934,7 +994,8 @@ def list_stores(root: Path, runner: Runner) -> tuple[StoreListing, ...]:
         )
     matched = {name for name in accounts if pattern.fullmatch(name)}
     root_hcl_text = _root_hcl_text(
-        root, "the fleet pattern is composed from the template and suffix that file declares"
+        root,
+        "the fleet pattern is composed from the template and suffix that file declares",
     )
     listings: list[StoreListing] = []
     claimed: set[str] = set()
@@ -1058,7 +1119,9 @@ def _delete_container(runner: Runner, name: str, container: str) -> None:
             f"The first delete attempt had answered: {_combined_output(deleted)}"
         )
     retried = _probe_result(
-        runner, delete_argv, f"the retried delete of container {container!r} in {name!r}"
+        runner,
+        delete_argv,
+        f"the retried delete of container {container!r} in {name!r}",
     )
     if retried.returncode != 0:
         raise StateStoreError(
@@ -1116,8 +1179,18 @@ def delete_account(account: str, resource_group: str, runner: Runner) -> str:
             f"exited {deleted.returncode}\n{_combined_output(deleted)}"
         )
     messages = [f"deleted storage account {account} ({resource_group})"]
-    group_argv = [AZ_EXECUTABLE, "group", "show", "--name", resource_group, "--output", "none"]
-    group = _probe_result(runner, group_argv, f"the resource group probe for {resource_group!r}")
+    group_argv = [
+        AZ_EXECUTABLE,
+        "group",
+        "show",
+        "--name",
+        resource_group,
+        "--output",
+        "none",
+    ]
+    group = _probe_result(
+        runner, group_argv, f"the resource group probe for {resource_group!r}"
+    )
     if group.returncode == 0:
         group_delete_argv = [
             AZ_EXECUTABLE,
@@ -1181,7 +1254,8 @@ def delete_matching_stores(root: Path, runner: Runner) -> tuple[str, ...]:
     """
     listings = list_stores(root, runner)
     return tuple(
-        delete_account(listing.name, listing.resource_group, runner) for listing in listings
+        delete_account(listing.name, listing.resource_group, runner)
+        for listing in listings
     )
 
 
@@ -1253,7 +1327,9 @@ def _usage() -> str:
 
 def _require_args(rest: Sequence[str], count: int, what: str) -> list[str]:
     if len(rest) != count:
-        raise StateStoreError(f"{what} takes exactly {count} argument(s); got {len(rest)}")
+        raise StateStoreError(
+            f"{what} takes exactly {count} argument(s); got {len(rest)}"
+        )
     return list(rest)
 
 

@@ -1,12 +1,13 @@
 """`gd_kit.github_settings`: declared GitHub repository settings, verified and applied.
 
-A JSON file declares the merge options, auto-merge, branch deletion and a list of rulesets: one
-branch ruleset with its rules and required checks, and any number of tag rulesets. `verify` reads
-the live settings and reports every difference; `apply` writes them, the rulesets before auto-merge
-is enabled, after backing up the live repository settings and every declared ruleset. The `gh`
-runner is injected, so these cases drive a stateful fake (`tests/github_fakes.py`) that keeps a
-repository and its rulesets the way the API would, records every call, and touches no network. The
-cases of a declaration with a tag ruleset, driven through the command line, are in
+A JSON file declares the merge options, auto-merge, branch deletion and a list of
+rulesets: one branch ruleset with its rules and required checks, and any number of tag
+rulesets. `verify` reads the live settings and reports every difference; `apply` writes
+them, the rulesets before auto-merge is enabled, after backing up the live repository
+settings and every declared ruleset. The `gh` runner is injected, so these cases drive a
+stateful fake (`tests/github_fakes.py`) that keeps a repository and its rulesets the way
+the API would, records every call, and touches no network. The cases of a declaration
+with a tag ruleset, driven through the command line, are in
 `tests/test_github_settings_rulesets.py`.
 """
 
@@ -55,7 +56,9 @@ def _drift(live: FakeGitHub, mutate: Callable[[FakeGitHub], None]) -> FakeGitHub
 
 
 def _check_rule(live: FakeGitHub) -> dict[str, Any]:
-    (rule,) = [r for r in live.live_ruleset()["rules"] if r["type"] == "required_status_checks"]
+    (rule,) = [
+        r for r in live.live_ruleset()["rules"] if r["type"] == "required_status_checks"
+    ]
     parameters: dict[str, Any] = rule["parameters"]
     return parameters
 
@@ -75,7 +78,9 @@ def test_a_complete_declaration_loads_as_settings(tmp_path: Path) -> None:
     assert loaded.ruleset_names == (BRANCH_RULESET, TAG_RULESET)
 
 
-@pytest.mark.parametrize("branch_first", [True, False], ids=["branch-first", "branch-last"])
+@pytest.mark.parametrize(
+    "branch_first", [True, False], ids=["branch-first", "branch-last"]
+)
 def test_the_branch_ruleset_is_the_one_that_targets_a_branch_wherever_it_is_listed(
     tmp_path: Path, branch_first: bool
 ) -> None:
@@ -111,7 +116,9 @@ def _without(path: tuple[str | int, ...]) -> Callable[[dict[str, Any]], None]:
     return mutate
 
 
-def _set(path: tuple[str | int, ...], value: object) -> Callable[[dict[str, Any]], None]:
+def _set(
+    path: tuple[str | int, ...], value: object
+) -> Callable[[dict[str, Any]], None]:
     def mutate(declaration: dict[str, Any]) -> None:
         node: Any = declaration
         for key in path[:-1]:
@@ -123,7 +130,9 @@ def _set(path: tuple[str | int, ...], value: object) -> Callable[[dict[str, Any]
 
 def _check_entries(declaration: dict[str, Any]) -> list[dict[str, Any]]:
     (rule,) = [
-        r for r in declaration["rulesets"][0]["rules"] if r["type"] == "required_status_checks"
+        r
+        for r in declaration["rulesets"][0]["rules"]
+        if r["type"] == "required_status_checks"
     ]
     entries: list[dict[str, Any]] = rule["parameters"]["required_status_checks"]
     return entries
@@ -133,7 +142,9 @@ def _check_entries(declaration: dict[str, Any]) -> list[dict[str, Any]]:
     ("mutate", "message"),
     [
         pytest.param(_without(("rulesets",)), "must declare exactly", id="no-rulesets"),
-        pytest.param(_set(("extra",), 1), "must declare exactly", id="unknown-top-level-key"),
+        pytest.param(
+            _set(("extra",), 1), "must declare exactly", id="unknown-top-level-key"
+        ),
         pytest.param(
             _without(("repository", "allow_auto_merge")),
             "repository.*allow_auto_merge",
@@ -155,13 +166,19 @@ def _check_entries(declaration: dict[str, Any]) -> list[dict[str, Any]]:
             id="string-key-holds-a-number",
         ),
         pytest.param(
-            _set(("repository",), []), "repository. must be an object", id="repository-a-list"
+            _set(("repository",), []),
+            "repository. must be an object",
+            id="repository-a-list",
         ),
         pytest.param(
-            _set(("rulesets", 0, "name"), ""), r"rulesets\[0\].*name", id="blank-ruleset-name"
+            _set(("rulesets", 0, "name"), ""),
+            r"rulesets\[0\].*name",
+            id="blank-ruleset-name",
         ),
         pytest.param(
-            _without(("rulesets", 0, "name")), r"rulesets\[0\].*name", id="no-ruleset-name"
+            _without(("rulesets", 0, "name")),
+            r"rulesets\[0\].*name",
+            id="no-ruleset-name",
         ),
         pytest.param(
             _set(("rulesets", 0, "rules"), {}),
@@ -179,13 +196,16 @@ def _check_entries(declaration: dict[str, Any]) -> list[dict[str, Any]]:
             id="rule-without-type",
         ),
         pytest.param(
-            _set(("rulesets", 0, "rules"), [{"type": "deletion"}, {"type": "deletion"}]),
+            _set(
+                ("rulesets", 0, "rules"), [{"type": "deletion"}, {"type": "deletion"}]
+            ),
             r"rulesets\[0\].*more than one.*deletion",
             id="duplicate-rule-type",
         ),
         pytest.param(
             _set(("rulesets", 1, "rules"), [{"type": "update"}, {"type": "update"}]),
-            r"rulesets\[1\] \('release-tags'\) declares more than one rule of type 'update'",
+            r"rulesets\[1\] \('release-tags'\) declares more than one rule of type "
+            r"'update'",
             id="duplicate-rule-type-in-a-tag-ruleset",
         ),
         pytest.param(
@@ -204,8 +224,9 @@ def test_a_declaration_with_a_wrong_shape_is_refused_naming_the_cause(
         load_settings(write_config(generated_root(tmp_path), declaration))
 
 
-# What every ruleset must declare, whatever it targets, and the words the refusal uses when it does
-# not. A key that is left out is as wrong as one that holds the wrong thing: nothing is assumed.
+# What every ruleset must declare, whatever it targets, and the words the refusal uses
+# when it does not. A key that is left out is as wrong as one that holds the wrong
+# thing: nothing is assumed.
 _ABSENT = object()
 _ENFORCEMENT_CHOICE = "; it must be one of active, evaluate, disabled"
 _WHAT_EVERY_RULESET_DECLARES = [
@@ -228,10 +249,16 @@ _WHAT_EVERY_RULESET_DECLARES = [
         id="an-enforcement-that-is-not-text",
     ),
     pytest.param(
-        ("conditions",), _ABSENT, "'conditions.ref_name' must be an object", id="no-conditions"
+        ("conditions",),
+        _ABSENT,
+        "'conditions.ref_name' must be an object",
+        id="no-conditions",
     ),
     pytest.param(
-        ("conditions",), [], "'conditions.ref_name' must be an object", id="conditions-a-list"
+        ("conditions",),
+        [],
+        "'conditions.ref_name' must be an object",
+        id="conditions-a-list",
     ),
     pytest.param(
         ("conditions", "ref_name"),
@@ -312,28 +339,44 @@ _WHAT_EVERY_RULESET_DECLARES = [
         id="exclude-holding-a-number",
     ),
     pytest.param(
-        ("bypass_actors",), _ABSENT, "'bypass_actors' must be a list", id="no-bypass-actors"
+        ("bypass_actors",),
+        _ABSENT,
+        "'bypass_actors' must be a list",
+        id="no-bypass-actors",
     ),
     pytest.param(
-        ("bypass_actors",), {}, "'bypass_actors' must be a list", id="bypass-actors-an-object"
+        ("bypass_actors",),
+        {},
+        "'bypass_actors' must be a list",
+        id="bypass-actors-an-object",
     ),
     pytest.param(
-        ("bypass_actors",), None, "'bypass_actors' must be a list", id="bypass-actors-null"
+        ("bypass_actors",),
+        None,
+        "'bypass_actors' must be a list",
+        id="bypass-actors-null",
     ),
     pytest.param(
-        ("bypass_actors",), "none", "'bypass_actors' must be a list", id="bypass-actors-text"
+        ("bypass_actors",),
+        "none",
+        "'bypass_actors' must be a list",
+        id="bypass-actors-text",
     ),
 ]
 
 
-def _in_entry(index: int, path: tuple[str, ...], value: object) -> Callable[[dict[str, Any]], None]:
+def _in_entry(
+    index: int, path: tuple[str, ...], value: object
+) -> Callable[[dict[str, Any]], None]:
     """Leave `path` out of the entry at `index`, or put `value` there."""
     if value is _ABSENT:
         return _without(("rulesets", index, *path))
     return _set(("rulesets", index, *path), value)
 
 
-@pytest.mark.parametrize("auto_merge", [True, False], ids=["auto-merge-on", "auto-merge-off"])
+@pytest.mark.parametrize(
+    "auto_merge", [True, False], ids=["auto-merge-on", "auto-merge-off"]
+)
 @pytest.mark.parametrize("index", [0, 1], ids=["branch-entry", "tag-entry"])
 @pytest.mark.parametrize(("path", "value", "fragment"), _WHAT_EVERY_RULESET_DECLARES)
 def test_a_ruleset_that_leaves_out_or_misstates_what_every_ruleset_declares_is_refused(
@@ -362,7 +405,13 @@ def test_a_ruleset_that_leaves_out_or_misstates_what_every_ruleset_declares_is_r
 @pytest.mark.parametrize(
     "surround",
     ["{} ", " {}", "\t{}", "{}\n", "  {}  "],
-    ids=["trailing-space", "leading-space", "leading-tab", "trailing-newline", "both-ends"],
+    ids=[
+        "trailing-space",
+        "leading-space",
+        "leading-tab",
+        "trailing-newline",
+        "both-ends",
+    ],
 )
 def test_a_ruleset_name_with_white_space_at_either_end_is_refused_naming_the_entry(
     tmp_path: Path, index: int, surround: str
@@ -378,7 +427,8 @@ def test_a_ruleset_name_with_white_space_at_either_end_is_refused_naming_the_ent
     message = str(exc_info.value)
     assert str(config) in message
     assert (
-        f"rulesets[{index}] ({padded!r}) has a 'name' with leading or trailing white space"
+        f"rulesets[{index}] ({padded!r}) has a 'name' with leading or trailing white "
+        "space"
     ) in message
 
 
@@ -388,27 +438,37 @@ def test_the_required_checks_of_the_declaration_must_be_a_list(
 ) -> None:
     declaration = declared()
     (rule,) = [
-        r for r in declaration["rulesets"][0]["rules"] if r["type"] == "required_status_checks"
+        r
+        for r in declaration["rulesets"][0]["rules"]
+        if r["type"] == "required_status_checks"
     ]
     rule["parameters"]["required_status_checks"] = not_a_list
 
-    with pytest.raises(GitHubSettingsError, match="required_status_checks.*must be a list"):
+    with pytest.raises(
+        GitHubSettingsError, match="required_status_checks.*must be a list"
+    ):
         load_settings(write_config(generated_root(tmp_path), declaration))
 
 
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
-        pytest.param(lambda e: e[0].pop("context"), "context", id="check-without-context"),
         pytest.param(
-            lambda e: e[0].pop("integration_id"), "integration_id", id="check-without-integration"
+            lambda e: e[0].pop("context"), "context", id="check-without-context"
+        ),
+        pytest.param(
+            lambda e: e[0].pop("integration_id"),
+            "integration_id",
+            id="check-without-integration",
         ),
         pytest.param(
             lambda e: e[0].update(integration_id="15368"),
             "integration_id.*integer",
             id="integration-id-is-text",
         ),
-        pytest.param(lambda e: e.append(dict(e[0])), "more than once.*lint", id="duplicate-check"),
+        pytest.param(
+            lambda e: e.append(dict(e[0])), "more than once.*lint", id="duplicate-check"
+        ),
     ],
 )
 def test_a_required_check_without_a_context_and_integration_id_is_refused(
@@ -512,7 +572,9 @@ def test_a_missing_gh_is_named_not_left_as_a_traceback() -> None:
 def test_an_answer_that_is_not_the_expected_shape_is_refused(
     runner_output: str, message: str
 ) -> None:
-    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def runner(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return completed(argv, out=runner_output)
 
     with pytest.raises(GitHubSettingsError, match=message):
@@ -522,7 +584,9 @@ def test_an_answer_that_is_not_the_expected_shape_is_refused(
 def test_a_ruleset_listing_that_is_not_a_list_is_refused() -> None:
     answers = iter(["{}", "{}"])
 
-    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def runner(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return completed(argv, out=next(answers))
 
     with pytest.raises(GitHubSettingsError, match="expected a JSON list"):
@@ -530,7 +594,8 @@ def test_a_ruleset_listing_that_is_not_a_list_is_refused() -> None:
 
 
 def test_only_a_ruleset_the_repository_itself_holds_is_considered() -> None:
-    """An organization ruleset of the same name is another object; apply must not write to it."""
+    """An organization ruleset of the same name is another object; apply must not write
+    to it."""
     live = FakeGitHub()
     live.rulesets[8] = {
         **live.rulesets[7],
@@ -570,7 +635,7 @@ def _full_page(live: FakeGitHub, entries: int) -> None:
         }
 
 
-def test_a_listing_that_fills_the_page_is_refused_because_the_ruleset_might_be_beyond_it() -> None:
+def test_full_page_listing_is_refused_because_the_ruleset_might_be_beyond_it() -> None:
     live = FakeGitHub(ruleset_present=False)
     _full_page(live, 100)
 
@@ -595,14 +660,19 @@ def test_a_listing_one_short_of_the_page_is_read_in_full() -> None:
     live = FakeGitHub(ruleset_present=False)
     _full_page(live, 99)
 
-    assert read_live(live, OWNER_NAME, [BRANCH_RULESET]).rulesets == {BRANCH_RULESET: None}
+    assert read_live(live, OWNER_NAME, [BRANCH_RULESET]).rulesets == {
+        BRANCH_RULESET: None
+    }
 
 
 def _listing_runner(listing: object) -> Callable[..., subprocess.CompletedProcess[str]]:
-    """A runner whose repository answer is an empty object and whose listing is `listing`."""
+    """A runner whose repository answer is an empty object and whose listing is
+    `listing`."""
     answers = iter([json.dumps({}), json.dumps(listing)])
 
-    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def runner(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return completed(argv, out=next(answers))
 
     return runner
@@ -633,7 +703,7 @@ def _listing_runner(listing: object) -> Callable[..., subprocess.CompletedProces
         ),
     ],
 )
-def test_a_listing_entry_of_the_declared_name_without_the_fields_needed_is_refused_by_name(
+def test_a_listing_entry_of_the_declared_name_without_fields_needed_is_refused_by_name(
     entry: dict[str, Any], message: str
 ) -> None:
     with pytest.raises(GitHubSettingsError, match=message) as exc_info:
@@ -649,7 +719,9 @@ def test_a_listing_entry_that_is_not_an_object_is_refused(entry: object) -> None
 
 
 def test_a_listing_entry_of_another_name_needs_none_of_the_fields() -> None:
-    state = read_live(_listing_runner([{"name": "someone-elses"}]), OWNER_NAME, [BRANCH_RULESET])
+    state = read_live(
+        _listing_runner([{"name": "someone-elses"}]), OWNER_NAME, [BRANCH_RULESET]
+    )
 
     assert state.rulesets == {BRANCH_RULESET: None}
 
@@ -669,16 +741,26 @@ def _first_check(ruleset: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
-        pytest.param(lambda r: r.update(rules={}), "rules.*not a list", id="rules-not-a-list"),
         pytest.param(
-            lambda r: r["rules"].append("deletion"), r"rules\[4\].*not an object", id="rule-text"
-        ),
-        pytest.param(lambda r: r["rules"][0].pop("type"), r"rules\[0\].*'type'", id="no-type"),
-        pytest.param(
-            lambda r: r["rules"][0].update(type=7), r"rules\[0\].*'type'", id="type-not-text"
+            lambda r: r.update(rules={}), "rules.*not a list", id="rules-not-a-list"
         ),
         pytest.param(
-            lambda r: _first_check(r).pop("context"), r"rules\[3\].*'context'", id="no-context"
+            lambda r: r["rules"].append("deletion"),
+            r"rules\[4\].*not an object",
+            id="rule-text",
+        ),
+        pytest.param(
+            lambda r: r["rules"][0].pop("type"), r"rules\[0\].*'type'", id="no-type"
+        ),
+        pytest.param(
+            lambda r: r["rules"][0].update(type=7),
+            r"rules\[0\].*'type'",
+            id="type-not-text",
+        ),
+        pytest.param(
+            lambda r: _first_check(r).pop("context"),
+            r"rules\[3\].*'context'",
+            id="no-context",
         ),
         pytest.param(
             lambda r: _first_check(r).update(context=None),
@@ -686,13 +768,15 @@ def _first_check(ruleset: dict[str, Any]) -> dict[str, Any]:
             id="context-not-text",
         ),
         pytest.param(
-            lambda r: r["rules"][3]["parameters"]["required_status_checks"].append("lint"),
+            lambda r: r["rules"][3]["parameters"]["required_status_checks"].append(
+                "lint"
+            ),
             r"rules\[3\].*check 2.*not an object",
             id="check-text",
         ),
     ],
 )
-def test_a_live_ruleset_missing_a_field_the_comparison_needs_is_refused_naming_the_field(
+def test_live_ruleset_missing_a_field_the_comparison_needs_is_refused_naming_the_field(
     mutate: Callable[[dict[str, Any]], None], message: str
 ) -> None:
     with pytest.raises(GitHubSettingsError, match=message) as exc_info:
@@ -701,11 +785,13 @@ def test_a_live_ruleset_missing_a_field_the_comparison_needs_is_refused_naming_t
     assert "rulesets/7" in str(exc_info.value)
 
 
-def test_a_live_tag_ruleset_with_a_rule_that_is_not_an_object_is_refused_naming_its_id() -> None:
+def test_a_live_tag_ruleset_with_a_non_object_rule_is_refused_naming_its_id() -> None:
     live = FakeGitHub(declared(tag=True))
     live.live_ruleset(TAG_RULESET)["rules"].append("creation")
 
-    with pytest.raises(GitHubSettingsError, match=r"rules\[2\].*not an object") as exc_info:
+    with pytest.raises(
+        GitHubSettingsError, match=r"rules\[2\].*not an object"
+    ) as exc_info:
         read_live(live, OWNER_NAME, [BRANCH_RULESET, TAG_RULESET])
 
     assert "rulesets/8" in str(exc_info.value)
@@ -716,7 +802,9 @@ def test_a_live_tag_ruleset_with_a_rule_that_is_not_an_object_is_refused_naming_
 # ---------------------------------------------------------------------------
 
 
-def test_settings_that_match_report_no_difference_even_with_fields_the_api_adds() -> None:
+def test_settings_that_match_report_no_difference_even_with_fields_the_api_adds() -> (
+    None
+):
     assert verify(settings_of(), FakeGitHub(), OWNER_NAME) == []
 
 
@@ -752,12 +840,13 @@ def test_every_difference_is_reported_not_only_the_first() -> None:
 
     assert found == [
         "repository.allow_merge_commit: live true, declared false",
-        'repository.squash_merge_commit_title: live "COMMIT_OR_PR_TITLE", declared "PR_TITLE"',
+        'repository.squash_merge_commit_title: live "COMMIT_OR_PR_TITLE", declared '
+        '"PR_TITLE"',
         f'ruleset {BRANCH_RULESET}.enforcement: live "evaluate", declared "active"',
     ]
 
 
-def test_the_repository_differences_come_first_and_then_each_ruleset_in_declared_order() -> None:
+def test_repository_differences_go_first_then_each_ruleset_in_declared_order() -> None:
     declaration = declared(tag=True)
     live = FakeGitHub(declaration)
     live.repository.update(allow_merge_commit=True)
@@ -765,7 +854,8 @@ def test_the_repository_differences_come_first_and_then_each_ruleset_in_declared
     live.live_ruleset(TAG_RULESET)["enforcement"] = "evaluate"
 
     found = differences(
-        settings_of(declaration), read_live(live, OWNER_NAME, [BRANCH_RULESET, TAG_RULESET])
+        settings_of(declaration),
+        read_live(live, OWNER_NAME, [BRANCH_RULESET, TAG_RULESET]),
     )
 
     assert found == [
@@ -785,7 +875,9 @@ def test_each_ruleset_that_does_not_exist_is_reported_by_name() -> None:
     declaration = declared(tag=True)
 
     found = verify(
-        settings_of(declaration), FakeGitHub(declaration, ruleset_present=False), OWNER_NAME
+        settings_of(declaration),
+        FakeGitHub(declaration, ruleset_present=False),
+        OWNER_NAME,
     )
 
     assert found == [
@@ -797,14 +889,18 @@ def test_each_ruleset_that_does_not_exist_is_reported_by_name() -> None:
 def test_a_required_check_that_is_not_yet_required_is_reported() -> None:
     def drift(live: FakeGitHub) -> None:
         checks = _check_rule(live)["required_status_checks"]
-        _check_rule(live)["required_status_checks"] = [c for c in checks if c["context"] != "test"]
+        _check_rule(live)["required_status_checks"] = [
+            c for c in checks if c["context"] != "test"
+        ]
 
     found = verify(settings_of(), _drift(FakeGitHub(), drift), OWNER_NAME)
 
     assert found == [
         f"ruleset {BRANCH_RULESET}.rules.required_status_checks.parameters."
         f"required_status_checks.test: missing live, declared "
-        + json.dumps({"context": "test", "integration_id": ACTIONS_APP_ID}, sort_keys=True)
+        + json.dumps(
+            {"context": "test", "integration_id": ACTIONS_APP_ID}, sort_keys=True
+        )
     ]
 
 
@@ -845,7 +941,7 @@ def test_the_strict_policy_is_compared_like_any_other_parameter() -> None:
     )
 
 
-def test_a_rule_the_live_ruleset_lacks_and_one_the_declaration_lacks_are_both_reported() -> None:
+def test_a_rule_missing_live_and_one_missing_declared_are_both_reported() -> None:
     def drift(live: FakeGitHub) -> None:
         rules = live.live_ruleset()["rules"]
         live.live_ruleset()["rules"] = [r for r in rules if r["type"] != "deletion"] + [
@@ -864,7 +960,9 @@ def test_the_order_of_rules_checks_and_merge_methods_is_not_a_difference() -> No
     def drift(live: FakeGitHub) -> None:
         live.live_ruleset()["rules"].reverse()
         _check_rule(live)["required_status_checks"].reverse()
-        (pull_request,) = [r for r in live.live_ruleset()["rules"] if r["type"] == "pull_request"]
+        (pull_request,) = [
+            r for r in live.live_ruleset()["rules"] if r["type"] == "pull_request"
+        ]
         pull_request["parameters"]["allowed_merge_methods"].reverse()
 
     assert verify(settings_of(), _drift(FakeGitHub(), drift), OWNER_NAME) == []
@@ -872,8 +970,14 @@ def test_the_order_of_rules_checks_and_merge_methods_is_not_a_difference() -> No
 
 def test_a_merge_method_that_is_allowed_live_and_not_declared_is_reported() -> None:
     def drift(live: FakeGitHub) -> None:
-        (pull_request,) = [r for r in live.live_ruleset()["rules"] if r["type"] == "pull_request"]
-        pull_request["parameters"]["allowed_merge_methods"] = ["squash", "merge", "rebase"]
+        (pull_request,) = [
+            r for r in live.live_ruleset()["rules"] if r["type"] == "pull_request"
+        ]
+        pull_request["parameters"]["allowed_merge_methods"] = [
+            "squash",
+            "merge",
+            "rebase",
+        ]
 
     (found,) = verify(settings_of(), _drift(FakeGitHub(), drift), OWNER_NAME)
 
@@ -882,7 +986,9 @@ def test_a_merge_method_that_is_allowed_live_and_not_declared_is_reported() -> N
 
 def test_a_bypass_actor_that_is_not_declared_is_reported() -> None:
     def drift(live: FakeGitHub) -> None:
-        live.live_ruleset()["bypass_actors"] = [{"actor_id": 5, "actor_type": "RepositoryRole"}]
+        live.live_ruleset()["bypass_actors"] = [
+            {"actor_id": 5, "actor_type": "RepositoryRole"}
+        ]
 
     (found,) = verify(settings_of(), _drift(FakeGitHub(), drift), OWNER_NAME)
 
@@ -906,9 +1012,12 @@ def test_a_live_value_that_is_not_an_object_where_one_is_declared_is_reported() 
     live.live_ruleset()["conditions"] = "everything"
     state = read_live(live, OWNER_NAME, [BRANCH_RULESET])
 
-    declared_conditions = json.dumps(declared()["rulesets"][0]["conditions"], sort_keys=True)
+    declared_conditions = json.dumps(
+        declared()["rulesets"][0]["conditions"], sort_keys=True
+    )
     assert differences(settings_of(), state) == [
-        f'ruleset {BRANCH_RULESET}.conditions: live "everything", declared {declared_conditions}'
+        f'ruleset {BRANCH_RULESET}.conditions: live "everything", declared '
+        f"{declared_conditions}"
     ]
 
 
@@ -934,11 +1043,14 @@ def _apply(settings: Settings, live: FakeGitHub, backup: Path) -> list[str]:
 
 
 def _out_of_sync() -> FakeGitHub:
-    """Live settings with auto-merge off, branches kept, and the `test` check not required."""
+    """Live settings with auto-merge off, branches kept, and the `test` check not
+    required."""
     live = FakeGitHub()
     live.repository.update(allow_auto_merge=False, delete_branch_on_merge=False)
     checks = _check_rule(live)["required_status_checks"]
-    _check_rule(live)["required_status_checks"] = [c for c in checks if c["context"] != "test"]
+    _check_rule(live)["required_status_checks"] = [
+        c for c in checks if c["context"] != "test"
+    ]
     return live
 
 
@@ -967,7 +1079,9 @@ def test_auto_merge_is_disabled_before_the_ruleset_is_loosened(tmp_path: Path) -
     ]
 
 
-def test_the_bodies_written_are_the_declaration_and_nothing_else(tmp_path: Path) -> None:
+def test_the_bodies_written_are_the_declaration_and_nothing_else(
+    tmp_path: Path,
+) -> None:
     live = _out_of_sync()
 
     _apply(settings_of(), live, tmp_path / "backup.json")
@@ -981,12 +1095,16 @@ def _declared_repository_keys() -> list[str]:
     return sorted(declared()["repository"])
 
 
-def test_the_live_settings_are_backed_up_before_anything_is_written(tmp_path: Path) -> None:
+def test_the_live_settings_are_backed_up_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
     backup = tmp_path / "backup.json"
     live = _out_of_sync()
     live.backup = backup
     ruleset_before = copy.deepcopy(live.live_ruleset())
-    repository_before = {key: live.repository[key] for key in _declared_repository_keys()}
+    repository_before = {
+        key: live.repository[key] for key in _declared_repository_keys()
+    }
 
     messages = _apply(settings_of(), live, backup)
 
@@ -998,11 +1116,14 @@ def test_the_live_settings_are_backed_up_before_anything_is_written(tmp_path: Pa
     }
     assert (
         messages[0]
-        == f"backed up the live repository settings and ruleset {BRANCH_RULESET} to {backup}"
+        == f"backed up the live repository settings and ruleset {BRANCH_RULESET} to "
+        f"{backup}"
     )
 
 
-def test_the_backup_holds_the_live_value_of_every_declared_repository_key(tmp_path: Path) -> None:
+def test_the_backup_holds_the_live_value_of_every_declared_repository_key(
+    tmp_path: Path,
+) -> None:
     backup = tmp_path / "backup.json"
     live = _out_of_sync()
 
@@ -1023,13 +1144,16 @@ def test_the_backup_directory_is_created_when_it_is_missing(tmp_path: Path) -> N
     assert backup.is_file()
 
 
-def test_apply_reports_each_step_and_that_the_result_was_verified(tmp_path: Path) -> None:
+def test_apply_reports_each_step_and_that_the_result_was_verified(
+    tmp_path: Path,
+) -> None:
     backup = tmp_path / "backup.json"
 
     messages = _apply(settings_of(), _out_of_sync(), backup)
 
     assert messages == [
-        f"backed up the live repository settings and ruleset {BRANCH_RULESET} to {backup}",
+        f"backed up the live repository settings and ruleset {BRANCH_RULESET} to "
+        f"{backup}",
         f"updated ruleset {BRANCH_RULESET}",
         f"read ruleset {BRANCH_RULESET} back: it matches the declaration",
         "updated repository settings",
@@ -1037,7 +1161,9 @@ def test_apply_reports_each_step_and_that_the_result_was_verified(tmp_path: Path
     ]
 
 
-def test_each_step_is_reported_as_it_completes_not_all_at_the_end(tmp_path: Path) -> None:
+def test_each_step_is_reported_as_it_completes_not_all_at_the_end(
+    tmp_path: Path,
+) -> None:
     events: list[str] = []
     live = _out_of_sync()
 
@@ -1086,7 +1212,9 @@ def test_nothing_differs_is_not_said_when_something_was_written(tmp_path: Path) 
     assert "nothing differs, so nothing was written" not in messages
 
 
-def test_only_the_repository_settings_are_written_when_only_they_differ(tmp_path: Path) -> None:
+def test_only_the_repository_settings_are_written_when_only_they_differ(
+    tmp_path: Path,
+) -> None:
     live = FakeGitHub()
     live.repository.update(delete_branch_on_merge=False)
 
@@ -1115,7 +1243,10 @@ def test_a_missing_ruleset_is_created_and_the_backup_still_holds_the_repository_
 
     messages = _apply(settings_of(), live, backup)
 
-    assert live.writes() == [f"POST repos/{OWNER_NAME}/rulesets", f"PATCH repos/{OWNER_NAME}"]
+    assert live.writes() == [
+        f"POST repos/{OWNER_NAME}/rulesets",
+        f"PATCH repos/{OWNER_NAME}",
+    ]
     assert live.backup_existed_at_first_write is True
     saved = json.loads(backup.read_text(encoding="utf-8"))
     assert saved["rulesets"] == {BRANCH_RULESET: None}
@@ -1128,7 +1259,9 @@ def test_a_missing_ruleset_is_created_and_the_backup_still_holds_the_repository_
     assert f"created ruleset {BRANCH_RULESET}" in messages
 
 
-def test_every_ruleset_that_does_not_exist_is_named_in_the_backup_report(tmp_path: Path) -> None:
+def test_every_ruleset_that_does_not_exist_is_named_in_the_backup_report(
+    tmp_path: Path,
+) -> None:
     declaration = declared(tag=True)
     backup = tmp_path / "backup.json"
 
@@ -1149,7 +1282,8 @@ def test_every_ruleset_that_does_not_exist_is_named_in_the_backup_report(tmp_pat
 def test_the_ruleset_is_read_back_and_checked_before_auto_merge_is_enabled(
     tmp_path: Path,
 ) -> None:
-    """A ruleset write that took no effect must stop apply while auto-merge is still off."""
+    """A ruleset write that took no effect must stop apply while auto-merge is still
+    off."""
     live = _out_of_sync()
     live.ignore_writes = True
 
@@ -1163,11 +1297,15 @@ def test_the_ruleset_is_read_back_and_checked_before_auto_merge_is_enabled(
     assert "required_status_checks.test: missing live" in str(exc_info.value)
 
 
-def test_a_repository_write_that_has_no_effect_is_an_error_not_a_success(tmp_path: Path) -> None:
+def test_a_repository_write_that_has_no_effect_is_an_error_not_a_success(
+    tmp_path: Path,
+) -> None:
     live = _out_of_sync()
     live.ignore_repository_writes = True
 
-    with pytest.raises(GitHubSettingsError, match="still differ after apply") as exc_info:
+    with pytest.raises(
+        GitHubSettingsError, match="still differ after apply"
+    ) as exc_info:
         _apply(settings_of(), live, tmp_path / "backup.json")
 
     assert "repository.allow_auto_merge" in str(exc_info.value)
@@ -1253,9 +1391,15 @@ def test_a_second_apply_to_the_same_backup_path_is_refused_and_keeps_the_first_b
 @pytest.mark.parametrize(
     ("fail", "ruleset_present", "attempted"),
     [
-        pytest.param("PATCH", True, "update repository settings", id="repository-settings"),
-        pytest.param("PUT", True, f"update ruleset {BRANCH_RULESET}", id="ruleset-update"),
-        pytest.param("POST", False, f"create ruleset {BRANCH_RULESET}", id="ruleset-create"),
+        pytest.param(
+            "PATCH", True, "update repository settings", id="repository-settings"
+        ),
+        pytest.param(
+            "PUT", True, f"update ruleset {BRANCH_RULESET}", id="ruleset-update"
+        ),
+        pytest.param(
+            "POST", False, f"create ruleset {BRANCH_RULESET}", id="ruleset-create"
+        ),
     ],
 )
 def test_a_write_that_failed_is_reported_as_attempted_with_an_unknown_outcome(
@@ -1275,7 +1419,9 @@ def test_a_write_that_failed_is_reported_as_attempted_with_an_unknown_outcome(
     assert str(tmp_path / "backup.json") in message
 
 
-def test_the_write_in_flight_is_named_apart_from_the_writes_already_made(tmp_path: Path) -> None:
+def test_the_write_in_flight_is_named_apart_from_the_writes_already_made(
+    tmp_path: Path,
+) -> None:
     live = _out_of_sync()
     live.fail = "PATCH"
 
@@ -1322,7 +1468,10 @@ def test_a_failed_write_is_reported_on_stderr_with_the_attempt_by_the_command_li
     )
 
     assert code == 2
-    assert "attempted, outcome unknown: update repository settings" in capsys.readouterr().err
+    assert (
+        "attempted, outcome unknown: update repository settings"
+        in capsys.readouterr().err
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1340,7 +1489,9 @@ def _without_check_rule(declaration: dict[str, Any]) -> None:
 
 def _empty_checks(declaration: dict[str, Any]) -> None:
     (rule,) = [
-        r for r in declaration["rulesets"][0]["rules"] if r["type"] == "required_status_checks"
+        r
+        for r in declaration["rulesets"][0]["rules"]
+        if r["type"] == "required_status_checks"
     ]
     rule["parameters"]["required_status_checks"] = []
 
@@ -1351,27 +1502,39 @@ def _exclude(value: object) -> Callable[[dict[str, Any]], None]:
 
 _UNGATED_RULESETS = [
     pytest.param(
-        _set(("rulesets", 0, "enforcement"), "evaluate"), "enforcement.*active", id="evaluate"
+        _set(("rulesets", 0, "enforcement"), "evaluate"),
+        "enforcement.*active",
+        id="evaluate",
     ),
     pytest.param(
-        _set(("rulesets", 0, "enforcement"), "disabled"), "enforcement.*active", id="disabled"
+        _set(("rulesets", 0, "enforcement"), "disabled"),
+        "enforcement.*active",
+        id="disabled",
     ),
     pytest.param(
         _set(("rulesets", 0, "conditions", "ref_name", "include"), ["refs/heads/main"]),
         "~DEFAULT_BRANCH",
         id="a-named-branch-only",
     ),
-    pytest.param(_exclude(["~DEFAULT_BRANCH"]), "exclude", id="default-branch-excluded"),
+    pytest.param(
+        _exclude(["~DEFAULT_BRANCH"]), "exclude", id="default-branch-excluded"
+    ),
     pytest.param(
         _exclude(["refs/heads/other", "~DEFAULT_BRANCH"]),
         "exclude",
         id="default-branch-excluded-among-others",
     ),
     pytest.param(
-        _exclude(["refs/heads/main"]), "exclude", id="the-default-branch-excluded-by-its-name"
+        _exclude(["refs/heads/main"]),
+        "exclude",
+        id="the-default-branch-excluded-by-its-name",
     ),
-    pytest.param(_exclude(["refs/heads/*"]), "exclude", id="every-branch-excluded-by-a-glob"),
-    pytest.param(_exclude(["refs/heads/scratch"]), "exclude", id="some-other-branch-excluded"),
+    pytest.param(
+        _exclude(["refs/heads/*"]), "exclude", id="every-branch-excluded-by-a-glob"
+    ),
+    pytest.param(
+        _exclude(["refs/heads/scratch"]), "exclude", id="some-other-branch-excluded"
+    ),
     pytest.param(_without_check_rule, "required_status_checks", id="no-check-rule"),
     pytest.param(_empty_checks, "at least one", id="empty-check-list"),
 ]
@@ -1405,16 +1568,18 @@ def test_the_same_ruleset_loads_when_auto_merge_is_off(
 
 
 def test_a_ruleset_that_gates_auto_merge_is_accepted(tmp_path: Path) -> None:
-    assert load_settings(write_config(generated_root(tmp_path))).repository["allow_auto_merge"]
+    assert load_settings(write_config(generated_root(tmp_path))).repository[
+        "allow_auto_merge"
+    ]
 
 
 def test_a_ruleset_with_an_empty_exclude_list_is_accepted(tmp_path: Path) -> None:
     declaration = declared()
     _exclude([])(declaration)
 
-    assert load_settings(write_config(generated_root(tmp_path), declaration)).repository[
-        "allow_auto_merge"
-    ]
+    assert load_settings(
+        write_config(generated_root(tmp_path), declaration)
+    ).repository["allow_auto_merge"]
 
 
 def test_the_refusal_names_the_exclude_and_does_not_guess_the_default_branch(
@@ -1453,7 +1618,9 @@ def test_verify_exits_zero_and_says_so_when_the_settings_match(
     config = write_config(generated_root(tmp_path))
 
     code = main(
-        ["verify", "--config", str(config), "--repo", OWNER_NAME], env={}, runner=FakeGitHub()
+        ["verify", "--config", str(config), "--repo", OWNER_NAME],
+        env={},
+        runner=FakeGitHub(),
     )
 
     captured = capsys.readouterr()
@@ -1468,15 +1635,21 @@ def test_verify_exits_one_and_prints_every_difference_when_they_drift(
     config = write_config(generated_root(tmp_path))
 
     code = main(
-        ["verify", "--config", str(config), "--repo", OWNER_NAME], env={}, runner=_out_of_sync()
+        ["verify", "--config", str(config), "--repo", OWNER_NAME],
+        env={},
+        runner=_out_of_sync(),
     )
 
     captured = capsys.readouterr()
     assert code == 1
     assert "repository.allow_auto_merge: live false, declared true" in captured.out
-    assert "repository.delete_branch_on_merge: live false, declared true" in captured.out
+    assert (
+        "repository.delete_branch_on_merge: live false, declared true" in captured.out
+    )
     assert "required_status_checks.test: missing live" in captured.out
-    assert captured.out.splitlines()[0] == "the live settings differ from the declaration:"
+    assert (
+        captured.out.splitlines()[0] == "the live settings differ from the declaration:"
+    )
     assert captured.err == ""
 
 
@@ -1545,7 +1718,15 @@ def test_apply_writes_the_settings_and_reports_each_step(
     live = _out_of_sync()
 
     code = main(
-        ["apply", "--config", str(config), "--repo", OWNER_NAME, "--backup", str(backup)],
+        [
+            "apply",
+            "--config",
+            str(config),
+            "--repo",
+            OWNER_NAME,
+            "--backup",
+            str(backup),
+        ],
         env={},
         runner=live,
     )
@@ -1553,7 +1734,8 @@ def test_apply_writes_the_settings_and_reports_each_step(
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out.splitlines() == [
-        f"backed up the live repository settings and ruleset {BRANCH_RULESET} to {backup}",
+        f"backed up the live repository settings and ruleset {BRANCH_RULESET} to "
+        f"{backup}",
         f"updated ruleset {BRANCH_RULESET}",
         f"read ruleset {BRANCH_RULESET} back: it matches the declaration",
         "updated repository settings",
@@ -1577,7 +1759,13 @@ def test_apply_reports_a_failure_on_stderr_and_exits_two(
     live.ignore_writes = True
 
     code = main(
-        ["apply", "--config", str(write_config(root)), "--backup", str(root / "b.json")],
+        [
+            "apply",
+            "--config",
+            str(write_config(root)),
+            "--backup",
+            str(root / "b.json"),
+        ],
         env={},
         runner=live,
     )
@@ -1585,7 +1773,8 @@ def test_apply_reports_a_failure_on_stderr_and_exits_two(
     captured = capsys.readouterr()
     assert code == 2
     assert captured.out.splitlines() == [
-        f"backed up the live repository settings and ruleset {BRANCH_RULESET} to {root / 'b.json'}",
+        f"backed up the live repository settings and ruleset {BRANCH_RULESET} "
+        f"to {root / 'b.json'}",
         f"updated ruleset {BRANCH_RULESET}",
     ]
     assert f"ruleset {BRANCH_RULESET} still differs" in captured.err

@@ -269,7 +269,8 @@ SPELL_LINT ?= $(UVX) codespell --builtin clear,rare,en-GB_to_en-US
 # narrows nothing.
 SHELL_LINT ?= $(UVX) --from shellcheck-py shellcheck -x
 # ruff comes from the locked dev group, so a developer and CI check against one
-# version; its rules and line length are in pyproject.toml [tool.ruff].
+# version; its rules are in pyproject.toml [tool.ruff], and it runs at its own
+# default line length.
 PYTHON_LINT ?= uv run --group dev ruff
 # mypy, strict as pyproject.toml [tool.mypy] configures it, from the same locked
 # group.

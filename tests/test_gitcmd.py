@@ -1,10 +1,10 @@
 """`gd_kit.gitcmd`: the one wrapper every git subprocess in the kit is spawned through.
 
-`run_git` turns a missing binary and a non-zero exit into an exception of the caller's own type, so
-the secret scanner reports `SecretScanError` and the hooks installer reports `GitHooksError` from
-the same code. The type is required, never defaulted, so a failure can never surface as an error
-the caller did not choose. Failures are driven by replacing `subprocess.run`; the success paths run
-real git in a temporary repository.
+`run_git` turns a missing binary and a non-zero exit into an exception of the caller's
+own type, so the secret scanner reports `SecretScanError` and the hooks installer
+reports `GitHooksError` from the same code. The type is required, never defaulted, so a
+failure can never surface as an error the caller did not choose. Failures are driven by
+replacing `subprocess.run`; the success paths run real git in a temporary repository.
 """
 
 from __future__ import annotations
@@ -36,7 +36,9 @@ def _raise_from_run(monkeypatch: pytest.MonkeyPatch, raised: BaseException) -> N
     [
         pytest.param(FileNotFoundError(), id="git-not-installed"),
         pytest.param(
-            subprocess.CalledProcessError(1, ["git"], output=b"", stderr=b"synthetic stderr"),
+            subprocess.CalledProcessError(
+                1, ["git"], output=b"", stderr=b"synthetic stderr"
+            ),
             id="git-nonzero-exit",
         ),
     ],
@@ -78,7 +80,9 @@ def test_run_git_requires_an_explicit_error_type(tmp_path: Path) -> None:
         run_git(["status"], **arguments)
 
 
-def test_run_git_returns_the_stdout_bytes_of_a_successful_command(tmp_path: Path) -> None:
+def test_run_git_returns_the_stdout_bytes_of_a_successful_command(
+    tmp_path: Path,
+) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
     stdout = run_git(
@@ -126,7 +130,9 @@ def test_run_git_feeds_input_bytes_to_the_command(tmp_path: Path) -> None:
     assert stdout == independent
 
 
-def test_run_git_returns_none_for_the_one_exit_code_the_caller_tolerates(tmp_path: Path) -> None:
+def test_run_git_returns_none_for_the_one_exit_code_the_caller_tolerates(
+    tmp_path: Path,
+) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
     unresolved = run_git(
@@ -144,7 +150,8 @@ def test_run_git_still_raises_for_every_other_exit_code(tmp_path: Path) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
     with pytest.raises(_CallerError, match="ERROR: not-a-command"):
-        # git exits 1 for a command it does not know, so tolerating 2 leaves that exit a failure.
+        # git exits 1 for a command it does not know, so tolerating 2 leaves that exit a
+        # failure.
         run_git(
             ["not-a-git-command"],
             root=root,
@@ -170,9 +177,13 @@ def test_empty_tree_object_id_requires_an_explicit_error_type(tmp_path: Path) ->
         empty_tree_object_id(tmp_path, **arguments)
 
 
-def test_empty_tree_object_id_reports_a_failure_naming_the_checkout(tmp_path: Path) -> None:
+def test_empty_tree_object_id_reports_a_failure_naming_the_checkout(
+    tmp_path: Path,
+) -> None:
     absent = tmp_path / uuid.uuid4().hex
-    with pytest.raises(_CallerError, match="cannot derive the empty tree object id") as exc_info:
+    with pytest.raises(
+        _CallerError, match="cannot derive the empty tree object id"
+    ) as exc_info:
         empty_tree_object_id(absent, error_type=_CallerError)
     assert str(absent) in str(exc_info.value)
 
@@ -196,7 +207,9 @@ def test_empty_tree_object_id_matches_an_independently_invoked_git_hash_object(
     assert empty_tree_object_id(root, error_type=_CallerError) == independent
 
 
-def test_repository_root_of_a_subdirectory_is_the_top_of_its_work_tree(tmp_path: Path) -> None:
+def test_repository_root_of_a_subdirectory_is_the_top_of_its_work_tree(
+    tmp_path: Path,
+) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
     nested = root / "src" / "nested"

@@ -113,7 +113,8 @@ def _defined_targets(makefile_text: str) -> set[str]:
 
 
 def _target_prerequisites_map(makefile_text: str) -> dict[str, set[str]]:
-    """`{target: {its own direct prerequisites}}`, from each target's own definition line."""
+    """`{target: {its own direct prerequisites}}`, from each target's own definition
+    line."""
     prerequisites: dict[str, set[str]] = {}
     for match in _TARGET_LINE_RE.finditer(makefile_text):
         name, rest = match.group(1), match.group(2)
@@ -142,7 +143,8 @@ def _target_names_from_column(column: str) -> list[str]:
 
 
 def _advertised_target_rows(help_output: str) -> list[tuple[str, list[str]]]:
-    """`(row text, target names)` for every `help` row that names at least one `make` target.
+    """`(row text, target names)` for every `help` row that names at least one `make`
+    target.
 
     A row is any ANSI-stripped line indented by (at least) two spaces whose
     first `\\s{2,}`-delimited column opens with `"make "`; the fixed-width
@@ -174,7 +176,8 @@ def _advertised_targets(help_output: str) -> set[str]:
 
 
 def _assert_undefined_targets(help_output: str, defined_targets: set[str]) -> None:
-    """AC-FUNC-002 / AC-TEST-005: fail naming the row and the target for any undefined target."""
+    """AC-FUNC-002 / AC-TEST-005: fail naming the row and the target for any undefined
+    target."""
     problems = [
         f"row {row!r} advertises undefined target {name!r}"
         for row, names in _advertised_target_rows(help_output)
@@ -185,7 +188,8 @@ def _assert_undefined_targets(help_output: str, defined_targets: set[str]) -> No
 
 
 def _load_unadvertised_declarations(path: Path) -> dict[str, str]:
-    """`{target: reason}` from `path`'s `<target>: <reason>` lines. Blank and `#` lines skip.
+    """`{target: reason}` from `path`'s `<target>: <reason>` lines. Blank and `#` lines
+    skip.
 
     AC-TEST-004: an entry whose reason is empty (including a completely bare
     `target:` line) fails here, naming the file, the line number and the
@@ -194,7 +198,9 @@ def _load_unadvertised_declarations(path: Path) -> dict[str, str]:
     other way.
     """
     declarations: dict[str, str] = {}
-    for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for line_number, raw_line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
@@ -214,22 +220,27 @@ def _assert_phony_targets_accounted_for(
     prerequisites: dict[str, set[str]],
     declarations: dict[str, str],
 ) -> None:
-    """AC-FUNC-003: every `.PHONY` target is advertised, a prerequisite of one, or declared."""
+    """AC-FUNC-003: every `.PHONY` target is advertised, a prerequisite of one, or
+    declared."""
     reachable = set(advertised_targets)
     for owner, owned_prerequisites in prerequisites.items():
         if owner in advertised_targets:
             reachable.update(owned_prerequisites)
     unaccounted = sorted(
-        target for target in phony_targets if target not in reachable and target not in declarations
+        target
+        for target in phony_targets
+        if target not in reachable and target not in declarations
     )
     assert not unaccounted, (
         "these .PHONY targets are neither advertised, a prerequisite of an advertised "
-        f"target, nor declared with a reason in tests/data/help-unadvertised.txt: {unaccounted}"
+        "target, nor declared with a reason in tests/data/help-unadvertised.txt: "
+        f"{unaccounted}"
     )
 
 
 def _docker_context_values(config_path: Path) -> tuple[str, str]:
-    """`(LOCAL_DOCKER_CONTEXT, REMOTE_DOCKER_CONTEXT)`, read the way the `Makefile` reads them.
+    """`(LOCAL_DOCKER_CONTEXT, REMOTE_DOCKER_CONTEXT)`, read the way the `Makefile`
+    reads them.
 
     Mirrors `LOCAL_CONTEXT`/`REMOTE_CONTEXT` in the `Makefile`
     (`$(shell source $(CONFIG) && echo $$...)`) exactly: sourcing the
@@ -238,7 +249,9 @@ def _docker_context_values(config_path: Path) -> tuple[str, str]:
     no-docker/no-AWS/no-network contract (AC-10.14, Definition of Ready).
     """
     bash_path = shutil.which("bash")
-    assert bash_path is not None, "bash must be installed on the machine running this test suite"
+    assert bash_path is not None, (
+        "bash must be installed on the machine running this test suite"
+    )
     script = (
         f'source "{config_path}" && printf "%s\\t%s" '
         '"$LOCAL_DOCKER_CONTEXT" "$REMOTE_DOCKER_CONTEXT"'
@@ -252,7 +265,8 @@ def _docker_context_values(config_path: Path) -> tuple[str, str]:
     )
     local_context, _, remote_context = result.stdout.partition("\t")
     assert local_context and remote_context, (
-        f"{config_path} did not yield both LOCAL_DOCKER_CONTEXT and REMOTE_DOCKER_CONTEXT"
+        f"{config_path} did not yield both LOCAL_DOCKER_CONTEXT and "
+        "REMOTE_DOCKER_CONTEXT"
     )
     return local_context, remote_context
 
@@ -260,7 +274,8 @@ def _docker_context_values(config_path: Path) -> tuple[str, str]:
 def _normalize_make_help_output(
     raw_output: str, *, repo_dir: str, local_context: str, remote_context: str
 ) -> str:
-    """`raw_output` with ANSI stripped and every machine-dependent value replaced by a placeholder.
+    """`raw_output` with ANSI stripped and every machine-dependent value replaced by a
+    placeholder.
 
     `repo_dir` is `$(notdir $(CURDIR))`'s value. It opens the banner line,
     which the `help` recipe now derives rather than printing a hardcoded
@@ -316,7 +331,9 @@ def _make_environment() -> dict[str, str]:
 def _run_make_help(repo_root: Path) -> str:
     """The real, raw (ANSI-carrying) stdout of `make help`, run from `repo_root`."""
     make_path = shutil.which("make")
-    assert make_path is not None, "make must be installed on the machine running this test suite"
+    assert make_path is not None, (
+        "make must be installed on the machine running this test suite"
+    )
     result = subprocess.run(
         [make_path, "help"],
         cwd=repo_root,
@@ -330,7 +347,8 @@ def _run_make_help(repo_root: Path) -> str:
 
 
 def _compare_snapshot(expected: str, actual: str, fixture_name: str) -> None:
-    """Raise `AssertionError` with a unified diff naming the differing lines if they differ.
+    """Raise `AssertionError` with a unified diff naming the differing lines if they
+    differ.
 
     Never writes `fixture_name`: on a mismatch this only builds a diff
     string for the failure message (AC-TEST-003), it does not repair the
@@ -362,7 +380,9 @@ def raw_help_output(repo_root: Path) -> str:
 
 @pytest.fixture(scope="module")
 def docker_contexts(repo_root: Path) -> tuple[str, str]:
-    return _docker_context_values(repo_root / ".devcontainer" / "remote-docker" / "config.env")
+    return _docker_context_values(
+        repo_root / ".devcontainer" / "remote-docker" / "config.env"
+    )
 
 
 @pytest.fixture(scope="module")
@@ -385,7 +405,9 @@ def test_every_advertised_target_is_defined(raw_help_output: str) -> None:
     _assert_undefined_targets(raw_help_output, defined)
 
 
-def test_every_phony_target_is_advertised_prerequisite_or_declared(raw_help_output: str) -> None:
+def test_every_phony_target_is_advertised_prerequisite_or_declared(
+    raw_help_output: str,
+) -> None:
     """AC-FUNC-003: every `.PHONY` target is advertised, a prerequisite, or declared."""
     makefile_text = _makefile_text()
     phony = _phony_targets(makefile_text)
@@ -395,8 +417,9 @@ def test_every_phony_target_is_advertised_prerequisite_or_declared(raw_help_outp
     _assert_phony_targets_accounted_for(phony, advertised, prerequisites, declarations)
 
 
-def test_unadvertised_file_declares_hooks_uninstall_with_the_bypass_surface_reason() -> None:
-    """AC-FUNC-004: `help-unadvertised.txt` names `hooks-uninstall` with a bypass-surface reason."""
+def test_unadvertised_file_gives_hooks_uninstall_a_bypass_surface_reason() -> None:
+    """AC-FUNC-004: `help-unadvertised.txt` names `hooks-uninstall` with a
+    bypass-surface reason."""
     declarations = _load_unadvertised_declarations(UNADVERTISED_FILE)
     assert "hooks-uninstall" in declarations
     reason = declarations["hooks-uninstall"].lower()
@@ -409,14 +432,16 @@ def test_make_help_output_matches_its_snapshot(normalized_help_output: str) -> N
     _compare_snapshot(expected, normalized_help_output, "tests/data/make-help.txt")
 
 
-def test_make_help_has_one_row_for_dev_1_that_says_what_it_widens_and_that_an_inherited_one_does(
+def test_make_help_has_one_dev_1_row_saying_what_it_widens_and_that_inheriting_does(
     raw_help_output: str,
 ) -> None:
-    """`DEV=1` is how a profile's `tool_ref` may name a branch or a commit, and the row says so.
+    """`DEV=1` is how a profile's `tool_ref` may name a branch or a commit, and the row
+    says so.
 
-    The row's description may wrap, so the text between the row and the next one is read as one
-    line. A `DEV=1` that the environment holds widens the gate as one typed on the command line
-    does, which is the property of a name this common that the row has to warn of.
+    The row's description may wrap, so the text between the row and the next one is read
+    as one line. A `DEV=1` that the environment holds widens the gate as one typed on
+    the command line does, which is the property of a name this common that the row has
+    to warn of.
     """
     lines = _strip_ansi(raw_help_output).splitlines()
     starts = [
@@ -432,7 +457,14 @@ def test_make_help_has_one_row_for_dev_1_that_says_what_it_widens_and_that_an_in
         block.append(line)
     text = collapse(" ".join(block))
 
-    for phrase in ("tool_ref", "release tag", "branch", "commit", "inherited", "widens"):
+    for phrase in (
+        "tool_ref",
+        "release tag",
+        "branch",
+        "commit",
+        "inherited",
+        "widens",
+    ):
         assert phrase in text, f"the DEV=1 row does not say {phrase!r}: {text}"
 
 
@@ -449,7 +481,9 @@ def test_no_help_line_exceeds_the_description_cap(raw_help_output: str) -> None:
     max_line = helpline.INSTRUCTION_COLUMN + helpline.DESCRIPTION_MAX
     overlong = [
         (number, line)
-        for number, line in enumerate(_strip_ansi(raw_help_output).splitlines(), start=1)
+        for number, line in enumerate(
+            _strip_ansi(raw_help_output).splitlines(), start=1
+        )
         if len(line) > max_line
     ]
     assert not overlong, f"help lines past the {max_line}-character limit: {overlong}"
@@ -475,7 +509,8 @@ def test_wrapped_rows_align_their_description_at_the_instruction_column(
 
 
 def test_make_help_snapshot_reports_a_unified_diff_naming_the_changed_line() -> None:
-    """AC-TEST-003: one changed help row fails the comparison, naming the changed line in a diff.
+    """AC-TEST-003: one changed help row fails the comparison, naming the changed line
+    in a diff.
 
     Demonstrated against an in-memory mutation of the real fixture's own
     text, never against the fixture file on disk (AC-TEST-006): the fixture
@@ -484,7 +519,9 @@ def test_make_help_snapshot_reports_a_unified_diff_naming_the_changed_line() -> 
     """
     expected = MAKE_HELP_FIXTURE.read_text(encoding="utf-8")
     marker = "Restart in place. Fixes a wedged container without rebuilding anything."
-    assert marker in expected, "fixture text no longer carries the row this test mutates"
+    assert marker in expected, (
+        "fixture text no longer carries the row this test mutates"
+    )
     drifted = expected.replace(marker, "Restart in place, but differently now.")
     assert drifted != expected
     with pytest.raises(AssertionError) as exc_info:
@@ -526,7 +563,8 @@ def test_unadvertised_declaration_with_an_empty_reason_fails_naming_the_entry(
 
 
 def test_advertised_undefined_target_fails_naming_row_and_target() -> None:
-    """AC-TEST-005: a help row naming an undefined target fails, naming the row and the target."""
+    """AC-TEST-005: a help row naming an undefined target fails, naming the row and the
+    target."""
     fake_target = "totally-not-a-real-makefile-target"
     fake_row = f"  make {fake_target}   host   Does not exist in the Makefile.\n"
     defined = _defined_targets(_makefile_text())
@@ -540,19 +578,24 @@ def test_advertised_undefined_target_fails_naming_row_and_target() -> None:
 
 
 def test_normalize_strips_ansi_and_substitutes_dynamic_values() -> None:
-    """`_normalize_make_help_output` removes ANSI and swaps every machine-dependent value."""
+    """`_normalize_make_help_output` removes ANSI and swaps every machine-dependent
+    value."""
     repo_dir = "some-other-checkout"
     local_context = "a-local-ctx"
     remote_context = "a-remote-ctx"
     raw = (
-        f"\033[1m{repo_dir}\033[0m devcontainer control.   Backend follows the context.\n"
+        f"\033[1m{repo_dir}\033[0m devcontainer control.   Backend follows the "
+        "context.\n"
         "  \033[1;36mmake local             \033[0m host    "
         f"Point docker and VS Code at the local engine ({local_context}). Nothing.\n"
         "  \033[1;36mmake remote            \033[0m host    "
         f"Point them at the EC2 engine ({remote_context}), refreshing.\n"
     )
     normalized = _normalize_make_help_output(
-        raw, repo_dir=repo_dir, local_context=local_context, remote_context=remote_context
+        raw,
+        repo_dir=repo_dir,
+        local_context=local_context,
+        remote_context=remote_context,
     )
     assert "\033[" not in normalized
     assert normalized.startswith(f"{_REPO_DIR_PLACEHOLDER} devcontainer control.")
@@ -573,7 +616,8 @@ def test_normalize_only_substitutes_the_repo_dir_at_the_banner() -> None:
     """
     repo_dir = "widgets"
     raw = (
-        f"{repo_dir} devcontainer control.   Backend follows the active docker context.\n"
+        f"{repo_dir} devcontainer control.   Backend follows the active docker "
+        "context.\n"
         f"  make thing    both    Does a thing to the {repo_dir} workspace.\n"
     )
     normalized = _normalize_make_help_output(
@@ -599,4 +643,6 @@ def test_module_never_writes_to_a_fixture_path() -> None:
     """
     source = Path(__file__).read_text(encoding="utf-8")
     for name in _FIXTURE_VARIABLE_NAMES:
-        assert f"{name}.write" not in source, f"{name} must never be written to by this test module"
+        assert f"{name}.write" not in source, (
+            f"{name} must never be written to by this test module"
+        )

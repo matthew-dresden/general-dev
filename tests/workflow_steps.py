@@ -41,7 +41,9 @@ def workflow_names() -> tuple[str, ...]:
 
 def load_workflow(name: str) -> dict[str, Any]:
     parsed = yaml.safe_load((workflows_dir() / name).read_text(encoding="utf-8"))
-    assert isinstance(parsed, dict), f"{WORKFLOWS_RELATIVE / name} is not a YAML mapping"
+    assert isinstance(parsed, dict), (
+        f"{WORKFLOWS_RELATIVE / name} is not a YAML mapping"
+    )
     return parsed
 
 
@@ -59,8 +61,8 @@ def run_steps(name: str) -> list[tuple[str, dict[str, Any]]]:
 class MakeCommand:
     """One `make <target> NAME=value ...` found in a step's script.
 
-    `line` is the whole logical line the command sits on, with a backslash continuation joined, so a
-    test can see what follows it, such as `|| true`.
+    `line` is the whole logical line the command sits on, with a backslash continuation
+    joined, so a test can see what follows it, such as `|| true`.
     """
 
     job: str
@@ -70,9 +72,10 @@ class MakeCommand:
     line: str
 
 
-# `make`, a target, and the `NAME=value` words that follow it. The value stops at the characters
-# that end a word in a script (a quote, a closing parenthesis, a pipe, a redirection), so a command
-# inside `$(...)` or `if ... ; then` reads the same as one on a line of its own.
+# `make`, a target, and the `NAME=value` words that follow it. The value stops at the
+# characters that end a word in a script (a quote, a closing parenthesis, a pipe, a
+# redirection), so a command inside `$(...)` or `if ... ; then` reads the same as one on
+# a line of its own.
 _MAKE_COMMAND = re.compile(
     r"\bmake[ \t]+(?P<target>[a-z][a-z0-9-]*)"
     r"(?P<rest>(?:[ \t]+[A-Za-z_][A-Za-z0-9_]*=[^\s)\"';|&<>]+)*)"
@@ -107,8 +110,9 @@ def make_commands(workflow: str) -> list[MakeCommand]:
 def runs_on_pull_request(workflow: dict[Any, Any]) -> bool:
     """Whether `workflow` names the `pull_request` event among its triggers.
 
-    PyYAML reads the bare key `on` as the boolean True, and a workflow may give its triggers as one
-    event name, a list of names, or a mapping of names to their settings.
+    PyYAML reads the bare key `on` as the boolean True, and a workflow may give its
+    triggers as one event name, a list of names, or a mapping of names to their
+    settings.
     """
     assert "on" in workflow or True in workflow, "the workflow has no `on` trigger"
     triggers = workflow["on"] if "on" in workflow else workflow[True]
@@ -120,22 +124,26 @@ def runs_on_pull_request(workflow: dict[Any, Any]) -> bool:
 def pull_request_job_names() -> tuple[str, ...]:
     """The check name of every job of every workflow that runs on `pull_request`.
 
-    A job reports its `name`, or its id when it has none, which is the context a required status
-    check is matched against.
+    A job reports its `name`, or its id when it has none, which is the context a
+    required status check is matched against.
     """
     names: list[str] = []
     for workflow_name in workflow_names():
         workflow = load_workflow(workflow_name)
         if runs_on_pull_request(workflow):
             names.extend(
-                str(job.get("name", job_id)) for job_id, job in (workflow.get("jobs") or {}).items()
+                str(job.get("name", job_id))
+                for job_id, job in (workflow.get("jobs") or {}).items()
             )
     return tuple(sorted(names))
 
 
 def step_named(workflow: str, step_name: str) -> dict[str, Any]:
-    """The one step of `workflow` called `step_name`; a missing or repeated name is an error."""
-    matches = [step for _job, step in run_steps(workflow) if step.get("name") == step_name]
+    """The one step of `workflow` called `step_name`; a missing or repeated name is an
+    error."""
+    matches = [
+        step for _job, step in run_steps(workflow) if step.get("name") == step_name
+    ]
     assert len(matches) == 1, f"{workflow} has {len(matches)} steps named {step_name!r}"
     return matches[0]
 
@@ -150,7 +158,8 @@ def write_stub(directory: Path, name: str, body: str) -> Path:
 
 
 def link_real_tool(directory: Path, name: str) -> bool:
-    """Link the real `name` into the stub directory; False when this machine has none."""
+    """Link the real `name` into the stub directory; False when this machine has
+    none."""
     found = shutil.which(name)
     if found is None:
         return False
@@ -167,8 +176,11 @@ def run_script(
     env: dict[str, str] | None = None,
     deadline_seconds: float = 30.0,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a step's script as Actions runs `shell: bash`, with `stubs` ahead of system tools."""
-    assert step.get("shell") == "bash", f"step {step.get('name')!r} does not declare shell: bash"
+    """Run a step's script as Actions runs `shell: bash`, with `stubs` ahead of system
+    tools."""
+    assert step.get("shell") == "bash", (
+        f"step {step.get('name')!r} does not declare shell: bash"
+    )
     bash = shutil.which("bash")
     assert bash is not None, "bash is not on PATH"
     environment = {"PATH": f"{stubs}:{_SYSTEM_PATH}", "HOME": str(home)}

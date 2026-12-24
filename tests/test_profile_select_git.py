@@ -1,17 +1,18 @@
-"""What git says about a profile: its ref, and the guard against a dirty or unpushed one.
+"""What git says about a profile: its ref, and the guard against a dirty or unpushed
+one.
 
-A container records the git ref of the profile it was built from: the last commit that touched the
-profile's own folder, which is the commit the guard checked, or the `profiles/<name>/vX.Y.Z` tag on
-it when there is one (decision D23). A build refuses a profile whose own folder has uncommitted
-changes or commits that are not pushed, or whose file is not the committed one, unless `FORCE=1`
-says it is meant. The
-decisions are driven through the injected `Runner` with a fake, so each branch is a case that
-starts no repository and the fake's answers are the whole of what the code can know. The cases at
-the end of each section run the same command against real git in a temporary repository, which is
-what shows the fake says what git says.
+A container records the git ref of the profile it was built from: the last commit that
+touched the profile's own folder, which is the commit the guard checked, or the
+`profiles/<name>/vX.Y.Z` tag on it when there is one (decision D23). A build refuses a
+profile whose own folder has uncommitted changes or commits that are not pushed, or
+whose file is not the committed one, unless `FORCE=1` says it is meant. The decisions
+are driven through the injected `Runner` with a fake, so each branch is a case that
+starts no repository and the fake's answers are the whole of what the code can know. The
+cases at the end of each section run the same command against real git in a temporary
+repository, which is what shows the fake says what git says.
 
-The guard looks at `profiles/<name>/` alone: a change to another profile, or to a file outside the
-profiles folder, is not a reason to refuse this one.
+The guard looks at `profiles/<name>/` alone: a change to another profile, or to a file
+outside the profiles folder, is not a reason to refuse this one.
 """
 
 from __future__ import annotations
@@ -90,7 +91,11 @@ def test_ref_is_the_profile_tag_on_its_commit_else_the_commit(tmp_path: Path) ->
     [
         pytest.param(completed("not-a-commit\n"), "not a commit", id="not-a-commit"),
         pytest.param(
-            completed("", GIT_FATAL, "fatal: your current branch does not have any commits yet"),
+            completed(
+                "",
+                GIT_FATAL,
+                "fatal: your current branch does not have any commits yet",
+            ),
             "does not have any commits yet",
             id="no-commit-in-the-repository",
         ),
@@ -102,7 +107,9 @@ def test_a_commit_that_git_cannot_name_is_refused_even_with_force(
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    with pytest.raises(select_module().ProfileSelectError, match="profiles/demo/") as raised:
+    with pytest.raises(
+        select_module().ProfileSelectError, match="profiles/demo/"
+    ) as raised:
         select_with(root, FakeGit(commit=commit), force=True)
 
     assert needle in str(raised.value)
@@ -121,15 +128,21 @@ def test_the_ref_in_a_real_repository_moves_with_the_commits_of_the_profile(
     git(root, "tag", "unrelated")
 
     tagged = resolve(**selection)
-    commit_text(root, "README.md", "profiles, changed\n", "a commit that touches no profile")
+    commit_text(
+        root, "README.md", "profiles, changed\n", "a commit that touches no profile"
+    )
     after_unrelated_commit = resolve(**selection)
-    edited = _edit_profile(root, PROFILE, "an edit of the profile, which the tags do not name")
+    edited = _edit_profile(
+        root, PROFILE, "an edit of the profile, which the tags do not name"
+    )
     untagged = resolve(**selection)
 
     for done in (tagged, after_unrelated_commit, untagged):
         assert done.returncode == 0, done.stderr
     assert keys_of(tagged.stdout)["PROFILE_REF"] == "profiles/demo/v1.10.0"
-    assert keys_of(after_unrelated_commit.stdout)["PROFILE_REF"] == "profiles/demo/v1.10.0"
+    assert (
+        keys_of(after_unrelated_commit.stdout)["PROFILE_REF"] == "profiles/demo/v1.10.0"
+    )
     assert keys_of(untagged.stdout)["PROFILE_REF"] == edited == rev_parse(root, "HEAD")
 
 
@@ -139,7 +152,9 @@ def test_the_ref_in_a_real_repository_moves_with_the_commits_of_the_profile(
 
 DIRTY = completed(" M profiles/demo/profile.json\n?? profiles/demo/notes\n")
 AHEAD = completed("abc1234 change the demo profile\n")
-NO_UPSTREAM = completed("", GIT_FATAL, "fatal: no upstream configured for branch 'main'\n")
+NO_UPSTREAM = completed(
+    "", GIT_FATAL, "fatal: no upstream configured for branch 'main'\n"
+)
 
 
 @pytest.mark.parametrize(
@@ -147,7 +162,12 @@ NO_UPSTREAM = completed("", GIT_FATAL, "fatal: no upstream configured for branch
     [
         pytest.param(
             {"status": DIRTY},
-            ("uncommitted", " M profiles/demo/profile.json", "?? profiles/demo/notes", "FORCE=1"),
+            (
+                "uncommitted",
+                " M profiles/demo/profile.json",
+                "?? profiles/demo/notes",
+                "FORCE=1",
+            ),
             id="dirty",
         ),
         pytest.param(
@@ -163,7 +183,9 @@ NO_UPSTREAM = completed("", GIT_FATAL, "fatal: no upstream configured for branch
     ],
 )
 def test_dirty_or_unpushed_profile_is_refused_unless_force(
-    tmp_path: Path, answers: dict[str, subprocess.CompletedProcess[str]], needles: tuple[str, ...]
+    tmp_path: Path,
+    answers: dict[str, subprocess.CompletedProcess[str]],
+    needles: tuple[str, ...],
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     refused = FakeGit(**answers)
@@ -181,7 +203,8 @@ def test_dirty_or_unpushed_profile_is_refused_unless_force(
 
 
 def _guard_logs(fake: FakeGit) -> list[tuple[str, ...]]:
-    """The `git log` commands that ask which commits are not pushed, which only the guard runs."""
+    """The `git log` commands that ask which commits are not pushed, which only the
+    guard runs."""
     return [words for words in fake.ran("log") if "--oneline" in words]
 
 
@@ -200,7 +223,9 @@ def test_the_guard_looks_only_at_the_profiles_own_folder(tmp_path: Path) -> None
     assert fake.directories == [str(root)] * len(fake.calls)
 
 
-def test_the_guard_compares_the_profile_file_with_the_blob_head_holds(tmp_path: Path) -> None:
+def test_the_guard_compares_the_profile_file_with_the_blob_head_holds(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     fake = FakeGit()
 
@@ -208,7 +233,12 @@ def test_the_guard_compares_the_profile_file_with_the_blob_head_holds(tmp_path: 
 
     (committed,) = fake.ran("rev-parse")[1:]
     (held,) = fake.ran("hash-object")
-    assert committed == ("rev-parse", "--verify", "--quiet", "HEAD:./profiles/demo/profile.json")
+    assert committed == (
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "HEAD:./profiles/demo/profile.json",
+    )
     assert held == ("hash-object", "--", "profiles/demo/profile.json")
 
 
@@ -227,13 +257,18 @@ def test_the_guard_compares_the_profile_file_with_the_blob_head_holds(tmp_path: 
         ),
         pytest.param(
             {"held": completed("", GIT_FATAL, "fatal: could not open the file")},
-            ("cannot read the content hash", "git said: fatal: could not open the file"),
+            (
+                "cannot read the content hash",
+                "git said: fatal: could not open the file",
+            ),
             id="unreadable",
         ),
     ],
 )
 def test_a_file_that_is_not_the_committed_one_is_refused_unless_force(
-    tmp_path: Path, answers: dict[str, subprocess.CompletedProcess[str]], needles: tuple[str, ...]
+    tmp_path: Path,
+    answers: dict[str, subprocess.CompletedProcess[str]],
+    needles: tuple[str, ...],
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     forced = FakeGit(**answers)
@@ -249,7 +284,9 @@ def test_a_file_that_is_not_the_committed_one_is_refused_unless_force(
     assert forced.ran("rev-parse") == [("rev-parse", "--show-toplevel")]
 
 
-def test_a_detached_head_is_not_given_the_push_advice_in_process(tmp_path: Path) -> None:
+def test_a_detached_head_is_not_given_the_push_advice_in_process(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     detached = FakeGit(ahead=NO_UPSTREAM, branch=completed("", 1))
     on_a_branch = FakeGit(ahead=NO_UPSTREAM)
@@ -289,7 +326,9 @@ _NOT_A_REPOSITORY = (
 )
 
 
-@pytest.mark.parametrize("said", _NOT_A_REPOSITORY, ids=["bare", "parents", "mount point"])
+@pytest.mark.parametrize(
+    "said", _NOT_A_REPOSITORY, ids=["bare", "parents", "mount point"]
+)
 def test_git_saying_the_plain_not_a_repository_is_reported_as_that(
     tmp_path: Path, said: str
 ) -> None:
@@ -306,8 +345,9 @@ def test_git_saying_the_plain_not_a_repository_is_reported_as_that(
 
 _REFUSED_FOR_ANOTHER_REASON = (
     "fatal: detected dubious ownership in repository at '/somewhere'",
-    # a `.git` file that points nowhere, as git 2.50 words it: it starts like the plain answer and
-    # names the folder it points at, so only the whole line tells the two apart ...
+    # a `.git` file that points nowhere, as git 2.50 words it: it starts like the plain
+    # answer and names the folder it points at, so only the whole line tells the two
+    # apart ...
     "fatal: not a git repository: /somewhere/nowhere",
     # ... and as git 2.56 words it: it names the file and says something else altogether
     "fatal: gitfile does not point to a valid repository: /somewhere/.git",
@@ -317,14 +357,21 @@ _REFUSED_FOR_ANOTHER_REASON = (
 @pytest.mark.parametrize(
     "said",
     _REFUSED_FOR_ANOTHER_REASON,
-    ids=["dubious ownership", "gitfile as git 2.50 words it", "gitfile as git 2.56 words it"],
+    ids=[
+        "dubious ownership",
+        "gitfile as git 2.50 words it",
+        "gitfile as git 2.56 words it",
+    ],
 )
 def test_git_refusing_for_another_reason_says_what_it_said_and_only_its_first_line(
     tmp_path: Path, said: str
 ) -> None:
-    """Pointing the variable at the root of a clone sends a person to the clone they have."""
+    """Pointing the variable at the root of a clone sends a person to the clone they
+    have."""
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
-    fake = FakeGit(toplevel=completed("", GIT_FATAL, f"{said}\nTo add an exception, call:\n"))
+    fake = FakeGit(
+        toplevel=completed("", GIT_FATAL, f"{said}\nTo add an exception, call:\n")
+    )
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_with(root, fake, force=True)
@@ -334,13 +381,18 @@ def test_git_refusing_for_another_reason_says_what_it_said_and_only_its_first_li
     assert f"git said: {said}" in message
     assert "To add an exception" not in message, "only the first line of what git said"
     assert "is not inside a git repository" not in message
-    assert "Point" not in message, "the clone is the one there is: the advice would not help"
+    assert "Point" not in message, (
+        "the clone is the one there is: the advice would not help"
+    )
     assert fake.calls == [("rev-parse", "--show-toplevel")]
 
 
-def test_a_repository_that_another_user_owns_is_reported_as_git_says_it(tmp_path: Path) -> None:
-    """Git's own refusal, from the real git: `GIT_TEST_ASSUME_DIFFERENT_OWNER` makes it treat
-    every repository as owned by someone else, which is what a clone on a shared mount is."""
+def test_a_repository_that_another_user_owns_is_reported_as_git_says_it(
+    tmp_path: Path,
+) -> None:
+    """Git's own refusal, from the real git: `GIT_TEST_ASSUME_DIFFERENT_OWNER` makes it
+    treat every repository as owned by someone else, which is what a clone on a shared
+    mount is."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
 
     done = resolve(
@@ -355,15 +407,20 @@ def test_a_repository_that_another_user_owns_is_reported_as_git_says_it(tmp_path
     assert PROFILES_VARIABLE in done.stderr
     assert "git said: fatal: detected dubious ownership in repository at" in done.stderr
     assert "is not inside a git repository" not in done.stderr
-    assert "To add an exception" not in done.stderr, "only the first line of what git said"
-    assert "GIT_TEST_ASSUME_DIFFERENT_OWNER" not in done.stderr, "no value of the environment"
+    assert "To add an exception" not in done.stderr, (
+        "only the first line of what git said"
+    )
+    assert "GIT_TEST_ASSUME_DIFFERENT_OWNER" not in done.stderr, (
+        "no value of the environment"
+    )
 
 
 def first_line_git_says_in(root: Path) -> str:
-    """The first line of the refusal the installed git prints in `root`, in its own words.
+    """The first line of the refusal the installed git prints in `root`, in its own
+    words.
 
-    Git words this differently from one release to the next, so a test that wants "what git said"
-    asks the git it runs against instead of spelling the sentence out.
+    Git words this differently from one release to the next, so a test that wants "what
+    git said" asks the git it runs against instead of spelling the sentence out.
     """
     done = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
@@ -379,7 +436,9 @@ def first_line_git_says_in(root: Path) -> str:
     return lines[0]
 
 
-def test_a_git_file_that_points_nowhere_is_reported_as_git_says_it(tmp_path: Path) -> None:
+def test_a_git_file_that_points_nowhere_is_reported_as_git_says_it(
+    tmp_path: Path,
+) -> None:
     root = tmp_path / "damaged"
     (root / "profiles" / PROFILE).mkdir(parents=True)
     (root / ".git").write_text(f"gitdir: {tmp_path / 'nowhere'}\n", encoding="utf-8")
@@ -388,9 +447,13 @@ def test_a_git_file_that_points_nowhere_is_reported_as_git_says_it(tmp_path: Pat
     done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, LC_ALL="C")
 
     assert done.returncode == 1
-    assert f"git said: {said}" in done.stderr, "what this git said, whichever its wording"
+    assert f"git said: {said}" in done.stderr, (
+        "what this git said, whichever its wording"
+    )
     assert "is not inside a git repository" not in done.stderr
-    assert f"Point {PROFILES_VARIABLE}" not in done.stderr, "the clone is there: no use pointing"
+    assert f"Point {PROFILES_VARIABLE}" not in done.stderr, (
+        "the clone is there: no use pointing"
+    )
 
 
 def test_a_missing_git_binary_is_a_named_failure(tmp_path: Path) -> None:
@@ -399,9 +462,15 @@ def test_a_missing_git_binary_is_a_named_failure(tmp_path: Path) -> None:
     def no_git(argv: object, stdin: object) -> subprocess.CompletedProcess[str]:
         raise FileNotFoundError("git")
 
-    with pytest.raises(select_module().ProfileSelectError, match="git is not installed"):
+    with pytest.raises(
+        select_module().ProfileSelectError, match="git is not installed"
+    ):
         select_module().resolve(
-            profiles_dir=str(root), profile=PROFILE, engine=None, force=True, runner=no_git
+            profiles_dir=str(root),
+            profile=PROFILE,
+            engine=None,
+            force=True,
+            runner=no_git,
         )
 
 
@@ -414,7 +483,9 @@ def test_a_clean_pushed_profile_resolves_without_force(tmp_path: Path) -> None:
     assert keys_of(done.stdout)["PROFILE_REF"] == rev_parse(root, "HEAD")
 
 
-def test_a_repository_with_no_upstream_is_refused_and_force_goes_ahead(tmp_path: Path) -> None:
+def test_a_repository_with_no_upstream_is_refused_and_force_goes_ahead(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
     refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
@@ -447,9 +518,12 @@ def test_a_profile_commit_that_is_not_pushed_is_refused_in_a_real_repository(
 ) -> None:
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     renamed = changed(
-        fixture_document(), (("github", "accounts", "personal-user", "name"), "Someone Else")
+        fixture_document(),
+        (("github", "accounts", "personal-user", "name"), "Someone Else"),
     )
-    commit_text(root, "profiles/demo/profile.json", json.dumps(renamed), "rename the account")
+    commit_text(
+        root, "profiles/demo/profile.json", json.dumps(renamed), "rename the account"
+    )
 
     done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
 
@@ -532,14 +606,17 @@ def test_a_git_command_that_fails_is_a_named_failure_with_what_git_said(
 
 
 def _allowing_unsaved(**selection: str) -> subprocess.CompletedProcess[str]:
-    """`profile-resolve --allow-unsaved` over the selection the keyword arguments name."""
+    """`profile-resolve --allow-unsaved` over the selection the keyword arguments
+    name."""
     return run_module(["profile-resolve", "--allow-unsaved"], selection)
 
 
-def test_a_target_that_builds_nothing_resolves_an_edited_profile(tmp_path: Path) -> None:
-    """Stopping, starting or opening a container that exists reads nothing from the profile file,
-    so an edit to it that is not committed is no reason to refuse. The refusal protects the ref a
-    build records, and these targets record none."""
+def test_a_target_that_builds_nothing_resolves_an_edited_profile(
+    tmp_path: Path,
+) -> None:
+    """Stopping, starting or opening a container that exists reads nothing from the
+    profile file, so an edit to it that is not committed is no reason to refuse. The
+    refusal protects the ref a build records, and these targets record none."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     profile_file(root).write_text(
         profile_file(root).read_text(encoding="utf-8") + "\n", encoding="utf-8"
@@ -557,7 +634,9 @@ def test_a_target_that_builds_nothing_resolves_a_profile_commit_that_is_not_push
     tmp_path: Path,
 ) -> None:
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
-    commit_text(root, "profiles/demo/profile.json", json.dumps(fixture_document()), "an edit")
+    commit_text(
+        root, "profiles/demo/profile.json", json.dumps(fixture_document()), "an edit"
+    )
 
     allowed = _allowing_unsaved(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
 
@@ -577,8 +656,12 @@ def test_a_repository_with_no_upstream_resolves_for_a_target_that_builds_nothing
 @pytest.mark.parametrize(
     ("selection", "needle"),
     [
-        pytest.param({"PROFILE": "missing"}, "no profile named 'missing'", id="unknown"),
-        pytest.param({"PROFILE": PROFILE, "ENGINE": "elsewhere"}, "'elsewhere'", id="engine"),
+        pytest.param(
+            {"PROFILE": "missing"}, "no profile named 'missing'", id="unknown"
+        ),
+        pytest.param(
+            {"PROFILE": PROFILE, "ENGINE": "elsewhere"}, "'elsewhere'", id="engine"
+        ),
         pytest.param({"PROFILE": "../x"}, "PROFILE is not usable", id="name"),
         pytest.param({}, "PROFILE is not set", id="unset"),
     ],
@@ -621,7 +704,9 @@ def _edit_profile(root: Path, name: str, message: str) -> str:
     document = changed(
         fixture_document(), (("github", "accounts", "personal-user", "name"), message)
     )
-    return commit_text(root, f"profiles/{name}/profile.json", json.dumps(document), message)
+    return commit_text(
+        root, f"profiles/{name}/profile.json", json.dumps(document), message
+    )
 
 
 def _upstream_holds(root: Path, commit: str) -> bool:
@@ -636,9 +721,12 @@ def _upstream_holds(root: Path, commit: str) -> bool:
     return done.returncode == 0
 
 
-def test_an_unpushed_commit_of_another_profile_does_not_become_the_ref(tmp_path: Path) -> None:
-    """The guard looks at `profiles/demo/` alone, so it passes, and the ref the container records
-    is the one that guard checked: on origin, where a clone elsewhere can fetch it."""
+def test_an_unpushed_commit_of_another_profile_does_not_become_the_ref(
+    tmp_path: Path,
+) -> None:
+    """The guard looks at `profiles/demo/` alone, so it passes, and the ref the
+    container records is the one that guard checked: on origin, where a clone elsewhere
+    can fetch it."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE, "other")))
     checked = _last_commit_of(root)
     head = _edit_profile(root, "other", "an edit that touches only the other profile")
@@ -654,7 +742,9 @@ def test_an_unpushed_commit_of_another_profile_does_not_become_the_ref(tmp_path:
     assert _upstream_holds(root, ref)
 
 
-def test_the_ref_is_the_tag_on_the_commit_that_last_touched_the_profile(tmp_path: Path) -> None:
+def test_the_ref_is_the_tag_on_the_commit_that_last_touched_the_profile(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, "other"))
     checked = _last_commit_of(root)
     git(root, "tag", "profiles/demo/v1.2.0", checked)
@@ -671,8 +761,9 @@ def test_the_ref_is_the_tag_on_the_commit_that_last_touched_the_profile(tmp_path
 def test_a_profile_that_no_commit_touched_has_no_ref_to_record_even_with_force(
     tmp_path: Path,
 ) -> None:
-    """A folder that was never committed has no commit to name, and HEAD would name one that does
-    not hold it. `FORCE=1` skips the guard of what is saved, and records nothing false."""
+    """A folder that was never committed has no commit to name, and HEAD would name one
+    that does not hold it. `FORCE=1` skips the guard of what is saved, and records
+    nothing false."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     fresh = profile_file(root, "fresh")
     fresh.parent.mkdir(parents=True)
@@ -699,8 +790,8 @@ def _edit_in_place(root: Path) -> None:
 
 
 def _ignored_and_edited(tmp_path: Path) -> Path:
-    """A pushed repository whose profile file is untracked, ignored and edited: git status is
-    empty and the file read is not the one committed."""
+    """A pushed repository whose profile file is untracked, ignored and edited: git
+    status is empty and the file read is not the one committed."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     (root / ".gitignore").write_text(f"{_PROFILE_PATH}\n", encoding="utf-8")
     git(root, "add", ".gitignore")
@@ -708,11 +799,15 @@ def _ignored_and_edited(tmp_path: Path) -> Path:
     git(root, "commit", "--quiet", "-m", "stop tracking the profile")
     git(root, "push", "--quiet")
     _edit_in_place(root)
-    assert git(root, "status", "--porcelain") == "", "git shows nothing: the file is ignored"
+    assert git(root, "status", "--porcelain") == "", (
+        "git shows nothing: the file is ignored"
+    )
     return root
 
 
-def test_a_profile_file_that_is_ignored_and_not_committed_is_refused(tmp_path: Path) -> None:
+def test_a_profile_file_that_is_ignored_and_not_committed_is_refused(
+    tmp_path: Path,
+) -> None:
     root = _ignored_and_edited(tmp_path)
 
     refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
@@ -737,8 +832,11 @@ def test_a_target_that_builds_nothing_resolves_a_profile_file_that_is_ignored(
 
 
 @pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
-def test_an_edit_that_git_was_told_not_to_look_at_is_refused(tmp_path: Path, flag: str) -> None:
-    """A tracked file with either index flag is edited and `git status` shows nothing."""
+def test_an_edit_that_git_was_told_not_to_look_at_is_refused(
+    tmp_path: Path, flag: str
+) -> None:
+    """A tracked file with either index flag is edited and `git status` shows
+    nothing."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     git(root, "update-index", flag, _PROFILE_PATH)
     _edit_in_place(root)
@@ -755,7 +853,7 @@ def test_an_edit_that_git_was_told_not_to_look_at_is_refused(tmp_path: Path, fla
     assert forced.returncode == 0, forced.stderr
 
 
-def test_a_profile_file_that_is_committed_and_unchanged_is_not_refused_by_the_file_check(
+def test_a_committed_unchanged_profile_file_is_not_refused_by_the_file_check(
     tmp_path: Path,
 ) -> None:
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
@@ -771,8 +869,11 @@ def test_a_profile_file_that_is_committed_and_unchanged_is_not_refused_by_the_fi
 # ---------------------------------------------------------------------------
 
 
-def test_a_detached_head_is_told_to_check_out_a_branch_not_to_push_one(tmp_path: Path) -> None:
-    """`git push --set-upstream origin HEAD` fails on a detached HEAD, so it is not the advice."""
+def test_a_detached_head_is_told_to_check_out_a_branch_not_to_push_one(
+    tmp_path: Path,
+) -> None:
+    """`git push --set-upstream origin HEAD` fails on a detached HEAD, so it is not the
+    advice."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     git(root, "checkout", "--detach", "--quiet")
 

@@ -65,8 +65,8 @@ _PS_FORMAT = "\t".join(_PS_FIELDS)
 class ContainerRow:
     """One container an engine reported for this project's label.
 
-    `profile` and `ref` are the values of its profile labels, empty for a container built before
-    profiles.
+    `profile` and `ref` are the values of its profile labels, empty for a container
+    built before profiles.
     """
 
     name: str
@@ -163,7 +163,9 @@ def list_containers(
                 EngineContainers(
                     engine=engine,
                     context=context,
-                    lookup_error=detail[0] if detail else f"docker exited {result.returncode}",
+                    lookup_error=detail[0]
+                    if detail
+                    else f"docker exited {result.returncode}",
                 )
             )
             continue
@@ -191,12 +193,18 @@ def _parse_ps_output(stdout: str) -> list[ContainerRow]:
         fields = line.split("\t")
         if len(fields) != len(_PS_FIELDS):
             raise ValueError(
-                f"docker ps reported a line the format template does not shape: {line!r}"
+                "docker ps reported a line the format template does not shape: "
+                f"{line!r}"
             )
         name, state, image, created, profile, ref = fields
         containers.append(
             ContainerRow(
-                name=name, state=state, image=image, created=created, profile=profile, ref=ref
+                name=name,
+                state=state,
+                image=image,
+                created=created,
+                profile=profile,
+                ref=ref,
             )
         )
     return containers

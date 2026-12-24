@@ -1,20 +1,20 @@
 """Container profiles: the schema, the validator and the pure renderers.
 
-A profile is one JSON file, `profiles/<name>/profile.json` in a profiles repository, that names
-everything a container is built with and holds no value. This package reads one into a typed
-`Profile`, refuses a file that breaks the schema with one error that lists every problem, and
-turns a valid profile into the text of the files a push writes. Standard library only, and only
-`loader` and `cli` touch the file system:
+A profile is one JSON file, `profiles/<name>/profile.json` in a profiles repository,
+that names everything a container is built with and holds no value. This package reads
+one into a typed `Profile`, refuses a file that breaks the schema with one error that
+lists every problem, and turns a valid profile into the text of the files a push writes.
+Standard library only, and only `loader` and `cli` touch the file system:
 
 - `model`: the frozen `Profile` and the values its fields take;
-- `bundles`: the vocabulary of bundles, the optional sets of tools a profile adds to the core of a
-  container;
-- `fields`, `secret_entry`, `redaction`, `validate`: the format of each value, the rules for a
-  secret entry, what an error may say about text that looks like a credential, and the validator
-  that collects every problem;
+- `bundles`: the vocabulary of bundles, the optional sets of tools a profile adds to the
+  core of a container;
+- `fields`, `secret_entry`, `redaction`, `validate`: the format of each value, the rules
+  for a secret entry, what an error may say about text that looks like a credential, and
+  the validator that collects every problem;
 - `loader`: `load_profile`, which reads a file and names the profile for its folder;
-- `render_git`, `render_aws`, `render_agents`: pure functions from a profile to the text of the
-  git, AWS and Claude files;
+- `render_git`, `render_aws`, `render_agents`: pure functions from a profile to the text
+  of the git, AWS and Claude files;
 - `state`: `desired_state` and `diff`, which compare names and never a value;
 - `cli`: `python3 -m gd_kit.profile validate <path>` or `validate --path-env NAME`.
 

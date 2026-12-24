@@ -68,7 +68,8 @@ _REGION_DIRECTIONS = ("east", "west", "north", "south", "central")
 
 
 def _synthetic_region() -> str:
-    """An AWS-region-shaped value (`<partition>-<direction>-<digit>`), generated at runtime.
+    """An AWS-region-shaped value (`<partition>-<direction>-<digit>`), generated at
+    runtime.
 
     See the module docstring for why this, `_FIXED_REGION`'s source, is
     generated rather than a literal such as `"us-east-1"`.
@@ -109,7 +110,8 @@ def _root_hcl_text() -> str:
 
 
 def _bucket_name(hcl_text: str) -> str:
-    """The name production's own composer produces for this module's fixed components."""
+    """The name production's own composer produces for this module's fixed
+    components."""
     return state_bucket.compose_from_root_hcl(
         hcl_text, _FIXED_INSTANCE_NAME, _FIXED_REGION, _FIXED_ACCOUNT_ID
     )
@@ -118,7 +120,11 @@ def _bucket_name(hcl_text: str) -> str:
 def _without_suffix_declaration(hcl_text: str) -> str:
     """A copy of `hcl_text` with the `state_bucket_suffix` line removed entirely."""
     perturbed, count = re.subn(
-        r'^\s*state_bucket_suffix\s*=\s*"[^"]*"\n', "", hcl_text, count=1, flags=re.MULTILINE
+        r'^\s*state_bucket_suffix\s*=\s*"[^"]*"\n',
+        "",
+        hcl_text,
+        count=1,
+        flags=re.MULTILINE,
     )
     if count != 1:
         raise StateBucketError(
@@ -129,14 +135,16 @@ def _without_suffix_declaration(hcl_text: str) -> str:
 
 
 def _with_unknown_template_component(hcl_text: str) -> str:
-    """A copy of `hcl_text` whose `state_bucket_name` template names an unsupplied component."""
+    """A copy of `hcl_text` whose `state_bucket_name` template names an unsupplied
+    component."""
     perturbed, count = re.subn(
         r"\$\{local\.instance_name\}", "${local.unknown_component}", hcl_text, count=1
     )
     if count != 1:
         raise StateBucketError(
-            f"could not perturb the state_bucket_name template's local.instance_name reference "
-            f"in a copy of {ROOT_HCL_RELATIVE} to build the missing-component fixture"
+            "could not perturb the state_bucket_name template's local.instance_name "
+            f"reference in a copy of {ROOT_HCL_RELATIVE} to build the "
+            "missing-component fixture"
         )
     return perturbed
 
@@ -150,15 +158,21 @@ def test_bucket_name_is_byte_identical_across_two_computations() -> None:
 
 
 def test_bucket_name_embeds_every_component_in_the_template_order() -> None:
-    """Proves substitution ran, rather than the template happening to already equal itself."""
+    """Proves substitution ran, rather than the template happening to already equal
+    itself."""
     hcl_text = _root_hcl_text()
     name = _bucket_name(hcl_text)
     suffix = state_bucket.declared_suffix(hcl_text)
-    ordered_components = (_FIXED_INSTANCE_NAME, _FIXED_REGION, _FIXED_ACCOUNT_ID, suffix)
+    ordered_components = (
+        _FIXED_INSTANCE_NAME,
+        _FIXED_REGION,
+        _FIXED_ACCOUNT_ID,
+        suffix,
+    )
     positions = [name.index(component) for component in ordered_components]
     assert positions == sorted(positions), (
-        f"components are not embedded in the order {ROOT_HCL_RELATIVE}'s template declares: "
-        f"{name!r}"
+        f"components are not embedded in the order {ROOT_HCL_RELATIVE}'s template "
+        f"declares: {name!r}"
     )
 
 

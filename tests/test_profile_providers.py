@@ -1,11 +1,11 @@
 """The shipped Claude provider templates, and what a push does with one.
 
 `.devcontainer/claude-providers/<provider>.json` is the template of each provider
-`gd_kit.profile.model` lists, five files and no other. The profile adds to a template and never
-rewrites it, so each has to render through `render_claude_settings` for a profile that uses its
-provider, and the `bedrock` template must not set the three variables the profile owns. A push
-reads the template of the profile's own provider and fails, naming the path, when it is missing or
-is not a JSON object.
+`gd_kit.profile.model` lists, five files and no other. The profile adds to a template
+and never rewrites it, so each has to render through `render_claude_settings` for a
+profile that uses its provider, and the `bedrock` template must not set the three
+variables the profile owns. A push reads the template of the profile's own provider and
+fails, naming the path, when it is missing or is not a JSON object.
 """
 
 from __future__ import annotations
@@ -32,7 +32,11 @@ _SETTINGS = "/etc/claude-code/managed-settings.json"
 
 
 def _shipped() -> Path:
-    directory = find_root(Path(__file__).resolve().parent) / ".devcontainer" / "claude-providers"
+    directory = (
+        find_root(Path(__file__).resolve().parent)
+        / ".devcontainer"
+        / "claude-providers"
+    )
     assert directory.is_dir(), f"{directory} does not exist"
     return directory
 
@@ -87,7 +91,9 @@ def test_a_push_reads_the_templates_from_the_shipped_folder() -> None:
     assert module("profile_push").provider_templates_dir(root) == _shipped()
 
 
-def test_the_bedrock_template_sets_none_of_the_three_variables_the_profile_owns() -> None:
+def test_the_bedrock_template_sets_none_of_the_three_variables_the_profile_owns() -> (
+    None
+):
     env = _template("bedrock").get("env", {})
     assert isinstance(env, dict)
     assert not [name for name in _OWNED_BY_THE_PROFILE if name in env]
@@ -100,7 +106,9 @@ def test_a_template_that_is_not_bedrock_is_never_given_the_bedrock_variables(
     profile = _profile_using(provider)
     rendered = profile_module().render_claude_settings(profile, _template(provider))
 
-    assert not [name for name in _OWNED_BY_THE_PROFILE if name in rendered.get("env", {})]
+    assert not [
+        name for name in _OWNED_BY_THE_PROFILE if name in rendered.get("env", {})
+    ]
 
 
 def test_a_missing_provider_template_fails_naming_the_path(tmp_path: Path) -> None:
@@ -114,7 +122,9 @@ def test_a_missing_provider_template_fails_naming_the_path(tmp_path: Path) -> No
         push_profile(profile_of(), container, mac, templates_dir=empty)
 
     assert str(empty / "anthropic-oauth.json") in str(raised.value)
-    assert container.calls == [] and mac.calls == [], "nothing is touched before the template"
+    assert container.calls == [] and mac.calls == [], (
+        "nothing is touched before the template"
+    )
 
 
 @pytest.mark.parametrize(
@@ -138,11 +148,15 @@ def test_a_template_that_is_not_a_json_object_fails_naming_the_path(
     assert problem in str(raised.value)
 
 
-def test_a_template_the_profile_cannot_render_fails_naming_the_provider(tmp_path: Path) -> None:
+def test_a_template_the_profile_cannot_render_fails_naming_the_provider(
+    tmp_path: Path,
+) -> None:
     push = module("profile_push")
     clashing = {"env": {"AWS_PROFILE": "from-the-template"}}
     (tmp_path / "bedrock.json").write_text(json.dumps(clashing), encoding="utf-8")
     profile = _profile_using("bedrock")
 
     with pytest.raises(push.PushError, match="bedrock"):
-        push.managed_settings_text(profile, push.load_provider_template(tmp_path, "bedrock"))
+        push.managed_settings_text(
+            profile, push.load_provider_template(tmp_path, "bedrock")
+        )

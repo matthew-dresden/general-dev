@@ -238,7 +238,8 @@ class CleanupError(InstanceOpsError):
 
 
 class PowerError(InstanceOpsError):
-    """A power operation could not run, or the instance never reached its target state."""
+    """A power operation could not run, or the instance never reached its target
+    state."""
 
 
 class EngineRemoveError(InstanceOpsError):
@@ -521,7 +522,8 @@ def _gcp_zone_missing_message() -> str:
         "a silently chosen zone would deploy the engine somewhere the "
         "operator never asked for. The region is derived from the zone "
         "(us-east1-b means us-east1), never chosen separately.\n"
-        "Pass one: make instance-init INSTANCE=<name> CLOUD=gcp PROJECT=<project-id> ZONE=<zone>"
+        "Pass one: make instance-init INSTANCE=<name> CLOUD=gcp PROJECT=<project-id> "
+        "ZONE=<zone>"
     )
 
 
@@ -619,7 +621,13 @@ def _allocate_cidrs(root: Path) -> tuple[str, str]:
 
 
 def _render_terragrunt_hcl(
-    name: str, region: str, ami: str, vpc_cidr: str, subnet_cidr: str, *, ami_from_ssm: bool
+    name: str,
+    region: str,
+    ami: str,
+    vpc_cidr: str,
+    subnet_cidr: str,
+    *,
+    ami_from_ssm: bool,
 ) -> str:
     """The per-instance terragrunt.hcl text, honoring `remote-instances/README.md`.
 
@@ -644,7 +652,8 @@ def _render_terragrunt_hcl(
         "}",
         "",
         'include "envcommon" {',
-        '  path = "${dirname(find_in_parent_folders("root.hcl"))}/_envcommon/remote-ec2.hcl"',
+        "  path = "
+        '"${dirname(find_in_parent_folders("root.hcl"))}/_envcommon/remote-ec2.hcl"',
         "}",
         "",
         "inputs = {",
@@ -796,7 +805,8 @@ def _render_gcp_terragrunt_hcl(
         "}",
         "",
         'include "envcommon" {',
-        '  path = "${dirname(find_in_parent_folders("root-gcp.hcl"))}/_envcommon/remote-gcp.hcl"',
+        "  path = "
+        '"${dirname(find_in_parent_folders("root-gcp.hcl"))}/_envcommon/remote-gcp.hcl"',
         "}",
         "",
         "inputs = {",
@@ -882,7 +892,9 @@ def _append_scaffold_ignore(root: Path, name: str) -> Path:
             "Update the checkout's .gitignore to the current committed one, "
             "then retry."
         ) from exc
-    per_instance_entry = re.compile(rf"^{re.escape(instances.INSTANCES_DIR_NAME)}/[^/]+/$")
+    per_instance_entry = re.compile(
+        rf"^{re.escape(instances.INSTANCES_DIR_NAME)}/[^/]+/$"
+    )
     while insert_at < len(lines) and per_instance_entry.match(lines[insert_at]):
         insert_at += 1
     lines.insert(insert_at, entry)
@@ -977,7 +989,9 @@ def scaffold(
         hcl_path = directory / "terragrunt.hcl"
         directory.mkdir(parents=True)
         hcl_path.write_text(
-            _render_azure_terragrunt_hcl(name, location, resolved_vm_size, vpc_cidr, subnet_cidr),
+            _render_azure_terragrunt_hcl(
+                name, location, resolved_vm_size, vpc_cidr, subnet_cidr
+            ),
             encoding="utf-8",
         )
         return ScaffoldResult(
@@ -1281,7 +1295,9 @@ def _parameters_present(runner: Runner, name: str) -> bool:
     try:
         payload: object = json.loads(stdout)
     except json.JSONDecodeError as exc:
-        raise _ProbeFailure("describe-parameters printed output that is not valid JSON") from exc
+        raise _ProbeFailure(
+            "describe-parameters printed output that is not valid JSON"
+        ) from exc
     parameters = payload.get("Parameters") if isinstance(payload, dict) else None
     if not isinstance(parameters, list):
         raise _ProbeFailure("describe-parameters response carries no 'Parameters' list")
@@ -1374,7 +1390,8 @@ def _azure_secrets_present(runner: Runner, vault_name: str) -> bool:
             if certs.SECRET_NOT_FOUND_MARKER in result.stderr:
                 return False
             raise _ProbeFailure(
-                f"{' '.join(argv)} exited {result.returncode}: {_one_line(result.stderr)}"
+                f"{' '.join(argv)} exited {result.returncode}: "
+                f"{_one_line(result.stderr)}"
             )
     return True
 
@@ -1396,7 +1413,9 @@ def _gcp_record_targets(address: dict[str, object], name: str) -> tuple[str, str
         raise _ProbeFailure(_one_line(str(exc))) from exc
 
 
-def _gcp_vm_state(runner: Runner, instance_name: str, zone: str, project_id: str) -> str | None:
+def _gcp_vm_state(
+    runner: Runner, instance_name: str, zone: str, project_id: str
+) -> str | None:
     """The VM's `status` from one `gcloud compute instances describe` call.
 
     `RUNNING`, `TERMINATED`, `PROVISIONING` and their classmates come back
@@ -1454,10 +1473,13 @@ def _gcp_secrets_present(runner: Runner, prefix: str, project_id: str) -> bool:
         except OSError as exc:
             raise _ProbeFailure(_one_line(str(exc))) from exc
         if result.returncode != 0:
-            if any(marker in result.stderr for marker in ("not found", "NOT_FOUND", "404")):
+            if any(
+                marker in result.stderr for marker in ("not found", "NOT_FOUND", "404")
+            ):
                 return False
             raise _ProbeFailure(
-                f"{' '.join(argv)} exited {result.returncode}: {_one_line(result.stderr)}"
+                f"{' '.join(argv)} exited {result.returncode}: "
+                f"{_one_line(result.stderr)}"
             )
     return True
 
@@ -1489,7 +1511,9 @@ def _engine_reach_argv(values: dict[str, object], timeout_seconds: float) -> lis
     ]
 
 
-def _engine_reachable(runner: Runner, values: dict[str, object]) -> tuple[bool | None, str | None]:
+def _engine_reachable(
+    runner: Runner, values: dict[str, object]
+) -> tuple[bool | None, str | None]:
     """The SSH engine's reachability answer, and why the probe could not run.
 
     Returns `(True, None)` when the engine's docker answered, `(False, None)`
@@ -1502,7 +1526,8 @@ def _engine_reachable(runner: Runner, values: dict[str, object]) -> tuple[bool |
     """
     try:
         timeout = read_positive_seconds(
-            ENGINE_PROBE_CONNECT_TIMEOUT_ENV_VAR, ENGINE_PROBE_CONNECT_TIMEOUT_DEFAULT_SECONDS
+            ENGINE_PROBE_CONNECT_TIMEOUT_ENV_VAR,
+            ENGINE_PROBE_CONNECT_TIMEOUT_DEFAULT_SECONDS,
         )
     except HostProbeError as exc:
         return None, _one_line(str(exc))
@@ -1666,7 +1691,9 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
                     record(exc)
                 else:
                     try:
-                        params_present = _gcp_secrets_present(runner, prefix, project_id)
+                        params_present = _gcp_secrets_present(
+                            runner, prefix, project_id
+                        )
                     except _ProbeFailure as exc:
                         record(exc)
     elif instance_id is not None:
@@ -1696,14 +1723,18 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
     forward_port: int | None = None
     context_name = instances.docker_context(root, name)
     try:
-        inspected = runner([DOCKER_EXECUTABLE, "context", "inspect", context_name], None)
+        inspected = runner(
+            [DOCKER_EXECUTABLE, "context", "inspect", context_name], None
+        )
     except OSError as exc:
         record(exc)
     else:
         context_exists = inspected.returncode == 0
         if context_exists:
             try:
-                forward_port = instances.forwarded_port(root, name, _command_adapter(runner))
+                forward_port = instances.forwarded_port(
+                    root, name, _command_adapter(runner)
+                )
             except (instances.InstancesError, OSError) as exc:
                 record(exc)
 
@@ -1963,7 +1994,9 @@ def _poll_azure_power(
     )
 
 
-def _azure_stop(root: Path, name: str, *, runner: Runner, sleep: Callable[[float], None]) -> str:
+def _azure_stop(
+    root: Path, name: str, *, runner: Runner, sleep: Callable[[float], None]
+) -> str:
     """Deallocate `name`'s VM and wait until the platform reports it deallocated.
 
     Idempotent the same way the EC2 stop is: an already-deallocated VM
@@ -1984,7 +2017,9 @@ def _azure_stop(root: Path, name: str, *, runner: Runner, sleep: Callable[[float
     )
 
 
-def _azure_start(root: Path, name: str, *, runner: Runner, sleep: Callable[[float], None]) -> str:
+def _azure_start(
+    root: Path, name: str, *, runner: Runner, sleep: Callable[[float], None]
+) -> str:
     """Start `name`'s VM, then wait for its power state and VM agent readiness.
 
     The bounded readiness wait is `transport_azure.wait_agent_ready` -- the
@@ -2092,7 +2127,9 @@ def _poll_gcp_status(
     )
 
 
-def _gcp_stop(root: Path, name: str, *, runner: Runner, sleep: Callable[[float], None]) -> str:
+def _gcp_stop(
+    root: Path, name: str, *, runner: Runner, sleep: Callable[[float], None]
+) -> str:
     """Stop `name`'s VM and wait until the platform reports it TERMINATED.
 
     Idempotent by a pre-read, not by trusting the call: the VM's status is
@@ -2110,10 +2147,24 @@ def _gcp_stop(root: Path, name: str, *, runner: Runner, sleep: Callable[[float],
         )
     _run_power_gcp(
         runner,
-        ["compute", "instances", "stop", instance_name, "--zone", zone, "--project", project_id],
+        [
+            "compute",
+            "instances",
+            "stop",
+            instance_name,
+            "--zone",
+            zone,
+            "--project",
+            project_id,
+        ],
     )
     _poll_gcp_status(
-        runner, instance_name, zone, project_id, target=GCP_TERMINATED_STATUS, sleep=sleep
+        runner,
+        instance_name,
+        zone,
+        project_id,
+        target=GCP_TERMINATED_STATUS,
+        sleep=sleep,
     )
     return (
         f"Instance {name!r} ({instance_name}) is stopped.\n"
@@ -2121,7 +2172,9 @@ def _gcp_stop(root: Path, name: str, *, runner: Runner, sleep: Callable[[float],
     )
 
 
-def _gcp_start(root: Path, name: str, *, runner: Runner, sleep: Callable[[float], None]) -> str:
+def _gcp_start(
+    root: Path, name: str, *, runner: Runner, sleep: Callable[[float], None]
+) -> str:
     """Start `name`'s VM, then wait for the provisioning marker's own readiness.
 
     Idempotent by a pre-read: a VM whose status already reads RUNNING
@@ -2287,7 +2340,11 @@ def _parse_parameter_names(stdout: str) -> list[str]:
             "safely from this response.\n"
             "Re-run the destroy and inspect the aws CLI output directly."
         )
-    return [entry["Name"] for entry in parameters if isinstance(entry, dict) and "Name" in entry]
+    return [
+        entry["Name"]
+        for entry in parameters
+        if isinstance(entry, dict) and "Name" in entry
+    ]
 
 
 # docker's own wording when `context inspect` names a context that does not
@@ -2326,7 +2383,8 @@ def _attempt(
         return None
     if result.returncode != 0:
         failures.append(
-            f"{operation}: {' '.join(argv)} exited {result.returncode}: {_one_line(result.stderr)}"
+            f"{operation}: {' '.join(argv)} exited {result.returncode}: "
+            f"{_one_line(result.stderr)}"
         )
         return None
     return result
@@ -2370,7 +2428,9 @@ def _remove_docker_context(
         )
 
 
-def _remove_certificate_directory(name: str, *, failures: list[str], messages: list[str]) -> None:
+def _remove_certificate_directory(
+    name: str, *, failures: list[str], messages: list[str]
+) -> None:
     """Delete the instance's certificate-material directory, tolerating absence.
 
     `instances.certs_dir(name)` in full: the client certificate, the recorded
@@ -2384,14 +2444,18 @@ def _remove_certificate_directory(name: str, *, failures: list[str], messages: l
         try:
             shutil.rmtree(cert_directory)
         except OSError as exc:
-            failures.append(f"remove certificate directory {cert_directory}: {_one_line(str(exc))}")
+            failures.append(
+                f"remove certificate directory {cert_directory}: {_one_line(str(exc))}"
+            )
         else:
             messages.append(
                 f"removed certificate directory {cert_directory} "
                 f"(including the recorded {INSTANCE_ID_FILENAME} file)"
             )
     else:
-        messages.append(f"no certificate directory at {cert_directory}; nothing to remove")
+        messages.append(
+            f"no certificate directory at {cert_directory}; nothing to remove"
+        )
 
 
 def _delete_gcp_secret(
@@ -2428,7 +2492,8 @@ def _delete_gcp_secret(
     except OSError as exc:
         failures.append(
             f"delete secret {secret_id}: {_one_line(str(exc))}\n"
-            f"  delete it by hand: gcloud secrets delete {secret_id} --project {project_id}"
+            f"  delete it by hand: gcloud secrets delete {secret_id} --project "
+            f"{project_id}"
         )
         return
     if result.returncode == 0:
@@ -2444,7 +2509,9 @@ def _delete_gcp_secret(
     )
 
 
-def _gcp_cleanup_manual_remedy(secret_ids: Sequence[str], project_id: str | None) -> str:
+def _gcp_cleanup_manual_remedy(
+    secret_ids: Sequence[str], project_id: str | None
+) -> str:
     """The manual-delete block for secrets a cleanup pass left behind.
 
     One `gcloud secrets delete <id> --project <project>` line per id,
@@ -2455,7 +2522,8 @@ def _gcp_cleanup_manual_remedy(secret_ids: Sequence[str], project_id: str | None
     """
     project = project_id if project_id else "<project>"
     return "\n".join(
-        f"  gcloud secrets delete {secret_id} --project {project}" for secret_id in secret_ids
+        f"  gcloud secrets delete {secret_id} --project {project}"
+        for secret_id in secret_ids
     )
 
 
@@ -2503,7 +2571,9 @@ def _cleanup_gcp_secrets(
         "--format",
         "value(name)",
     ]
-    remedy = _gcp_cleanup_manual_remedy(certs.gcp_instance_secret_ids(prefix), project_id)
+    remedy = _gcp_cleanup_manual_remedy(
+        certs.gcp_instance_secret_ids(prefix), project_id
+    )
     try:
         result = runner(list(listed_argv), None)
     except OSError as exc:
@@ -2523,7 +2593,9 @@ def _cleanup_gcp_secrets(
         return False
     listed = [secret_id for secret_id in result.stdout.split() if secret_id]
     for secret_id in listed:
-        _delete_gcp_secret(runner, failures, messages, secret_id=secret_id, project_id=project_id)
+        _delete_gcp_secret(
+            runner, failures, messages, secret_id=secret_id, project_id=project_id
+        )
     if failures:
         return False
     if not listed:
@@ -2531,7 +2603,9 @@ def _cleanup_gcp_secrets(
     return True
 
 
-def _cleanup_gcp_secrets_without_record(root: Path, name: str, *, failures: list[str]) -> bool:
+def _cleanup_gcp_secrets_without_record(
+    root: Path, name: str, *, failures: list[str]
+) -> bool:
     """The absent-record arm: delete nothing, name the manual path.
 
     The ids are composed the way the scaffold composes them -- the project
@@ -2557,7 +2631,10 @@ def _cleanup_gcp_secrets_without_record(root: Path, name: str, *, failures: list
             "  gcloud secrets list --filter='name~^<prefix>-' --project <project>"
         )
         return False
-    discovery = f"gcloud secrets list --filter='name~^{prefix}-' --project {project or '<project>'}"
+    discovery = (
+        f"gcloud secrets list --filter='name~^{prefix}-' "
+        f"--project {project or '<project>'}"
+    )
     failures.append(
         "the engine address record is unusable, so no Secret Manager secret was "
         f"deleted for {name!r}\n"
@@ -2696,11 +2773,14 @@ def _refuse_non_ssh_engine(kind: str, name: str) -> EngineRemoveError:
     """The refusal for `engine_remove` on an instance that is not an ssh engine."""
     return EngineRemoveError(
         f"ERROR: instance {name!r} is a {kind} engine; engine-remove only removes "
-        f"{instances.ENGINE_KIND_SSH} engines\n" + _EC2_ENGINE_REMOVAL_REMEDY.format(name=name)
+        f"{instances.ENGINE_KIND_SSH} engines\n"
+        + _EC2_ENGINE_REMOVAL_REMEDY.format(name=name)
     )
 
 
-def _project_container_refusal(name: str, container_names: Sequence[str]) -> EngineRemoveError:
+def _project_container_refusal(
+    name: str, container_names: Sequence[str]
+) -> EngineRemoveError:
     """The refusal for `engine_remove` while the engine still holds a container."""
     listed = ", ".join(container_names)
     return EngineRemoveError(
@@ -2714,7 +2794,9 @@ def _project_container_refusal(name: str, container_names: Sequence[str]) -> Eng
     )
 
 
-def _verify_engine_holds_no_container(root: Path, name: str, runner: Runner, context: str) -> None:
+def _verify_engine_holds_no_container(
+    root: Path, name: str, runner: Runner, context: str
+) -> None:
     """Refuse while any container carrying this project's label exists on `context`.
 
     The probe is the same filter `containers.list_containers` reports from,
@@ -2742,20 +2824,24 @@ def _verify_engine_holds_no_container(root: Path, name: str, runner: Runner, con
         result = runner(ps_argv, None)
     except OSError as exc:
         raise EngineRemoveError(
-            f"ERROR: could not check the containers on engine {name!r} (context {context!r})\n"
+            f"ERROR: could not check the containers on engine {name!r} (context "
+            f"{context!r})\n"
             f"{_one_line(str(exc))}\n"
             "Removing the engine is refused while its containers cannot be counted. "
             "Make docker reachable and retry."
         ) from exc
     if result.returncode != 0:
         raise EngineRemoveError(
-            f"ERROR: could not check the containers on engine {name!r} (context {context!r})\n"
+            f"ERROR: could not check the containers on engine {name!r} (context "
+            f"{context!r})\n"
             f"docker ps exited {result.returncode}: {_one_line(result.stderr)}\n"
             "The engine's forward may be down; open it with: make connect-start "
             f"INSTANCE={name}\n"
             "Then re-run: make engine-remove INSTANCE=" + name + " CONFIRM=remove"
         )
-    container_names = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    container_names = [
+        line.strip() for line in result.stdout.splitlines() if line.strip()
+    ]
     if container_names:
         raise _project_container_refusal(name, container_names)
 
@@ -2831,7 +2917,9 @@ def engine_remove(
         try:
             shutil.rmtree(directory)
         except OSError as exc:
-            failures.append(f"remove engine registration {directory}: {_one_line(str(exc))}")
+            failures.append(
+                f"remove engine registration {directory}: {_one_line(str(exc))}"
+            )
         else:
             messages.append(f"removed engine registration {directory}")
     else:

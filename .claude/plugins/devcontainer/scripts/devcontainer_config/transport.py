@@ -1,4 +1,5 @@
-"""SSM port forward manager: the transport that carries the docker API (spec Section 4.5).
+"""SSM port forward manager: the transport that carries the docker API (spec Section
+4.5).
 
 This is the functional replacement for
 the transport removed at cutover, which opened SSH inside an SSM
@@ -287,7 +288,8 @@ class TransportError(RuntimeError):
 
 
 class TransportNotSelectedError(TransportError):
-    """Raised when `connect` runs without `DEVCONTAINER_TRANSPORT=ssm` ever having been selected.
+    """Raised when `connect` runs without `DEVCONTAINER_TRANSPORT=ssm` ever having been
+    selected.
 
     `connect` refuses to touch AWS or docker at all when this is raised: an
     a non-ssm selector must leave the SSH path as the
@@ -308,11 +310,13 @@ class PortOccupiedError(TransportError):
 
 
 class ForwardTimeoutError(TransportError):
-    """Raised when the local port does not accept a connection within `SSM_FORWARD_TIMEOUT`."""
+    """Raised when the local port does not accept a connection within
+    `SSM_FORWARD_TIMEOUT`."""
 
 
 class LegacyContextError(TransportError):
-    """Raised when a docker context of the target name already exists with an `ssh://` endpoint.
+    """Raised when a docker context of the target name already exists with an `ssh://`
+    endpoint.
 
     That is the legacy SSH transport
     still uses through phase 3; `ensure_context` refuses to mutate it rather
@@ -321,23 +325,28 @@ class LegacyContextError(TransportError):
 
 
 class CertificateNotReadyError(TransportError):
-    """Raised when the client certificate `ensure_context` needs is missing or expired."""
+    """Raised when the client certificate `ensure_context` needs is missing or
+    expired."""
 
 
 class MaterialInstallError(TransportError):
-    """The instance did not install its published TLS material, or would not start its daemon."""
+    """The instance did not install its published TLS material, or would not start its
+    daemon."""
 
 
 class DockerVersionFloorError(TransportError):
-    """Raised when the daemon's reported API version is below `DOCKER_API_VERSION_FLOOR`."""
+    """Raised when the daemon's reported API version is below
+    `DOCKER_API_VERSION_FLOOR`."""
 
 
 class DockerHandshakeTimeoutError(TransportError):
-    """Raised when `handshake`'s version call does not answer within `DOCKER_HANDSHAKE_TIMEOUT`."""
+    """Raised when `handshake`'s version call does not answer within
+    `DOCKER_HANDSHAKE_TIMEOUT`."""
 
 
 class InvalidContextNameError(TransportError):
-    """Raised when a context name does not carry `instances.docker_context_prefix(root)`.
+    """Raised when a context name does not carry
+    `instances.docker_context_prefix(root)`.
 
     `connect`'s `--context` argument arrives as the full context name (spec
     Section 9's addressing table), matching `start`'s own `--context`
@@ -374,7 +383,11 @@ def subprocess_command_runner(
     """
     try:
         completed = subprocess.run(
-            list(command), capture_output=True, text=True, timeout=timeout_seconds, check=False
+            list(command),
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
         )
     except FileNotFoundError:
         return CommandResult(exit_code=127, binary_missing=True)
@@ -435,7 +448,8 @@ def _docker_tls_port() -> int:
 
 
 def _positive_seconds_from_env(env_var: str, default_seconds: float) -> float:
-    """Read `env_var` via `hostprobe.read_positive_seconds`, wrapping a failure as `TransportError`.
+    """Read `env_var` via `hostprobe.read_positive_seconds`, wrapping a failure as
+    `TransportError`.
 
     `_forward_timeout_seconds` (`SSM_FORWARD_TIMEOUT`) and
     `_handshake_timeout_seconds` (`DOCKER_HANDSHAKE_TIMEOUT`) both need the
@@ -485,15 +499,18 @@ def resolve_transport() -> str:
     raw = os.environ.get(DEVCONTAINER_TRANSPORT_ENV_VAR, TRANSPORT_SSM)
     if raw == _SSH_TRANSPORT:
         raise TransportError(
-            f"ERROR: {DEVCONTAINER_TRANSPORT_ENV_VAR}={raw!r} does not drive this path\n"
-            f"ssh is an engine kind, dispatched by engine kind at the make connect-start entry "
+            f"ERROR: {DEVCONTAINER_TRANSPORT_ENV_VAR}={raw!r} does not drive this "
+            "path\n"
+            "ssh is an engine kind, dispatched by engine kind at the make "
+            "connect-start entry "
             f"point; this module gates the EC2/ssm path, whose only accepted value is "
             f"{TRANSPORT_SSM!r}.\n"
             f"Unset {DEVCONTAINER_TRANSPORT_ENV_VAR}, or set it to {TRANSPORT_SSM!r}."
         )
     if raw not in _VALID_TRANSPORTS:
         raise TransportError(
-            f"ERROR: {DEVCONTAINER_TRANSPORT_ENV_VAR}={raw!r} is not a recognized transport\n"
+            f"ERROR: {DEVCONTAINER_TRANSPORT_ENV_VAR}={raw!r} is not a recognized "
+            "transport\n"
             f"Set it to {TRANSPORT_SSM!r}, or unset it to use that default."
         )
     return raw
@@ -516,7 +533,8 @@ def _require_ssm_transport_selected() -> None:
     transport = resolve_transport()
     if transport != TRANSPORT_SSM:
         raise TransportNotSelectedError(
-            f"ERROR: {DEVCONTAINER_TRANSPORT_ENV_VAR}={transport!r}; this build path requires "
+            f"ERROR: {DEVCONTAINER_TRANSPORT_ENV_VAR}={transport!r}; this build path "
+            "requires "
             f"{TRANSPORT_SSM!r}.\n"
             f"Unset {DEVCONTAINER_TRANSPORT_ENV_VAR} to use the default."
         )
@@ -532,7 +550,8 @@ def _require_ssm_transport_selected() -> None:
 def _run_aws_cli(
     runner: CommandRunner, args: Sequence[str], *, profile: str, region: str
 ) -> CommandResult:
-    """Issue one `aws` subcommand with `profile`/`region` attached, translating credential failure.
+    """Issue one `aws` subcommand with `profile`/`region` attached, translating
+    credential failure.
 
     The single site every AWS CLI invocation in this module funnels through
     (Approach step 6, DRY): a `profile`/`region` pair is appended exactly
@@ -542,17 +561,29 @@ def _run_aws_cli(
     second, independent copy of that translation existing anywhere else in
     this module.
     """
-    command = ("aws", *args, "--profile", profile, "--region", region, "--output", "json")
+    command = (
+        "aws",
+        *args,
+        "--profile",
+        profile,
+        "--region",
+        region,
+        "--output",
+        "json",
+    )
     result = runner(command, None)
     if result.binary_missing:
-        raise TransportError("ERROR: aws is not on PATH\nInstall the AWS CLI v2, then retry.")
+        raise TransportError(
+            "ERROR: aws is not on PATH\nInstall the AWS CLI v2, then retry."
+        )
     if result.exit_code == 0:
         return result
     if any(marker in result.stderr for marker in _EXPIRED_CREDENTIAL_MARKERS):
         raise CredentialsExpiredError(
             f"ERROR: AWS credentials for profile {profile!r} are not usable\n"
             f"{result.stderr.strip()}\n"
-            f"Run 'aws sso login --profile {profile}' to refresh the session, then retry."
+            f"Run 'aws sso login --profile {profile}' to refresh the session, then "
+            "retry."
         )
     raise TransportError(f"ERROR: aws {' '.join(args)} failed\n{result.stderr.strip()}")
 
@@ -560,7 +591,8 @@ def _run_aws_cli(
 def agent_status(
     runner: CommandRunner, *, instance_id: str, profile: str, region: str
 ) -> str | None:
-    """The SSM ping status AWS reports for `instance_id`, or `None` if SSM has no record of it.
+    """The SSM ping status AWS reports for `instance_id`, or `None` if SSM has no record
+    of it.
 
     `None` is a distinct, meaningful answer (an empty `InstanceInformationList`),
     not an error: it means SSM has never heard from this instance, because it
@@ -586,7 +618,8 @@ def agent_status(
         raise TransportError(
             "ERROR: aws ssm describe-instance-information produced unparsable output: "
             f"{result.stdout.strip()!r}\n"
-            "Run the command manually and investigate why its output does not match the "
+            "Run the command manually and investigate why its output does not match "
+            "the "
             "expected shape."
         ) from exc
     if not entries:
@@ -604,7 +637,9 @@ def ensure_agent_online(
     attempting it anyway would report the wrong cause (a forward timeout)
     for what is actually an agent-state problem.
     """
-    status = agent_status(runner, instance_id=instance_id, profile=profile, region=region)
+    status = agent_status(
+        runner, instance_id=instance_id, profile=profile, region=region
+    )
     if status == ONLINE_PING_STATUS:
         return
     if status is None:
@@ -627,7 +662,8 @@ def ensure_agent_online(
 
 
 def _context_endpoint_host(runner: CommandRunner, context_name: str) -> str | None:
-    """The raw docker endpoint host `context_name` is recorded with, or `None` if absent.
+    """The raw docker endpoint host `context_name` is recorded with, or `None` if
+    absent.
 
     Delegates to `hostprobe.docker_context_endpoint_host`, the single
     `docker context inspect` reader `devcontainer_config.instances`
@@ -647,7 +683,8 @@ def _context_endpoint_host(runner: CommandRunner, context_name: str) -> str | No
 
 
 def _existing_context_port(runner: CommandRunner, context_name: str) -> int | None:
-    """The local TCP port already recorded in `context_name`'s docker endpoint, or `None`.
+    """The local TCP port already recorded in `context_name`'s docker endpoint, or
+    `None`.
 
     Delegates to `hostprobe.docker_context_forwarded_port`, the shared
     reader `_context_endpoint_host` above also now wraps, rather than this
@@ -732,10 +769,11 @@ def _ensure_port_free(port: int, context_name: str) -> None:
         raise PortOccupiedError(
             f"ERROR: local port {port} recorded for docker context {context_name!r} is "
             "already in use\n"
-            "A foreign process is bound to this port. This module never silently moves a "
-            "recorded port to a different value: doing so would strand every docker "
+            "A foreign process is bound to this port. This module never silently moves "
+            "a recorded port to a different value: doing so would strand every docker "
             "context and configuration that already recorded it.\n"
-            f"Free port {port} (identify the process holding it, then stop it), then retry."
+            f"Free port {port} (identify the process holding it, then stop it), then "
+            "retry."
         ) from exc
 
 
@@ -793,15 +831,20 @@ def instance_from_context_name(root: Path, context_name: str) -> str:
     prefix = instances.docker_context_prefix(root)
     if not context_name.startswith(prefix):
         raise InvalidContextNameError(
-            f"ERROR: docker context name {context_name!r} does not start with {prefix!r}\n"
+            f"ERROR: docker context name {context_name!r} does not start with "
+            f"{prefix!r}\n"
             f"Every context this module manages is named {prefix}<instance> "
-            "(spec Section 9); pass the full context name as recorded in REMOTE_DOCKER_CONTEXT."
+            "(spec Section 9); pass the full context name as recorded in "
+            "REMOTE_DOCKER_CONTEXT."
         )
     return context_name[len(prefix) :]
 
 
-def _docker_endpoint_value(*, port: int, ca_path: Path, cert_path: Path, key_path: Path) -> str:
-    """The single `--docker` value string carrying all four endpoint components (spec Section 5.5).
+def _docker_endpoint_value(
+    *, port: int, ca_path: Path, cert_path: Path, key_path: Path
+) -> str:
+    """The single `--docker` value string carrying all four endpoint components (spec
+    Section 5.5).
 
     One construction site (TDD REFACTOR of this task's own Approach) so the
     `host`/`ca`/`cert`/`key` spelling this module's `--docker` value uses
@@ -809,13 +852,16 @@ def _docker_endpoint_value(*, port: int, ca_path: Path, cert_path: Path, key_pat
     `build_context_update_argv` both call this rather than each formatting
     their own copy.
     """
-    return f"host=tcp://{_LOCALHOST}:{port},ca={ca_path},cert={cert_path},key={key_path}"
+    return (
+        f"host=tcp://{_LOCALHOST}:{port},ca={ca_path},cert={cert_path},key={key_path}"
+    )
 
 
 def build_context_create_argv(
     *, context_name: str, port: int, ca_path: Path, cert_path: Path, key_path: Path
 ) -> list[str]:
-    """The `docker context create` argument vector for one instance's context (AC-FUNC-001).
+    """The `docker context create` argument vector for one instance's context
+    (AC-FUNC-001).
 
     Every element is a separate list entry, never a shell string (spec
     Section 3.4), and the endpoint scheme is always `tcp://`, never
@@ -828,14 +874,17 @@ def build_context_create_argv(
         "create",
         context_name,
         "--docker",
-        _docker_endpoint_value(port=port, ca_path=ca_path, cert_path=cert_path, key_path=key_path),
+        _docker_endpoint_value(
+            port=port, ca_path=ca_path, cert_path=cert_path, key_path=key_path
+        ),
     ]
 
 
 def build_context_update_argv(
     *, context_name: str, port: int, ca_path: Path, cert_path: Path, key_path: Path
 ) -> list[str]:
-    """The identical endpoint value `build_context_create_argv` builds, under `context update`.
+    """The identical endpoint value `build_context_create_argv` builds, under `context
+    update`.
 
     An existing context is updated in place rather than deleted and
     recreated (AC-FUNC-002): this function, not a `context rm` followed by
@@ -847,11 +896,15 @@ def build_context_update_argv(
         "update",
         context_name,
         "--docker",
-        _docker_endpoint_value(port=port, ca_path=ca_path, cert_path=cert_path, key_path=key_path),
+        _docker_endpoint_value(
+            port=port, ca_path=ca_path, cert_path=cert_path, key_path=key_path
+        ),
     ]
 
 
-def _run_docker_context_argv(runner: CommandRunner, argv: Sequence[str], context_name: str) -> None:
+def _run_docker_context_argv(
+    runner: CommandRunner, argv: Sequence[str], context_name: str
+) -> None:
     """Issue a `docker context create`/`update` argument vector, translating failure.
 
     The single site both `ensure_context` branches funnel through (DRY),
@@ -861,13 +914,16 @@ def _run_docker_context_argv(runner: CommandRunner, argv: Sequence[str], context
     result = runner(tuple(argv), None)
     if result.binary_missing:
         raise TransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then retry."
+            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
+            "then retry."
         )
     if result.exit_code != 0:
         raise TransportError(
-            f"ERROR: docker context {' '.join(argv[2:4])!r} failed for context {context_name!r}\n"
+            f"ERROR: docker context {' '.join(argv[2:4])!r} failed "
+            f"for context {context_name!r}\n"
             f"{result.stderr.strip()}\n"
-            "Confirm docker is installed and the certificate paths above are readable, then "
+            "Confirm docker is installed and the certificate paths above are readable, "
+            "then "
             "retry."
         )
 
@@ -875,7 +931,8 @@ def _run_docker_context_argv(runner: CommandRunner, argv: Sequence[str], context
 def _ensure_client_certificate_ready(
     paths: certs.CertPaths, reference_time: datetime.datetime
 ) -> None:
-    """Refuse before `ensure_context` ever creates or updates a context (Error Handling Contract).
+    """Refuse before `ensure_context` ever creates or updates a context (Error Handling
+    Contract).
 
     Calls `certs.classify` (E6-F1-S1-T2) for the expiry decision rather than
     reimplementing its warning-window arithmetic a second time (AC-TEST-004,
@@ -895,15 +952,18 @@ def _ensure_client_certificate_ready(
             f"ERROR: no client certificate exists for instance {paths.instance!r}\n"
             f"Expected {paths.client_cert} to already exist.\n"
             f"Run make cert-status, then "
-            f"{certs.RENEW_INVOCATION_TEMPLATE.format(instance=paths.instance)} to issue one."
+            f"{certs.RENEW_INVOCATION_TEMPLATE.format(instance=paths.instance)} to "
+            "issue one."
         )
     expiry = certs.not_after(paths.client_cert)
     if certs.classify(expiry, reference_time, warn_days=0) == certs.STATUS_EXPIRED:
         raise CertificateNotReadyError(
-            f"ERROR: the client certificate for instance {paths.instance!r} has expired\n"
+            f"ERROR: the client certificate for instance {paths.instance!r} has "
+            "expired\n"
             f"{paths.client_cert} expired on {expiry.date()}.\n"
             f"Run make cert-status, then "
-            f"{certs.RENEW_INVOCATION_TEMPLATE.format(instance=paths.instance)} to reissue it."
+            f"{certs.RENEW_INVOCATION_TEMPLATE.format(instance=paths.instance)} to "
+            "reissue it."
         )
 
 
@@ -952,7 +1012,9 @@ def ensure_context(
             "Remove the legacy context by hand first if replacing it is truly intended."
         )
     build_argv = (
-        build_context_update_argv if existing_host is not None else build_context_create_argv
+        build_context_update_argv
+        if existing_host is not None
+        else build_context_create_argv
     )
     argv = build_argv(
         context_name=name,
@@ -984,14 +1046,15 @@ def _use_context(runner: CommandRunner, context_name: str) -> None:
     result = runner(("docker", "context", "use", context_name), None)
     if result.binary_missing:
         raise TransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then retry."
+            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
+            "then retry."
         )
     if result.exit_code != 0:
         raise TransportError(
             f"ERROR: docker context use {context_name!r} failed\n"
             f"{result.stderr.strip()}\n"
-            f"The context was created or updated successfully; only activating it failed. Run "
-            f"'docker context use {context_name}' by hand, then retry."
+            "The context was created or updated successfully; only activating it "
+            f"failed. Run 'docker context use {context_name}' by hand, then retry."
         )
 
 
@@ -1064,8 +1127,11 @@ def rootless_daemon_restart_lines() -> tuple[str, ...]:
     )
 
 
-def build_install_commands(instance: str, *, daemon_user: str, region: str) -> tuple[str, ...]:
-    """The shell the instance runs to install its published material and start its daemon.
+def build_install_commands(
+    instance: str, *, daemon_user: str, region: str
+) -> tuple[str, ...]:
+    """The shell the instance runs to install its published material and start its
+    daemon.
 
     Every path comes from `certs.publication_set(instance)`, the same function
     `certs.publish` iterates, so what the instance fetches cannot drift from
@@ -1150,7 +1216,8 @@ def install_material(
         raise MaterialInstallError(
             "ERROR: aws ssm send-command produced unparsable output: "
             f"{started.stdout.strip()!r}\n"
-            "Run the command manually and investigate why its output does not match the "
+            "Run the command manually and investigate why its output does not match "
+            "the "
             "expected shape."
         ) from exc
 
@@ -1237,7 +1304,8 @@ def tcp_ready_probe(port: int) -> ReadinessProbe:
 
 
 def _readline_with_deadline(stream: IO[bytes], deadline: float) -> bytes | None:
-    """Block until `stream` has a line ready, hits EOF, or `deadline` (monotonic) passes.
+    """Block until `stream` has a line ready, hits EOF, or `deadline` (monotonic)
+    passes.
 
     Waits on `stream`'s own file descriptor becoming readable through
     `selectors.DefaultSelector` -- a real I/O-readiness event, the same
@@ -1301,7 +1369,8 @@ def wait_ready(
         f"ERROR: SSM port forward to instance {instance_id!r} did not become ready\n"
         f"Local port {port} did not accept a connection within "
         f"{SSM_FORWARD_TIMEOUT_ENV_VAR}={timeout:g}s.\n"
-        "Confirm the forward's session process is still alive and reporting a port opened for "
+        "Confirm the forward's session process is still alive and reporting a port "
+        "opened for "
         "its session, then retry."
     )
 
@@ -1344,9 +1413,15 @@ def build_start_session_argv(
 
 
 def start_forward(
-    launcher: ProcessLauncher, *, instance_id: str, local_port: int, profile: str, region: str
+    launcher: ProcessLauncher,
+    *,
+    instance_id: str,
+    local_port: int,
+    profile: str,
+    region: str,
 ) -> subprocess.Popen[bytes]:
-    """Launch the `aws ssm start-session` process for one port forward and return its handle.
+    """Launch the `aws ssm start-session` process for one port forward and return its
+    handle.
 
     Building the argument vector (`build_start_session_argv`) is separated
     from launching it so a test can assert on the exact vector without ever
@@ -1393,7 +1468,8 @@ class HandshakeResult:
 
 
 def _handshake_timeout_seconds() -> float:
-    """`DOCKER_HANDSHAKE_TIMEOUT` (spec Section 7.3), read fresh, exactly once per handshake call.
+    """`DOCKER_HANDSHAKE_TIMEOUT` (spec Section 7.3), read fresh, exactly once per
+    handshake call.
 
     The one function in this module that reads this variable (AC-FUNC-007).
     Delegates to `_positive_seconds_from_env`, the one construction site in
@@ -1414,7 +1490,8 @@ def _is_certificate_name_mismatch(stderr: str) -> bool:
 def diagnose_handshake_failure(
     stderr: str, *, context_name: str, instance: str, failure_summary: str = "failed"
 ) -> str:
-    """Translate one handshake failure's stderr into an actionable diagnosis (spec Section 5.5, 11).
+    """Translate one handshake failure's stderr into an actionable diagnosis (spec
+    Section 5.5, 11).
 
     TLS validates the name the *client* used to dial the daemon --
     `127.0.0.1`, through the loopback forward -- never the instance's own
@@ -1441,18 +1518,21 @@ def diagnose_handshake_failure(
     if _is_certificate_name_mismatch(stderr):
         reissue = certs.RENEW_INVOCATION_TEMPLATE.format(instance=instance)
         return (
-            f"ERROR: docker version handshake for context {context_name!r} {failure_summary}: "
+            f"ERROR: docker version handshake for context {context_name!r} "
+            f"{failure_summary}: "
             "certificate name mismatch\n"
             f"{stderr.strip()}\n"
-            f"The server certificate must carry {certs.SERVER_SAN}: TLS validates the name "
-            "the client used through the loopback forward (127.0.0.1), never the instance's "
-            "own hostname or private address.\n"
+            f"The server certificate must carry {certs.SERVER_SAN}: TLS validates the "
+            "name the client used through the loopback forward (127.0.0.1), never the "
+            "instance's own hostname or private address.\n"
             f"Reissue it: {reissue}"
         )
     return (
-        f"ERROR: docker version handshake for context {context_name!r} {failure_summary}\n"
+        f"ERROR: docker version handshake for context {context_name!r} "
+        f"{failure_summary}\n"
         + (f"{stderr.strip()}\n" if stderr.strip() else "")
-        + "Confirm the SSM port forward is still established and the daemon behind it is "
+        + "Confirm the SSM port forward is still established and the daemon behind "
+        "it is "
         "running, then retry."
     )
 
@@ -1463,17 +1543,21 @@ def _api_version_tuple(value: str) -> tuple[int, ...]:
     except ValueError as exc:
         raise TransportError(
             f"ERROR: docker reported an unparsable API version {value!r}\n"
-            "Confirm the daemon behind this context is a genuine docker engine, then retry."
+            "Confirm the daemon behind this context is a genuine docker engine, then "
+            "retry."
         ) from exc
 
 
 def _ensure_api_version_floor(observed_api_version: str, context_name: str) -> None:
-    if _api_version_tuple(observed_api_version) < _api_version_tuple(DOCKER_API_VERSION_FLOOR):
+    if _api_version_tuple(observed_api_version) < _api_version_tuple(
+        DOCKER_API_VERSION_FLOOR
+    ):
         raise DockerVersionFloorError(
-            f"ERROR: docker API version {observed_api_version} for context {context_name!r} "
+            f"ERROR: docker API version {observed_api_version} for context "
+            f"{context_name!r} "
             f"is below the required floor of {DOCKER_API_VERSION_FLOOR}\n"
-            f"mTLS on a TCP listener with a rootless daemon (spec Section 6) requires at "
-            f"least API version {DOCKER_API_VERSION_FLOOR}.\n"
+            "mTLS on a TCP listener with a rootless daemon (spec Section 6) requires "
+            f"at least API version {DOCKER_API_VERSION_FLOOR}.\n"
             "Upgrade the docker engine on the instance, then retry."
         )
 
@@ -1481,18 +1565,26 @@ def _ensure_api_version_floor(observed_api_version: str, context_name: str) -> N
 def _parse_server_payload(stdout: str, context_name: str) -> dict[str, str]:
     try:
         payload = json.loads(stdout)
-        return {"Version": str(payload["Version"]), "ApiVersion": str(payload["ApiVersion"])}
+        return {
+            "Version": str(payload["Version"]),
+            "ApiVersion": str(payload["ApiVersion"]),
+        }
     except (json.JSONDecodeError, KeyError, TypeError) as exc:
         raise TransportError(
-            f"ERROR: docker version for context {context_name!r} produced unparsable output: "
+            f"ERROR: docker version for context {context_name!r} produced unparsable "
+            "output: "
             f"{stdout.strip()!r}\n"
-            "Run the command manually and investigate why its output does not match the "
+            "Run the command manually and investigate why its output does not match "
+            "the "
             "expected shape."
         ) from exc
 
 
-def _probe_rootless(runner: CommandRunner, context_name: str, *, timeout_seconds: float) -> bool:
-    """Whether the daemon behind `context_name` reports running rootless (spec Section 4.2.1).
+def _probe_rootless(
+    runner: CommandRunner, context_name: str, *, timeout_seconds: float
+) -> bool:
+    """Whether the daemon behind `context_name` reports running rootless (spec Section
+    4.2.1).
 
     Called only after `handshake`'s own version call has already answered
     successfully, so a failure here is reported as its own distinct
@@ -1500,15 +1592,24 @@ def _probe_rootless(runner: CommandRunner, context_name: str, *, timeout_seconds
     the daemon is already known reachable, so this is not a readiness
     condition to wait out.
     """
-    command = ("docker", "--context", context_name, "info", "--format", "{{json .SecurityOptions}}")
+    command = (
+        "docker",
+        "--context",
+        context_name,
+        "info",
+        "--format",
+        "{{json .SecurityOptions}}",
+    )
     result = runner(command, timeout_seconds)
     if result.binary_missing:
         raise TransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then retry."
+            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
+            "then retry."
         )
     if result.exit_code != 0:
         raise TransportError(
-            f"ERROR: docker info for context {context_name!r} failed after a successful "
+            f"ERROR: docker info for context {context_name!r} failed after a "
+            "successful "
             "version handshake\n"
             f"{result.stderr.strip()}\n"
             "Confirm the daemon behind this context is still reachable, then retry."
@@ -1517,9 +1618,11 @@ def _probe_rootless(runner: CommandRunner, context_name: str, *, timeout_seconds
         options = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
         raise TransportError(
-            f"ERROR: docker info for context {context_name!r} produced unparsable security "
+            f"ERROR: docker info for context {context_name!r} produced unparsable "
+            "security "
             f"options: {result.stdout.strip()!r}\n"
-            "Run the command manually and investigate why its output does not match the "
+            "Run the command manually and investigate why its output does not match "
+            "the "
             "expected shape."
         ) from exc
     return _ROOTLESS_SECURITY_OPTION in (options or [])
@@ -1528,7 +1631,8 @@ def _probe_rootless(runner: CommandRunner, context_name: str, *, timeout_seconds
 def _raise_handshake_timeout(
     last_stderr: str, *, context_name: str, instance: str, port: int, timeout: float
 ) -> NoReturn:
-    """Raise `DockerHandshakeTimeoutError`, naming the context, the port and the variable.
+    """Raise `DockerHandshakeTimeoutError`, naming the context, the port and the
+    variable.
 
     The one construction site for that message: `handshake` calls this both
     when the version call never answers before `deadline` and when the
@@ -1549,8 +1653,11 @@ def _raise_handshake_timeout(
     )
 
 
-def handshake(runner: CommandRunner, *, instance: str, root: Path, port: int) -> HandshakeResult:
-    """Complete a docker version handshake against `instance`'s docker context (spec Section 4.2.1).
+def handshake(
+    runner: CommandRunner, *, instance: str, root: Path, port: int
+) -> HandshakeResult:
+    """Complete a docker version handshake against `instance`'s docker context (spec
+    Section 4.2.1).
 
     The version call is retried until it answers, bounded overall by
     `DOCKER_HANDSHAKE_TIMEOUT` (module docstring: every attempt shells out
@@ -1604,7 +1711,8 @@ def handshake(runner: CommandRunner, *, instance: str, root: Path, port: int) ->
         result = runner(version_command, remaining)
         if result.binary_missing:
             raise TransportError(
-                "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, then "
+                "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker "
+                "CLI, then "
                 "retry."
             )
         if result.exit_code == 0:
@@ -1619,7 +1727,9 @@ def handshake(runner: CommandRunner, *, instance: str, root: Path, port: int) ->
                     port=port,
                     timeout=timeout,
                 )
-            rootless = _probe_rootless(runner, context_name, timeout_seconds=rootless_budget)
+            rootless = _probe_rootless(
+                runner, context_name, timeout_seconds=rootless_budget
+            )
             return HandshakeResult(
                 server_version=server["Version"],
                 api_version=server["ApiVersion"],
@@ -1633,7 +1743,11 @@ def handshake(runner: CommandRunner, *, instance: str, root: Path, port: int) ->
                 )
             )
     _raise_handshake_timeout(
-        last_stderr, context_name=context_name, instance=instance, port=port, timeout=timeout
+        last_stderr,
+        context_name=context_name,
+        instance=instance,
+        port=port,
+        timeout=timeout,
     )
 
 
@@ -1667,7 +1781,8 @@ def _drain_session_output(session_output: IO[bytes]) -> None:
 
 @dataclass(frozen=True)
 class _EstablishedForward:
-    """A ready SSM forward: the launched process, its readable `stdout`, and the local port.
+    """A ready SSM forward: the launched process, its readable `stdout`, and the local
+    port.
 
     `session_output` is carried alongside `process` (rather than a caller
     re-reading `process.stdout`, which mypy would still see as
@@ -1683,7 +1798,8 @@ class _EstablishedForward:
 def _establish_forward(
     *, instance_id: str, context_name: str, profile: str, region: str
 ) -> _EstablishedForward | None:
-    """Establish and confirm-ready one SSM port forward; the shared core of `start` and `connect`.
+    """Establish and confirm-ready one SSM port forward; the shared core of `start` and
+    `connect`.
 
     Extracted from what was `_run_start`'s own body (TDD REFACTOR, DRY):
     `connect` needs the identical agent-online check, port allocation,
@@ -1704,7 +1820,10 @@ def _establish_forward(
             readable `stdout` pipe (a `default_process_launcher` bug).
     """
     ensure_agent_online(
-        subprocess_command_runner, instance_id=instance_id, profile=profile, region=region
+        subprocess_command_runner,
+        instance_id=instance_id,
+        profile=profile,
+        region=region,
     )
     local_port = allocate_local_port(subprocess_command_runner, context_name)
     process = start_forward(
@@ -1717,13 +1836,17 @@ def _establish_forward(
     if process.stdout is None:
         raise TransportError(
             "ERROR: the session process was launched without a readable stdout pipe\n"
-            "This is a bug in default_process_launcher, which must always pipe stdout so "
-            "wait_ready can observe the session-manager-plugin's readiness announcement."
+            "This is a bug in default_process_launcher, which must always pipe stdout "
+            "so wait_ready can observe the session-manager-plugin's readiness "
+            "announcement."
         )
     session_output: IO[bytes] = process.stdout
     try:
         wait_ready(
-            tcp_ready_probe(local_port), session_output, instance_id=instance_id, port=local_port
+            tcp_ready_probe(local_port),
+            session_output,
+            instance_id=instance_id,
+            port=local_port,
         )
     except ForwardTimeoutError:
         stop_forward(process)
@@ -1741,8 +1864,11 @@ def _establish_forward(
     )
 
 
-def _run_until_interrupted(process: subprocess.Popen[bytes], session_output: IO[bytes]) -> None:
-    """Drain `session_output` and wait for `process` to exit, tearing it down either way.
+def _run_until_interrupted(
+    process: subprocess.Popen[bytes], session_output: IO[bytes]
+) -> None:
+    """Drain `session_output` and wait for `process` to exit, tearing it down either
+    way.
 
     Shared by `start` and `connect` (TDD REFACTOR, DRY): both keep the
     forward open, echoing the session process's own output, until it exits
@@ -1760,7 +1886,8 @@ def _run_until_interrupted(process: subprocess.Popen[bytes], session_output: IO[
 
 @contextlib.contextmanager
 def _teardown_forward_on_error(process: subprocess.Popen[bytes]) -> Iterator[None]:
-    """Stop `process` via `stop_forward` if the wrapped block raises anything, then re-raise.
+    """Stop `process` via `stop_forward` if the wrapped block raises anything, then
+    re-raise.
 
     `connect`'s post-forward setup (`ensure_context`, `_use_context`,
     `handshake`) can fail for reasons `_establish_forward` never
@@ -1793,7 +1920,8 @@ def _run_start(args: argparse.Namespace) -> int:
     if established is None:
         return 0
     print(
-        f"Port forward ready: 127.0.0.1:{established.local_port} -> {args.instance_id} over "
+        f"Port forward ready: 127.0.0.1:{established.local_port} -> {args.instance_id} "
+        "over "
         f"{PORT_FORWARDING_DOCUMENT}."
     )
     _run_until_interrupted(established.process, established.session_output)
@@ -1801,7 +1929,8 @@ def _run_start(args: argparse.Namespace) -> int:
 
 
 def _run_connect(args: argparse.Namespace) -> int:
-    """Handler for `connect`: the SSM build path's context-creation entry point (Changes Manifest).
+    """Handler for `connect`: the SSM build path's context-creation entry point (Changes
+    Manifest).
 
     Establishes the forward exactly as `start` does, then creates or
     updates the docker context carrying the TLS material at the port just
@@ -1868,12 +1997,16 @@ def _run_connect(args: argparse.Namespace) -> int:
         )
         _use_context(subprocess_command_runner, context_name)
         result = handshake(
-            subprocess_command_runner, instance=instance, root=root, port=established.local_port
+            subprocess_command_runner,
+            instance=instance,
+            root=root,
+            port=established.local_port,
         )
     rootless_note = ", rootless" if result.rootless else ""
     print(
         f"Connected: docker context {context_name!r} -> {args.instance_id} over "
-        f"{PORT_FORWARDING_DOCUMENT} (server {result.server_version}, api {result.api_version}"
+        f"{PORT_FORWARDING_DOCUMENT} (server {result.server_version}, api "
+        f"{result.api_version}"
         f"{rootless_note})."
     )
     _run_until_interrupted(established.process, established.session_output)
@@ -1893,11 +2026,14 @@ def _build_parser() -> argparse.ArgumentParser:
     start_parser = subparsers.add_parser(
         "start", help="Establish the SSM port forward and block until interrupted."
     )
-    start_parser.add_argument("--instance-id", required=True, help="The EC2 instance id (i-...).")
+    start_parser.add_argument(
+        "--instance-id", required=True, help="The EC2 instance id (i-...)."
+    )
     start_parser.add_argument(
         "--context",
         required=True,
-        help="The docker context name (<repo-slug>-<name>, e.g. general-dev-<name> here).",
+        help="The docker context name (<repo-slug>-<name>, e.g. general-dev-<name> "
+        "here).",
     )
     start_parser.add_argument("--profile", required=True, help="The AWS SSO profile.")
     start_parser.add_argument("--region", required=True, help="The AWS region.")
@@ -1906,15 +2042,19 @@ def _build_parser() -> argparse.ArgumentParser:
     connect_parser = subparsers.add_parser(
         "connect",
         help=(
-            "Establish the SSM forward and create/update the docker context carrying the TLS "
-            f"material (opt-in: {DEVCONTAINER_TRANSPORT_ENV_VAR}={TRANSPORT_SSM})."
+            "Establish the SSM forward and create/update the docker context carrying "
+            "the TLS material (opt-in: "
+            f"{DEVCONTAINER_TRANSPORT_ENV_VAR}={TRANSPORT_SSM})."
         ),
     )
-    connect_parser.add_argument("--instance-id", required=True, help="The EC2 instance id (i-...).")
+    connect_parser.add_argument(
+        "--instance-id", required=True, help="The EC2 instance id (i-...)."
+    )
     connect_parser.add_argument(
         "--context",
         required=True,
-        help="The docker context name (<repo-slug>-<name>, e.g. general-dev-<name> here).",
+        help="The docker context name (<repo-slug>-<name>, e.g. general-dev-<name> "
+        "here).",
     )
     connect_parser.add_argument("--profile", required=True, help="The AWS SSO profile.")
     connect_parser.add_argument("--region", required=True, help="The AWS region.")
@@ -1928,10 +2068,17 @@ def _build_parser() -> argparse.ArgumentParser:
 
     install_parser = subparsers.add_parser(
         "install-material",
-        help=("Have the instance fetch its published TLS material and start its docker daemon."),
+        help=(
+            "Have the instance fetch its published TLS material and start its docker "
+            "daemon."
+        ),
     )
-    install_parser.add_argument("--instance", required=True, help="The remote instance name.")
-    install_parser.add_argument("--instance-id", required=True, help="The EC2 instance id (i-...).")
+    install_parser.add_argument(
+        "--instance", required=True, help="The remote instance name."
+    )
+    install_parser.add_argument(
+        "--instance-id", required=True, help="The EC2 instance id (i-...)."
+    )
     install_parser.add_argument("--profile", required=True, help="The AWS SSO profile.")
     install_parser.add_argument("--region", required=True, help="The AWS region.")
     install_parser.add_argument(
@@ -1955,7 +2102,9 @@ def _run_install_material(args: argparse.Namespace) -> int:
     )
     for line in output.splitlines():
         print(line)
-    print(f"Installed TLS material on {args.instance_id} and started its docker daemon.")
+    print(
+        f"Installed TLS material on {args.instance_id} and started its docker daemon."
+    )
     return 0
 
 

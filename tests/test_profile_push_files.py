@@ -1,13 +1,13 @@
 """The files a profile push writes into a container, with the mode each has to have.
 
-The secrets of a profile become one fragment each in `~/.hostcreds`, a directory of mode 700 with
-files of mode 600, and each AWS session the profile exports becomes one more fragment with the
-expiry guard. `~/.aws/config` is the text `render_aws_config` returns. The managed settings are
-`/etc/claude-code/managed-settings.json` of mode 644 in a directory of mode 755, written under an
-explicit umask, so a zero umask in the exec does not widen them. A secret the profile stops
-declaring loses its fragment and the others stay. The ref of the tooling is read from the
-container's environment and is never written: a push reports one that differs as needing a
-rebuild.
+The secrets of a profile become one fragment each in `~/.hostcreds`, a directory of mode
+700 with files of mode 600, and each AWS session the profile exports becomes one more
+fragment with the expiry guard. `~/.aws/config` is the text `render_aws_config` returns.
+The managed settings are `/etc/claude-code/managed-settings.json` of mode 644 in a
+directory of mode 755, written under an explicit umask, so a zero umask in the exec does
+not widen them. A secret the profile stops declaring loses its fragment and the others
+stay. The ref of the tooling is read from the container's environment and is never
+written: a push reports one that differs as needing a rebuild.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ _STORE = ".hostcreds"
 _NO_AWS: Edit = (("aws",), {"profiles": {}, "export": []})
 
 
-def test_secret_fragments_are_600_in_a_700_directory_a_dropped_secret_is_deleted_others_stay(
+def test_secret_fragments_are_600_in_a_700_dir_a_dropped_secret_is_deleted_others_stay(
     tmp_path: Path,
 ) -> None:
     mac, values = a_mac()
@@ -42,7 +42,11 @@ def test_secret_fragments_are_600_in_a_700_directory_a_dropped_secret_is_deleted
 
     assert container.mode(_STORE) == 0o700
     names = sorted(entry.name for entry in container.path(_STORE).iterdir())
-    assert names == ["EXAMPLE_API_TOKEN.env", "ZAI_API_KEY.env", "aws-export-example-dev.env"]
+    assert names == [
+        "EXAMPLE_API_TOKEN.env",
+        "ZAI_API_KEY.env",
+        "aws-export-example-dev.env",
+    ]
     assert {container.mode(f"{_STORE}/{name}") for name in names} == {0o600}
     assert f"export ZAI_API_KEY='{values['keychain-zai']}'" in container.read(
         f"{_STORE}/ZAI_API_KEY.env"
@@ -51,12 +55,22 @@ def test_secret_fragments_are_600_in_a_700_directory_a_dropped_secret_is_deleted
     assert f"export AWS_ACCESS_KEY_ID='{values['aws-key']}'" in session
     assert f"export AWS_SESSION_TOKEN='{values['aws-session']}'" in session
     assert 'if [ "$(date +%s)" -lt' in session, "the session carries the expiry guard"
-    for key in ("keychain-token", "keychain-zai", "aws-key", "aws-secret", "aws-session"):
+    for key in (
+        "keychain-token",
+        "keychain-zai",
+        "aws-key",
+        "aws-secret",
+        "aws-session",
+    ):
         holders = container.stdin_holding(values[key])
         assert len(holders) == 1 and holders[0].argv[-4].startswith(_STORE), key
     assert values["keychain-zai"] not in container.argv_text() + mac.argv_text()
-    sourced = container(["sh", "-c", f'. "$HOME/{_STORE}/ZAI_API_KEY.env"; printenv ZAI_API_KEY'])
-    assert sourced.stdout == values["keychain-zai"] + "\n", "the fragment exports the value"
+    sourced = container(
+        ["sh", "-c", f'. "$HOME/{_STORE}/ZAI_API_KEY.env"; printenv ZAI_API_KEY']
+    )
+    assert sourced.stdout == values["keychain-zai"] + "\n", (
+        "the fragment exports the value"
+    )
 
     kept = profile_of(
         (("secrets",), {"EXAMPLE_API_TOKEN": {"source": "keychain"}}),
@@ -78,8 +92,8 @@ def test_the_expiry_notice_of_a_session_fragment_names_the_profile_that_was_push
 ) -> None:
     """The notice a shell prints past the expiry is a command that works as printed.
 
-    `make push-creds` needs `PROFILE=<name>`, and the push is what knows which profile it wrote,
-    so the notice in the fragment names that one and no other.
+    `make push-creds` needs `PROFILE=<name>`, and the push is what knows which profile
+    it wrote, so the notice in the fragment names that one and no other.
     """
     mac, values = a_mac()
     container = a_container(tmp_path, values)
@@ -103,7 +117,9 @@ def test_aws_config_is_the_rendered_text(tmp_path: Path) -> None:
 
     report = push_profile(profile_of(_NO_AWS), container, mac)
 
-    assert not container.path(".aws/config").exists(), "a profile with no AWS profiles has none"
+    assert not container.path(".aws/config").exists(), (
+        "a profile with no AWS profiles has none"
+    )
     assert "aws config" in " ".join(report.removed)
 
 
@@ -124,7 +140,9 @@ def test_managed_settings_modes_survive_a_zero_umask_exec(tmp_path: Path) -> Non
     assert container.read(target) == push.managed_settings_text(profile, template)
     writers = [call for call in container.calls if call.argv[3:5] == ("write", target)]
     assert len(writers) == 1 and writers[0].root, "the file is root's to write"
-    assert container.mode(".git-credentials") == 0o600, "the zero umask widens nothing else"
+    assert container.mode(".git-credentials") == 0o600, (
+        "the zero umask widens nothing else"
+    )
     for folder in (".aws", ".config/git"):
         assert container.mode(folder) == 0o700, f"{folder} was made for a private file"
     assert container.mode(_STORE) == 0o700
@@ -143,19 +161,29 @@ def test_a_tool_ref_that_differs_from_the_container_is_reported_as_needing_a_reb
 
     assert report.rebuild == (Entry("tool", "ref"),)
     assert any("tool ref" in line and "rebuild" in line for line in report.lines())
-    assert container.environment == recorded(tool_ref=built_with), "a push never writes the record"
+    assert container.environment == recorded(tool_ref=built_with), (
+        "a push never writes the record"
+    )
     found = verify_profile(profile, container).findings
-    assert [(item.item, "rebuild" in item.problem) for item in found] == [("tool ref", True)]
+    assert [(item.item, "rebuild" in item.problem) for item in found] == [
+        ("tool ref", True)
+    ]
 
-    matching = a_container(tmp_path / "matching", values, tool_ref="devcontainer--v2.0.1")
+    matching = a_container(
+        tmp_path / "matching", values, tool_ref="devcontainer--v2.0.1"
+    )
     assert push_profile(profile, matching, mac).rebuild == ()
     assert verify_profile(profile, matching).ok
 
 
-def test_a_tool_ref_the_container_does_not_record_is_reported_too(tmp_path: Path) -> None:
+def test_a_tool_ref_the_container_does_not_record_is_reported_too(
+    tmp_path: Path,
+) -> None:
     mac, values = a_mac()
     container = a_container(tmp_path, values)
 
-    report = push_profile(profile_of((("tool_ref",), "devcontainer--v2.0.0")), container, mac)
+    report = push_profile(
+        profile_of((("tool_ref",), "devcontainer--v2.0.0")), container, mac
+    )
 
     assert report.rebuild == (Entry("tool", "ref"),)

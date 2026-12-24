@@ -1,11 +1,13 @@
-"""The nesting limit and the check that enforces it, on their own and against the real documents.
+"""The nesting limit and the check that enforces it, on their own and against the real
+documents.
 
-`tests/test_nesting_depth.py` holds each entry point of the kit to the limit. These cases hold the
-limit itself: how levels are counted, that the line between a document that is walked and one that
-is refused falls exactly at `MAX_NESTING_DEPTH`, that a document which contains itself or shares its
-parts is judged without a walk for each path to a part, that the limit sits well above every real
-document the kit reads, that a parser which gives up before the check is answered the same way, and
-that the documentation says what the code does.
+`tests/test_nesting_depth.py` holds each entry point of the kit to the limit. These
+cases hold the limit itself: how levels are counted, that the line between a document
+that is walked and one that is refused falls exactly at `MAX_NESTING_DEPTH`, that a
+document which contains itself or shares its parts is judged without a walk for each
+path to a part, that the limit sits well above every real document the kit reads, that a
+parser which gives up before the check is answered the same way, and that the
+documentation says what the code does.
 """
 
 from __future__ import annotations
@@ -30,19 +32,19 @@ from profile_support import (
 )
 from test_nesting_depth import _BASE, _LISTING, _OWNER_NAME, _SHAPES, _runner
 
-# How many times deeper than the deepest real document the limit must be, so that a document a
-# person writes in good faith is never near it.
+# How many times deeper than the deepest real document the limit must be, so that a
+# document a person writes in good faith is never near it.
 _HEADROOM = 4
 
-# What the documentation says the deepest valid profile and the declared GitHub settings reach,
-# with the word the page writes for each.
+# What the documentation says the deepest valid profile and the declared GitHub settings
+# reach, with the word the page writes for each.
 _PROFILE_LEVELS = 4
 _SETTINGS_LEVELS = 8
 _WORDS = {_PROFILE_LEVELS: "four", _SETTINGS_LEVELS: "eight"}
 
-# Levels of the document that shares its parts: few enough that a walk for every path, which is
-# 2**levels of them, would still end, so a check without the pruning fails an assertion and does
-# not hang.
+# Levels of the document that shares its parts: few enough that a walk for every path,
+# which is 2**levels of them, would still end, so a check without the pruning fails an
+# assertion and does not hang.
 _SHARED_LEVELS = 12
 
 
@@ -51,7 +53,8 @@ def _root() -> Path:
 
 
 def _levels(shape: str, count: int) -> object:
-    """A document of `shape` that nests exactly `count` levels, built without recursion."""
+    """A document of `shape` that nests exactly `count` levels, built without
+    recursion."""
     return _SHAPES[shape](count - 1)
 
 
@@ -77,13 +80,17 @@ def test_a_scalar_is_no_level_and_a_string_is_not_walked_character_by_character(
     ],
     ids=lambda value: repr(value)[:40],
 )
-def test_each_container_inside_another_adds_one_level(document: object, levels: int) -> None:
+def test_each_container_inside_another_adds_one_level(
+    document: object, levels: int
+) -> None:
     assert nesting_depth(document, MAX_NESTING_DEPTH) == levels
 
 
 def test_a_read_only_mapping_is_walked_like_an_object() -> None:
     assert nesting_depth(MappingProxyType({"a": [[]]}), MAX_NESTING_DEPTH) == 3
-    assert nests_too_deeply(MappingProxyType({"a": _levels("lists", MAX_NESTING_DEPTH)}))
+    assert nests_too_deeply(
+        MappingProxyType({"a": _levels("lists", MAX_NESTING_DEPTH)})
+    )
 
 
 @pytest.mark.parametrize("shape", sorted(_SHAPES))
@@ -139,7 +146,7 @@ class _CountedList(list[object]):
         return super().__iter__()
 
 
-def test_a_document_that_shares_its_parts_is_walked_once_for_each_part_not_each_path() -> None:
+def test_a_document_sharing_its_parts_is_walked_once_per_part_not_per_path() -> None:
     walks: list[int] = []
     node = _CountedList(walks)
     for _ in range(_SHARED_LEVELS - 1):
@@ -149,10 +156,13 @@ def test_a_document_that_shares_its_parts_is_walked_once_for_each_part_not_each_
     assert len(walks) == _SHARED_LEVELS
 
 
-def test_a_part_reached_by_a_shorter_path_first_is_still_counted_at_its_deepest() -> None:
+def test_a_part_reached_by_a_shorter_path_first_is_still_counted_at_its_deepest() -> (
+    None
+):
     leaf: list[object] = []
     inner: list[object] = [leaf]
-    # `inner` is the last item, so the walk reaches it at level 2 before it reaches it at level 4.
+    # `inner` is the last item, so the walk reaches it at level 2 before it reaches it
+    # at level 4.
     document = [[[inner]], inner]
 
     assert nesting_depth(document, MAX_NESTING_DEPTH) == 5
@@ -188,14 +198,18 @@ def test_the_limit_is_well_above_every_real_document(name: str) -> None:
     assert levels * _HEADROOM <= MAX_NESTING_DEPTH, (name, levels)
 
 
-def test_the_deepest_profile_and_declared_settings_are_as_deep_as_the_documents_say() -> None:
-    assert nesting_depth(_REAL[f"the {FIXTURE_NAME} profile"], MAX_NESTING_DEPTH) == _PROFILE_LEVELS
+def test_the_deepest_profile_and_declared_settings_are_as_deep_as_documented() -> None:
     assert (
-        nesting_depth(_REAL["config/github-settings.json"], MAX_NESTING_DEPTH) == _SETTINGS_LEVELS
+        nesting_depth(_REAL[f"the {FIXTURE_NAME} profile"], MAX_NESTING_DEPTH)
+        == _PROFILE_LEVELS
+    )
+    assert (
+        nesting_depth(_REAL["config/github-settings.json"], MAX_NESTING_DEPTH)
+        == _SETTINGS_LEVELS
     )
 
 
-def test_the_profile_page_states_the_limit_the_problem_and_the_depth_of_a_valid_profile() -> None:
+def test_profile_page_states_the_limit_the_problem_and_a_valid_profile_depth() -> None:
     page = collapse((_root() / "docs" / "profiles.md").read_text(encoding="utf-8"))
 
     assert f"nested more than {MAX_NESTING_DEPTH} levels deep" in page
@@ -222,7 +236,9 @@ def test_the_message_states_the_limit_and_holds_nothing_that_could_be_content() 
     assert not any(character in TOO_DEEP for character in "[]{}'\"")
 
 
-def test_the_profile_problem_is_the_one_line_the_loader_and_the_validator_share() -> None:
+def test_the_profile_problem_is_the_one_line_the_loader_and_the_validator_share() -> (
+    None
+):
     problem = profile_module("validate").TOO_DEEP_PROBLEM
 
     assert problem.endswith(TOO_DEEP)
@@ -230,7 +246,8 @@ def test_the_profile_problem_is_the_one_line_the_loader_and_the_validator_share(
 
 
 def _parser_that_gives_up(text: str, **options: object) -> object:
-    """What `json.loads` does on an interpreter whose parser stops before the kit's limit."""
+    """What `json.loads` does on an interpreter whose parser stops before the kit's
+    limit."""
     raise RecursionError
 
 

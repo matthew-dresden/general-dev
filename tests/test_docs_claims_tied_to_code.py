@@ -1,19 +1,22 @@
 """A claim a document makes about the code is read against the code that decides it.
 
-`test_docs_say_what_the_code_does.py` pins sentences: one that is gone, one that has to be there,
-one that is written in a single place. That keeps a document from saying the old thing, and it
-cannot tell when the code moves and the sentence stays. Each case here reads a fact out of the
-code, a constant, a message, the `make help` snapshot or the Makefile, and holds the document to
-it, so the sentence and the code cannot part:
+`test_docs_say_what_the_code_does.py` pins sentences: one that is gone, one that has to
+be there, one that is written in a single place. That keeps a document from saying the
+old thing, and it cannot tell when the code moves and the sentence stays. Each case here
+reads a fact out of the code, a constant, a message, the `make help` snapshot or the
+Makefile, and holds the document to it, so the sentence and the code cannot part:
 
-- the names a profile refuses beyond the reserved ones, and the limit of a GitHub user name that a
-  credential line is told apart by;
+- the names a profile refuses beyond the reserved ones, and the limit of a GitHub user
+  name that a credential line is told apart by;
 - which tools a build needs and which `up` and `reopen` add, as `make help` lists them;
-- the Node.js version the pinned devcontainer CLI declares, which names the version it is for;
-- what `make status` and `make profile-list` print for a container built before profiles, which
-  the upgrade section quotes, and the order the upgrade section removes things in;
-- the flag the keychain store carries, the fix a missing item prints, the targets that accept an
-  unsaved profile, the advice for a bare repository, and the line for an unreadable folder.
+- the Node.js version the pinned devcontainer CLI declares, which names the version it
+  is for;
+- what `make status` and `make profile-list` print for a container built before
+  profiles, which the upgrade section quotes, and the order the upgrade section removes
+  things in;
+- the flag the keychain store carries, the fix a missing item prints, the targets that
+  accept an unsaved profile, the advice for a bare repository, and the line for an
+  unreadable folder.
 """
 
 from __future__ import annotations
@@ -63,9 +66,12 @@ def _collapsed(relative: str) -> str:
 
 
 def _section(relative: str, heading: str) -> str:
-    """The text under `heading`, up to the next heading of the same or a higher level."""
+    """The text under `heading`, up to the next heading of the same or a higher
+    level."""
     text = _text(relative)
-    start = re.search(rf"^(#{{1,6}})[ \t]+{re.escape(heading)}[ \t]*$", text, re.MULTILINE)
+    start = re.search(
+        rf"^(#{{1,6}})[ \t]+{re.escape(heading)}[ \t]*$", text, re.MULTILINE
+    )
     assert start is not None, f"{relative} has no heading {heading!r}"
     level = len(start.group(1))
     later = re.search(rf"^#{{1,{level}}}[ \t]", text[start.end() :], re.MULTILINE)
@@ -90,15 +96,22 @@ def _a_gh_without_no_revoke(
 # ---------------------------------------------------------------------------
 
 
-def test_the_names_a_profile_refuses_beyond_the_reserved_ones_are_the_loaders_own() -> None:
-    sentence = re.search(r"A profile refuses \w+ more, (.*?):", _collapsed(_ENVIRONMENT_FILES))
-    assert sentence is not None, f"{_ENVIRONMENT_FILES} no longer says 'A profile refuses ... more'"
+def test_the_names_a_profile_refuses_beyond_the_reserved_ones_are_the_loaders_own() -> (
+    None
+):
+    sentence = re.search(
+        r"A profile refuses \w+ more, (.*?):", _collapsed(_ENVIRONMENT_FILES)
+    )
+    assert sentence is not None, (
+        f"{_ENVIRONMENT_FILES} no longer says 'A profile refuses ... more'"
+    )
 
     documented = _backticked(sentence.group(1))
 
     assert documented == set(GITHUB_TOKEN_NAMES)
     assert not documented & set(RESERVED_SECRET_NAMES), (
-        "the two names are the ones beyond the reserved list, so the list above them must not "
+        "the two names are the ones beyond the reserved list, so the list above them "
+        "must not "
         "hold them as well"
     )
 
@@ -119,18 +132,22 @@ def test_the_user_name_limit_the_push_documents_is_the_grammars_own() -> None:
 def test_the_collector_reads_the_host_the_push_documents() -> None:
     assert f"`{GITHUB_HOST}`" in _collapsed(_PROFILES)
     assert GITHUB_HOST.replace(".", r"\.") in profile_state.COLLECT_SCRIPT, (
-        "the script that reads the credential file no longer names the host the document says "
+        "the script that reads the credential file no longer names the host the "
+        "document says "
         "it reads"
     )
 
 
-def test_the_sign_out_the_document_names_is_the_command_and_the_error_the_push_has() -> None:
-    """The push signs an account out with `--no-revoke`, and a `gh` that lacks the flag fails the
-    step. The behavior is run in tests/test_profile_push_signout.py; this test keeps the command
-    and the quoted error in the document to what the push builds and says."""
+def test_sign_out_the_document_names_is_the_command_and_error_the_push_has() -> None:
+    """The push signs an account out with `--no-revoke`, and a `gh` that lacks the flag
+    fails the step. The behavior is run in tests/test_profile_push_signout.py; this test
+    keeps the command and the quoted error in the document to what the push builds and
+    says."""
     section = _section(_PROFILES, "Signing an account out")
     step = profile_push.GhLogout(GITHUB_HOST, "<account>").prepare(
-        profile_push.Context(mac=_a_gh_without_no_revoke, container=_a_gh_without_no_revoke)
+        profile_push.Context(
+            mac=_a_gh_without_no_revoke, container=_a_gh_without_no_revoke
+        )
     )
 
     with pytest.raises(profile_push.PushError) as refused:
@@ -146,11 +163,14 @@ def test_the_sign_out_the_document_names_is_the_command_and_the_error_the_push_h
 
 
 def _requirements(target_words: str) -> str:
-    """The requirements `make help` lists for the targets whose row starts with `target_words`."""
+    """The requirements `make help` lists for the targets whose row starts with
+    `target_words`."""
     for line in _text(_HELP_SNAPSHOT).splitlines():
         if line.startswith(f"  {target_words} "):
             return line[2 + len(target_words) :].strip()
-    raise AssertionError(f"{_HELP_SNAPSHOT} has no PREREQUISITES row for {target_words!r}")
+    raise AssertionError(
+        f"{_HELP_SNAPSHOT} has no PREREQUISITES row for {target_words!r}"
+    )
 
 
 def test_make_help_lists_no_jq_for_a_build_and_jq_for_up_and_reopen() -> None:
@@ -176,35 +196,57 @@ def test_make_help_lists_no_jq_for_a_build_and_jq_for_up_and_reopen() -> None:
 def test_the_documents_say_which_targets_need_jq_as_make_help_does(
     relative: str, pattern: str
 ) -> None:
-    assert re.search(pattern, _collapsed(relative)), f"{relative} does not say {pattern!r}"
+    assert re.search(pattern, _collapsed(relative)), (
+        f"{relative} does not say {pattern!r}"
+    )
 
 
-def test_the_container_page_says_what_pre_push_runs_as_the_help_row_of_the_target_does() -> None:
-    """The help row of `hooks-run-push` is the source: lint, the pushed-range secrets scan, then
-    the test and coverage steps CI runs. The page names the same steps in the same order."""
-    row = next(line for line in _text(_HELP_SNAPSHOT).splitlines() if "make hooks-run-push" in line)
+def test_container_page_says_what_pre_push_runs_as_the_target_help_row_does() -> None:
+    """The help row of `hooks-run-push` is the source: lint, the pushed-range secrets
+    scan, then the test and coverage steps CI runs. The page names the same steps in the
+    same order."""
+    row = next(
+        line
+        for line in _text(_HELP_SNAPSHOT).splitlines()
+        if "make hooks-run-push" in line
+    )
     for step in ("lint", "pushed-range secrets scan", "test and coverage"):
-        assert step in row, f"the help row of hooks-run-push no longer names {step!r}: {row}"
+        assert step in row, (
+            f"the help row of hooks-run-push no longer names {step!r}: {row}"
+        )
     (bullet,) = [
         block
         for block in blocks(_text(_DEVCONTAINER))
         if block.startswith("- **pre-push** execs `make hooks-run-push`")
     ]
-    anchors = ("`lint`", "every commit in the pushed range", "`make test`", "`make coverage`")
+    anchors = (
+        "`lint`",
+        "every commit in the pushed range",
+        "`make test`",
+        "`make coverage`",
+    )
 
     positions = [bullet.find(anchor) for anchor in anchors]
 
-    assert -1 not in positions, f"the bullet does not name every step of the target: {bullet}"
-    assert positions == sorted(positions), f"the bullet names the steps out of order: {bullet}"
+    assert -1 not in positions, (
+        f"the bullet does not name every step of the target: {bullet}"
+    )
+    assert positions == sorted(positions), (
+        f"the bullet names the steps out of order: {bullet}"
+    )
     assert "CI runs" in bullet, "it does not say whose set of steps the last two are"
 
 
-def test_the_build_prerequisites_the_documents_list_are_the_ones_make_help_lists() -> None:
+def test_the_build_prerequisites_the_documents_list_are_the_ones_make_help_lists() -> (
+    None
+):
     tools = _requirements("build and rebuild")
     for tool in ("devcontainer CLI", "git", "python3"):
         assert tool in tools, f"`make help` no longer lists {tool} for a build"
     readme = _collapsed("README.md")
-    build_line = re.search(r"for `build` and `rebuild` additionally (.*?)\. `up`", readme)
+    build_line = re.search(
+        r"for `build` and `rebuild` additionally (.*?)\. `up`", readme
+    )
     assert build_line is not None, "README.md no longer lists what a build adds"
     assert "jq" not in build_line.group(1)
     assert "python3" in build_line.group(1)
@@ -227,17 +269,21 @@ def _pinned_cli_version() -> str:
 def test_the_node_requirement_names_the_version_of_the_cli_the_makefile_pins() -> None:
     prerequisites = _section(_ENVIRONMENT_SETUP, "Prerequisites")
     stated = re.search(
-        r"version (\d+\.\d+\.\d+) of the CLI, which the Makefile pins, declares that it needs "
-        r"Node\.js (\d+\.\d+) or later \(`npm view @devcontainers/cli@(\d+\.\d+\.\d+) engines`",
+        r"version (\d+\.\d+\.\d+) of the CLI, which the Makefile pins, declares that "
+        r"it needs Node\.js (\d+\.\d+) or later \(`npm view "
+        r"@devcontainers/cli@(\d+\.\d+\.\d+) engines`",
         prerequisites,
     )
-    assert stated is not None, f"{_ENVIRONMENT_SETUP} no longer states the Node.js requirement"
+    assert stated is not None, (
+        f"{_ENVIRONMENT_SETUP} no longer states the Node.js requirement"
+    )
 
     pin = _pinned_cli_version()
 
     assert stated.group(1) == pin == stated.group(3), (
         f"the Makefile pins version {pin}, and the Node.js requirement is written for "
-        f"{stated.group(1)}: check what the new version declares and rewrite the sentence"
+        f"{stated.group(1)}: check what the new version declares and rewrite the "
+        "sentence"
     )
 
 
@@ -246,17 +292,22 @@ def test_the_node_version_is_stated_in_the_runbook_and_nowhere_else() -> None:
         relative
         for relative in (
             "README.md",
-            *sorted(path.relative_to(_ROOT).as_posix() for path in (_ROOT / "docs").glob("*.md")),
+            *sorted(
+                path.relative_to(_ROOT).as_posix()
+                for path in (_ROOT / "docs").glob("*.md")
+            ),
             ".devcontainer/remote-docker/README.md",
             *sorted(
-                path.relative_to(_ROOT).as_posix() for path in (_ROOT / _SKILLS).glob("*/SKILL.md")
+                path.relative_to(_ROOT).as_posix()
+                for path in (_ROOT / _SKILLS).glob("*/SKILL.md")
             ),
         )
         if re.search(r"Node\.js 22\.12|22\.12", _collapsed(relative))
     )
 
     assert holders == [_ENVIRONMENT_SETUP], (
-        f"the Node.js version is stated in {holders}: state it once, in the runbook, and link"
+        f"the Node.js version is stated in {holders}: state it once, in the runbook, "
+        "and link"
     )
 
 
@@ -268,22 +319,26 @@ def test_the_node_version_is_stated_in_the_runbook_and_nowhere_else() -> None:
 def test_the_upgrade_section_quotes_what_the_code_prints_for_an_old_container() -> None:
     section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
     status_line = re.search(r"none, built before profiles", _text(_CONTAINER_SH))
-    assert status_line is not None, f"{_CONTAINER_SH} no longer prints the old-container profile"
+    assert status_line is not None, (
+        f"{_CONTAINER_SH} no longer prints the old-container profile"
+    )
 
     assert status_line.group(0) in section
     assert f"`{profile_select.UNKNOWN_PROFILE}`" in section
 
 
 def test_the_upgrade_section_says_which_engine_its_docker_commands_reach() -> None:
-    """`docker` acts on the engine docker is pointed at, and a container an earlier release built
-    on a remote engine is on that engine, where the local one answers "No such container"."""
+    """`docker` acts on the engine docker is pointed at, and a container an earlier
+    release built on a remote engine is on that engine, where the local one answers "No
+    such container"."""
     section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
 
     assert "the active docker context" in section
     assert "`make remote INSTANCE=<name>`" in section
     assert "`make local`" in section
-    # The container of a checkout in another folder is listed by no target, so the instance to
-    # name is the one it was built on, and the sentence says where the other source applies.
+    # The container of a checkout in another folder is listed by no target, so the
+    # instance to name is the one it was built on, and the sentence says where the other
+    # source applies.
     assert "shows under ENGINE for a container it lists" in section
     assert "or the instance you built it on otherwise" in section
     # The sentence is stated once, where the first of the docker commands is.
@@ -291,10 +346,10 @@ def test_the_upgrade_section_says_which_engine_its_docker_commands_reach() -> No
 
 
 def test_the_documents_say_a_push_removes_a_credential_line_for_another_host() -> None:
-    """The push writes `~/.git-credentials` whole from the profile's accounts and the collector
-    reads `github.com` lines only, so a line for another host is removed and never listed. The
-    behavior is run in tests/test_profile_state_names.py; this test keeps the two places that
-    state it to that one claim."""
+    """The push writes `~/.git-credentials` whole from the profile's accounts and the
+    collector reads `github.com` lines only, so a line for another host is removed and
+    never listed. The behavior is run in tests/test_profile_state_names.py; this test
+    keeps the two places that state it to that one claim."""
     writes = _section(_PROFILES, "What a push writes")
     reading = _section(_PROFILES, "Pushing a profile")
 
@@ -311,7 +366,9 @@ def test_the_upgrade_section_removes_the_old_container_before_its_volume() -> No
     container = section.index("`docker rm -f <container>`")
     volume = section.index("`docker volume rm <volume>`")
 
-    assert container < volume, "docker does not remove a volume that a container still mounts"
+    assert container < volume, (
+        "docker does not remove a volume that a container still mounts"
+    )
     assert "stopped or not" in section
 
 
@@ -322,28 +379,42 @@ def test_the_upgrade_section_removes_the_old_container_before_its_volume() -> No
 
 def test_the_flag_the_documents_name_is_the_one_the_keychain_store_carries() -> None:
     stated = re.search(r"`add-generic-password (-\w)`", _collapsed(_ENVIRONMENT_FILES))
-    assert stated is not None, f"{_ENVIRONMENT_FILES} no longer names the store command's flag"
+    assert stated is not None, (
+        f"{_ENVIRONMENT_FILES} no longer names the store command's flag"
+    )
 
     assert stated.group(1) == cli._KEYCHAIN_UPDATE_FLAG
 
 
 def test_the_documents_quote_the_failure_a_refused_keychain_read_prints() -> None:
     quoted = "reading <NAME> from the keychain failed (status N)"
-    assert quoted in _collapsed(_ENVIRONMENT_FILES), f"{_ENVIRONMENT_FILES} no longer quotes it"
+    assert quoted in _collapsed(_ENVIRONMENT_FILES), (
+        f"{_ENVIRONMENT_FILES} no longer quotes it"
+    )
 
-    printed = cli._keychain_read_failed_message("<NAME>", 36, "make creds-init PROFILE=demo")
+    printed = cli._keychain_read_failed_message(
+        "<NAME>", 36, "make creds-init PROFILE=demo"
+    )
 
     assert quoted.replace("(status N)", "(status 36)") in printed.splitlines()[0]
 
 
-def test_the_documents_quote_what_a_store_that_leaves_an_empty_password_prints() -> None:
+def test_the_documents_quote_what_a_store_that_leaves_an_empty_password_prints() -> (
+    None
+):
     quoted = "<NAME> was stored, but the keychain still answers with an empty password"
-    assert quoted in _collapsed(_ENVIRONMENT_FILES), f"{_ENVIRONMENT_FILES} no longer quotes it"
+    assert quoted in _collapsed(_ENVIRONMENT_FILES), (
+        f"{_ENVIRONMENT_FILES} no longer quotes it"
+    )
 
     spec = hostcreds.CredentialSpec(
-        "<NAME>", hostcreds.SOURCE_KEYCHAIN, {hostcreds.KEYCHAIN_SERVICE_LABEL: "a-service"}
+        "<NAME>",
+        hostcreds.SOURCE_KEYCHAIN,
+        {hostcreds.KEYCHAIN_SERVICE_LABEL: "a-service"},
     )
-    printed = cli._empty_item_under_another_account_message(spec, "make creds-init PROFILE=demo")
+    printed = cli._empty_item_under_another_account_message(
+        spec, "make creds-init PROFILE=demo"
+    )
 
     assert printed.splitlines()[0] == f"ERROR: {quoted}"
 
@@ -360,7 +431,9 @@ def test_the_documents_say_that_an_uncommitted_profile_is_committed_before_creds
     relative: str,
 ) -> None:
     fix = profile_ready.creds_init_fix("demo", committed=False)
-    assert fix.startswith("commit ") and fix.endswith("make creds-init PROFILE=demo"), fix
+    assert fix.startswith("commit ") and fix.endswith("make creds-init PROFILE=demo"), (
+        fix
+    )
 
     text = _collapsed(relative)
 
@@ -370,7 +443,10 @@ def test_the_documents_say_that_an_uncommitted_profile_is_committed_before_creds
 
 
 def test_a_committed_profile_is_given_the_plain_command_the_documents_name() -> None:
-    assert profile_ready.creds_init_fix("demo", committed=True) == "make creds-init PROFILE=demo"
+    assert (
+        profile_ready.creds_init_fix("demo", committed=True)
+        == "make creds-init PROFILE=demo"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -378,17 +454,24 @@ def test_a_committed_profile_is_given_the_plain_command_the_documents_name() -> 
 # ---------------------------------------------------------------------------
 
 
-def test_every_target_the_selection_section_says_accepts_an_unsaved_profile_does() -> None:
+def test_every_target_the_selection_section_says_accepts_an_unsaved_profile_does() -> (
+    None
+):
     section = _collapsed(_PROFILES)
     sentence = re.search(
-        r"The make targets that build or push nothing from the file pass it: (.*?)\. The ones that",
+        r"The make targets that build or push nothing from the file pass it: (.*?)\. "
+        r"The ones that",
         section,
     )
     assert sentence is not None, (
         f"{_PROFILES} no longer lists the targets that pass --allow-unsaved"
     )
 
-    named = {name for name in _backticked(sentence.group(1)) if re.fullmatch(r"[a-z-]+", name)}
+    named = {
+        name
+        for name in _backticked(sentence.group(1))
+        if re.fullmatch(r"[a-z-]+", name)
+    }
 
     assert named == {"creds-init", "stop", "exec", "verify-container", "profile-diff"}
     assert named <= set(ACCEPT_AN_UNSAVED_PROFILE)
@@ -410,8 +493,10 @@ def test_the_advice_for_a_bare_repository_says_what_the_documents_say() -> None:
         assert "`FORCE=1` skips the guard" in text
 
 
-def test_the_line_for_an_unreadable_folder_is_the_one_the_selection_section_quotes() -> None:
-    error = profile_select._unreadable(Path("/profiles-root"), PermissionError(13, "Permission"))
+def test_line_for_unreadable_folder_is_the_one_the_selection_section_quotes() -> None:
+    error = profile_select._unreadable(
+        Path("/profiles-root"), PermissionError(13, "Permission")
+    )
 
     assert str(error).startswith("ERROR: cannot read /profiles-root: Permission")
     assert "`ERROR: cannot read <folder>: <reason>`" in _collapsed(_PROFILES)
@@ -434,6 +519,7 @@ def test_each_outcome_the_devcontainer_page_lists_for_an_unfinished_volume_is_a_
     message: str,
 ) -> None:
     assert message in _text(_CONTAINER_SH), (
-        f"{_CONTAINER_SH} no longer says that a volume {message}, which {_DEVCONTAINER} lists "
+        f"{_CONTAINER_SH} no longer says that a volume {message}, which "
+        f"{_DEVCONTAINER} lists "
         "as one of what becomes of the volume a build made"
     )

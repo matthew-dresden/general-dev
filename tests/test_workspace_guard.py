@@ -1,21 +1,22 @@
 """The unpushed-work guard: every repository under a workspace, on every engine.
 
-`make clean`, `make rebuild` and `make check` refuse to destroy a workspace volume that holds work
-which exists nowhere else. The decision is `devcontainer_config.workspace_guard`: it walks every
-directory that holds a `.git` (a directory or a gitfile, so worktrees and submodules count), and
-reports an uncommitted change, a branch with no upstream and a commit that no remote ref contains,
-on a branch or on a detached HEAD. It runs inside the container, from its source on the standard
-input of `docker exec -i ... python3 -`, so what runs is the copy in this checkout and never the one
-the container was built with.
+`make clean`, `make rebuild` and `make check` refuse to destroy a workspace volume that
+holds work which exists nowhere else. The decision is
+`devcontainer_config.workspace_guard`: it walks every directory that holds a `.git` (a
+directory or a gitfile, so worktrees and submodules count), and reports an uncommitted
+change, a branch with no upstream and a commit that no remote ref contains, on a branch
+or on a detached HEAD. It runs inside the container, from its source on the standard
+input of `docker exec -i ... python3 -`, so what runs is the copy in this checkout and
+never the one the container was built with.
 
-These cases run the module against real repositories built under `tmp_path`, with real `git`. The
-session is already free of every variable that points git at a repository (the conftest makes it
-so), so no case can act on the repository that runs the suite. The command that ships the source is
-tested with a fake runner, and the bash that calls it is tested in
-`tests/test_container_lifecycle.py`.
+These cases run the module against real repositories built under `tmp_path`, with real
+`git`. The session is already free of every variable that points git at a repository
+(the conftest makes it so), so no case can act on the repository that runs the suite.
+The command that ships the source is tested with a fake runner, and the bash that calls
+it is tested in `tests/test_container_lifecycle.py`.
 
-The module is imported when a case runs, never when the file is collected, and a case fails naming
-the module while it does not exist yet.
+The module is imported when a case runs, never when the file is collected, and a case
+fails naming the module while it does not exist yet.
 """
 
 from __future__ import annotations
@@ -37,7 +38,12 @@ from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
 from profile_push_support import module, sentinel
 from profile_select_support import completed, git
-from signed_commit_support import commit_signed, show_signatures, signing_key, verify_with
+from signed_commit_support import (
+    commit_signed,
+    show_signatures,
+    signing_key,
+    verify_with,
+)
 
 _TIMEOUT_ENV_VAR = "WORKSPACE_GUARD_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -72,7 +78,8 @@ def guard() -> ModuleType:
 
 @dataclass(frozen=True)
 class Seeded:
-    """A workspace folder holding one clone of a bare origin that holds everything the clone has."""
+    """A workspace folder holding one clone of a bare origin that holds everything the
+    clone has."""
 
     workspace: Path
     origin: Path
@@ -80,10 +87,14 @@ class Seeded:
 
 
 def bare_origin(tmp_path: Path) -> Path:
-    """A bare repository holding one commit, the way an origin that has been pushed to does."""
+    """A bare repository holding one commit, the way an origin that has been pushed to
+    does."""
     origin = tmp_path / f"origin-{uuid.uuid4().hex}.git"
     subprocess.run(
-        ["git", "init", "--bare", str(origin)], check=True, capture_output=True, timeout=_timeout()
+        ["git", "init", "--bare", str(origin)],
+        check=True,
+        capture_output=True,
+        timeout=_timeout(),
     )
     source = generated_root(tmp_path)
     init_repo(source)
@@ -106,7 +117,8 @@ def clone_of(origin: Path, destination: Path) -> Path:
 
 
 def seeded(tmp_path: Path) -> Seeded:
-    """A workspace with one clean, pushed clone in it: the shape of a container just built."""
+    """A workspace with one clean, pushed clone in it: the shape of a container just
+    built."""
     origin = bare_origin(tmp_path)
     workspace = generated_root(tmp_path)
     return Seeded(workspace, origin, clone_of(origin, workspace / "general-dev"))
@@ -130,7 +142,9 @@ def render(report: Report) -> str:
 
 def pairs(report: Report) -> list[tuple[str, str]]:
     """Each finding as the folder name of its repository and its kind, sorted."""
-    return sorted((Path(finding.repository).name, finding.kind) for finding in report.findings)
+    return sorted(
+        (Path(finding.repository).name, finding.kind) for finding in report.findings
+    )
 
 
 def source_of_module() -> str:
@@ -200,7 +214,8 @@ def test_a_branch_whose_upstream_is_gone_is_a_finding(tmp_path: Path) -> None:
     report = scan(world.workspace)
 
     assert pairs(report) == [("general-dev", guard().NO_UPSTREAM)], (
-        "git still names an upstream for the branch, and nothing is there to compare it with"
+        "git still names an upstream for the branch, and nothing is there to compare "
+        "it with"
     )
     (finding,) = report.findings
     assert "feature" in finding.summary
@@ -286,7 +301,9 @@ def test_a_detached_head_on_a_branchs_commits_is_reported_once_for_the_branch(
 
     assert pairs(report) == [("general-dev", guard().UNPUSHED)]
     (finding,) = report.findings
-    assert finding.summary.startswith("branch "), "the branch holds the commit, so it reports it"
+    assert finding.summary.startswith("branch "), (
+        "the branch holds the commit, so it reports it"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -338,7 +355,14 @@ def test_a_gitfile_worktree_is_walked(tmp_path: Path) -> None:
 
 def test_branches_that_worktrees_share_are_reported_once(tmp_path: Path) -> None:
     world = seeded(tmp_path)
-    git(world.clone, "worktree", "add", "-b", "linked-branch", str(world.workspace / "linked"))
+    git(
+        world.clone,
+        "worktree",
+        "add",
+        "-b",
+        "linked-branch",
+        str(world.workspace / "linked"),
+    )
 
     report = scan(world.workspace)
 
@@ -386,7 +410,9 @@ def dirty_workspace(tmp_path: Path, *, contents: str = "plain\n") -> Seeded:
     (world.clone / "README.md").write_text(contents, encoding="utf-8")
     (world.clone / "untracked.txt").write_text(contents, encoding="utf-8")
     git(world.clone, "checkout", "-b", "feature")
-    commit_text(world.clone, "committed.txt", contents, "a commit on a branch with no upstream")
+    commit_text(
+        world.clone, "committed.txt", contents, "a commit on a branch with no upstream"
+    )
     other = clone_of(world.origin, world.clone / "repos" / "other")
     commit_text(other, "work.txt", contents, "a commit in the other repository")
     return world
@@ -411,9 +437,9 @@ def test_every_finding_names_the_repository_path(tmp_path: Path) -> None:
     headers = [line for line in text.splitlines() if not line.startswith(" ")]
     assert len(headers) == len(findings)
     for finding in findings:
-        assert any(header.startswith(f"{finding.repository}: ") for header in headers), (
-            f"no line of the report starts with the path of {finding.kind}"
-        )
+        assert any(
+            header.startswith(f"{finding.repository}: ") for header in headers
+        ), f"no line of the report starts with the path of {finding.kind}"
 
 
 def test_no_finding_prints_file_contents(
@@ -427,7 +453,9 @@ def test_no_finding_prints_file_contents(
     code = guard().main([str(world.workspace)])
     shown = capsys.readouterr()
 
-    assert code == 1, "the findings were reported, so the sentinel was in the repositories checked"
+    assert code == 1, (
+        "the findings were reported, so the sentinel was in the repositories checked"
+    )
     assert secret not in text
     assert secret not in shown.out + shown.err
     for finding in report.findings:
@@ -523,12 +551,14 @@ def test_a_repository_git_cannot_read_is_an_error_naming_it(
     code = guard().main([str(world.workspace)])
 
     shown = capsys.readouterr()
-    assert code == 2, "a repository that could not be inspected is not one that is clean"
+    assert code == 2, (
+        "a repository that could not be inspected is not one that is clean"
+    )
     assert str(broken) in shown.err
     assert shown.out == ""
 
 
-def test_a_dot_git_that_is_no_repository_is_not_answered_for_by_the_repository_around_it(
+def test_a_dot_git_that_is_no_repo_is_not_answered_for_by_the_repository_around_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world = seeded(tmp_path)
@@ -538,7 +568,9 @@ def test_a_dot_git_that_is_no_repository_is_not_answered_for_by_the_repository_a
     code = guard().main([str(world.workspace)])
 
     shown = capsys.readouterr()
-    assert code == 2, "git would have looked upward and described the clone in its place"
+    assert code == 2, (
+        "git would have looked upward and described the clone in its place"
+    )
     assert str(broken) in shown.err
     assert shown.out == ""
 
@@ -595,12 +627,14 @@ def test_a_repository_that_has_no_commit_yet_is_checked(tmp_path: Path) -> None:
 def test_an_untracked_file_is_a_finding_whatever_the_repository_says_to_show(
     tmp_path: Path,
 ) -> None:
-    """`status.showUntrackedFiles no` is a common setting, and the only copy of a file that git
-    was told not to show is on the volume that is about to be removed."""
+    """`status.showUntrackedFiles no` is a common setting, and the only copy of a file
+    that git was told not to show is on the volume that is about to be removed."""
     world = seeded(tmp_path)
     (world.clone / "precious.txt").write_text("the only copy\n", encoding="utf-8")
     git(world.clone, "config", "status.showUntrackedFiles", "no")
-    assert git(world.clone, "status", "--porcelain") == "", "the setting hides the file from git"
+    assert git(world.clone, "status", "--porcelain") == "", (
+        "the setting hides the file from git"
+    )
 
     report = scan(world.workspace)
 
@@ -610,10 +644,11 @@ def test_an_untracked_file_is_a_finding_whatever_the_repository_says_to_show(
 
 
 def _add_submodule_with_a_new_commit(world: Seeded, tmp_path: Path) -> Path:
-    """A clone whose submodule holds a commit that is pushed but not recorded by the clone.
+    """A clone whose submodule holds a commit that is pushed but not recorded by the
+    clone.
 
-    The submodule is clean and pushed, so only the clone's own status can say that its recorded
-    commit is out of date: ` M vendor/lib`.
+    The submodule is clean and pushed, so only the clone's own status can say that its
+    recorded commit is out of date: ` M vendor/lib`.
     """
     library = bare_origin(tmp_path)
     git(
@@ -643,7 +678,9 @@ def test_a_submodule_that_moved_is_a_finding_whatever_the_repository_says_to_ign
     inside = _add_submodule_with_a_new_commit(world, tmp_path)
     assert " M vendor/lib" in git(world.clone, "status", "--porcelain")
     git(world.clone, "config", "diff.ignoreSubmodules", "all")
-    assert git(world.clone, "status", "--porcelain") == "", "the setting hides the submodule"
+    assert git(world.clone, "status", "--porcelain") == "", (
+        "the setting hides the submodule"
+    )
 
     report = scan(world.workspace)
 
@@ -658,11 +695,15 @@ def test_a_submodule_that_moved_is_a_finding_when_gitmodules_says_to_ignore_it(
 ) -> None:
     world = seeded(tmp_path)
     _add_submodule_with_a_new_commit(world, tmp_path)
-    git(world.clone, "config", "-f", ".gitmodules", "submodule.vendor/lib.ignore", "all")
+    git(
+        world.clone, "config", "-f", ".gitmodules", "submodule.vendor/lib.ignore", "all"
+    )
     git(world.clone, "add", ".gitmodules")
     git(world.clone, "commit", "-m", "ignore the library")
     git(world.clone, "push")
-    assert git(world.clone, "status", "--porcelain") == "", "the committed file hides the submodule"
+    assert git(world.clone, "status", "--porcelain") == "", (
+        "the committed file hides the submodule"
+    )
 
     report = scan(world.workspace)
 
@@ -677,16 +718,24 @@ def test_a_submodule_that_moved_is_a_finding_when_gitmodules_says_to_ignore_it(
 
 
 def _bare_store(world: Seeded, tmp_path: Path) -> Path:
-    """`repos/store.git` under the workspace: a bare repository holding one commit that no
-    other repository, and no remote, holds."""
+    """`repos/store.git` under the workspace: a bare repository holding one commit that
+    no other repository, and no remote, holds."""
     store = world.workspace / "repos" / "store.git"
     store.parent.mkdir(parents=True)
     subprocess.run(
-        ["git", "init", "--bare", str(store)], check=True, capture_output=True, timeout=_timeout()
+        ["git", "init", "--bare", str(store)],
+        check=True,
+        capture_output=True,
+        timeout=_timeout(),
     )
     source = generated_root(tmp_path)
     init_repo(source)
-    commit_text(source, "only-here.txt", "only here\n", "a commit that only the bare store holds")
+    commit_text(
+        source,
+        "only-here.txt",
+        "only here\n",
+        "a commit that only the bare store holds",
+    )
     git(source, "push", str(store), "HEAD:refs/heads/only-here")
     return store
 
@@ -697,8 +746,12 @@ def test_a_bare_repository_is_never_called_clean_and_pushed(tmp_path: Path) -> N
 
     report = scan(world.workspace)
 
-    mentioning_store = [finding for finding in report.findings if finding.repository == str(store)]
-    assert len(mentioning_store) == 1, "the bare repository is reported, and by its own path"
+    mentioning_store = [
+        finding for finding in report.findings if finding.repository == str(store)
+    ]
+    assert len(mentioning_store) == 1, (
+        "the bare repository is reported, and by its own path"
+    )
     assert "bare repository" in mentioning_store[0].summary
     assert "cannot be checked" in mentioning_store[0].summary
 
@@ -721,9 +774,9 @@ def test_main_exits_1_and_names_the_bare_repository(
 def test_a_bare_clone_behind_a_gitfile_still_cannot_be_called_clean(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The layout `repos/project/.bare` with a `.git` gitfile and linked worktrees stays an
-    error: git refuses `rev-parse --show-toplevel` in the folder, so the guard cannot look, and
-    `FORCE=1` is how a person who knows it is pushed goes ahead."""
+    """The layout `repos/project/.bare` with a `.git` gitfile and linked worktrees stays
+    an error: git refuses `rev-parse --show-toplevel` in the folder, so the guard cannot
+    look, and `FORCE=1` is how a person who knows it is pushed goes ahead."""
     world = seeded(tmp_path)
     project = world.workspace / "repos" / "project"
     project.mkdir(parents=True)
@@ -749,7 +802,10 @@ def _bare_only_workspace(tmp_path: Path) -> tuple[Path, Path]:
     store = workspace / "repos" / "store.git"
     store.parent.mkdir(parents=True)
     subprocess.run(
-        ["git", "init", "--bare", str(store)], check=True, capture_output=True, timeout=_timeout()
+        ["git", "init", "--bare", str(store)],
+        check=True,
+        capture_output=True,
+        timeout=_timeout(),
     )
     return workspace, store
 
@@ -757,8 +813,9 @@ def _bare_only_workspace(tmp_path: Path) -> tuple[Path, Path]:
 def test_a_workspace_that_holds_only_a_bare_repository_reports_it_and_exits_1(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The workspace has a repository the guard cannot check, which is a finding and not the
-    error of a workspace with no repository in it, so the exit status says work may be lost."""
+    """The workspace has a repository the guard cannot check, which is a finding and not
+    the error of a workspace with no repository in it, so the exit status says work may
+    be lost."""
     workspace, store = _bare_only_workspace(tmp_path)
 
     code = guard().main([str(workspace)])
@@ -805,14 +862,18 @@ def test_a_folder_with_only_part_of_what_a_bare_repository_holds_is_not_one(
 
     report = scan(world.workspace)
 
-    assert report.findings == (), "a folder that is not a repository is not reported as one"
+    assert report.findings == (), (
+        "a folder that is not a repository is not reported as one"
+    )
     assert report.repositories == (str(world.clone),)
 
 
-def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(tmp_path: Path) -> None:
+def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(
+    tmp_path: Path,
+) -> None:
     """A bare repository may be the git directory of a clone that is pushed (`git clone
-    --separate-git-dir`), so the guard, which cannot look inside it, says so and sends the person
-    to look, and does not say to remove it."""
+    --separate-git-dir`), so the guard, which cannot look inside it, says so and sends
+    the person to look, and does not say to remove it."""
     world = seeded(tmp_path)
     store = _bare_store(world, tmp_path)
 
@@ -827,11 +888,14 @@ def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(tmp_path: Pa
     )
     assert "by hand" in advice
     assert "force=1" in advice, "it says how the guard is skipped"
-    assert "FORCE=1" in render(report), "the report a person reads carries the same text"
+    assert "FORCE=1" in render(report), (
+        "the report a person reads carries the same text"
+    )
 
 
 # ---------------------------------------------------------------------------
-# 11. a git command that fails once the repository is read is an error, never a clean workspace
+# 11. a git command that fails once the repository is read is an error, never a clean
+#     workspace
 # ---------------------------------------------------------------------------
 
 _FAILING_COMMANDS = ["status", "log", "for-each-ref"]
@@ -840,36 +904,42 @@ _RunGit = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def _git_failing_on(subcommand: str, real: _RunGit) -> _RunGit:
-    """A `subprocess.run` that answers `git -C <repository> <subcommand>` with an exit of 128 and
-    runs every other command as it is."""
+    """A `subprocess.run` that answers `git -C <repository> <subcommand>` with an exit
+    of 128 and runs every other command as it is."""
 
     def run(argv: Sequence[str], **options: object) -> subprocess.CompletedProcess[str]:
         words = list(argv)
         if words[:1] == ["git"] and words[3:4] == [subcommand]:
-            return completed("", 128, f"fatal: {subcommand} was made to fail by the case")
+            return completed(
+                "", 128, f"fatal: {subcommand} was made to fail by the case"
+            )
         return real(argv, **options)
 
     return run
 
 
 @pytest.mark.parametrize("subcommand", _FAILING_COMMANDS)
-def test_a_git_command_that_fails_after_the_repository_was_read_is_an_error_not_a_clean_pass(
+def test_a_git_command_that_fails_after_the_repo_was_read_is_an_error_not_a_clean_pass(
     subcommand: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`rev-parse --show-toplevel` succeeds, so `_require_repository` does not stop the run, and
-    each command after it has to be checked for itself. A clone with one local branch and a
-    commit that is not pushed asks every one of them."""
+    """`rev-parse --show-toplevel` succeeds, so `_require_repository` does not stop the
+    run, and each command after it has to be checked for itself. A clone with one local
+    branch and a commit that is not pushed asks every one of them."""
     world = seeded(tmp_path)
     commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
-    monkeypatch.setattr(guard().subprocess, "run", _git_failing_on(subcommand, subprocess.run))
+    monkeypatch.setattr(
+        guard().subprocess, "run", _git_failing_on(subcommand, subprocess.run)
+    )
 
     code = guard().main([str(world.workspace)])
 
     shown = capsys.readouterr()
-    assert code == 2, "a workspace that could not be looked at is never reported as clean"
+    assert code == 2, (
+        "a workspace that could not be looked at is never reported as clean"
+    )
     assert f"git {subcommand} failed in {world.clone}" in shown.err
     assert "exit 128" in shown.err
     assert "was made to fail by the case" in shown.err
@@ -879,10 +949,12 @@ def test_a_git_command_that_fails_after_the_repository_was_read_is_an_error_not_
 def test_a_corrupt_index_is_an_error_not_a_clean_pass(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The real failure J4 found: git reads the repository and then cannot read its index, with an
-    uncommitted edit in the work tree that a clean answer would lose."""
+    """The real failure J4 found: git reads the repository and then cannot read its
+    index, with an uncommitted edit in the work tree that a clean answer would lose."""
     world = seeded(tmp_path)
-    (world.clone / "README.md").write_text("an edit that exists nowhere else\n", encoding="utf-8")
+    (world.clone / "README.md").write_text(
+        "an edit that exists nowhere else\n", encoding="utf-8"
+    )
     (world.clone / ".git" / "index").write_bytes(b"not an index")
 
     code = guard().main([str(world.workspace)])
@@ -910,7 +982,9 @@ def test_a_clone_whose_only_remote_is_not_called_origin_is_clean_when_it_is_push
 
     report = scan(world.workspace)
 
-    assert report.findings == (), "the remote is called upstream, and holds every commit"
+    assert report.findings == (), (
+        "the remote is called upstream, and holds every commit"
+    )
 
 
 def test_a_commit_that_a_second_remote_holds_is_not_missing_from_the_remote(
@@ -925,8 +999,8 @@ def test_a_commit_that_a_second_remote_holds_is_not_missing_from_the_remote(
     report = scan(world.workspace)
 
     assert report.findings == (), (
-        "the branch's own upstream has not got the commit, but a ref of the mirror has, so no "
-        "commit is missing from the remote"
+        "the branch's own upstream has not got the commit, but a ref of the mirror "
+        "has, so no commit is missing from the remote"
     )
 
 
@@ -941,13 +1015,14 @@ def test_a_commit_that_no_remote_of_any_name_holds_is_unpushed(tmp_path: Path) -
 
 
 # ---------------------------------------------------------------------------
-# 13. a setting that makes git print more around a commit does not change what is counted
+# 13. a setting that makes git print more around a commit does not change what is
+#     counted
 # ---------------------------------------------------------------------------
 
 
 def _unpushed_signed_commit(world: Seeded, tmp_path: Path, *, detached: bool) -> None:
-    """A signed commit on the clone that no remote holds, with `log.showSignature` set, as a
-    container has it when VS Code copies the host's git configuration into it."""
+    """A signed commit on the clone that no remote holds, with `log.showSignature` set,
+    as a container has it when VS Code copies the host's git configuration into it."""
     key = signing_key(tmp_path / "keys")
     verify_with(world.clone, key)
     if detached:
@@ -955,7 +1030,9 @@ def _unpushed_signed_commit(world: Seeded, tmp_path: Path, *, detached: bool) ->
     commit_signed(world.clone, "work.txt", "work\n", "signed work not pushed", key)
     show_signatures(world.clone)
     shown = git(world.clone, "log", "-1", "--format=%h %s").splitlines()
-    assert len(shown) > 1, "the setting is not in effect, so this case would pass for any code"
+    assert len(shown) > 1, (
+        "the setting is not in effect, so this case would pass for any code"
+    )
 
 
 @pytest.mark.parametrize("detached", [False, True], ids=["branch", "detached-head"])
@@ -987,15 +1064,21 @@ def test_the_module_imports_only_the_standard_library() -> None:
         if isinstance(node, ast.Import):
             imported.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            assert node.level == 0, "a relative import needs the package the container does not run"
+            assert node.level == 0, (
+                "a relative import needs the package the container does not run"
+            )
             assert node.module is not None
             imported.add(node.module.split(".")[0])
 
     assert imported, "the module imports something, or this check reads nothing"
-    assert imported <= set(sys.stdlib_module_names), sorted(imported - set(sys.stdlib_module_names))
+    assert imported <= set(sys.stdlib_module_names), sorted(
+        imported - set(sys.stdlib_module_names)
+    )
 
 
-def test_the_source_runs_from_stdin_the_way_the_container_runs_it(tmp_path: Path) -> None:
+def test_the_source_runs_from_stdin_the_way_the_container_runs_it(
+    tmp_path: Path,
+) -> None:
     world = seeded(tmp_path)
     clean = _run_source(world.workspace)
     (world.clone / "notes.txt").write_text("new\n", encoding="utf-8")
@@ -1009,7 +1092,8 @@ def test_the_source_runs_from_stdin_the_way_the_container_runs_it(tmp_path: Path
 
 
 def _run_source(workspace: Path) -> subprocess.CompletedProcess[str]:
-    """`python3 - <workspace>`, the module's source on stdin and no path to this checkout."""
+    """`python3 - <workspace>`, the module's source on stdin and no path to this
+    checkout."""
     return subprocess.run(
         [sys.executable, "-I", "-", str(workspace)],
         input=source_of_module(),
@@ -1067,7 +1151,9 @@ def test_the_command_runs_the_module_source_in_the_container_on_stdin(
         "-",
         "/workspaces/general-dev",
     ]
-    assert stdin == source_of_module(), "the container runs this checkout's copy, from stdin"
+    assert stdin == source_of_module(), (
+        "the container runs this checkout's copy, from stdin"
+    )
 
 
 @pytest.mark.parametrize("status", [0, 1, 3, 125])

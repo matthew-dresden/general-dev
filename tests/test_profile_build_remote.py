@@ -1,11 +1,13 @@
-"""A build against a remote engine takes the path a local build takes, seeded from origin.
+"""A build against a remote engine takes the path a local build takes, seeded from
+origin.
 
-`tests/test_profile_build.py` runs the local engine through `make`. A remote engine needs an
-instance to resolve, which a disposable checkout has none of, so these cases run
-`container.sh build` as `make` would, with the selection it exports, and a stand-in resolver that
-says the engine is an EC2 or an SSH one. The stand-ins for `docker` and `devcontainer` record what
-the build asked of the engine, so what is observed is which volume was seeded from where, what the
-container was told, and that no value of a credential or of `shell.env` is on a command line.
+`tests/test_profile_build.py` runs the local engine through `make`. A remote engine
+needs an instance to resolve, which a disposable checkout has none of, so these cases
+run `container.sh build` as `make` would, with the selection it exports, and a stand-in
+resolver that says the engine is an EC2 or an SSH one. The stand-ins for `docker` and
+`devcontainer` record what the build asked of the engine, so what is observed is which
+volume was seeded from where, what the container was told, and that no value of a
+credential or of `shell.env` is on a command line.
 """
 
 from __future__ import annotations
@@ -45,7 +47,10 @@ from superseded_terms import hits_in
 
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
 _CONTAINER_SH = (
-    Path(__file__).resolve().parents[1] / ".devcontainer" / "remote-docker" / "container.sh"
+    Path(__file__).resolve().parents[1]
+    / ".devcontainer"
+    / "remote-docker"
+    / "container.sh"
 )
 
 # The commit a build has that origin lacks, and what no value of FORCE but 1 may skip.
@@ -53,15 +58,19 @@ UNPUSHED_FILE = "work/unpushed.txt"
 UNPUSHED_SUBJECT = f"work not on origin {uuid.uuid4().hex}"
 FORCE_VALUES_THAT_ARE_NOT_ONE = ("0", "true", "yes", "")
 
-# What a seed is asked to hand the container user, so the case shows the variable is used.
+# What a seed is asked to hand the container user, so the case shows the variable is
+# used.
 SEED_UID_GID = "4242:4343"
 
 # A release tag a profile pins, and what the resolver says when origin does not hold it.
 REF = "devcontainer--v2.0.0"
-REFUSAL = f"ERROR: tool_ref '{REF}' is not on origin ({ORIGIN})\nCheck the spelling, or push it.\n"
+REFUSAL = (
+    f"ERROR: tool_ref '{REF}' is not on origin ({ORIGIN})\nCheck the spelling, or push "
+    "it.\n"
+)
 
-# A shell.env as a developer keeps it, and what the remote transform makes of it: HOST_PROXY off,
-# the proxy and the host PATH dropped, comments and blank lines removed.
+# A shell.env as a developer keeps it, and what the remote transform makes of it:
+# HOST_PROXY off, the proxy and the host PATH dropped, comments and blank lines removed.
 SENTINEL = f"seed-sentinel-{uuid.uuid4().hex}"
 SHELL_ENV = (
     "# the developer's own file\n"
@@ -73,12 +82,14 @@ SHELL_ENV = (
     "export KEPT_LAST='yes'\n"
 )
 TRANSFORMED = (
-    f"export HOST_PROXY='false'\nexport SEED_SENTINEL='{SENTINEL}'\nexport KEPT_LAST='yes'\n"
+    f"export HOST_PROXY='false'\nexport SEED_SENTINEL='{SENTINEL}'\nexport "
+    "KEPT_LAST='yes'\n"
 )
 
 
 class RemoteBuild:
-    """A checkout with an origin this machine has a credential for, and one `build` run on it."""
+    """A checkout with an origin this machine has a credential for, and one `build` run
+    on it."""
 
     def __init__(
         self,
@@ -120,9 +131,13 @@ class RemoteBuild:
         if not shell_env:
             (self.root / "shell.env").unlink()
         if seed_fails:
-            self.kit.docker.answer("run", "sh", "-c", returncode=1, stderr="the seed failed\n")
+            self.kit.docker.answer(
+                "run", "sh", "-c", returncode=1, stderr="the seed failed\n"
+            )
         if clone_fails:
-            self.kit.docker.answer("run", "sh", "-s", returncode=1, stderr="the clone failed\n")
+            self.kit.docker.answer(
+                "run", "sh", "-s", returncode=1, stderr="the clone failed\n"
+            )
         self.secret = f"secret-{uuid.uuid4().hex}"
         if origin:
             git(self.root, "remote", "add", "origin", origin_url)
@@ -130,9 +145,16 @@ class RemoteBuild:
         if tag_like_the_branch:
             git(self.root, "tag", self.branch)
         if branch_on_origin:
-            git(self.root, "update-ref", f"refs/remotes/origin/{self.branch}", head_of(self.root))
+            git(
+                self.root,
+                "update-ref",
+                f"refs/remotes/origin/{self.branch}",
+                head_of(self.root),
+            )
         if unpushed_commit:
-            commit_text(self.root, UNPUSHED_FILE, UNPUSHED_SUBJECT + "\n", UNPUSHED_SUBJECT)
+            commit_text(
+                self.root, UNPUSHED_FILE, UNPUSHED_SUBJECT + "\n", UNPUSHED_SUBJECT
+            )
         git(
             self.root,
             "config",
@@ -140,10 +162,14 @@ class RemoteBuild:
             f"!f() {{ echo username=builder; echo password={self.secret}; }}; f",
         )
         documents = (
-            valid_documents(PROFILE) if tool_ref is None else pinned_documents(tool_ref, PROFILE)
+            valid_documents(PROFILE)
+            if tool_ref is None
+            else pinned_documents(tool_ref, PROFILE)
         )
         profiles = pushed(profiles_repo(tmp_path, documents))
-        environment = remote_environment(tmp_path, self.kit, profiles, kind, self.python, **env)
+        environment = remote_environment(
+            tmp_path, self.kit, profiles, kind, self.python, **env
+        )
         self.done = container_sh(self.root, "build", environment)
 
     def runs(self) -> list[Call]:
@@ -176,20 +202,24 @@ def test_a_remote_workspace_is_cloned_from_origin_with_the_credential_on_stdin(
     (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
     assert clone.stdin is not None
     assert f"clone --branch '{build.branch}' '{ORIGIN}'" in clone.stdin
-    assert build.secret in clone.stdin, "the credential reaches the clone on its standard input"
+    assert build.secret in clone.stdin, (
+        "the credential reaches the clone on its standard input"
+    )
     assert f"{WORKSPACE_VOLUME}:" in " ".join(clone.argv)
     assert not any(f"{build.root}:" in word for word in clone.argv), (
         "a remote engine cannot read this checkout, so it is not mounted"
     )
     for stub in (build.kit.docker, build.kit.devcontainer, build.kit.code):
         for call in stub.calls():
-            assert build.secret not in call.line, f"the credential is in an argument: {call.line}"
+            assert build.secret not in call.line, (
+                f"the credential is in an argument: {call.line}"
+            )
     assert build.secret not in build.done.stdout + build.done.stderr
 
 
-# What may stand before the host of origin and is not a password: a token as the user name, which
-# fails at authentication and which the documents say never belongs there. A password is refused
-# (`tests/test_origin_password_paths.py`).
+# What may stand before the host of origin and is not a password: a token as the user
+# name, which fails at authentication and which the documents say never belongs there. A
+# password is refused (`tests/test_origin_password_paths.py`).
 USER_INFO = {"token": "{secret}"}
 
 
@@ -197,14 +227,18 @@ USER_INFO = {"token": "{secret}"}
 def test_a_secret_in_the_url_of_origin_is_not_printed_and_not_cloned_with(
     tmp_path: Path, userinfo: str
 ) -> None:
-    """One function serves a remote build that pins nothing, so it is held to the pinned rule."""
+    """One function serves a remote build that pins nothing, so it is held to the pinned
+    rule."""
     secret = f"url-secret-{uuid.uuid4().hex}"
     url = ORIGIN.replace("https://", f"https://{userinfo.format(secret=secret)}@")
     build = RemoteBuild(tmp_path, "ssh", origin_url=url)
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
     assert secret not in build.done.stdout + build.done.stderr
-    assert f"cloning {ORIGIN} ({build.branch}) into {WORKSPACE_VOLUME}" in build.done.stdout
+    assert (
+        f"cloning {ORIGIN} ({build.branch}) into {WORKSPACE_VOLUME}"
+        in build.done.stdout
+    )
     (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
     assert clone.stdin is not None
     assert f"clone --branch '{build.branch}' '{ORIGIN}' " in clone.stdin
@@ -221,9 +255,12 @@ def test_a_failed_remote_clone_names_origin_with_no_user_info(
     build = RemoteBuild(tmp_path, "ssh", origin_url=url, clone_fails=True)
 
     assert build.done.returncode != 0
-    assert f"Cloning {ORIGIN} into the volume failed" in build.done.stderr, build.done.stderr
+    assert f"Cloning {ORIGIN} into the volume failed" in build.done.stderr, (
+        build.done.stderr
+    )
     assert f"branch '{build.branch}' is not on origin after all" in build.done.stderr, (
-        "a build that pins nothing clones the branch of this checkout, so that is the cause named"
+        "a build that pins nothing clones the branch of this checkout, so that is the "
+        "cause named"
     )
     assert "tool_ref" not in build.done.stderr
     assert secret not in build.done.stdout + build.done.stderr
@@ -237,7 +274,9 @@ def test_a_remote_build_pushes_the_profile_once_the_container_is_up(
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
     pushes = build.python.calls("profile-push")
-    assert len(pushes) == 1, f"expected one push, the build made: {[p.line for p in pushes]}"
+    assert len(pushes) == 1, (
+        f"expected one push, the build made: {[p.line for p in pushes]}"
+    )
     assert pushes[0].value_of("--container") == BUILT_CONTAINER
     assert pushes[0].seen[-1] == "up", "the push is the step after the container is up"
 
@@ -249,7 +288,9 @@ def test_an_ssh_engine_is_given_the_transformed_shell_env_and_no_profile_map(
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
     seeds = [call for call in build.runs() if call.stdin == TRANSFORMED]
-    assert len(seeds) == 1, "the remote flavor of shell.env is seeded, once, on standard input"
+    assert len(seeds) == 1, (
+        "the remote flavor of shell.env is seeded, once, on standard input"
+    )
     assert all(not hits_in(call.line) for call in build.kit.docker.calls())
     assert all(not hits_in(call.stdin or "") for call in build.kit.docker.calls()), (
         "no profile map, and nothing else a profile superseded, rides in with it"
@@ -258,13 +299,15 @@ def test_an_ssh_engine_is_given_the_transformed_shell_env_and_no_profile_map(
     assert "DEVCONTAINER_ENGINE_KIND" not in build.container_env()
 
 
-def test_an_ec2_engine_is_told_its_prefix_and_seeded_nothing_of_shell_env(tmp_path: Path) -> None:
+def test_an_ec2_engine_is_told_its_prefix_and_seeded_nothing_of_shell_env(
+    tmp_path: Path,
+) -> None:
     build = RemoteBuild(tmp_path, "ec2")
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
-    assert [call for call in build.runs() if call.stdin in (SHELL_ENV, TRANSFORMED)] == [], (
-        "its container bootstraps shell.env from Parameter Store at postCreate"
-    )
+    assert [
+        call for call in build.runs() if call.stdin in (SHELL_ENV, TRANSFORMED)
+    ] == [], "its container bootstraps shell.env from Parameter Store at postCreate"
     assert build.container_env()["DEVCONTAINER_SSM_PREFIX"] == SSM_PREFIX
 
 
@@ -276,8 +319,13 @@ def test_a_remote_build_is_one_override_config_with_the_profiles_names(
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
     override = build.override()
-    assert override["workspaceMount"] == f"source={WORKSPACE_VOLUME},target=/workspaces,type=volume"
-    assert override["updateRemoteUserUID"] is False, "a Linux host's uid must not move the user"
+    assert (
+        override["workspaceMount"]
+        == f"source={WORKSPACE_VOLUME},target=/workspaces,type=volume"
+    )
+    assert override["updateRemoteUserUID"] is False, (
+        "a Linux host's uid must not move the user"
+    )
     assert override["runArgs"] == [
         "--name",
         WORKSPACE_VOLUME,
@@ -288,7 +336,9 @@ def test_a_remote_build_is_one_override_config_with_the_profiles_names(
         "--label",
         "devcontainer.profile.ref=a-ref",
     ]
-    (up,) = [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)]
+    (up,) = [
+        call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)
+    ]
     assert "--override-config" in up.argv
     assert ("--id-label", f"devcontainer.profile={PROFILE}") in zip(
         up.argv, up.argv[1:], strict=False
@@ -296,11 +346,12 @@ def test_a_remote_build_is_one_override_config_with_the_profiles_names(
 
 
 @pytest.mark.parametrize("kind", ["ssh", "ec2"])
-def test_a_remote_build_of_a_branch_that_a_tag_is_named_like_clones_the_branch_by_its_name(
+def test_a_remote_build_of_a_branch_named_like_a_tag_clones_the_branch_by_its_name(
     tmp_path: Path, kind: str
 ) -> None:
-    """Git writes such a branch as `heads/<name>` wherever it shortens the ref, and origin has no
-    branch of that name: the build must ask for the branch, not for the shortened spelling."""
+    """Git writes such a branch as `heads/<name>` wherever it shortens the ref, and
+    origin has no branch of that name: the build must ask for the branch, not for the
+    shortened spelling."""
     build = RemoteBuild(tmp_path, kind, tag_like_the_branch=True)
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
@@ -327,8 +378,8 @@ def test_an_ssh_engine_build_with_no_shell_env_is_refused_before_a_volume_is_cre
     assert build.done.returncode != 0
     assert "shell.env" in build.done.stderr, build.done.stderr
     assert engine_changes(build.kit) == [], (
-        "the ssh engine seeds the payload it renders from shell.env, so it needs the file "
-        "before the clone makes a volume"
+        "the ssh engine seeds the payload it renders from shell.env, so it needs the "
+        "file before the clone makes a volume"
     )
 
 
@@ -344,32 +395,48 @@ def test_an_ssh_engine_whose_payload_cannot_be_seeded_removes_the_volume_it_made
     build = RemoteBuild(tmp_path, "ssh", seed_fails=True)
 
     assert build.done.returncode != 0
-    removed = [line for line in engine_changes(build.kit) if line.startswith("volume rm ")]
+    removed = [
+        line for line in engine_changes(build.kit) if line.startswith("volume rm ")
+    ]
     assert removed == [f"volume rm {WORKSPACE_VOLUME}"]
     assert f"{WORKSPACE_VOLUME} was removed" in build.done.stdout + build.done.stderr
 
 
 @pytest.mark.parametrize("kind", ["ssh", "ec2"])
-def test_a_remote_build_refuses_commits_that_are_not_on_origin(tmp_path: Path, kind: str) -> None:
+def test_a_remote_build_refuses_commits_that_are_not_on_origin(
+    tmp_path: Path, kind: str
+) -> None:
     build = RemoteBuild(tmp_path, kind, unpushed_commit=True)
 
     assert build.done.returncode != 0
-    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, build.done.stderr
-    assert UNPUSHED_SUBJECT in build.done.stderr, "the commits it would leave behind are listed"
+    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, (
+        build.done.stderr
+    )
+    assert UNPUSHED_SUBJECT in build.done.stderr, (
+        "the commits it would leave behind are listed"
+    )
     assert f"git push origin {build.branch}" in build.done.stderr
-    assert f"make build PROFILE={PROFILE} FORCE=1" in build.done.stderr, "the way past it is named"
-    assert engine_changes(build.kit) == [], "it stopped before it made or removed anything"
+    assert f"make build PROFILE={PROFILE} FORCE=1" in build.done.stderr, (
+        "the way past it is named"
+    )
+    assert engine_changes(build.kit) == [], (
+        "it stopped before it made or removed anything"
+    )
     assert build.kit.devcontainer.calls() == [], "it stopped before the CLI was reached"
 
 
-@pytest.mark.parametrize("force", FORCE_VALUES_THAT_ARE_NOT_ONE, ids=["0", "true", "yes", "empty"])
+@pytest.mark.parametrize(
+    "force", FORCE_VALUES_THAT_ARE_NOT_ONE, ids=["0", "true", "yes", "empty"]
+)
 def test_no_value_of_force_but_1_builds_without_the_commits_origin_lacks(
     tmp_path: Path, force: str
 ) -> None:
     build = RemoteBuild(tmp_path, "ssh", unpushed_commit=True, FORCE=force)
 
     assert build.done.returncode != 0, "FORCE=" + force + " is not FORCE=1"
-    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, build.done.stderr
+    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, (
+        build.done.stderr
+    )
     assert engine_changes(build.kit) == []
 
 
@@ -384,7 +451,7 @@ def test_force_1_builds_without_the_commits_origin_lacks(tmp_path: Path) -> None
     )
 
 
-def test_the_origin_seed_runs_private_and_ends_by_handing_the_volume_to_the_container_user(
+def test_the_origin_seed_runs_private_then_hands_the_volume_to_the_container_user(
     tmp_path: Path,
 ) -> None:
     build = RemoteBuild(tmp_path, "ssh", CONTAINER_UID_GID=SEED_UID_GID)
@@ -393,14 +460,18 @@ def test_the_origin_seed_runs_private_and_ends_by_handing_the_volume_to_the_cont
     (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
     assert clone.stdin is not None
     lines = clone.stdin.splitlines()
-    credential = next(n for n, line in enumerate(lines) if "/root/.git-credentials" in line)
+    credential = next(
+        n for n, line in enumerate(lines) if "/root/.git-credentials" in line
+    )
     cloning = next(n for n, line in enumerate(lines) if " clone " in f" {line} ")
     assert lines[:2] == ["set -e", "umask 077"], (
-        "the credential file and the clone are made under a mask that leaves them private"
+        "the credential file and the clone are made under a mask that leaves them "
+        "private"
     )
     assert credential < cloning, "the credential is written, then the clone reads it"
     assert lines[-1].startswith(f"chown -R {SEED_UID_GID} "), (
-        "the last step hands the clone to the container user, so it can write in it: " + lines[-1]
+        "the last step hands the clone to the container user, so it can write in it: "
+        + lines[-1]
     )
 
 
@@ -408,18 +479,21 @@ def test_the_origin_seed_runs_private_and_ends_by_handing_the_volume_to_the_cont
 def test_a_remote_build_of_a_checkout_with_no_origin_is_refused_before_a_volume_is_made(
     tmp_path: Path, kind: str
 ) -> None:
-    # A checkout with no origin remote has no remote-tracking branch either, so the branch is not
-    # on origin and the remedy of that refusal, a push to origin, could not be followed: the refusal
-    # that names the missing remote comes first.
+    # A checkout with no origin remote has no remote-tracking branch either, so the
+    # branch is not on origin and the remedy of that refusal, a push to origin, could
+    # not be followed: the refusal that names the missing remote comes first.
     build = RemoteBuild(tmp_path, kind, origin=False, branch_on_origin=False)
 
     assert build.done.returncode != 0
     assert "This checkout has no origin remote" in build.done.stderr, build.done.stderr
     assert "does not exist on origin" not in build.done.stderr, (
-        "there is no origin to push the branch to, so the advice to push it is the wrong one"
+        "there is no origin to push the branch to, so the advice to push it is the "
+        "wrong one"
     )
     assert "git remote add origin" in build.done.stderr, "the way to add one is named"
-    assert engine_changes(build.kit) == [], "it stopped before it made or removed anything"
+    assert engine_changes(build.kit) == [], (
+        "it stopped before it made or removed anything"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -437,8 +511,12 @@ def test_a_pinned_remote_build_clones_origin_at_the_ref_and_not_at_the_current_b
     (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
     assert clone.stdin is not None
     assert f"clone --branch '{REF}' '{ORIGIN}'" in clone.stdin
-    assert f"'{build.branch}'" not in clone.stdin, "the branch of this checkout is not cloned"
-    assert build.secret in clone.stdin, "the credential reaches the clone on its standard input"
+    assert f"'{build.branch}'" not in clone.stdin, (
+        "the branch of this checkout is not cloned"
+    )
+    assert build.secret in clone.stdin, (
+        "the credential reaches the clone on its standard input"
+    )
     resolutions = build.python.calls(TOOL_RESOLVE)
     assert len(resolutions) == 1, "the ref was resolved once"
     resolved = resolutions[0]
@@ -470,7 +548,7 @@ def test_a_pinned_remote_build_does_not_ask_that_this_checkouts_branch_is_on_ori
 
 
 @pytest.mark.parametrize("kind", ["ssh", "ec2"])
-def test_a_pinned_remote_build_whose_ref_origin_lacks_exits_1_with_the_resolvers_message(
+def test_a_pinned_remote_build_whose_ref_origin_lacks_exits_1_with_the_resolver_message(
     tmp_path: Path, kind: str
 ) -> None:
     build = RemoteBuild(tmp_path, kind, tool_ref=REF, refusal=REFUSAL)
@@ -496,7 +574,9 @@ def test_a_selection_without_the_tool_ref_key_is_refused_before_anything_is_made
 
     assert done.returncode != 0
     assert "TOOL_REF is not set" in done.stderr, done.stderr
-    assert "make build PROFILE=<name>" in done.stderr, "it says where the selection comes from"
+    assert "make build PROFILE=<name>" in done.stderr, (
+        "it says where the selection comes from"
+    )
     assert engine_changes(kit) == []
     assert kit.devcontainer.calls() == []
 
@@ -506,17 +586,20 @@ def _git_credentials_under_errexit(
 ) -> subprocess.CompletedProcess[str]:
     """`rdc_git_credentials` called by itself, under the options the script runs with.
 
-    A stand-in `git` answers `credential fill` with `git_status`, and with a credential when that
-    is 0. The function is called as a plain command, where a failing step ends the script, and
-    then in the command substitution `container.sh` reads it through.
+    A stand-in `git` answers `credential fill` with `git_status`, and with a credential
+    when that is 0. The function is called as a plain command, where a failing step ends
+    the script, and then in the command substitution `container.sh` reads it through.
     """
-    body = _function_body("rdc_git_credentials", _CONTAINER_SH.read_text(encoding="utf-8"))
+    body = _function_body(
+        "rdc_git_credentials", _CONTAINER_SH.read_text(encoding="utf-8")
+    )
     stand_in = tmp_path / "bin" / "git"
     stand_in.parent.mkdir()
     stand_in.write_text(
         "#!/bin/sh\n"
         "cat > /dev/null\n"
-        f"if [ {git_status} -ne 0 ]; then echo 'fatal: no credential' >&2; exit {git_status}; fi\n"
+        f"if [ {git_status} -ne 0 ]; then echo 'fatal: no credential' >&2; exit "
+        f"{git_status}; fi\n"
         "printf 'username=builder\\npassword=secret\\n'\n",
         encoding="utf-8",
     )
@@ -533,12 +616,15 @@ def _git_credentials_under_errexit(
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path)},
+        env={
+            "PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+        },
         timeout=command_timeout(),
     )
 
 
-def test_a_git_that_holds_no_credential_is_an_empty_answer_and_not_the_end_of_the_script(
+def test_a_git_that_holds_no_credential_is_an_empty_answer_and_does_not_end_the_script(
     tmp_path: Path,
 ) -> None:
     done = _git_credentials_under_errexit(tmp_path, git_status=128)
@@ -548,8 +634,14 @@ def test_a_git_that_holds_no_credential_is_an_empty_answer_and_not_the_end_of_th
     assert "substitution: []" in done.stdout
 
 
-def test_a_git_that_holds_a_credential_gives_its_user_then_its_secret(tmp_path: Path) -> None:
+def test_a_git_that_holds_a_credential_gives_its_user_then_its_secret(
+    tmp_path: Path,
+) -> None:
     done = _git_credentials_under_errexit(tmp_path, git_status=0)
 
     assert done.returncode == 0, done.stderr
-    assert done.stdout.splitlines() == ["direct call returned", "substitution: [builder", "secret]"]
+    assert done.stdout.splitlines() == [
+        "direct call returned",
+        "substitution: [builder",
+        "secret]",
+    ]

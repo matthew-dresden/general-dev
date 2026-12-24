@@ -1,19 +1,21 @@
-"""Release the plugin after every merge, at the version the merged pull request titles call for.
+"""Release the plugin after every merge, at the version the merged pull request titles
+call for.
 
-Claude Code installs this repository's plugin from its git repository and finds a release by the
-tag `<name>--v<version>`. A consumer that declares a semver range on the plugin gets the highest tag
-inside the range, so the tag is the plugin's version and the only one: the root manifest,
-`.claude-plugin/plugin.json`, carries `name` and no `version`, because a `version` there is only a
-label Claude Code displays, and one that disagreed with the tag would mislabel the release.
+Claude Code installs this repository's plugin from its git repository and finds a
+release by the tag `<name>--v<version>`. A consumer that declares a semver range on the
+plugin gets the highest tag inside the range, so the tag is the plugin's version and the
+only one: the root manifest, `.claude-plugin/plugin.json`, carries `name` and no
+`version`, because a `version` there is only a label Claude Code displays, and one that
+disagreed with the tag would mislabel the release.
 
-The release itself, reading the titles merged since the last tag and tagging, pushing and creating
-the GitHub Release at the version they call for, is `gd_kit.release`, which any repository can use
-with its own tag prefix. What this module adds is what only this repository knows: the series is
-named by the manifest, so the tag prefix is `<name>--v` and the release name is `<name>`, and a
-manifest that carries a `version` is refused. The repository gh acts on comes from
-`GITHUB_REPOSITORY`, which GitHub Actions sets, else from the checkout gh runs in. Any failure
-raises `ReleaseError` or `gd_kit.runner.CommandError`, which `main` reports on stderr with exit
-status 1.
+The release itself, reading the titles merged since the last tag and tagging, pushing
+and creating the GitHub Release at the version they call for, is `gd_kit.release`, which
+any repository can use with its own tag prefix. What this module adds is what only this
+repository knows: the series is named by the manifest, so the tag prefix is `<name>--v`
+and the release name is `<name>`, and a manifest that carries a `version` is refused.
+The repository gh acts on comes from `GITHUB_REPOSITORY`, which GitHub Actions sets,
+else from the checkout gh runs in. Any failure raises `ReleaseError` or
+`gd_kit.runner.CommandError`, which `main` reports on stderr with exit status 1.
 
 Run it from the repository root, the way `make release` does:
 
@@ -38,15 +40,17 @@ MANIFEST_RELATIVE = ".claude-plugin/plugin.json"
 
 
 class ReleaseError(RuntimeError):
-    """Raised when the release cannot proceed; the message names the cause and the remedy."""
+    """Raised when the release cannot proceed; the message names the cause and the
+    remedy."""
 
 
 def read_name(manifest: Path) -> str:
     """The plugin name the manifest at `manifest` declares.
 
     Raises:
-        ReleaseError: the file is missing or unreadable, is not a JSON object, its `name` is not a
-            lowercase hyphenated name, or it carries a `version`, which the release tag replaces.
+        ReleaseError: the file is missing or unreadable, is not a JSON object, its
+            `name` is not a lowercase hyphenated name, or it carries a `version`, which
+            the release tag replaces.
     """
     try:
         parsed = json.loads(manifest.read_text(encoding="utf-8"))
@@ -66,8 +70,9 @@ def read_name(manifest: Path) -> str:
         ) from exc
     if "version" in parsed:
         raise ReleaseError(
-            f"ERROR: {manifest} carries 'version'; remove it. The release tag is the plugin's "
-            "version, and a 'version' here would label each release with a stale number"
+            f"ERROR: {manifest} carries 'version'; remove it. The release tag is the "
+            "plugin's version, and a 'version' here would label each release with a "
+            "stale number"
         )
     return str(name)
 
@@ -102,13 +107,20 @@ def main(
     env: Mapping[str, str] | None = None,
     runner: Runner = subprocess_runner,
 ) -> int:
-    """The command line: publish from `--root`, report on stdout, errors on stderr, exit 0 or 1."""
+    """The command line: publish from `--root`, report on stdout, errors on stderr, exit
+    0 or 1."""
     parser = argparse.ArgumentParser(
         prog="plugin_release",
-        description="Release the plugin at the version the merged pull request titles call for.",
+        description="Release the plugin at the version the merged pull request titles "
+        "call "
+        "for.",
     )
-    parser.add_argument("--root", type=Path, default=Path.cwd(), help="the repository root")
-    parser.add_argument("--remote", default="origin", help="the git remote that receives the tag")
+    parser.add_argument(
+        "--root", type=Path, default=Path.cwd(), help="the repository root"
+    )
+    parser.add_argument(
+        "--remote", default="origin", help="the git remote that receives the tag"
+    )
     args = parser.parse_args(argv)
     environment = os.environ if env is None else env
     try:

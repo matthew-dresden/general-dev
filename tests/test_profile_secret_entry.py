@@ -1,11 +1,11 @@
 """The rules for a secret entry live once, in `gd_kit.profile.secret_entry`.
 
-A profile's `secrets` name credentials, and the push turns each into a file name in the store
-directory of the container. The rules for an entry are one definition, and `devcontainer_config.
-hostcreds` imports it: a name outside the grammar, a reserved name and a label that is empty or
-unsafe get one answer wherever it is asked. What the profile adds, the two names `gh` reads for its
-own sign-in, is added to the shared set and never repeated. What a profile refuses is
-`tests/test_profile_schema.py`'s.
+A profile's `secrets` name credentials, and the push turns each into a file name in the
+store directory of the container. The rules for an entry are one definition, and
+`devcontainer_config. hostcreds` imports it: a name outside the grammar, a reserved name
+and a label that is empty or unsafe get one answer wherever it is asked. What the
+profile adds, the two names `gh` reads for its own sign-in, is added to the shared set
+and never repeated. What a profile refuses is `tests/test_profile_schema.py`'s.
 """
 
 from __future__ import annotations
@@ -55,7 +55,10 @@ def test_the_shared_reserved_names_are_the_loader_and_aws_variables() -> None:
 def test_a_profile_also_reserves_the_names_gh_reads_for_its_own_sign_in() -> None:
     rules = _rules()
 
-    assert set(rules.PROFILE_RESERVED_SECRET_NAMES) == _SHARED_RESERVED | _PROFILE_ONLY_RESERVED
+    assert (
+        set(rules.PROFILE_RESERVED_SECRET_NAMES)
+        == _SHARED_RESERVED | _PROFILE_ONLY_RESERVED
+    )
     assert set(rules.GITHUB_TOKEN_NAMES) == _PROFILE_ONLY_RESERVED
 
 
@@ -79,7 +82,9 @@ def test_a_well_formed_unreserved_name_has_no_problem(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", _INVALID_NAMES)
-def test_a_name_outside_the_grammar_is_a_problem_that_states_the_grammar(name: str) -> None:
+def test_a_name_outside_the_grammar_is_a_problem_that_states_the_grammar(
+    name: str,
+) -> None:
     rules = _rules()
 
     problem = rules.name_problem(name)
@@ -101,8 +106,11 @@ def test_a_reserved_name_is_a_problem_that_says_why(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(_PROFILE_ONLY_RESERVED))
-def test_the_names_only_a_profile_reserves_are_open_to_the_default_rules(name: str) -> None:
-    """The shared default set does not hold these; only the profile's wider set refuses them."""
+def test_the_names_only_a_profile_reserves_are_open_to_the_default_rules(
+    name: str,
+) -> None:
+    """The shared default set does not hold these; only the profile's wider set refuses
+    them."""
     rules = _rules()
 
     assert rules.name_problem(name) is None
@@ -113,7 +121,9 @@ def test_the_names_only_a_profile_reserves_are_open_to_the_default_rules(name: s
 
 
 @pytest.mark.parametrize("value", ["devcontainer/x/y", "a b", "ünï", "a=b", "a;b"])
-def test_a_label_that_is_a_string_without_a_newline_or_quote_is_fine(value: str) -> None:
+def test_a_label_that_is_a_string_without_a_newline_or_quote_is_fine(
+    value: str,
+) -> None:
     assert _rules().label_problem("service", value) is None
 
 
@@ -141,9 +151,9 @@ def test_a_label_holding_an_unsafe_character_is_a_problem_naming_the_label(
     assert set(rules.UNSAFE_LABEL_CHARACTERS) == {"\n", "\r", "'", '"'}
 
 
-# A label is written into comment text and passed on argv, so any character that does not print can
-# end the line it is on or hide in it: a control character, a line or paragraph separator, a
-# zero-width or other format character.
+# A label is written into comment text and passed on argv, so any character that does
+# not print can end the line it is on or hide in it: a control character, a line or
+# paragraph separator, a zero-width or other format character.
 UNPRINTABLE_IN_A_LABEL = {
     "nul": "\x00",
     "tab": "\t",
@@ -158,7 +168,9 @@ UNPRINTABLE_IN_A_LABEL = {
 
 
 @pytest.mark.parametrize("key", ["service", "account"])
-@pytest.mark.parametrize("character", UNPRINTABLE_IN_A_LABEL.values(), ids=UNPRINTABLE_IN_A_LABEL)
+@pytest.mark.parametrize(
+    "character", UNPRINTABLE_IN_A_LABEL.values(), ids=UNPRINTABLE_IN_A_LABEL
+)
 def test_a_label_holding_a_character_that_does_not_print_is_a_problem_naming_the_label(
     key: str, character: str
 ) -> None:
@@ -173,8 +185,14 @@ def test_the_keychain_source_and_its_two_labels_are_named_once() -> None:
     rules = _rules()
 
     assert rules.SOURCE_KEYCHAIN == "keychain"
-    assert rules.KEYCHAIN_LABEL_KEYS == {rules.KEYCHAIN_SERVICE_LABEL, rules.KEYCHAIN_ACCOUNT_LABEL}
-    assert {rules.KEYCHAIN_SERVICE_LABEL, rules.KEYCHAIN_ACCOUNT_LABEL} == {"service", "account"}
+    assert rules.KEYCHAIN_LABEL_KEYS == {
+        rules.KEYCHAIN_SERVICE_LABEL,
+        rules.KEYCHAIN_ACCOUNT_LABEL,
+    }
+    assert {rules.KEYCHAIN_SERVICE_LABEL, rules.KEYCHAIN_ACCOUNT_LABEL} == {
+        "service",
+        "account",
+    }
 
 
 def test_the_three_aws_variables_are_named_once_and_are_reserved() -> None:
@@ -213,7 +231,11 @@ def _hostcreds_assignments() -> dict[str, ast.expr]:
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     assigned[target.id] = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value:
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.value
+        ):
             assigned[node.target.id] = node.value
     return assigned
 
@@ -234,18 +256,24 @@ def test_hostcreds_names_each_shared_constant_by_reference_never_by_a_second_lit
 ) -> None:
     assigned = _hostcreds_assignments()
 
-    assert name in assigned, f"hostcreds no longer exposes {name}, which its callers read"
+    assert name in assigned, (
+        f"hostcreds no longer exposes {name}, which its callers read"
+    )
     assert not isinstance(assigned[name], ast.Constant), name
     assert getattr(hostcreds, name) == getattr(_rules(), name)
 
 
-def test_the_name_grammar_is_written_once_in_code_and_every_message_interpolates_it() -> None:
-    """A message that states the shape a name must have reads it from the one definition."""
+def test_the_name_grammar_is_written_once_in_code_and_every_message_uses_it() -> None:
+    """A message that states the shape a name must have reads it from the one
+    definition."""
     grammar = _rules().SECRET_NAME_GRAMMAR
     root = _root()
     holders = [
         str(path.relative_to(root))
-        for pattern in ("packages/**/*.py", ".claude/plugins/devcontainer/scripts/**/*.py")
+        for pattern in (
+            "packages/**/*.py",
+            ".claude/plugins/devcontainer/scripts/**/*.py",
+        )
         for path in sorted(root.glob(pattern))
         if grammar in path.read_text(encoding="utf-8")
     ]

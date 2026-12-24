@@ -1,9 +1,11 @@
-"""The resolver as processes: several at once on one cache, and one that is ended from outside.
+"""The resolver as processes: several at once on one cache, and one that is ended from
+outside.
 
-A build runs `tool-resolve` as a child of `make`, and two builds of profiles that pin the same new
-tag run two of them on one cache folder. A build that does not hear from origin in time is ended by
-`timeout`, which sends SIGTERM. Both are about what the processes leave behind, so these cases run
-the real command in real child processes against real git, and read the folders.
+A build runs `tool-resolve` as a child of `make`, and two builds of profiles that pin
+the same new tag run two of them on one cache folder. A build that does not hear from
+origin in time is ended by `timeout`, which sends SIGTERM. Both are about what the
+processes leave behind, so these cases run the real command in real child processes
+against real git, and read the folders.
 """
 
 from __future__ import annotations
@@ -33,7 +35,8 @@ from tool_ref_support import (
     tool_ref_module,
 )
 
-# How many builds start together on one empty cache. Two were enough to make one of them fail.
+# How many builds start together on one empty cache. Two were enough to make one of them
+# fail.
 PARALLEL_RESOLVES = 6
 
 
@@ -61,7 +64,8 @@ def _resolve_command(cache: Path) -> list[str]:
 
 
 def _start(cache: Path, environment: dict[str, str]) -> subprocess.Popen[str]:
-    """A `tool-resolve` that is up and waiting for the origin URL on its standard input."""
+    """A `tool-resolve` that is up and waiting for the origin URL on its standard
+    input."""
     return subprocess.Popen(
         _resolve_command(cache),
         stdin=subprocess.PIPE,
@@ -75,8 +79,8 @@ def _start(cache: Path, environment: dict[str, str]) -> subprocess.Popen[str]:
 def _release(child: subprocess.Popen[str], url: str) -> None:
     """Hand `child` the origin URL, which is what it has been waiting for.
 
-    The input is closed and given up, so that `communicate` has no input left to flush and does
-    not touch a closed file.
+    The input is closed and given up, so that `communicate` has no input left to flush
+    and does not touch a closed file.
     """
     assert child.stdin is not None
     child.stdin.write(f"{url}\n")
@@ -87,14 +91,14 @@ def _release(child: subprocess.Popen[str], url: str) -> None:
 def _finish(child: subprocess.Popen[str]) -> tuple[int, str, str]:
     """The status, standard output and standard error of a child whose input was given.
 
-    Both pipes are read together under a deadline, so a child that does not end fails the case with
-    `TimeoutExpired` and does not hold the run.
+    Both pipes are read together under a deadline, so a child that does not end fails
+    the case with `TimeoutExpired` and does not hold the run.
     """
     out, err = child.communicate(timeout=command_timeout())
     return child.returncode, out, err
 
 
-def test_resolves_started_together_on_an_empty_cache_all_succeed_and_leave_one_verified_entry(
+def test_resolves_started_together_on_empty_cache_all_succeed_with_one_verified_entry(
     origin: Origin, cache: Path
 ) -> None:
     environment = child_environment({})
@@ -105,23 +109,31 @@ def test_resolves_started_together_on_an_empty_cache_all_succeed_and_leave_one_v
     outcomes = [_finish(child) for child in children]
 
     failures = [(code, err) for code, _, err in outcomes if code != 0]
-    assert failures == [], f"{len(failures)} of {PARALLEL_RESOLVES} failed: {failures[:2]}"
+    assert failures == [], (
+        f"{len(failures)} of {PARALLEL_RESOLVES} failed: {failures[:2]}"
+    )
     answers = {out for _, out, _ in outcomes}
     assert len(answers) == 1, "every resolve names the same commit and folder"
     commit = origin.rev(FLOOR)
     assert sorted(path.name for path in (cache / "export").iterdir()) == [commit], (
         "one finished entry, and no partial folder of a resolve that lost the race"
     )
-    again = run_module(["tool-resolve", "--ref", FLOOR, "--cache-dir", str(cache)], origin.url)
+    again = run_module(
+        ["tool-resolve", "--ref", FLOOR, "--cache-dir", str(cache)], origin.url
+    )
     assert again.returncode == 0, again.stderr
-    assert again.stdout == next(iter(answers)), "the entry the resolves made passes its check"
+    assert again.stdout == next(iter(answers)), (
+        "the entry the resolves made passes its check"
+    )
 
 
 @contextmanager
 def _origin_that_never_answers() -> Iterator[tuple[int, threading.Event]]:
-    """A port that accepts connections and says nothing, and an event set once one has come.
+    """A port that accepts connections and says nothing, and an event set once one has
+    come.
 
-    A git that is connected to it is waiting, so the event is readiness of the resolver's call.
+    A git that is connected to it is waiting, so the event is readiness of the
+    resolver's call.
     """
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -152,7 +164,8 @@ def _origin_that_never_answers() -> Iterator[tuple[int, threading.Event]]:
 def test_a_resolver_ended_by_sigterm_removes_the_user_name_file_it_made(
     cache: Path, tmp_path: Path
 ) -> None:
-    """The user name of an https origin is given to git in a file, which a password never is."""
+    """The user name of an https origin is given to git in a file, which a password
+    never is."""
     name = secret_text()
     scratch = generated_root(tmp_path)
     environment = {**child_environment({}), "TMPDIR": str(scratch)}
@@ -161,7 +174,9 @@ def test_a_resolver_ended_by_sigterm_removes_the_user_name_file_it_made(
         child = _start(cache, environment)
         _release(child, f"http://{name}@127.0.0.1:{port}/repo.git")
         assert connected.wait(timeout=command_timeout()), "git never reached the origin"
-        assert list(scratch.glob("tool-ref-*")), "the file with the name exists while git runs"
+        assert list(scratch.glob("tool-ref-*")), (
+            "the file with the name exists while git runs"
+        )
         child.send_signal(signal.SIGTERM)
         status, out, err = _finish(child)
 
@@ -183,19 +198,23 @@ def test_sigterm_ends_the_command_with_the_signal_status_and_gives_the_handler_b
         os.kill(os.getpid(), signal.SIGTERM)
         raise AssertionError("the signal was not delivered as an exit")
 
-    # This handler stands where the command's would, so a command with none fails the case instead
-    # of ending the run that is testing it.
+    # This handler stands where the command's would, so a command with none fails the
+    # case instead of ending the run that is testing it.
     before = signal.signal(signal.SIGTERM, reached_no_handler_of_the_command)
     try:
         monkeypatch.setattr(tool_ref_module(), "resolve", ended)
 
         done = run_cli(
-            capsys, monkeypatch, ["tool-resolve", "--ref", FLOOR, "--cache-dir", str(cache)], ""
+            capsys,
+            monkeypatch,
+            ["tool-resolve", "--ref", FLOOR, "--cache-dir", str(cache)],
+            "",
         )
 
         assert done.code == 128 + signal.SIGTERM
         assert signal.getsignal(signal.SIGTERM) == reached_no_handler_of_the_command, (
-            "the command's handler is for its run only and the one before it is given back"
+            "the command's handler is for its run only and the one before it is given "
+            "back"
         )
     finally:
         signal.signal(signal.SIGTERM, before)

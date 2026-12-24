@@ -107,7 +107,9 @@ _CHECKS_HEADING = "## Checks"
 # The labels nested under each check item of a `## Checks` list.
 _CHECKS_FIELDS = frozenset({"Prevents", "Failure message", "Remedy"})
 
-_INTERVIEW_BACKEND_PATTERN = re.compile(r"^Interview backend:\s*(\S+)\s*$", re.MULTILINE)
+_INTERVIEW_BACKEND_PATTERN = re.compile(
+    r"^Interview backend:\s*(\S+)\s*$", re.MULTILINE
+)
 # A bare cross-reference: `gd-` plus at least one name segment, not preceded
 # or followed by a character that would make it a different word or a longer
 # name. `gd-<name>` placeholders and a bare `gd-` prefix never match. The shared
@@ -118,7 +120,9 @@ _INTERVIEW_BACKEND_PATTERN = re.compile(r"^Interview backend:\s*(\S+)\s*$", re.M
 _REFERENCE_PATTERN = re.compile(
     r"""
     (?<![\w-])                      # not the tail of a longer word or name
-    (?:(?<!packages/)|(?!gd-kit(?![\w-])))  # not the kit directory: `packages/` then `gd-kit`
+    (?:(?<!packages/)|(?!gd-kit(?![\w-])))  # not the kit directory: """
+    # The two literals are one text: the second finishes the regex comment above.
+    r"""`packages/` then `gd-kit`
     (?!gd-kit\.md\b)                # not the kit page
     gd-[a-z0-9]+(?:-[a-z0-9]+)*     # the name
     (?![\w-])                       # not the head of a longer name
@@ -189,12 +193,16 @@ def _read_text(path: Path) -> tuple[str | None, list[str]]:
     try:
         return path.read_text(encoding="utf-8"), []
     except UnicodeDecodeError as exc:
-        return None, [f"{path}: is not valid UTF-8 at byte offset {exc.start}: {exc.reason}"]
+        return None, [
+            f"{path}: is not valid UTF-8 at byte offset {exc.start}: {exc.reason}"
+        ]
     except OSError as exc:
         return None, [f"{path}: could not be read: {exc}"]
 
 
-def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | None, list[str]]:
+def _read_frontmatter(
+    skill_md_path: Path, text: str
+) -> tuple[dict[str, str] | None, list[str]]:
     """The scalar `key: value` frontmatter block of `text` (already-read `skill_md_path`
     content), or findings explaining why not.
 
@@ -213,7 +221,9 @@ def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | 
     """
     lines = text.splitlines()
     if not lines or lines[0].strip() != _FRONTMATTER_DELIMITER:
-        return None, [f"{skill_md_path}: no frontmatter block found (expected '---' delimited)"]
+        return None, [
+            f"{skill_md_path}: no frontmatter block found (expected '---' delimited)"
+        ]
 
     end: int | None = None
     for index in range(1, len(lines)):
@@ -221,7 +231,9 @@ def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | 
             end = index
             break
     if end is None:
-        return None, [f"{skill_md_path}: frontmatter block is not terminated with '---'"]
+        return None, [
+            f"{skill_md_path}: frontmatter block is not terminated with '---'"
+        ]
 
     fields: dict[str, str] = {}
     findings: list[str] = []
@@ -302,7 +314,9 @@ def _section(text: str, heading: str) -> str | None:
     from "a section with nothing in it".
     """
     match = re.search(
-        rf"^{re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL
+        rf"^{re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)",
+        text,
+        re.MULTILINE | re.DOTALL,
     )
     return match.group(1) if match is not None else None
 
@@ -315,12 +329,11 @@ def _roster_names(docs_skills_path: Path, text: str) -> tuple[set[str], list[str
     here and to `_check_references`, rather than each caller re-reading the
     file and risking its own copy of a decode-failure finding.
 
-    A roster item is `- <skill name>: <invocation text>`; an item of the
-    section whose text before the first colon is not a single name token (prose has spaces) is
-    skipped, and a name that breaks the roster pattern is still a roster item,
-    so the frontmatter rule reports it once, not twice. An
-    item that names a skill and says nothing after it is a finding: the
-    invocation text is what the roster is for.
+    A roster item is `- <skill name>: <invocation text>`; an item of the section whose
+    text before the first colon is not a single name token (prose has spaces) is
+    skipped, and a name that breaks the roster pattern is still a roster item, so the
+    frontmatter rule reports it once, not twice. An item that names a skill and says
+    nothing after it is a finding: the invocation text is what the roster is for.
     """
     section = _section(text, _ROSTER_HEADING)
     if section is None:
@@ -334,12 +347,15 @@ def _roster_names(docs_skills_path: Path, text: str) -> tuple[set[str], list[str
         names.add(name)
         if not record.second:
             findings.append(
-                f"{docs_skills_path}: roster item {name!r} has no invocation text after its name"
+                f"{docs_skills_path}: roster item {name!r} has no invocation text "
+                "after its name"
             )
     return names, findings
 
 
-def _check_roster(skills_root: Path, docs_skills_path: Path, roster: set[str]) -> list[str]:
+def _check_roster(
+    skills_root: Path, docs_skills_path: Path, roster: set[str]
+) -> list[str]:
     """Rule 5: the roster list's skill names and the canonical skills root's
     directory names are the same set.
     """
@@ -358,7 +374,8 @@ def _check_roster(skills_root: Path, docs_skills_path: Path, roster: set[str]) -
         )
     for name in sorted(directories - roster):
         findings.append(
-            f"{skills_root / name}: skill directory has no roster item in {docs_skills_path}"
+            f"{skills_root / name}: skill directory has no roster item in "
+            f"{docs_skills_path}"
         )
     return findings
 
@@ -386,8 +403,12 @@ def _check_questions(skill_md_path: Path, text: str, answers_module: Any) -> lis
         field_name = strip_code(record.first)
         declared.add(field_name)
         if not record.second:
-            findings.append(f"{skill_md_path}: '## Questions' item '{field_name}' has no prompt")
-    expected = set(answers_module.required_fields({"backend": backend, "host_proxy": True}))
+            findings.append(
+                f"{skill_md_path}: '## Questions' item '{field_name}' has no prompt"
+            )
+    expected = set(
+        answers_module.required_fields({"backend": backend, "host_proxy": True})
+    )
 
     for field_name in sorted(expected - declared):
         findings.append(
@@ -437,7 +458,9 @@ def _check_checks_list(skill_md_path: Path, text: str) -> list[str]:
         remedy = record.fields["Remedy"]
 
         if name in seen_names:
-            findings.append(f"{skill_md_path}: '## Checks' list has duplicate check name '{name}'")
+            findings.append(
+                f"{skill_md_path}: '## Checks' list has duplicate check name '{name}'"
+            )
         else:
             seen_names.add(name)
 
@@ -450,13 +473,16 @@ def _check_checks_list(skill_md_path: Path, text: str) -> list[str]:
             message_owner[message] = name
 
         if not remedy:
-            findings.append(f"{skill_md_path}: '## Checks' item '{name}' has an empty remedy")
+            findings.append(
+                f"{skill_md_path}: '## Checks' item '{name}' has an empty remedy"
+            )
 
     return findings
 
 
 def _strip_frontmatter(text: str) -> str:
-    """`text` with its `---`-delimited frontmatter block removed, for reference scanning.
+    """`text` with its `---`-delimited frontmatter block removed, for reference
+    scanning.
 
     Rule 8 polices cross-references, and a `SKILL.md`'s own `name:` in its
     frontmatter is not one: a skill whose name is not yet in the roster (the
@@ -480,7 +506,9 @@ def _check_references(source_path: Path, text: str, roster: set[str]) -> list[st
     findings: list[str] = []
     for name in sorted(set(_REFERENCE_PATTERN.findall(text))):
         if name not in roster:
-            findings.append(f"{source_path}: '{name}' references a skill not in the roster")
+            findings.append(
+                f"{source_path}: '{name}' references a skill not in the roster"
+            )
     return findings
 
 
@@ -506,7 +534,9 @@ def check_plugin(
     # the resulting text threaded into every rule that inspects it, so a
     # decode failure produces exactly one finding naming the file instead of
     # one per rule that would otherwise re-read it.
-    skill_md_paths = sorted(skills_root.glob("*/SKILL.md")) if skills_root.is_dir() else []
+    skill_md_paths = (
+        sorted(skills_root.glob("*/SKILL.md")) if skills_root.is_dir() else []
+    )
     skill_texts: dict[Path, str] = {}
     for skill_md_path in skill_md_paths:
         text, read_findings = _read_text(skill_md_path)
@@ -529,11 +559,15 @@ def check_plugin(
         findings.extend(roster_findings)
     findings.extend(_check_roster(skills_root, docs_skills_path, roster))
 
-    reference_sources = [(path, _strip_frontmatter(text)) for path, text in skill_texts.items()]
+    reference_sources = [
+        (path, _strip_frontmatter(text)) for path, text in skill_texts.items()
+    ]
     if docs_text is not None:
         reference_sources.append((docs_skills_path, docs_text))
     if docs_devcontainer_path.is_file():
-        devcontainer_text, devcontainer_read_findings = _read_text(docs_devcontainer_path)
+        devcontainer_text, devcontainer_read_findings = _read_text(
+            docs_devcontainer_path
+        )
         findings.extend(devcontainer_read_findings)
         if devcontainer_text is not None:
             reference_sources.append((docs_devcontainer_path, devcontainer_text))
@@ -549,7 +583,8 @@ def check_plugin(
 
 
 def _default_skill(name: str, backend: str | None) -> dict[str, Any]:
-    """A skill dict that passes every rule on its own, for `name` and interview `backend`.
+    """A skill dict that passes every rule on its own, for `name` and interview
+    `backend`.
 
     `backend=None` omits the `Interview backend:` line and the `##
     Questions` list entirely, matching a skill (like `gd-env-doctor` or
@@ -564,8 +599,18 @@ def _default_skill(name: str, backend: str | None) -> dict[str, Any]:
     skill: dict[str, Any] = {
         "frontmatter": {"name": name, "description": "A skill that passes every rule."},
         "checks": [
-            ("check-one", "prevents one bad thing", "failure message one", "remedy one"),
-            ("check-two", "prevents another bad thing", "failure message two", "remedy two"),
+            (
+                "check-one",
+                "prevents one bad thing",
+                "failure message one",
+                "remedy one",
+            ),
+            (
+                "check-two",
+                "prevents another bad thing",
+                "failure message two",
+                "remedy two",
+            ),
         ],
         "extra_body": "",
     }
@@ -575,7 +620,9 @@ def _default_skill(name: str, backend: str | None) -> dict[str, Any]:
     else:
         fields = answers.required_fields({"backend": backend, "host_proxy": True})
         skill["interview_backend"] = backend
-        skill["questions"] = [(field_name, f"Prompt for {field_name}") for field_name in fields]
+        skill["questions"] = [
+            (field_name, f"Prompt for {field_name}") for field_name in fields
+        ]
     return skill
 
 
@@ -642,7 +689,8 @@ def _render_docs(roster: list[str], extra: str) -> str:
 
 
 def _write_tree(tmp_path: Path, spec: dict[str, Any]) -> tuple[Path, Path, Path]:
-    """Serialize `spec` (built from `_default_spec`, then mutated) under a fresh `tmp_path` root.
+    """Serialize `spec` (built from `_default_spec`, then mutated) under a fresh
+    `tmp_path` root.
 
     Returns `(skills_root, docs_skills_path, docs_devcontainer_path)`.
 
@@ -686,7 +734,8 @@ def _write_tree(tmp_path: Path, spec: dict[str, Any]) -> tuple[Path, Path, Path]
 
 
 def _lint(tmp_path: Path, mutate: Callable[[dict[str, Any]], None]) -> list[str]:
-    """Build the default spec, apply `mutate` in place, write it, and return the findings."""
+    """Build the default spec, apply `mutate` in place, write it, and return the
+    findings."""
     spec = _default_spec()
     mutate(spec)
     skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(tmp_path, spec)
@@ -755,8 +804,11 @@ def test_skill_md_frontmatter_field_is_a_finding(
         assert substring in findings[0]
 
 
-def test_skill_md_description_over_the_house_limit_is_one_finding(tmp_path: Path) -> None:
-    """A description one character over the house limit trips the one length rule, once."""
+def test_skill_md_description_over_the_house_limit_is_one_finding(
+    tmp_path: Path,
+) -> None:
+    """A description one character over the house limit trips the one length rule,
+    once."""
 
     def mutate(spec: dict[str, Any]) -> None:
         skill = _default_skill("gd-sample", backend=None)
@@ -866,7 +918,9 @@ def test_skill_md_unreadable_is_a_finding(tmp_path: Path) -> None:
     skill_md_path.chmod(0o000)
 
     try:
-        findings = check_plugin(skills_root, docs_skills_path, docs_devcontainer_path, answers)
+        findings = check_plugin(
+            skills_root, docs_skills_path, docs_devcontainer_path, answers
+        )
     finally:
         skill_md_path.chmod(0o644)
 
@@ -891,7 +945,9 @@ def test_roster_item_with_no_directory_is_a_finding(tmp_path: Path) -> None:
 
 def test_directory_with_no_roster_item_is_a_finding(tmp_path: Path) -> None:
     def mutate(spec: dict[str, Any]) -> None:
-        spec["skills"]["gd-orphan-skill"] = _default_skill("gd-orphan-skill", backend=None)
+        spec["skills"]["gd-orphan-skill"] = _default_skill(
+            "gd-orphan-skill", backend=None
+        )
         spec["roster"] = []
 
     findings = _lint(tmp_path, mutate)
@@ -909,10 +965,14 @@ def test_missing_docs_path_is_a_finding(tmp_path: Path) -> None:
     branches agree rather than the reference check (rule 5) silently seeing
     an empty roster and reporting nothing.
     """
-    skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(tmp_path, _default_spec())
+    skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(
+        tmp_path, _default_spec()
+    )
     missing_docs_path = docs_skills_path.parent / "does-not-exist.md"
 
-    findings = check_plugin(skills_root, missing_docs_path, docs_devcontainer_path, answers)
+    findings = check_plugin(
+        skills_root, missing_docs_path, docs_devcontainer_path, answers
+    )
     assert len(findings) == 1
     assert str(missing_docs_path) in findings[0]
     assert "no such file" in findings[0]
@@ -926,7 +986,9 @@ def test_missing_docs_path_is_a_finding(tmp_path: Path) -> None:
 def _questions_list_missing_required_field_mutate(spec: dict[str, Any]) -> None:
     skill = _default_skill("gd-sample", backend="local")
     skill["questions"] = [
-        (name, prompt) for name, prompt in skill["questions"] if name != "developer_name"
+        (name, prompt)
+        for name, prompt in skill["questions"]
+        if name != "developer_name"
     ]
     spec["skills"]["gd-sample"] = skill
     spec["roster"] = ["gd-sample"]
@@ -953,7 +1015,9 @@ def test_questions_list_with_invented_field_is_a_finding(tmp_path: Path) -> None
     assert "not a field 'answers' declares" in findings[0]
 
 
-def test_questions_list_with_field_not_required_for_backend_is_a_finding(tmp_path: Path) -> None:
+def test_questions_list_with_field_not_required_for_backend_is_a_finding(
+    tmp_path: Path,
+) -> None:
     """A field `answers` declares, but that is not required for the declared backend,
     is a third distinct finding from both the missing-required-field and the
     invented-field cases (a `local`-backend skill has no business asking a
@@ -962,7 +1026,9 @@ def test_questions_list_with_field_not_required_for_backend_is_a_finding(tmp_pat
 
     def mutate(spec: dict[str, Any]) -> None:
         skill = _default_skill("gd-sample", backend="local")
-        skill["questions"].append(("remote_instance_id", "Prompt for remote_instance_id"))
+        skill["questions"].append(
+            ("remote_instance_id", "Prompt for remote_instance_id")
+        )
         spec["skills"]["gd-sample"] = skill
         spec["roster"] = ["gd-sample"]
 
@@ -1028,7 +1094,9 @@ def test_checks_list_duplicate_failure_message_is_a_finding(tmp_path: Path) -> N
         spec["roster"] = ["gd-doctor"]
 
     findings = _lint(tmp_path, mutate)
-    assert any("duplicate failure message 'shared message'" in finding for finding in findings)
+    assert any(
+        "duplicate failure message 'shared message'" in finding for finding in findings
+    )
     assert not any("duplicate check name" in finding for finding in findings)
     assert not any("empty remedy" in finding for finding in findings)
 
@@ -1076,7 +1144,9 @@ def test_docs_roster_reference_to_unknown_skill_is_a_finding(tmp_path: Path) -> 
     assert "'gd-no-such-skill' references a skill not in the roster" in findings[0]
 
 
-def test_devcontainer_docs_reference_to_unknown_skill_is_a_finding(tmp_path: Path) -> None:
+def test_devcontainer_docs_reference_to_unknown_skill_is_a_finding(
+    tmp_path: Path,
+) -> None:
     """The plugin-facing document is a rule-8 source alongside the roster: a
     dangling bare name there strands the same reader, so it gets the same
     finding rather than an exemption.
@@ -1097,7 +1167,8 @@ def test_devcontainer_docs_reference_to_unknown_skill_is_a_finding(tmp_path: Pat
         pytest.param("The gd- prefix marks every roster skill.", id="bare-prefix"),
         pytest.param("Invoke `gd-<name>` for the chosen backend.", id="placeholder"),
         pytest.param(
-            "A skill id is gd- followed by lowercase segments.", id="bare-prefix-no-segment"
+            "A skill id is gd- followed by lowercase segments.",
+            id="bare-prefix-no-segment",
         ),
     ],
 )
@@ -1135,7 +1206,8 @@ def _roster_item_without_invocation_text_mutate(spec: dict[str, Any]) -> None:
 
 
 def _checks_item_missing_a_label_mutate(spec: dict[str, Any]) -> None:
-    """A `## Checks` item with a `Prevents` and a `Failure message` label but no `Remedy`."""
+    """A `## Checks` item with a `Prevents` and a `Failure message` label but no
+    `Remedy`."""
     raw = "\n".join(
         [
             _FRONTMATTER_DELIMITER,
@@ -1156,7 +1228,8 @@ def _checks_item_missing_a_label_mutate(spec: dict[str, Any]) -> None:
 
 
 def _checks_item_with_no_labels_mutate(spec: dict[str, Any]) -> None:
-    """A `## Checks` item that is a bare line: no `Prevents`, `Failure message` or `Remedy`."""
+    """A `## Checks` item that is a bare line: no `Prevents`, `Failure message` or
+    `Remedy`."""
     raw = "\n".join(
         [
             _FRONTMATTER_DELIMITER,
@@ -1289,7 +1362,8 @@ def test_a_folded_frontmatter_value_is_joined_with_single_spaces(
 
 
 def test_a_literal_block_scalar_is_not_a_supported_frontmatter_value() -> None:
-    """Only `>` and `>-` fold; `|` keeps newlines, which a one-line value cannot hold."""
+    """Only `>` and `>-` fold; `|` keeps newlines, which a one-line value cannot
+    hold."""
     fields, findings = _read_frontmatter(
         _SKILL_PATH, "---\nname: gd-sample\ndescription: |\n  kept\n  lines\n---\n"
     )
@@ -1300,7 +1374,8 @@ def test_a_literal_block_scalar_is_not_a_supported_frontmatter_value() -> None:
 
 
 def test_a_folded_description_is_measured_after_it_is_joined(tmp_path: Path) -> None:
-    """The length limits apply to the text a reader gets, not to any one wrapped line."""
+    """The length limits apply to the text a reader gets, not to any one wrapped
+    line."""
     words = ["w" * 99] * 6
     folded = "\n".join(f"  {word}" for word in words)
     joined_length = len(" ".join(words))
@@ -1373,15 +1448,27 @@ def test_the_kit_directory_and_page_are_not_skill_references(text: str) -> None:
 @pytest.mark.parametrize(
     ("text", "names"),
     [
-        pytest.param("packages/gd-other/src", ["gd-other"], id="another-package-directory"),
+        pytest.param(
+            "packages/gd-other/src", ["gd-other"], id="another-package-directory"
+        ),
         pytest.param("see docs/gd-other.md", ["gd-other"], id="another-page"),
-        pytest.param("the gd-kit package", ["gd-kit"], id="kit-named-as-a-skill-in-prose"),
-        pytest.param("packages/gd-kit-extra", ["gd-kit-extra"], id="longer-kit-name-directory"),
-        pytest.param("see gd-kit-extra.md", ["gd-kit-extra"], id="longer-kit-name-page"),
+        pytest.param(
+            "the gd-kit package", ["gd-kit"], id="kit-named-as-a-skill-in-prose"
+        ),
+        pytest.param(
+            "packages/gd-kit-extra", ["gd-kit-extra"], id="longer-kit-name-directory"
+        ),
+        pytest.param(
+            "see gd-kit-extra.md", ["gd-kit-extra"], id="longer-kit-name-page"
+        ),
         pytest.param("gd-kit.mdx", ["gd-kit"], id="another-extension"),
-        pytest.param("run gd-help then gd-quality", ["gd-help", "gd-quality"], id="skills"),
+        pytest.param(
+            "run gd-help then gd-quality", ["gd-help", "gd-quality"], id="skills"
+        ),
         pytest.param("/gd-quality", ["gd-quality"], id="slash-prefixed-skill"),
     ],
 )
-def test_every_other_gd_name_is_still_a_skill_reference(text: str, names: list[str]) -> None:
+def test_every_other_gd_name_is_still_a_skill_reference(
+    text: str, names: list[str]
+) -> None:
     assert _REFERENCE_PATTERN.findall(text) == names

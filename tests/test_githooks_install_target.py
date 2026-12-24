@@ -1,10 +1,11 @@
 """`gd_kit.githooks`: the make targets a hook names are the caller's, never the kit's.
 
-A hook is a shell script, and its comment and the errors that tell an operator what to run name the
-make target that installs it. Two repositories that use the kit name different ones, so the kit
-takes that target (`install_target`) as an argument and writes it as no literal. The target ends up
-in a line of a shell script, so one that could end the comment, such as a line break or a quote, is
-refused before anything is written.
+A hook is a shell script, and its comment and the errors that tell an operator what to
+run name the make target that installs it. Two repositories that use the kit name
+different ones, so the kit takes that target (`install_target`) as an argument and
+writes it as no literal. The target ends up in a line of a shell script, so one that
+could end the comment, such as a line break or a quote, is refused before anything is
+written.
 """
 
 from __future__ import annotations
@@ -66,7 +67,21 @@ def test_a_non_utf8_hook_is_refused_with_the_callers_target_in_the_remedy(
 
 @pytest.mark.parametrize(
     "bad",
-    ["", " ", "a b", "a\nb", "a\rb", 'a"b', "a;b", "$(x)", "`x`", "-x", "../x", "a/b", "a\tb"],
+    [
+        "",
+        " ",
+        "a b",
+        "a\nb",
+        "a\rb",
+        'a"b',
+        "a;b",
+        "$(x)",
+        "`x`",
+        "-x",
+        "../x",
+        "a/b",
+        "a\tb",
+    ],
 )
 def test_a_target_that_could_change_the_hook_is_refused_and_writes_nothing(
     tmp_path: Path, bad: str

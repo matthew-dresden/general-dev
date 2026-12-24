@@ -63,13 +63,14 @@ detector and its own "does this file exist" reader, which would have let a
 future strengthening of the detector land in one module while the other
 kept running the older, weaker check.
 
-`pytest_configure` is the one place the environment of the session is made hermetic. It runs the
-whole session with git configured by each fixture repository alone and with no variable naming a
-repository to act on (`tests/gitfixtures.py` explains what is dropped and why), so a suite run
-inside a guarded Claude Code session, whose commit guard reaches `git` through the environment, or
-started by a git hook, which exports `GIT_DIR`, behaves as it does on a CI runner and never acts on
-the repository that runs it. It is a hook and not an autouse fixture because test modules ask git
-for the repository root while they are imported, and a fixture first runs after collection.
+`pytest_configure` is the one place the environment of the session is made hermetic. It
+runs the whole session with git configured by each fixture repository alone and with no
+variable naming a repository to act on (`tests/gitfixtures.py` explains what is dropped
+and why), so a suite run inside a guarded Claude Code session, whose commit guard
+reaches `git` through the environment, or started by a git hook, which exports
+`GIT_DIR`, behaves as it does on a CI runner and never acts on the repository that runs
+it. It is a hook and not an autouse fixture because test modules ask git for the
+repository root while they are imported, and a fixture first runs after collection.
 """
 
 from __future__ import annotations
@@ -91,8 +92,9 @@ ROOT_HCL_RELATIVE = "remote-instances/root.hcl"
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Run the whole session, collection included, with git configured and found by each fixture
-    repository alone; the process environment is restored when the session ends."""
+    """Run the whole session, collection included, with git configured and found by each
+    fixture repository alone; the process environment is restored when the session
+    ends."""
     hermetic = hermetic_git_env(os.environ)
     patch = pytest.MonkeyPatch()
     config.add_cleanup(patch.undo)
@@ -104,12 +106,14 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def _repo_root() -> Path:
-    """The git repository root containing this file, resolved via `devcontainer_config.repo`."""
+    """The git repository root containing this file, resolved via
+    `devcontainer_config.repo`."""
     return repo.find_root(Path(__file__).resolve().parent)
 
 
 def _read_repo_file(relative_path: str, *, error_cls: type[Exception]) -> str:
-    """`relative_path` under the repository root, or `error_cls` naming the missing file.
+    """`relative_path` under the repository root, or `error_cls` naming the missing
+    file.
 
     Shared by `tests/test_state_bucket_name.py` (reading
     `remote-instances/root.hcl` as `BucketNameError`) and
@@ -148,13 +152,16 @@ def _first_skip_guard_finding(source: str) -> str | None:
                 return "pytest.importorskip(...) call"
         if isinstance(node, ast.Try):
             for handler in node.handlers:
-                if handler.type is not None and "ImportError" in ast.unparse(handler.type):
+                if handler.type is not None and "ImportError" in ast.unparse(
+                    handler.type
+                ):
                     return "except ImportError guard"
     return None
 
 
 def _assert_no_skip_guard(module_path: Path) -> None:
-    """Fails naming the first skip/xfail/guarded-import construct found in `module_path`.
+    """Fails naming the first skip/xfail/guarded-import construct found in
+    `module_path`.
 
     `module_path` is always the caller's own `Path(__file__)`, never this
     file's: the property under test (AC-TEST-007) is "this module hides no
@@ -295,8 +302,12 @@ def _removed_identifiers() -> tuple[str, ...]:
     rather than drifting from it.
     """
     path = Path(__file__).resolve().parent / "data" / "removed-ssh-tokens.txt"
-    tokens = tuple(t.strip() for t in path.read_text(encoding="utf-8").splitlines() if t.strip())
-    assert tokens, f"{path} lists no identifiers; assertions reading it would check nothing"
+    tokens = tuple(
+        t.strip() for t in path.read_text(encoding="utf-8").splitlines() if t.strip()
+    )
+    assert tokens, (
+        f"{path} lists no identifiers; assertions reading it would check nothing"
+    )
     return tokens
 
 
@@ -318,7 +329,9 @@ def _make_variable(makefile_text: str, name: str) -> str:
     `TEST_PREREQUISITE_TOOLS` and each `TEST_INSTALL_HINT_<tool>` -- the only
     form `_resolve_make_refs` needs to look up.
     """
-    match = re.search(r"^" + re.escape(name) + r"\s*:=\s*(.+)$", makefile_text, re.MULTILINE)
+    match = re.search(
+        r"^" + re.escape(name) + r"\s*:=\s*(.+)$", makefile_text, re.MULTILINE
+    )
     assert match is not None, f"no {name!r} variable assignment found in Makefile"
     return match.group(1).strip()
 
@@ -357,7 +370,9 @@ def _postcreate_text() -> str:
     file it is actually asserting about.
     """
     root = repo.find_root(Path(__file__).resolve().parent)
-    return (root / ".devcontainer" / ".devcontainer.postcreate.sh").read_text(encoding="utf-8")
+    return (root / ".devcontainer" / ".devcontainer.postcreate.sh").read_text(
+        encoding="utf-8"
+    )
 
 
 def _devcontainer_docs_text() -> str:
@@ -399,11 +414,15 @@ def _function_body(name: str, text: str | None = None) -> str:
     """
     source = _postcreate_text() if text is None else text
     header_match = re.search(rf"^{re.escape(name)}\(\)\s*\{{", source, re.MULTILINE)
-    assert header_match is not None, f"no {name}() function found in the scanned script text"
+    assert header_match is not None, (
+        f"no {name}() function found in the scanned script text"
+    )
     depth = 1
     index = header_match.end()
     while depth > 0:
-        assert index < len(source), f"unbalanced braces scanning the {name}() function body"
+        assert index < len(source), (
+            f"unbalanced braces scanning the {name}() function body"
+        )
         character = source[index]
         if character == "{":
             depth += 1

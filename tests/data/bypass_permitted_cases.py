@@ -1,4 +1,5 @@
-"""The permitted half of AC-4.6 (spec Section 4.6.1): what `deny_bypass.py` must still allow.
+"""The permitted half of AC-4.6 (spec Section 4.6.1): what `deny_bypass.py` must still
+allow.
 
 `tests/data/bypass_denial_cases.json` (E2-F2-S2-T1) is the record of every
 command `.claude/hooks/deny_bypass.py` must deny. This module is its
@@ -43,7 +44,9 @@ _REQUIRED_KEYS: frozenset[str] = frozenset({"id", "command", "reason"})
 # The two keys that only ever appear together: a permitted command paired
 # with a denied counterpart needs both the command and the rule expected to
 # fire on it, or neither.
-_PAIRED_KEYS: frozenset[str] = frozenset({"paired_denied_command", "paired_denied_rule"})
+_PAIRED_KEYS: frozenset[str] = frozenset(
+    {"paired_denied_command", "paired_denied_rule"}
+)
 
 
 @dataclass(frozen=True)
@@ -101,7 +104,9 @@ def load_cases(raw_cases: tuple[dict[str, object], ...]) -> tuple[PermittedCase,
                     else None
                 ),
                 paired_denied_rule=(
-                    str(entry["paired_denied_rule"]) if "paired_denied_rule" in entry else None
+                    str(entry["paired_denied_rule"])
+                    if "paired_denied_rule" in entry
+                    else None
                 ),
             )
         )
@@ -168,7 +173,8 @@ _ORDINARY_CASES: tuple[dict[str, object], ...] = (
     {
         "id": "ordinary-git-commit-with-message",
         "command": 'git commit -m "add feature"',
-        "reason": "an ordinary commit with no hook-skipping flag runs the hooks normally.",
+        "reason": "an ordinary commit with no hook-skipping flag runs the hooks "
+        "normally.",
     },
     {
         "id": "ordinary-git-add-no-force",
@@ -183,12 +189,14 @@ _ORDINARY_CASES: tuple[dict[str, object], ...] = (
     {
         "id": "ordinary-chmod-outside-git-hooks",
         "command": "chmod +x scripts/build.sh",
-        "reason": "chmod of a path outside .git/hooks changes an ordinary script's mode.",
+        "reason": "chmod of a path outside .git/hooks changes an ordinary script's "
+        "mode.",
     },
     {
         "id": "ordinary-make-lint",
         "command": "make lint",
-        "reason": "make lint is not make hooks-uninstall; the lint target never removes a hook.",
+        "reason": "make lint is not make hooks-uninstall; the lint target never "
+        "removes a hook.",
     },
 )
 

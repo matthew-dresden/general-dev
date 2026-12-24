@@ -99,8 +99,12 @@ def _ok(stdout: str) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
 
 
-def _err(stderr: str, *, returncode: int = 1, stdout: str = "") -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
+def _err(
+    stderr: str, *, returncode: int = 1, stdout: str = ""
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout=stdout, stderr=stderr
+    )
 
 
 class _FakeRunner:
@@ -122,7 +126,11 @@ class _FakeRunner:
         self._queue.append(result)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append((tuple(argv), stdin))
         self.envs.append(env)
@@ -137,7 +145,11 @@ class _RaisingRunner:
         self.calls: list[tuple[tuple[str, ...], str | None]] = []
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append((tuple(argv), stdin))
         raise FileNotFoundError(f"no such file or directory: {argv[0]}")
@@ -308,7 +320,9 @@ def test_resolve_aws_export_without_expiration_has_no_expiry() -> None:
         name="AWS_STATIC", source=hc.SOURCE_AWS_EXPORT, labels={"profile": "default"}
     )
     runner = _FakeRunner()
-    runner.queue(_ok(json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": "SK"}) + "\n"))
+    runner.queue(
+        _ok(json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": "SK"}) + "\n")
+    )
 
     credential = hc.resolve_aws_export(spec, runner)
 
@@ -386,7 +400,9 @@ def test_resolve_missing_binary_names_the_binary(source: str, binary: str) -> No
 
 def test_resolve_keychain_empty_value_raises() -> None:
     hc = _import_hostcreds()
-    spec = hc.CredentialSpec(name="EMPTY_TOKEN", source=hc.SOURCE_KEYCHAIN, labels={"service": "s"})
+    spec = hc.CredentialSpec(
+        name="EMPTY_TOKEN", source=hc.SOURCE_KEYCHAIN, labels={"service": "s"}
+    )
     runner = _FakeRunner()
     runner.queue(_ok("\n"))
 
@@ -461,7 +477,9 @@ def test_resolve_with_an_unknown_source_fails_fast() -> None:
 
 
 def _keychain_credential(hc: ModuleType, name: str, value: str) -> ResolvedCredential:
-    return _resolved(hc, name, hc.SOURCE_KEYCHAIN, {"service": f"devcontainer/x/{name}"}, value)
+    return _resolved(
+        hc, name, hc.SOURCE_KEYCHAIN, {"service": f"devcontainer/x/{name}"}, value
+    )
 
 
 def test_fragment_starts_with_the_fragment_marker() -> None:
@@ -530,7 +548,11 @@ def test_fragment_for_aws_export_omits_an_absent_session_token() -> None:
     hc = _import_hostcreds()
     document = {"AccessKeyId": "AKI", "SecretAccessKey": "SK"}
     credential = _resolved(
-        hc, "AWS_STATIC", hc.SOURCE_AWS_EXPORT, {"profile": "default"}, json.dumps(document)
+        hc,
+        "AWS_STATIC",
+        hc.SOURCE_AWS_EXPORT,
+        {"profile": "default"},
+        json.dumps(document),
     )
 
     fragment = hc.render_env_fragment(credential, _PROFILE)
@@ -590,11 +612,15 @@ def test_fragment_expiry_guard_carries_the_exact_epoch() -> None:
 
 
 @pytest.mark.parametrize(
-    "profile", ["", "Upper", "two words", 'quote"', "semi;colon", "$(command)", "a/b", "-lead"]
+    "profile",
+    ["", "Upper", "two words", 'quote"', "semi;colon", "$(command)", "a/b", "-lead"],
 )
-def test_fragment_refuses_a_profile_name_that_could_not_sit_in_the_notice(profile: str) -> None:
-    """The profile is written into the notice's shell text, so a name outside the grammar of a
-    profile name is refused before anything is rendered, and the message names the credential.
+def test_fragment_refuses_a_profile_name_that_could_not_sit_in_the_notice(
+    profile: str,
+) -> None:
+    """The profile is written into the notice's shell text, so a name outside the
+    grammar of a profile name is refused before anything is rendered, and the message
+    names the credential.
     """
     hc = _import_hostcreds()
     credential = _resolved(
@@ -652,7 +678,9 @@ def test_fragment_with_an_unparseable_expiry_raises() -> None:
 def test_fragment_with_damaged_aws_json_raises_without_quoting_it() -> None:
     hc = _import_hostcreds()
     leak = _seeded_value("damaged")
-    credential = _resolved(hc, "AWS_SESSION", hc.SOURCE_AWS_EXPORT, {"profile": "p"}, leak)
+    credential = _resolved(
+        hc, "AWS_SESSION", hc.SOURCE_AWS_EXPORT, {"profile": "p"}, leak
+    )
     with pytest.raises(hc.HostCredsError) as excinfo:
         hc.render_env_fragment(credential, _PROFILE)
     message = str(excinfo.value)
@@ -728,10 +756,10 @@ def test_render_startup_block_prints_and_aborts_nothing_by_construction() -> Non
 
 
 def test_render_startup_block_names_no_git_credential_source() -> None:
-    """The block ships into every container and explains the fragments it sources. A profile's
-    credentials come from the keychain or from an AWS session, and a git credential is the file
-    the push writes for git itself, so the block says nothing of either `~/.git-credentials` or a
-    git source of a fragment."""
+    """The block ships into every container and explains the fragments it sources. A
+    profile's credentials come from the keychain or from an AWS session, and a git
+    credential is the file the push writes for git itself, so the block says nothing of
+    either `~/.git-credentials` or a git source of a fragment."""
     hc = _import_hostcreds()
     block = hc.render_startup_block()
     assert ".git-credentials" not in block
@@ -819,7 +847,9 @@ def _store(home: Path, hc: ModuleType) -> Path:
 
 
 @pytest.mark.parametrize("shell", E2E_SHELLS)
-def test_block_is_silent_and_successful_without_a_store_dir(tmp_path: Path, shell: str) -> None:
+def test_block_is_silent_and_successful_without_a_store_dir(
+    tmp_path: Path, shell: str
+) -> None:
     hc = _import_hostcreds()
     home = tmp_path / "home"
     home.mkdir()
@@ -850,7 +880,9 @@ def test_block_is_silent_with_an_empty_store_dir(tmp_path: Path, shell: str) -> 
 
 
 @pytest.mark.parametrize("shell", E2E_SHELLS)
-def test_block_sources_a_fragment_and_exports_its_variable(tmp_path: Path, shell: str) -> None:
+def test_block_sources_a_fragment_and_exports_its_variable(
+    tmp_path: Path, shell: str
+) -> None:
     hc = _import_hostcreds()
     home = tmp_path / "home"
     home.mkdir()
@@ -890,15 +922,21 @@ def test_block_forwards_a_fragment_notice(tmp_path: Path, shell: str) -> None:
 
 
 @pytest.mark.parametrize("shell", E2E_SHELLS)
-def test_block_survives_a_broken_fragment_and_continues(tmp_path: Path, shell: str) -> None:
+def test_block_survives_a_broken_fragment_and_continues(
+    tmp_path: Path, shell: str
+) -> None:
     hc = _import_hostcreds()
     home = tmp_path / "home"
     home.mkdir()
     store = _store(home, hc)
     # A_BROKEN sorts before Z_GOOD, so the good fragment is only reached
     # if the loop continued past the broken one.
-    (store / "A_BROKEN.env").write_text("definitely_not_a_command_xyz_123\n", encoding="utf-8")
-    (store / "Z_GOOD.env").write_text("export HC_GOOD=still-applied\n", encoding="utf-8")
+    (store / "A_BROKEN.env").write_text(
+        "definitely_not_a_command_xyz_123\n", encoding="utf-8"
+    )
+    (store / "Z_GOOD.env").write_text(
+        "export HC_GOOD=still-applied\n", encoding="utf-8"
+    )
 
     result = _run_block(
         shell,
@@ -912,7 +950,9 @@ def test_block_survives_a_broken_fragment_and_continues(tmp_path: Path, shell: s
 
 
 @pytest.mark.parametrize("shell", E2E_SHELLS)
-def test_block_round_trips_a_hostile_value_byte_for_byte(tmp_path: Path, shell: str) -> None:
+def test_block_round_trips_a_hostile_value_byte_for_byte(
+    tmp_path: Path, shell: str
+) -> None:
     """A rendered fragment written to the store, sourced through the block,
     sets its variable to the exact original value -- quotes, dollars,
     backslashes, newlines and all.
@@ -928,21 +968,27 @@ def test_block_round_trips_a_hostile_value_byte_for_byte(tmp_path: Path, shell: 
         encoding="utf-8",
     )
 
-    result = _run_block(shell, hc.render_startup_block(), home, after='printf %s "$HOSTILE_VALUE"')
+    result = _run_block(
+        shell, hc.render_startup_block(), home, after='printf %s "$HOSTILE_VALUE"'
+    )
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == hostile
 
 
 @pytest.mark.parametrize("shell", E2E_SHELLS)
-def test_block_expired_aws_fragment_notices_and_exports_nothing(tmp_path: Path, shell: str) -> None:
+def test_block_expired_aws_fragment_notices_and_exports_nothing(
+    tmp_path: Path, shell: str
+) -> None:
     hc = _import_hostcreds()
     credential = _resolved(
         hc,
         "AWS_SESSION",
         hc.SOURCE_AWS_EXPORT,
         {"profile": "default"},
-        json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": "SK", "SessionToken": "ST"}),
+        json.dumps(
+            {"AccessKeyId": "AKI", "SecretAccessKey": "SK", "SessionToken": "ST"}
+        ),
         expires_at="2020-06-01T12:00:00+00:00",
     )
     home = tmp_path / "home"
@@ -968,7 +1014,9 @@ def test_block_expired_aws_fragment_notices_and_exports_nothing(tmp_path: Path, 
 
 
 @pytest.mark.parametrize("shell", E2E_SHELLS)
-def test_block_unexpired_aws_fragment_exports_the_credentials(tmp_path: Path, shell: str) -> None:
+def test_block_unexpired_aws_fragment_exports_the_credentials(
+    tmp_path: Path, shell: str
+) -> None:
     hc = _import_hostcreds()
     secret = _seeded_value("sk")
     credential = _resolved(
@@ -976,7 +1024,9 @@ def test_block_unexpired_aws_fragment_exports_the_credentials(tmp_path: Path, sh
         "AWS_SESSION",
         hc.SOURCE_AWS_EXPORT,
         {"profile": "default"},
-        json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": secret, "SessionToken": "ST"}),
+        json.dumps(
+            {"AccessKeyId": "AKI", "SecretAccessKey": secret, "SessionToken": "ST"}
+        ),
         expires_at="2030-06-01T12:00:00+00:00",
     )
     home = tmp_path / "home"

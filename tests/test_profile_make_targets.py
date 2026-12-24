@@ -25,19 +25,29 @@ profile in it (`profile_select_support.profiles_repo`).
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
 import shutil
 import subprocess
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 from build_support import command_status
 from docker_stub import StubKit, run
-from profile_ready_support import MacStubs
+from profile_ready_support import (
+    ACCOUNTS,
+    AWS_PROFILE,
+    TOKEN,
+    ZAI,
+    ZAI_ACCOUNT,
+    ZAI_SERVICE,
+    MacStubs,
+    stock_the_fixture_profile,
+)
 from profile_select_support import (
     PINNED_PROJECT_NAME,
     PROFILES_VARIABLE,
@@ -61,16 +71,9 @@ SOURCE = "source"
 NEW = "fresh"
 PROFILE = "demo"
 
-# What the fixture profile declares, which a readiness check asks this machine for: two
-# keychain secrets (one with the default service and no account, one with both labels),
-# two GitHub accounts, and one exported AWS session.
-TOKEN = "EXAMPLE_API_TOKEN"
+# What the fixture profile declares is in `profile_ready_support`; the service of its
+# first secret is named for the project.
 TOKEN_SERVICE = f"devcontainer/{PINNED_PROJECT_NAME}/{TOKEN}"
-ZAI = "ZAI_API_KEY"
-ZAI_SERVICE = "example-service"
-ZAI_ACCOUNT = "personal-user"
-ACCOUNTS = ("personal-user", "work-user")
-AWS_PROFILE = "example-dev"
 
 # The make targets this unit adds, and the section of `make help` they belong to.
 NEW_TARGETS = ("profile-init", "profile-validate", "profile-list")
@@ -201,32 +204,7 @@ def test_profile_init_output_validates_and_holds_names_only(tmp_path: Path) -> N
 # ---------------------------------------------------------------------------
 
 
-def _stock(
-    stubs: MacStubs,
-    *,
-    keychain: bool = True,
-    git: Iterable[str] = ACCOUNTS,
-    gh: Iterable[str] = ACCOUNTS,
-    aws: bool = True,
-) -> list[str]:
-    """Make present what the fixture profile names, as far as the case says, and return
-    every value planted, each a sentinel no output may hold."""
-    planted: list[str] = []
-
-    def value(label: str) -> str:
-        planted.append(f"sentinel-{label}-{uuid.uuid4().hex}")
-        return planted[-1]
-
-    if keychain:
-        stubs.keychain_has(TOKEN_SERVICE, None, value("keychain-token"))
-        stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, value("keychain-zai"))
-    for username in git:
-        stubs.git_knows(username, value(f"git-{username}"))
-    for username in gh:
-        stubs.gh_knows(username, value(f"gh-{username}"))
-    if aws:
-        stubs.aws_has_session(AWS_PROFILE, value("aws"))
-    return planted
+_stock = functools.partial(stock_the_fixture_profile, token_service=TOKEN_SERVICE)
 
 
 def _validate(tmp_path: Path, stubs: MacStubs) -> subprocess.CompletedProcess[str]:

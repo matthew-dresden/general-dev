@@ -24,6 +24,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from command_wait_support import COMMAND_TIMEOUT_VARIABLE
 from devcontainer_config import hostcreds
 from devcontainer_config.repo import PROJECT_NAME
 from gd_kit.profile import load_profile
@@ -36,6 +37,7 @@ from keychain_support import (
     StubGetpass,
     seeded_value,
 )
+from profile_ready_support import MacStubs
 from push_wire_support import ROOT, profile_on_disk
 
 TOKEN = "EXAMPLE_API_TOKEN"
@@ -449,6 +451,39 @@ def test_a_read_the_keychain_refuses_stops_the_run_and_stores_nothing(
         "nothing is stored over an item that could not be read"
     )
     assert keychain.items[(TOKEN_SERVICE, TOKEN)] == good
+
+
+def test_a_read_nobody_answers_ends_the_run_naming_the_command_and_stores_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An access prompt that nobody answers holds the read for as long as the runner
+    waits, and the runner's deadline ends it. This runs the production runner over a
+    stand-in `security` that never answers (`tests/profile_ready_support.py`), since
+    the deadline is the runner's."""
+    profile = profile_on_disk(tmp_path)
+    stubs = MacStubs(tmp_path)
+    stubs.keychain_never_answers(TOKEN_SERVICE, None)
+    good = seeded_value()
+    stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, good)
+    seconds = stubs.on_path(monkeypatch)
+    prompt = StubGetpass()
+    monkeypatch.setattr(import_cli(), "getpass", prompt)
+
+    code = run_cli(monkeypatch, ROOT, ["creds-init", "--profile-file", str(profile)])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert (
+        shlex.join(("security", "find-generic-password", "-w", "-s", TOKEN_SERVICE))
+        in captured.err
+    ), "the command that did not answer"
+    assert f"within {seconds:g} seconds" in captured.err
+    assert COMMAND_TIMEOUT_VARIABLE in captured.err, "how to wait longer"
+    assert good not in captured.out + captured.err + stubs.argv_text()
+    assert prompt.prompts == [], "no value is asked for over an item nobody read"
+    assert [call.argv[0] for call in stubs.calls("security")] == [
+        "find-generic-password"
+    ], "the read is the only thing asked of the keychain: nothing is stored"
 
 
 def test_a_read_that_is_refused_after_a_store_says_the_value_was_stored(

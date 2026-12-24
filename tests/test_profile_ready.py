@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
+from command_wait_support import COMMAND_TIMEOUT_VARIABLE
 from devcontainer_config import hostcreds, profile_ready, profile_select
 from devcontainer_config.hostcreds import CredentialSpec
 from devcontainer_config.repo import PROJECT_NAME
@@ -35,6 +36,11 @@ from keychain_support import (
     FakeKeychain,
 )
 from profile_push_support import Edit, FakeMac, a_mac, profile_of, sentinel
+from profile_ready_support import (
+    NOT_UTF8,
+    MacStubs,
+    stock_the_fixture_profile,
+)
 from profile_select_support import (
     PROFILES_VARIABLE,
     profile_file,
@@ -516,6 +522,105 @@ def test_the_command_does_not_approve_a_secret_whose_password_is_empty(
         f"Fix: make creds-init PROFILE={PROFILE}",
         f"1 item is missing, so this machine is not ready for the profile {PROFILE}",
     ]
+
+
+# ---------------------------------------------------------------------------
+# a keychain that never answers, and one that answers in bytes that are not text
+# ---------------------------------------------------------------------------
+
+# These cases run the production runner, `hostcreds.subprocess_runner`, over stand-ins
+# of the four commands (`tests/profile_ready_support.py`) first on PATH, since the
+# deadline of a command and the reading of its answer as text are the runner's.
+
+
+def _a_machine_whose_first_secret_is_asked_of_a_stand_in(
+    tmp_path: Path,
+) -> tuple[MacStubs, list[str]]:
+    """Stand-ins that answer for everything the fixture profile names but its first
+    secret, and the values they answer with."""
+    stubs = MacStubs(tmp_path)
+    planted = stock_the_fixture_profile(
+        stubs, token_service=TOKEN_SERVICE, keychain=False
+    )
+    zai = sentinel("keychain-zai")
+    stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, zai)
+    return stubs, [*planted, zai]
+
+
+def _did_not_answer(seconds: float) -> str:
+    return (
+        f'the keychain did not answer for the item with service "{TOKEN_SERVICE}" '
+        f"within {seconds:g} seconds (set {COMMAND_TIMEOUT_VARIABLE} to wait longer)"
+    )
+
+
+def test_a_keychain_that_never_answers_is_not_ready_and_says_how_long_it_waited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
+    stubs.keychain_never_answers(TOKEN_SERVICE, None)
+    seconds = stubs.on_path(monkeypatch)
+
+    readiness = profile_ready.check(
+        profile_of(), hostcreds.subprocess_runner, committed=True
+    )
+
+    found = _missing(readiness)
+    assert list(found) == [TOKEN_ITEM]
+    assert found[TOKEN_ITEM].problem == _did_not_answer(seconds)
+    assert found[TOKEN_ITEM].fix == UNANSWERED_FIX, (
+        "creds-init stores a value, and nothing is wrong with the value"
+    )
+    assert readiness.ready == ALL_ITEMS[1:], "the items after it are still asked"
+    for value in planted:
+        assert value not in repr(readiness) + stubs.argv_text()
+
+
+def test_the_command_reports_a_keychain_that_never_answers_without_creds_init_advice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
+    stubs.keychain_never_answers(TOKEN_SERVICE, None)
+    seconds = stubs.on_path(monkeypatch)
+
+    code, out, err = _validate(monkeypatch, capsys, root, hostcreds.subprocess_runner)
+
+    assert code == 1
+    assert out.splitlines() == [f"READY {item}" for item in ALL_ITEMS[1:]]
+    assert err.splitlines() == [
+        f"MISSING {TOKEN_ITEM}: {_did_not_answer(seconds)}. Fix: {UNANSWERED_FIX}",
+        f"1 item is missing, so this machine is not ready for the profile {PROFILE}",
+    ]
+    assert "creds-init" not in err
+    for value in planted:
+        assert value not in out + err + stubs.argv_text()
+
+
+def test_a_keychain_that_answers_in_bytes_that_are_not_text_is_not_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A push reads the answer as UTF-8 and cannot read this one, so it is not ready,
+    and the line says what the bytes were not as little as it says anything of them."""
+    stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
+    stubs.keychain_answers_with(TOKEN_SERVICE, None, NOT_UTF8)
+    stubs.on_path(monkeypatch)
+
+    readiness = profile_ready.check(
+        profile_of(), hostcreds.subprocess_runner, committed=True
+    )
+
+    found = _missing(readiness)
+    assert list(found) == [TOKEN_ITEM]
+    assert found[TOKEN_ITEM].problem == (
+        f'the keychain answered for the item with service "{TOKEN_SERVICE}" in text '
+        "that is not UTF-8, which a push cannot read either"
+    )
+    assert found[TOKEN_ITEM].fix == UNANSWERED_FIX
+    assert readiness.ready == ALL_ITEMS[1:], "the items after it are still asked"
+    shown = "\n".join([repr(readiness), *readiness.missing_lines()])
+    for hidden in (*planted, "0xff", "invalid start byte", "position"):
+        assert hidden not in shown.lower()
 
 
 # ---------------------------------------------------------------------------

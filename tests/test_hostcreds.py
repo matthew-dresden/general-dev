@@ -50,8 +50,10 @@ import importlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -60,6 +62,11 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from command_wait_support import (
+    COMMAND_TIMEOUT_VARIABLE,
+    deadline_seconds,
+    stand_in_lifetime_seconds,
+)
 from keychain_support import ITEM_NOT_FOUND_STATUS
 
 if TYPE_CHECKING:
@@ -217,6 +224,164 @@ def test_subprocess_runner_forwards_env_to_a_real_child() -> None:
 
     assert result.returncode == 0
     assert result.stdout == value
+
+
+# ---------------------------------------------------------------------------
+# subprocess_runner: a command that never answers, and an answer that is not text
+# ---------------------------------------------------------------------------
+
+# The shortest wait a person is given to read a keychain access prompt and answer it,
+# which the default deadline of a command must not undercut.
+A_PERSON_ANSWERS_WITHIN_SECONDS = 60.0
+
+# A child that prints what it was given on standard input and then waits for as many
+# seconds as its first argument says, so the timeout it runs into holds the text a leak
+# would show. It ends itself, as every stand-in of a command that never answers does.
+_NEVER_ANSWERS = (
+    "import sys\n"
+    "import threading\n"
+    "sys.stdout.write(sys.stdin.read())\n"
+    "sys.stdout.flush()\n"
+    "threading.Event().wait(float(sys.argv[1]))\n"
+)
+
+# A child that prints what it was given on standard input and then two bytes that are
+# not UTF-8, on the stream its first argument names.
+_ANSWERS_IN_BYTES = (
+    "import sys\n"
+    "stream = sys.stdout if sys.argv[1] == 'stdout' else sys.stderr\n"
+    "stream.buffer.write(sys.stdin.read().encode() + bytes([0xFF, 0xFE]))\n"
+    "stream.flush()\n"
+)
+
+# A child that records that it ran, in the file its first argument names.
+_RECORDS_THAT_IT_RAN = (
+    "import sys\nfrom pathlib import Path\nPath(sys.argv[1]).write_text('ran')\n"
+)
+
+
+def _script(tmp_path: Path, name: str, source: str) -> Path:
+    script = tmp_path / name
+    script.write_text(source, encoding="utf-8")
+    return script
+
+
+class _RecordedRun:
+    """`subprocess.run`, recording the deadline it was given and answering at once."""
+
+    def __init__(self) -> None:
+        self.deadlines: list[object] = []
+
+    def __call__(
+        self, argv: Sequence[str], **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        self.deadlines.append(options.get("timeout"))
+        return subprocess.CompletedProcess(list(argv), 0, "", "")
+
+
+def test_the_deadline_of_a_command_is_read_from_the_variable_the_docs_name() -> None:
+    hc = _import_hostcreds()
+
+    assert hc.COMMAND_TIMEOUT_ENV_VAR == COMMAND_TIMEOUT_VARIABLE
+
+
+def test_the_default_deadline_is_long_enough_for_a_person_to_answer() -> None:
+    hc = _import_hostcreds()
+
+    assert hc.COMMAND_TIMEOUT_DEFAULT_SECONDS >= A_PERSON_ANSWERS_WITHIN_SECONDS
+
+
+def test_subprocess_runner_gives_a_command_the_default_deadline_when_none_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hc = _import_hostcreds()
+    recorded = _RecordedRun()
+    monkeypatch.delenv(COMMAND_TIMEOUT_VARIABLE, raising=False)
+    monkeypatch.setattr(subprocess, "run", recorded)
+
+    hc.subprocess_runner(["security"], None)
+
+    assert recorded.deadlines == [hc.COMMAND_TIMEOUT_DEFAULT_SECONDS]
+
+
+def test_subprocess_runner_gives_a_command_the_deadline_the_variable_sets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hc = _import_hostcreds()
+    recorded = _RecordedRun()
+    monkeypatch.setenv(COMMAND_TIMEOUT_VARIABLE, str(deadline_seconds()))
+    monkeypatch.setattr(subprocess, "run", recorded)
+
+    hc.subprocess_runner(["security"], None)
+
+    assert recorded.deadlines == [deadline_seconds()]
+
+
+@pytest.mark.parametrize("raw", ["0", "-1", "soon", "nan", "inf"])
+def test_subprocess_runner_refuses_a_bad_deadline_before_it_runs_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    hc = _import_hostcreds()
+    ran = tmp_path / "ran"
+    script = _script(tmp_path, "records_that_it_ran.py", _RECORDS_THAT_IT_RAN)
+    monkeypatch.setenv(COMMAND_TIMEOUT_VARIABLE, raw)
+
+    with pytest.raises(hc.HostCredsError) as raised:
+        hc.subprocess_runner([sys.executable, str(script), str(ran)], None)
+
+    assert COMMAND_TIMEOUT_VARIABLE in str(raised.value)
+    assert raw in str(raised.value)
+    assert not ran.exists(), "a command that has no deadline to run under is not run"
+
+
+def test_subprocess_runner_ends_a_command_that_never_answers_and_says_which(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hc = _import_hostcreds()
+    script = _script(tmp_path, "never_answers.py", _NEVER_ANSWERS)
+    argv = [sys.executable, str(script), str(stand_in_lifetime_seconds())]
+    value = _seeded_value("stdin-payload")
+    monkeypatch.setenv(COMMAND_TIMEOUT_VARIABLE, str(deadline_seconds()))
+
+    with pytest.raises(hc.ResolutionError) as raised:
+        hc.subprocess_runner(argv, value)
+
+    error = raised.value
+    assert isinstance(error, hc.CommandTimedOutError)
+    message = str(error)
+    assert shlex.join(argv) in message, "the command that did not answer"
+    assert f"{deadline_seconds():g} seconds" in message
+    assert COMMAND_TIMEOUT_VARIABLE in message, "how to wait longer"
+    assert value not in message, "what the command had printed is not repeated"
+    assert error.seconds == deadline_seconds()
+    assert error.argv == tuple(argv)
+    assert error.__cause__ is None and error.__suppress_context__, (
+        "the timeout of the subprocess module holds what the command had printed"
+    )
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_subprocess_runner_names_output_that_is_not_utf8_and_quotes_none_of_it(
+    tmp_path: Path, stream: str
+) -> None:
+    hc = _import_hostcreds()
+    script = _script(tmp_path, "answers_in_bytes.py", _ANSWERS_IN_BYTES)
+    argv = [sys.executable, str(script), stream]
+    value = _seeded_value("stdin-payload")
+
+    with pytest.raises(hc.ResolutionError) as raised:
+        hc.subprocess_runner(argv, value)
+
+    error = raised.value
+    assert isinstance(error, hc.UndecodableOutputError)
+    message = str(error)
+    assert shlex.join(argv) in message, "the command whose answer could not be read"
+    assert "UTF-8" in message
+    for quoted in (value, "0xff", "position", "invalid start byte"):
+        assert quoted not in message.lower(), "the byte, its offset and the text around"
+    assert error.__cause__ is None and error.__suppress_context__, (
+        "the decoding error holds the whole of the answer"
+    )
 
 
 # ---------------------------------------------------------------------------

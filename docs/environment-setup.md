@@ -122,7 +122,7 @@ name and `make keybindings` all assume it.
     the environment. A `pytest` run by hand has no limit unless the variable is
     set. The value is a positive number of seconds: `0`, a negative number, `nan`
     or a word stops the run with a usage error that names the variable, and no
-    value turns the limit off, so set a very large number to make it one that no
+    value turns the limit off, so set a very large number for a limit that no
     test reaches.
 - zsh
   - Install: ships with macOS

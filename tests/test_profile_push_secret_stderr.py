@@ -11,8 +11,10 @@ first line of its stderr is shown. For the write of a credential fragment and of
 git credentials file that holds only because `WRITE_SCRIPT` reads its standard input
 with one `cat`, which copies it to a file, so what the script says on stderr is a path,
 a mode or an error and never a value. The cases that run the script for real, under
-every way it can fail, are the proof, and the push relies on nothing else: a container
-that made the script print its input would put the value in the message.
+five ways it can fail and with a check that sees the value in any form, are the proof
+for the script. The push also relies on `docker exec`, the daemon and the container's
+`sh` and tools never printing standard input, which no test runs: a container that made
+the script print its input would put the value in the message.
 
 The push has four sources of a value: a keychain fragment, an exported AWS session
 fragment, the git credentials file and the `gh` sign-in. The sweep fails every kind of

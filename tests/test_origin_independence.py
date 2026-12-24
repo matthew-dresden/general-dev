@@ -589,6 +589,83 @@ def test_a_module_that_defines_its_own_repo_root_is_not_given_the_real_one() -> 
     assert _flagged_lines(source) == []
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "find_root(Path(__file__).resolve().parent)",
+        "Path(__file__).resolve().parents[1]",
+        "Path.cwd()",
+    ],
+    ids=["find-root", "parents", "cwd"],
+)
+def test_a_repo_root_that_takes_no_parameter_is_the_real_checkout(body: str) -> None:
+    source = (
+        "def _repo_root() -> Path:\n"
+        f"    return {body}\n"
+        "\n"
+        "def test_x() -> None:\n"
+        '    transport.context_name_for("x", _repo_root())\n'
+    )
+
+    assert _flagged_lines(source) == [5]
+
+
+def test_a_repo_root_that_takes_only_keywords_builds_a_scratch_repository() -> None:
+    source = (
+        "def _repo_root(*, parent: Path) -> Path:\n"
+        "    return origin_repo(parent)\n"
+        "\n"
+        "def test_x(tmp_path: Path) -> None:\n"
+        '    transport.context_name_for("x", _repo_root(parent=tmp_path))\n'
+    )
+
+    assert _flagged_lines(source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'instances.docker_context(Path(__file__).resolve().parents[1], "x")\n',
+        'instances.docker_context(Path(__file__).resolve().parent.parent, "x")\n',
+        'transport.context_name_for("x", Path(__file__).parents[1])\n',
+        'transport.context_name_for("x", root=Path(__file__).parents[1])\n',
+        "repo.repo_slug(Path(str(__file__)).resolve().parents[2])\n",
+        'repo.repo_slug(Path(__file__).resolve().parents[1] / "x")\n',
+        'forwards.open_forward("i", "c", "", "", Path(__file__).parent, kind=k)\n',
+        "def test_x() -> None:\n"
+        "    root = Path(__file__).resolve().parents[1]\n"
+        '    transport.context_name_for("x", root)\n',
+        "_ROOT = Path(__file__).resolve().parent.parent\n"
+        "def test_x() -> None:\n"
+        '    instances.docker_context(_ROOT, "x")\n',
+    ],
+    ids=[
+        "parents",
+        "parent-parent",
+        "a-positional-argument",
+        "a-keyword-argument",
+        "a-converted-name",
+        "a-path-below-it",
+        "the-forward-opener",
+        "a-name-assigned-from-it",
+        "a-module-level-name",
+    ],
+)
+def test_a_root_made_from_the_path_of_the_test_file_is_found(source: str) -> None:
+    assert len(_flagged_lines(source)) == 1
+
+
+def test_the_path_of_the_test_file_is_not_refused_where_no_name_is_derived() -> None:
+    source = (
+        "def test_x() -> None:\n"
+        '    docs = Path(__file__).resolve().parents[1] / "docs"\n'
+        "    scan(docs)\n"
+        '    instances.write_engine_address(Path(__file__).parents[1], "x", record)\n'
+    )
+
+    assert _flagged_lines(source) == []
+
+
 def test_a_name_assigned_in_one_function_does_not_reach_another() -> None:
     source = (
         "def test_a() -> None:\n"

@@ -346,14 +346,53 @@ def _tree_of(module: str) -> ast.Module:
     return ast.parse((_PLUGIN_SOURCE / f"{module}.py").read_text(encoding="utf-8"))
 
 
+# What `json` gives that turns text into a document: the two functions, and the decoder,
+# whose methods parse. `JSONDecodeError` and the functions that write are not here.
+_JSON_PARSERS = frozenset({"load", "loads", "JSONDecoder"})
+_JSON_DECODER_MODULE = "json.decoder"
+
+
+def _root_name(expression: ast.expr) -> str | None:
+    """The name an attribute chain such as `json.decoder.JSONDecoder` starts from."""
+    while isinstance(expression, ast.Attribute):
+        expression = expression.value
+    return expression.id if isinstance(expression, ast.Name) else None
+
+
 def _parses_json_itself(tree: ast.Module) -> bool:
-    """Whether the module calls `json.load` or `json.loads`."""
+    """Whether the module uses a parse that `json` gives, whatever name it imported it
+    under, or a `raw_decode`.
+
+    A parse that is taken and not called, as in `map(json.loads, texts)`, is a use
+    too: the module parses with it and the check cannot see the call.
+    """
+    modules: set[str] = set()
+    parsers: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(
+                alias.asname or "json"
+                for alias in node.names
+                if alias.name.split(".")[0] == "json"
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module in {
+            "json",
+            _JSON_DECODER_MODULE,
+        }:
+            parsers.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name in _JSON_PARSERS
+            )
     return any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "json"
-        and node.func.attr in {"load", "loads"}
+        (isinstance(node, ast.Name) and node.id in parsers)
+        or (
+            isinstance(node, ast.Attribute)
+            and (
+                node.attr == "raw_decode"
+                or (node.attr in _JSON_PARSERS and _root_name(node.value) in modules)
+            )
+        )
         for node in ast.walk(tree)
     )
 

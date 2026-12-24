@@ -406,8 +406,8 @@ def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential
     hand-rolled copies. The password arrives on stdout, is stripped of the
     CLI's one trailing newline, and is never placed in any argument or
     message. What a push accepts as a password is decided here and nowhere
-    else: the readiness check of `make profile-validate` calls this function,
-    so it can only approve an item a push resolves.
+    else: the readiness check (`profile_ready`) calls this function, so it can
+    only approve an item a push resolves.
 
     Raises:
         HostCredsError: `spec` carries no 'service' label.

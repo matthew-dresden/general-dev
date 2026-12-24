@@ -6,19 +6,22 @@ cases hold the limit itself: how levels are counted, that the line between a doc
 that is walked and one that is refused falls exactly at `MAX_NESTING_DEPTH`, that a
 document which contains itself or shares its parts is judged without a walk for each
 path to a part, that the limit sits well above every real document the kit reads, that a
-parser which gives up before the check is answered the same way, and that the
-documentation says what the code does.
+parser which gives up before the check is answered the same way, the one parse every
+reader of a JSON file calls, and that the documentation says what the code does.
 """
 
 from __future__ import annotations
 
+import importlib
 import json
 import sys
+import uuid
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType
 
 import pytest
+from deep_json import SHAPES, deep_text, over_deep_documents, refusal
 from devcontainer_config.repo import find_root
 from gd_kit.nesting import MAX_NESTING_DEPTH, TOO_DEEP, nesting_depth, nests_too_deeply
 from github_fakes import declared, settings_of
@@ -291,3 +294,112 @@ def test_a_live_answer_the_parser_gives_up_on_is_the_same_one_error(
         verify(settings_of(), _runner(answers), _OWNER_NAME)
 
     assert str(raised.value) == f"ERROR: the answer of gh api {_BASE} is {TOO_DEEP}"
+
+
+# ---------------------------------------------------------------------------
+# the one parse every reader of a JSON file calls
+# ---------------------------------------------------------------------------
+
+# What a document is called in the error that refuses it.
+_NAME = "settings.json"
+
+# Where the deep value sits when it is one value in a shallow document.
+_AROUND = {
+    "a key of an object": ('{"shallow": 1, "deep": ', "}"),
+    "an item of a list": ("[1, ", "]"),
+}
+
+
+def _kit() -> ModuleType:
+    """`gd_kit.nesting`, imported now; the case fails naming what is not there yet, and
+    does not stop the file from being collected."""
+    module = importlib.import_module("gd_kit.nesting")
+    missing = [
+        name for name in ("TooDeepError", "parse_json") if not hasattr(module, name)
+    ]
+    if missing:
+        pytest.fail(f"gd_kit.nesting has no {', '.join(missing)} yet", pytrace=False)
+    return module
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize(
+    "levels",
+    [MAX_NESTING_DEPTH - 1, MAX_NESTING_DEPTH],
+    ids=["just under the limit", "at the limit"],
+)
+def test_a_document_up_to_the_limit_is_parsed_and_handed_back(
+    shape: str, levels: int
+) -> None:
+    parsed = _kit().parse_json(deep_text(shape, levels), _NAME)
+
+    assert nesting_depth(parsed, MAX_NESTING_DEPTH) == levels
+
+
+@over_deep_documents
+def test_a_document_nested_past_the_limit_is_refused_whatever_the_parser_reads(
+    shape: str, depth: int
+) -> None:
+    message = refusal(
+        lambda: _kit().parse_json(deep_text(shape, depth), _NAME), _kit().TooDeepError
+    )
+
+    assert message == f"{_NAME} is {TOO_DEEP}"
+
+
+@pytest.mark.parametrize("around", sorted(_AROUND))
+@pytest.mark.parametrize(
+    "levels",
+    [MAX_NESTING_DEPTH, 1_000_000],
+    ids=["the whole is one level past the limit", "a million levels"],
+)
+def test_a_deep_value_under_a_shallow_key_is_refused(around: str, levels: int) -> None:
+    before, after = _AROUND[around]
+    text = before + deep_text("objects", levels) + after
+
+    message = refusal(lambda: _kit().parse_json(text, _NAME), _kit().TooDeepError)
+
+    assert message == f"{_NAME} is {TOO_DEEP}"
+
+
+def test_the_message_names_the_document_and_holds_none_of_its_content() -> None:
+    marker = uuid.uuid4().hex
+    name = f"file-{uuid.uuid4().hex[:8]}.json"
+    text = deep_text("objects", MAX_NESTING_DEPTH + 1, json.dumps(marker))
+
+    with pytest.raises(_kit().TooDeepError) as raised:
+        _kit().parse_json(text, name)
+
+    assert str(raised.value) == f"{name} is {TOO_DEEP}"
+    assert marker not in repr(raised.value)
+
+
+def test_a_parser_that_gives_up_is_refused_in_the_same_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(json, "loads", _parser_that_gives_up)
+
+    message = refusal(lambda: _kit().parse_json("{}", _NAME), _kit().TooDeepError)
+
+    assert message == f"{_NAME} is {TOO_DEEP}"
+
+
+def test_text_that_is_not_json_is_the_parsers_own_error() -> None:
+    with pytest.raises(json.JSONDecodeError):
+        _kit().parse_json("{not json", _NAME)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ['{"a": [1, 2.5, "x", null, true], "b": {}}', "[]", "7", '"text"', "null"],
+    ids=["an object", "a list", "a number", "a string", "null"],
+)
+def test_a_document_within_the_limit_is_what_json_loads_reads(text: str) -> None:
+    assert _kit().parse_json(text, _NAME) == json.loads(text)
+
+
+def test_the_kit_page_names_the_bounded_parse_and_the_error_it_raises() -> None:
+    page = collapse((_root() / "docs" / "gd-kit.md").read_text(encoding="utf-8"))
+
+    assert "`parse_json`" in page
+    assert "`TooDeepError`" in page

@@ -980,12 +980,14 @@ then.
 - It reports `NO_UPSTREAM` for a local branch with no upstream, or whose
   upstream no longer exists; and `UNPUSHED` for commits that no remote ref
   holds, on each local branch and on a detached `HEAD`.
-- It reports `UNCHECKED` for a bare repository that no `.git` under the
-  workspace names, since git cannot say there which commits a remote holds: the
-  repository is named by its path and never called pushed. The report says that
-  the guard cannot look inside it, to look at it by hand, since it may be the
-  git directory of a clone made with `--separate-git-dir` whose work tree is not
-  in the workspace, and that `FORCE=1` skips the guard.
+- It reports `UNCHECKED` for a bare repository that no gitfile under the
+  workspace names as its git directory, since git cannot say there which
+  commits a remote holds: the repository is named by its path and never called
+  pushed. The `.git` of a linked worktree names a folder inside the bare
+  repository, which does not count. The report says that the guard cannot look
+  inside it, to look at it by hand, since it may be the git directory of a clone
+  made with `--separate-git-dir` whose work tree is not in the workspace, and
+  that `FORCE=1` skips the guard.
 - A finding names the repository and the branch or file names it is about, never
   what a file holds.
 - It looks at the clone in the container and at nothing on this Mac. Unless the

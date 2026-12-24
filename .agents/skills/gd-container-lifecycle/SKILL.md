@@ -236,13 +236,14 @@ differently than the target it is about to run.
     git directory and the repositories in it is reported as `UNCOMMITTED`, since
     no repository tracks it. A `.git` folder that git reads as bare (a clone
     whose `core.bare` is true) is not read, and ends the guard with status 2. A
-    bare repository that no `.git` under the
-    workspace names is reported as `UNCHECKED`, since what it holds is never
+    bare repository that no gitfile under the workspace names as its git
+    directory is reported as `UNCHECKED` (the `.git` of a linked worktree names
+    a folder inside it, which does not count), since what it holds is never
     called pushed: the report says the guard cannot look inside it, to look at
     it by hand (it may be the git directory of a clone made with
     `--separate-git-dir` whose work tree is not in the workspace), and that
-    `FORCE=1` skips the guard. A workspace with
-    no repository, or one the guard could not read or inspect (exit status 2),
+    `FORCE=1` skips the guard. A workspace with no repository, or one the guard
+    could not read or inspect (exit status 2),
     is an error and never a pass: the target refuses it, and only `FORCE=1`
     goes on. The guard sees the clone in the container only. Unless the profile
     pins a `tool_ref`, the local seed carries the checked-out branch, so a

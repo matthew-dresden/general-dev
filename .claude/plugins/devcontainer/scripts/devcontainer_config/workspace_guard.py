@@ -19,13 +19,14 @@ count as repositories and so does every clone under `repos/`, and it reports, fo
   detached HEAD, whether or not the branch has an upstream. A commit that another remote
   ref holds is not missing from the remote. Commits on a detached HEAD that a local
   branch holds belong to the branch.
-- `UNCHECKED`: a bare repository that no `.git` under the workspace names, which has no
-  work tree and may hold commits that no remote has. Git cannot say there which commits
-  a remote holds, so the guard does not guess: it reports the repository by its path and
-  never calls it pushed. The folder may also be the git directory of a clone made with
-  `--separate-git-dir` whose work tree is not under the workspace, which holds nothing
-  that is lost, so the report does not say to remove it: it says to look at it by hand,
-  and that `FORCE=1` skips the guard.
+- `UNCHECKED`: a bare repository that no gitfile under the workspace names as its git
+  directory, which has no work tree and may hold commits that no remote has. The `.git`
+  of a linked worktree names a folder inside it, which does not count. Git cannot say
+  there which commits a remote holds, so the guard does not guess: it reports the
+  repository by its path and never calls it pushed. The folder may also be the git
+  directory of a clone made with `--separate-git-dir` whose work tree is not under the
+  workspace, which holds nothing that is lost, so the report does not say to remove it:
+  it says to look at it by hand, and that `FORCE=1` skips the guard.
 
 A bare repository that a `.git` gitfile names is the git directory of the repository
 that holds the gitfile, and the repository is the one that is checked: the `.bare` of a
@@ -393,25 +394,28 @@ def scan(workspace: str) -> Report:
             "nothing can be called safe"
         )
     walked = tuple(os.path.realpath(path) for path in (*repositories, *found.bare))
-    git_dirs_read: set[str] = set()
+    branches_reported: set[str] = set()
+    git_dirs_named: set[str] = set()
     findings: list[Finding] = []
     for repository in repositories:
         bare = _has_gitfile(repository) and _is_bare_repository(repository)
+        if not bare:
+            _require_repository(repository)
+        git_dir = _own_git_dir(repository)
+        git_dirs_named.add(git_dir)
         if bare:
-            git_dir = _own_git_dir(repository)
             findings.extend(_beside_a_bare_repository(repository, git_dir, walked))
         else:
-            _require_repository(repository)
             findings.extend(_uncommitted(repository))
         shared = _shared_git_dir(repository)
-        if shared not in git_dirs_read:
-            git_dirs_read.add(shared)
+        if shared not in branches_reported:
+            branches_reported.add(shared)
             findings.extend(_branches(repository))
         findings.extend(_detached(repository))
     findings.extend(
         _unchecked(path)
         for path in found.bare
-        if os.path.realpath(path) not in git_dirs_read
+        if os.path.realpath(path) not in git_dirs_named
     )
     return Report(workspace, repositories, tuple(findings))
 

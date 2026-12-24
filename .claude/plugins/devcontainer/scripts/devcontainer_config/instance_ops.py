@@ -2871,6 +2871,89 @@ def _remove_legacy_parameter(
     return LegacyRemoval(entry.kind, entry.store, parameter, outcome)
 
 
+def _azure_secret_listed(runner: Runner, name: str, vault: str, secret: str) -> bool:
+    """Whether `secret` is an active secret of `vault`, from its name alone.
+
+    The listing is asked for the names that equal `secret` and prints nothing else, so
+    no value is read, and the answer is read whole: only a line equal to `secret`
+    counts. A secret the vault has deleted is not listed, which is how a delete shows.
+    """
+    argv = [
+        AZ_EXECUTABLE,
+        "keyvault",
+        "secret",
+        "list",
+        "--vault-name",
+        vault,
+        "--query",
+        f"[?name=='{secret}'].name",
+        "--output",
+        "tsv",
+    ]
+    result = _legacy_run(runner, name, secret, argv)
+    if result.returncode != 0:
+        raise _legacy_failure(name, secret, argv, result)
+    return secret in result.stdout.split()
+
+
+def _remove_legacy_vault_secret(
+    entry: legacy.LegacyStoreEntry,
+    root: Path,
+    name: str,
+    region: str | None,
+    runner: Runner,
+) -> LegacyRemoval:
+    """Delete the one secret from the instance's vault, and check that the vault no
+    longer lists it.
+
+    A vault keeps what is deleted: the secret moves to the deleted state, where the
+    vault serves no value of it, its name stays reserved, and the vault purges it when
+    the retention period ends, or never sooner when purge protection is on. That state
+    is the removal: the secret is gone from the listing, which is what is checked, and
+    the date the vault reports for the purge is the note. This does not purge, because a
+    purge is permanent and a vault with purge protection refuses it. A secret that is
+    not listed is absent, whether it was never there or was deleted by an earlier run.
+    """
+    try:
+        vault = instances.engine_vault_name(root, name)
+    except instances.InstancesError as exc:
+        raise LegacyRemovalError(f"ERROR: {exc}") from exc
+    secret = entry.name_under(vault)
+    if not _azure_secret_listed(runner, name, vault, secret):
+        return LegacyRemoval(entry.kind, entry.store, secret, LEGACY_ABSENT)
+    argv = [
+        AZ_EXECUTABLE,
+        "keyvault",
+        "secret",
+        "delete",
+        "--vault-name",
+        vault,
+        "--name",
+        secret,
+        "--query",
+        "scheduledPurgeDate",
+        "--output",
+        "tsv",
+    ]
+    deleted = _legacy_run(runner, name, secret, argv)
+    if deleted.returncode != 0:
+        raise _legacy_failure(name, secret, argv, deleted)
+    if _azure_secret_listed(runner, name, vault, secret):
+        raise LegacyRemovalError(
+            f"ERROR: the legacy secret {secret} of instance {name!r} is still listed "
+            f"in Key Vault {vault} after the delete\n"
+            "The vault did not remove it. Check what the vault reports, then run it "
+            f"again: make push-secrets INSTANCE={name}"
+        )
+    purge_date = deleted.stdout.strip()
+    note = (
+        f"deleted; the vault purges it on {purge_date}"
+        if purge_date not in ("", "None")
+        else None
+    )
+    return LegacyRemoval(entry.kind, entry.store, secret, LEGACY_REMOVED, note)
+
+
 # Each kind of engine that has a store, and the function that removes its entry.
 _LEGACY_REMOVERS: dict[
     str,
@@ -2880,6 +2963,7 @@ _LEGACY_REMOVERS: dict[
     ],
 ] = {
     instances.ENGINE_KIND_EC2: _remove_legacy_parameter,
+    instances.ENGINE_KIND_AZURE: _remove_legacy_vault_secret,
 }
 
 

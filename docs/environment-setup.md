@@ -115,7 +115,10 @@ name and `make keybindings` all assume it.
     test that runs longer fails by name with the stack of where it was waiting,
     and the run goes on with the tests after it. Set another limit on the
     command line (`make test PYTEST_TIMEOUT=300`) or in the environment. A
-    `pytest` run by hand has no limit unless the variable is set.
+    `pytest` run by hand has no limit unless the variable is set. The value is a
+    positive number of seconds: `0`, a negative number, `nan` or a word stops the
+    run with a usage error that names the variable, and no value turns the limit
+    off, so set a very large number to make it one that no test reaches.
 - zsh
   - Install: ships with macOS
   - Verify: `zsh --version`

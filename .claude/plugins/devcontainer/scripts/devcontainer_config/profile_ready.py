@@ -32,7 +32,9 @@ such commit, which is where every first profile starts, so the fix of an item sa
 commit the folder first when none did (`folder_is_committed`, asked of git on its own
 runner and never of the machine's helpers). A keychain that would not answer the read
 is not repaired by storing a value, so its fix is to unlock it or allow the access and
-run the check again.
+run the check again. A keychain that gave no answer within the deadline of a command
+(`hostcreds.COMMAND_TIMEOUT_ENV_VAR`), and one whose answer is not UTF-8 text, which a
+push cannot read, are reported as that read is, each with a line of its own.
 """
 
 from __future__ import annotations
@@ -170,6 +172,19 @@ def _keychain_probe(
         except hostcreds.EmptyValueError:
             return Problem(
                 f"the keychain item with {where} holds an empty password", store
+            )
+        except hostcreds.CommandTimedOutError as timed_out:
+            return Problem(
+                f"the keychain did not answer for the item with {where} within "
+                f"{timed_out.seconds:g} seconds "
+                f"(set {hostcreds.COMMAND_TIMEOUT_ENV_VAR} to wait longer)",
+                unanswered,
+            )
+        except hostcreds.UndecodableOutputError:
+            return Problem(
+                f"the keychain answered for the item with {where} in text that is not "
+                "UTF-8, which a push cannot read either",
+                unanswered,
             )
         except hostcreds.CommandFailedError as failed:
             if failed.returncode == hostcreds.KEYCHAIN_ITEM_NOT_FOUND_STATUS:

@@ -38,7 +38,10 @@ Pushing a profile sections.
     under, and can name one under another account (`docs/environment-files.md`,
     Host credentials). A refused read is fixed by unlocking the keychain or
     allowing the access, then running `make profile-validate PROFILE=<name>`
-    again. For a profile whose folder no commit has touched, the fix line of a
+    again. A keychain that does not answer within the deadline
+    (`HOSTCREDS_COMMAND_TIMEOUT_SECONDS`, `docs/profiles.md`) is not ready, and
+    its fix is a refused read's, as is the fix of an answer that is not UTF-8
+    text. For a profile whose folder no commit has touched, the fix line of a
     missing or empty keychain item says to commit the folder first, since
     `creds-init` refuses a folder no commit touched.
 - The container against the profile

@@ -980,17 +980,25 @@ with, so it is ready exactly when a push would resolve it.
   service and by its account when the secret names one, and its password is not
   empty. The password is read in memory, as a push reads it, and dropped, so a
   macOS keychain access prompt can appear once for each item, as it can for a
-  push. An item whose password is empty is not ready, and neither is a read that
-  the keychain refuses, such as a locked keychain or a prompt that was denied:
-  it says nothing of whether the item is there, so its line gives the status of
-  the read instead of saying the item is missing. The fix of a missing item and
-  of an empty one is `make creds-init PROFILE=<name>`, which stores over an
-  empty item under the account it stores under, since it treats an empty
-  password as missing. The fix of a refused read is to unlock the keychain or
-  allow the access and run `make profile-validate PROFILE=<name>` again, since
-  storing the item again would not change an answer the keychain will not give.
-  An empty item under another account is not the item it updates, and what the
-  run does then is in
+  push. A command that does not answer is ended after the number of seconds in
+  `HOSTCREDS_COMMAND_TIMEOUT_SECONDS`, 300 seconds when it is unset, so a prompt
+  that nobody answers does not hold the run for good. The deadline is the
+  runner's, so it holds for every command a push, `creds-init` and this check
+  run on this machine, and a value that is not a positive number of seconds is
+  refused before any command runs. An item whose password is empty is not ready,
+  and neither is a read that the keychain refuses, such as a locked keychain or
+  a prompt that was denied, a read that did not answer in that time, or an
+  answer that is not UTF-8 text, which a push cannot read either: none of them
+  says whether the item is there, so its line gives the cause instead of saying
+  the item is missing. The fix of a missing item and of an empty one is
+  `make creds-init PROFILE=<name>`, which stores over an empty item under the
+  account it stores under, since it treats an empty password as missing. The
+  fix of a refused read is to unlock the keychain or allow the access and run
+  `make profile-validate PROFILE=<name>` again, since storing the item again
+  would not change an answer the keychain will not give. A read that did not
+  answer, and an answer that is not UTF-8 text, have the same fix. An empty
+  item under another account is not the item it updates, and what the run does
+  then is in
   [how it stores](environment-files.md#host-credentials-hostcreds). The fix
   line of a missing or empty item says to commit the profile folder first when
   no commit has touched it, since `creds-init` selects the profile as a build

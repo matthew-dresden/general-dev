@@ -21,16 +21,20 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import (
     commit_text,
     credential_line,
     generated_root,
+    hermetic_git_env,
     init_repo,
     rev_parse,
 )
 from test_githooks import import_githooks
 
+_TIMEOUT_ENV_VAR = "GITHOOKS_CLI_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
 _INSTALL_TARGET = "hooks-install"
 _HOOKS = ("pre-commit", "pre-push")
 
@@ -367,15 +371,19 @@ def test_running_the_module_as_a_program_runs_the_command(
 
 
 def test_the_documented_command_works_in_a_fresh_interpreter(tmp_path: Path) -> None:
+    """The child gets git configured by the repository alone: the command asks git
+    which hooks directory it runs, so a `core.hooksPath` in the system configuration
+    of the machine would add a note to the output this case pins."""
     root = _repository(tmp_path)
     source = find_root(Path(__file__).resolve().parent) / "packages" / "gd-kit" / "src"
 
     done = subprocess.run(
         [sys.executable, "-m", "gd_kit.githooks", *_install(root)],
-        env={"PATH": os.environ["PATH"], "PYTHONPATH": str(source)},
+        env=hermetic_git_env({"PATH": os.environ["PATH"], "PYTHONPATH": str(source)}),
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
     assert done.returncode == 0, done.stderr

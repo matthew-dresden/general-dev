@@ -1203,7 +1203,11 @@ engine-remove:
 # branch reads the same output and writes the same record from its own
 # outputs (instance_name, zone, project_id, region, secrets_prefix and
 # state_bucket, the keys the tunnel, the publication and the state store
-# read back), the EC2 branch links the output id -- then converge the
+# read back), the EC2 branch links the output id and clears the resolution
+# made before the apply, which saw no id, so that each step below resolves
+# the instance again and reads the id the link has just recorded (the
+# azure and gcp resolution holds nothing the deploy writes, so theirs
+# stands) -- then converge the
 # missing trust chain (cert
 # material and published TLS material are created only when the status
 # probes report them absent -- when params are already present the
@@ -1305,6 +1309,7 @@ instance-deploy:
 				exit 1; \
 			}; \
 			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-link "$$name" --instance-id "$$id" || exit 1; \
+			unset RD_INSTANCE_RESOLVED RD_RESOLVE_DIAGNOSIS; \
 		fi; \
 		cd "$(CURDIR)"; \
 		status_json=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-status "$$name" --json) || { \

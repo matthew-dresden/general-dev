@@ -42,9 +42,9 @@ repositories the walk found in it, at any depth, is reported as `UNCOMMITTED`: n
 repository tracks it, and it goes with the volume. A folder that only holds a repository
 is read entry by entry, so a file beside a linked worktree or a nested clone is named by
 its path from the folder of the bare repository. A bare repository is read only through
-a gitfile. A `.git` that is a folder which git reads as bare, as in a clone
-whose `core.bare` is true, has files on disk that no status can show, so the guard
-cannot look there.
+a gitfile. A `.git` that is a folder or a symlink to one, which git reads as bare, as in
+a clone whose `core.bare` is true, has files on disk that no status can show, so the
+guard cannot look there.
 
 A branch belongs to the repository, not to a worktree, so the branches that linked
 worktrees share are reported once, for the first of them that is walked. A finding names

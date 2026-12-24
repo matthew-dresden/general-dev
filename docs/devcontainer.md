@@ -1001,11 +1001,12 @@ then.
   look. It cannot look when there is no git, when a folder cannot be read, when
   the workspace holds no repository, when a `.git` is not a repository git
   reads as the one in its folder, as an empty `.git` folder and a gitfile that
-  points nowhere are not, and when a `.git` folder is one that git reads as
-  bare, as in a clone whose `core.bare` is true, since no status can show the
-  files beside it. A workspace that could not be inspected is never reported as
-  clean, so a clean or a rebuild refuses on 2, saying the workspace could not be
-  inspected, and goes on only with `FORCE=1`.
+  points nowhere are not, and when a `.git` that is a folder or a symlink to one
+  is one that git reads as bare, as in a clone whose `core.bare` is true, since
+  no status can show the files beside it. A workspace that could not be
+  inspected is never reported as clean, so a clean or a rebuild refuses on 2,
+  saying the workspace could not be inspected, and goes on only with
+  `FORCE=1`.
 - It runs inside the container, from its source on the standard input of
   `docker exec`, so what runs is the copy in the checkout that asked and not the
   one the container was built with. It imports the standard library only, and

@@ -68,7 +68,7 @@ LIFECYCLE
   make vscode-server      both    Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>
   make start / stop       both    Start or stop the container. The checkout survives either way. PROFILE=<name> | ALL=1 for every engine.
   make restart            both    Restart in place. Fixes a wedged container without rebuilding anything. PROFILE=<name> | ALL=1 for every engine.
-  make check              both    Report uncommitted changes, branches with no upstream and unpushed commits in every repository of the workspace, non-zero if any. PROFILE=<name> | ALL=1 for every engine.
+  make check              both    Report uncommitted changes, branches with no upstream, unpushed commits, stashes and unpushed tags in every repository, non-zero if any. PROFILE=<name> | ALL=1 for every engine.
 
 SECRETS AND CERTIFICATES
   make push-creds         both    Push what the profile declares into the container from this machine: secrets, AWS sessions, git and gh accounts, AWS config, Claude settings. PROFILE=<name>

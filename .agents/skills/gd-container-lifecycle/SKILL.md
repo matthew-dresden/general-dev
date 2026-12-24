@@ -148,7 +148,9 @@ re-deriving the container id, its image or its volumes a second way:
    cached base image `CLONE_IMAGE` (default
    `mcr.microsoft.com/devcontainers/base:ubuntu`) are not re-inspected, since
    nothing in `## Guards` or `rdc_clean` ever destroys either one. The image of
-   the container is itself kept when another container still runs from it. For
+   the container is itself kept when another container still runs from it, and
+   not removed when the engine does not hold it ([Full
+   teardown](../../../.devcontainer/remote-docker/README.md#full-teardown)). For
    a rebuild, every volume carrying the `devcontainer.persist` label (the Claude
    state volume) survives too, and the rebuild says so when it runs. This
    matches what the two targets' lines in `make help` state: clean destroys

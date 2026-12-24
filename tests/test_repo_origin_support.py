@@ -81,20 +81,36 @@ def test_enter_origin_repo_makes_the_working_directory_the_new_root(
     assert repo.repo_slug(repo.find_root(Path.cwd())) == ORIGIN_SLUG
 
 
-def test_the_origin_is_not_read_from_the_git_configuration_around_the_test(
+def test_the_git_configuration_around_the_test_does_not_shape_the_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Configuration injected through the environment outranks a repository's own, so
-    a root made without scrubbing it would name the injected origin, or fail to add its
-    own."""
-    with monkeypatch.context() as injected:
-        injected.setenv("GIT_CONFIG_COUNT", "1")
-        injected.setenv("GIT_CONFIG_KEY_0", "remote.origin.url")
-        injected.setenv(
-            "GIT_CONFIG_VALUE_0", "https://example.invalid/org/elsewhere.git"
-        )
+    """A global configuration that copies a template into every new repository, as a
+    machine's own may, leaves nothing in the one made here."""
+    template = tmp_path / "template"
+    template.mkdir()
+    (template / "marker").write_text("copied by git init\n", encoding="utf-8")
+    global_config = tmp_path / "global-config"
+    global_config.write_text(f"[init]\n\ttemplateDir = {template}\n", encoding="utf-8")
+    with monkeypatch.context() as machine:
+        machine.setenv("GIT_CONFIG_GLOBAL", str(global_config))
         root = origin_repo(tmp_path)
 
+    assert (root / ".git").is_dir()
+    assert not (root / ".git" / "marker").exists()
+
+
+def test_a_repository_the_environment_names_is_not_the_one_that_is_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A suite started from a git hook inherits `GIT_DIR`, which would make `git init`
+    act on that directory and leave the new root without a repository."""
+    elsewhere = tmp_path / "elsewhere"
+    with monkeypatch.context() as hook:
+        hook.setenv("GIT_DIR", str(elsewhere))
+        root = origin_repo(tmp_path)
+
+    assert (root / ".git").is_dir()
+    assert not elsewhere.exists()
     assert repo.repo_slug(root) == ORIGIN_SLUG
 
 

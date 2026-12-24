@@ -264,9 +264,9 @@ def test_profile_validate_lists_every_missing_keychain_item_with_its_fix_and_exi
     assert "approved" not in done.stdout
     probes = [call.argv for call in stubs.calls("security")]
     assert probes == [
-        ("find-generic-password", "-s", TOKEN_SERVICE),
-        ("find-generic-password", "-s", ZAI_SERVICE, "-a", ZAI_ACCOUNT),
-    ], "each item is asked for by its own service and account, and never with -w"
+        ("find-generic-password", "-w", "-s", TOKEN_SERVICE),
+        ("find-generic-password", "-w", "-s", ZAI_SERVICE, "-a", ZAI_ACCOUNT),
+    ], "each item is read the way a push reads it, by its own service and account"
 
 
 @pytest.mark.parametrize(
@@ -341,9 +341,32 @@ def test_profile_validate_never_prints_a_value(tmp_path: Path, keychain: bool) -
     assert stubs.calls("security"), (
         "the keychain was asked, so the stand-in had a value to print"
     )
-    assert all("-w" not in call.argv for call in stubs.calls("security")), (
-        "an item is looked for and never read"
+    assert all("-w" in call.argv for call in stubs.calls("security")), (
+        "an item is read as a push reads it, and what it holds stays in memory"
     )
+
+
+def test_profile_validate_does_not_approve_an_item_whose_password_is_empty(
+    tmp_path: Path,
+) -> None:
+    """The item is there and its value is an empty line, which the push refuses."""
+    stubs = MacStubs(tmp_path)
+    planted = _stock(stubs, keychain=False)
+    planted.append(f"sentinel-keychain-zai-{uuid.uuid4().hex}")
+    stubs.keychain_has(TOKEN_SERVICE, None, "")
+    stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, planted[-1])
+
+    done = _validate(tmp_path, stubs)
+
+    assert command_status(done) == 1
+    missing = _missing(done)
+    assert list(missing) == [f"secret {TOKEN}"], "the empty item, and nothing else"
+    assert f"make creds-init PROFILE={PROFILE}" in missing[f"secret {TOKEN}"]
+    assert "empty password" in missing[f"secret {TOKEN}"]
+    assert f"READY secret {TOKEN}" not in done.stdout.splitlines()
+    assert "approved" not in done.stdout
+    for value in planted:
+        assert value not in done.stdout + done.stderr + stubs.argv_text()
 
 
 # ---------------------------------------------------------------------------

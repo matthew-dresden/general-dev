@@ -24,6 +24,7 @@ DUPLICATE_ITEM_STATUS = 45
 # which a locked keychain or a denied access prompt gives. The text of a failed read
 # holds a marker, so a case can say that what the command printed is never repeated.
 ITEM_NOT_FOUND_STATUS = 44
+ITEM_NOT_FOUND_MESSAGE = "The specified item could not be found"
 READ_REFUSED_STATUS = 36
 READ_REFUSED_MESSAGE = (
     "security: SecKeychainSearchCopyNext: User interaction is not allowed."
@@ -141,7 +142,7 @@ class FakeKeychain:
                 [],
                 ITEM_NOT_FOUND_STATUS,
                 stdout="",
-                stderr="The specified item could not be found",
+                stderr=ITEM_NOT_FOUND_MESSAGE,
             )
         return subprocess.CompletedProcess([], 0, stdout=value + "\n", stderr="")
 

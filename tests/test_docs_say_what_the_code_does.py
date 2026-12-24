@@ -848,6 +848,41 @@ SAYS: list[tuple[str, str]] = [
         r"`WORKSPACE_GUARD_REPORT_LIMIT` - Default: `DEFAULT_REPORT_LIMIT` - "
         r"Defined in: `workspace_guard\.py`",
     ),
+    (
+        ".devcontainer/remote-docker/README.md",
+        r"a commit no remote has, a stash, or a tag no (?:# )?remote ref contains",
+    ),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        r"a branch with no upstream, a commit no remote has, a stash or a tag no "
+        r"remote ref contains, is `## Guards`' first guard failing",
+    ),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        r"a commit no remote ref contains \(a detached HEAD included\), a stash, "
+        r"and a tag no remote ref contains",
+    ),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        r"the commits no remote has, the stashes and the tags no remote ref "
+        r"contains, in every repository of the workspace",
+    ),
+    (
+        ".agents/skills/gd-container-verify/SKILL.md",
+        r"flags uncommitted changes, branches with no upstream, unpushed commits, "
+        r"stashes and unpushed tags in every repository of the workspace",
+    ),
+    (
+        ".agents/skills/gd-container-verify/SKILL.md",
+        r"uncommitted changes, branches with no upstream, commits no remote has, "
+        r"stashes and tags no remote ref contains, in every repository under the "
+        r"workspace",
+    ),
+    (
+        ".agents/skills/gd-container-verify/SKILL.md",
+        r"reports uncommitted changes, branches with no upstream, unpushed commits, "
+        r"stashes and unpushed tags in every repository of the workspace",
+    ),
 ]
 
 

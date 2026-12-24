@@ -1817,6 +1817,7 @@ def test_ensure_context_names_a_certificate_folder_the_disk_refuses_to_look_up(
     assert str(paths.client_cert) in str(error)
     assert os.strerror(errno.ENAMETOOLONG) in str(error)
     assert "no client certificate exists" not in str(error)
+    assert "searchable" not in str(error), "a name that is too long is not a mode"
     assert runner.calls == []
 
 

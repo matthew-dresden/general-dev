@@ -311,6 +311,7 @@ def test_hooks_status_names_a_hook_the_disk_refuses_to_look_up_instead_of_drift(
     assert message.startswith("ERROR:")
     assert str(root / ".git" / "hooks" / "pre-commit") in message
     assert os.strerror(errno.ENAMETOOLONG) in message
+    assert "searched" not in message, "a name that is too long is not a mode"
     assert "check again" in message
 
 

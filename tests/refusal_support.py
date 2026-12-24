@@ -4,13 +4,17 @@
 before Python 3.14 and answer "no" for it from 3.14 (see `gd_kit.pathlook`), so a test
 of a site that reports a refusal needs a refusal the disk gives on every version.
 
-Two kinds are made here, both by the operating system and with nothing replaced:
+Three kinds are made here, all by the operating system and with nothing replaced:
 
 - a name one byte longer than the folder's `NAME_MAX`, which `stat` refuses with
   `ENAMETOOLONG` for every user including root, so a test that uses it needs no skip;
+- a symbolic link to such a name, which the folder holding it can still be read to
+  find, so a refusal is the link's own and no read of the folder reports it first;
+  it needs no skip either;
 - a folder whose mode takes away the permission to list or search it, which a process
   that can read every folder (root) is never refused, so a test that uses it carries
-  `NEEDS_A_PERMISSION_REFUSAL`, the one skip these tests use.
+  `NEEDS_A_PERMISSION_REFUSAL`, the one skip these tests use, and only where the test
+  is about the permission itself.
 """
 
 from __future__ import annotations
@@ -40,6 +44,18 @@ NO_SEARCH = stat.S_IRUSR | stat.S_IWUSR
 def name_too_long(folder: Path) -> str:
     """A file name one byte longer than the file system of `folder` allows."""
     return "a" * (os.pathconf(folder, "PC_NAME_MAX") + 1)
+
+
+def refused_link(link: Path) -> Path:
+    """Make `link` a symbolic link the disk refuses to follow, and return it.
+
+    The target is a name one byte over `NAME_MAX`, so a look-up of `link` itself is
+    refused with `ENAMETOOLONG` while the folder it is in stays readable: the shape
+    of a refusal that no read of the folder reports first. Like `name_too_long` it
+    needs no skip, since root is refused too.
+    """
+    link.symlink_to(name_too_long(link.parent))
+    return link
 
 
 def raised_error(call: Callable[[], object], expected: type[_Error]) -> _Error:

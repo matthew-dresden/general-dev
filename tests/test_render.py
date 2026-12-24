@@ -67,6 +67,7 @@ from refusal_support import (
     name_too_long,
     raised_error,
     refused,
+    refused_link,
 )
 
 _PLACEHOLDER_PATTERN = re.compile(r"<[^<>]*>")
@@ -706,6 +707,25 @@ def test_write_all_names_a_folder_it_cannot_search_and_writes_nothing_in_it(
     assert error.errno == errno.EACCES
     assert str(kept) in str(error)
     assert kept.read_text(encoding="utf-8") == "kept\n"
+
+
+@pytest.mark.parametrize("overwrite", [False, True], ids=["refuse", "overwrite"])
+def test_write_all_names_a_target_that_is_a_refused_link_and_writes_no_file(
+    tmp_path: Path, overwrite: bool
+) -> None:
+    """The folder can be searched and the second target is a link into a path the disk
+    refuses: from Python 3.14 that was read as "not there", the first file was written
+    and the second then failed, so the refusal comes before any file is written."""
+    render = _import_render()
+    root = _generated_dir(tmp_path, "root")
+    refused_target = refused_link(root / repo.DEVCONTAINER_ENV_JSON)
+    rendered = {repo.SHELL_ENV: "new\n", repo.DEVCONTAINER_ENV_JSON: "{}\n"}
+
+    error = raised_error(lambda: render.write_all(rendered, root, overwrite), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(refused_target) in str(error)
+    assert not (root / repo.SHELL_ENV).exists(), "nothing is written before the refusal"
 
 
 def test_write_all_overwrites_when_overwrite_true(tmp_path: Path) -> None:

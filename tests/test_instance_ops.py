@@ -49,6 +49,7 @@ from refusal_support import (
     name_too_long,
     raised_error,
     refused,
+    refused_link,
 )
 
 if TYPE_CHECKING:
@@ -3272,6 +3273,32 @@ def test_scaffold_names_a_directory_the_disk_refuses_and_writes_nothing(
     assert (root / ".gitignore").read_text(encoding="utf-8") == ignore_before
 
 
+def test_scaffold_does_not_ask_for_a_mode_when_the_name_it_looks_up_is_too_long(
+    tmp_path: Path,
+) -> None:
+    """The remedy depends on what the disk refused: a link into a name that is too long
+    is not mended by a permission, so the message does not ask for one."""
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    folder = root / "remote-instances"
+    folder.mkdir()
+    directory = refused_link(folder / name)
+    ignore_before = (root / ".gitignore").read_text(encoding="utf-8")
+
+    error = raised_error(
+        lambda: ops.scaffold(
+            root, name, region=REGION, ami=_ami_id(), runner=_FakeRunner()
+        ),
+        ops.ScaffoldError,
+    )
+
+    assert str(directory) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+    assert "searchable" not in str(error)
+    assert (root / ".gitignore").read_text(encoding="utf-8") == ignore_before
+
+
 def test_state_raises_the_refusal_for_an_instance_directory_the_disk_refuses(
     tmp_path: Path,
 ) -> None:
@@ -3309,6 +3336,30 @@ def test_state_raises_the_refusal_for_a_certificate_directory_it_cannot_search(
 
     assert error.errno == errno.EACCES
     assert f"'{cert_directory / ops.INSTANCE_ID_FILENAME}'" in str(error)
+
+
+def test_state_raises_the_refusal_for_a_client_certificate_that_is_a_refused_link(
+    tmp_path: Path,
+) -> None:
+    """The certificate directory is read first and can be read, so what is refused is
+    the certificate itself, a link into a path the disk refuses: from Python 3.14 that
+    was read as "no certificate" and the row went on without one."""
+    ops = _import_instance_ops()
+    certs = _import_certs()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    certificate = instances.certs_dir(name) / certs.CLIENT_CERT_FILENAME
+    certificate.parent.mkdir(parents=True)
+    refused_link(certificate)
+    runner = _FakeRunner()
+    runner.queue(_params_result([]))
+    runner.queue(_err("no context"))
+
+    error = raised_error(lambda: ops.state(root, name, runner=runner), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert f"'{certificate}'" in str(error)
 
 
 @NEEDS_A_PERMISSION_REFUSAL

@@ -38,6 +38,7 @@ from pathlib import Path
 import pytest
 from build_support import command_status
 from docker_stub import StubKit, run
+from gitfixtures import import_cli
 from profile_ready_support import (
     ACCOUNTS,
     AWS_PROFILE,
@@ -432,3 +433,20 @@ def test_help_snapshot_matches_the_regenerated_golden() -> None:
         assert _make(environment, "-n", target).returncode == 0, (
             f"make has no target {target}"
         )
+
+
+def test_the_descriptions_of_the_check_say_an_item_must_hold_a_password() -> None:
+    """An item whose password is empty is not ready, so a description that says the
+    machine must have "a keychain item" says less than the check asks."""
+    golden = MAKE_HELP_FIXTURE.read_text(encoding="utf-8")
+    [row] = [
+        line
+        for line in golden.splitlines()
+        if line.startswith("  make profile-validate ")
+    ]
+
+    assert "keychain items that hold a password" in row
+    assert (
+        "a keychain item that holds a password for each secret"
+        in import_cli()._PROFILE_VALIDATE_DESCRIPTION
+    )

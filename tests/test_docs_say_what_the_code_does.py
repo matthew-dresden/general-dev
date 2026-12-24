@@ -313,6 +313,17 @@ STALE: list[tuple[str, str, str]] = [
         "profile-validate reads the password, and an empty one is not ready",
     ),
     (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        "and never reads a value",
+        "profile-validate reads the password of a keychain item in memory and prints "
+        "none of it, so the skill never prints a value",
+    ),
+    (
+        "docs/profiles.md",
+        "The fix of all three is",
+        "a refused read has a fix of its own, which storing the item again is not",
+    ),
+    (
         "docs/profiles.md",
         "creates the two private files from their examples, which a local build seeds",
         "a local build seeds shell.env only, and no build reads the environment file",
@@ -776,6 +787,11 @@ SAYS: list[tuple[str, str]] = [
         ".agents/skills/gd-profile-doctor/SKILL.md",
         r"A refused read is fixed by unlocking the keychain or allowing the access, "
         r"then running `make profile-validate PROFILE=<name>` again",
+    ),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        r"and never prints a value: the targets report names, and the skill repeats "
+        r"names only",
     ),
     (
         "docs/profiles.md",

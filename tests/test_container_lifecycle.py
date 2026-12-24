@@ -61,6 +61,7 @@ _GUARD_MODULE = (
 CONTAINER = "cid123"
 CONTAINER_NAME = f"{PROJECT}-{PROFILE}"
 IMAGE = "vsc-general-dev-image"
+IMAGE_ID = "sha256:0f3c"
 WORKSPACE = f"/workspaces/{PROJECT}"
 CLAUDE_STATE = "/home/vscode/.claude-state"
 SERVER_VOLUME = "vscode-server-general-dev"
@@ -74,6 +75,10 @@ PROFILE_FILTER = f"label=devcontainer.profile={PROFILE}"
 STATE_FORMAT = "{{.State.Status}}"
 NAME_FORMAT = "{{.Name}}"
 IMAGE_FORMAT = "{{.Config.Image}}"
+
+# The call that finds out whether the engine holds the image a container records: the
+# images whose reference matches it, none for a name the engine lacks.
+IMAGE_LOOKUP = ("image", "ls", f"reference={IMAGE}")
 MOUNTS_FORMAT = (
     r'{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} '
     r'{{.Destination}}{{"\n"}}{{end}}{{end}}'
@@ -119,6 +124,7 @@ def a_container(
     docker.answer("inspect", CONTAINER, STATE_FORMAT, stdout="running\n")
     docker.answer("inspect", CONTAINER, NAME_FORMAT, stdout=f"/{CONTAINER_NAME}\n")
     docker.answer("inspect", CONTAINER, IMAGE_FORMAT, stdout=f"{IMAGE}\n")
+    docker.answer(*IMAGE_LOOKUP, stdout=f"{IMAGE_ID}\n")
     claude_mount = f"{CLAUDE_VOLUME} {CLAUDE_STATE}\n" if mounts_claude else ""
     mounts = (
         f"{WORKSPACE_VOLUME} /workspaces\n"
@@ -752,16 +758,17 @@ def test_a_rebuild_keeps_the_image_a_sibling_uses_as_a_clean_does(
 # records can be: the tag was removed, or moved to another image, after it was made.
 NO_SUCH_IMAGE = f"Error response from daemon: No such image: {IMAGE}:latest\n"
 IMAGE_IN_USE = (
-    "Error response from daemon: conflict: unable to delete sha256:0f3c "
+    f"Error response from daemon: conflict: unable to delete {IMAGE_ID} "
     "(cannot be forced) - image has dependent child images\n"
 )
+DAEMON_DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n"
 
 
 def image_gone(build: Build) -> None:
     """Answer as an engine does that no longer holds the image the container records:
-    it cannot be inspected, and removing it is refused."""
+    no image matches its reference, and removing it is refused."""
     docker = build.kit.docker
-    docker.answer("image", "inspect", IMAGE, returncode=1, stderr=NO_SUCH_IMAGE)
+    docker.answer(*IMAGE_LOOKUP)
     docker.answer("rmi", IMAGE, returncode=1, stderr=NO_SUCH_IMAGE)
 
 
@@ -776,7 +783,12 @@ def test_the_image_is_looked_for_before_the_container_is_removed(
     assert done.returncode == 0, done.stderr[-600:]
     lines = stages(build)
     looked = next(
-        (at for at, line in enumerate(lines) if line == f"image inspect {IMAGE}"), None
+        (
+            at
+            for at, line in enumerate(lines)
+            if line.startswith("image ls ") and IMAGE_LOOKUP[-1] in line
+        ),
+        None,
     )
     removed = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
     assert looked is not None, (
@@ -785,6 +797,22 @@ def test_the_image_is_looked_for_before_the_container_is_removed(
     assert looked < removed, (
         "an engine that cannot answer is found out before the first removal"
     )
+
+
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_an_engine_that_fails_to_look_for_the_image_is_not_taken_for_one_without_it(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer(*IMAGE_LOOKUP, returncode=1, stderr=DAEMON_DOWN)
+
+    done = build.make(target)
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert "not reachable" in done.stderr, done.stderr
+    assert "already gone" not in done.stdout, "a failed look is not an answer"
+    assert_nothing_was_touched(build, done)
 
 
 @pytest.mark.parametrize("target", ["clean", "rebuild"])

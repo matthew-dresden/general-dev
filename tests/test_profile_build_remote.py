@@ -119,6 +119,11 @@ class RemoteBuild:
         refusal: str | None = None,
         **env: str,
     ) -> None:
+        if signed_with is not None and not unpushed_commit:
+            raise ValueError(
+                "signed_with signs the commit that unpushed_commit makes, and "
+                "unpushed_commit is not set, so there is no commit to sign"
+            )
         self.kit = StubKit(tmp_path)
         self.python = StandInPython(
             tmp_path,

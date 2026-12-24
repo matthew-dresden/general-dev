@@ -21,6 +21,7 @@ Makefile, and holds the document to it, so the sentence and the code cannot part
 
 from __future__ import annotations
 
+import inspect
 import re
 import subprocess
 from collections.abc import Sequence
@@ -39,6 +40,7 @@ from devcontainer_config import (
 )
 from devcontainer_config.repo import find_root
 from gd_kit.profile import fields
+from gd_kit.profile.redaction import REDACTED
 from gd_kit.profile.render_git import GITHUB_HOST
 from gd_kit.profile.secret_entry import GITHUB_TOKEN_NAMES, RESERVED_SECRET_NAMES
 from markdown_blocks import blocks, collapse
@@ -155,6 +157,29 @@ def test_sign_out_the_document_names_is_the_command_and_error_the_push_has() -> 
 
     assert " ".join(step.argv) in section
     assert str(refused.value) in section
+
+
+def test_the_one_step_the_documents_say_the_push_withholds_is_the_one_it_marks() -> (
+    None
+):
+    """A failed step quotes the first line of its error, shown as the marker when it has
+    the shape of a credential, and the `gh` sign-in is the one step that quotes nothing.
+    The behavior is run in tests/test_profile_push_secret_stderr.py; this test keeps the
+    document to the code on which step is withheld, the command it runs and the marker
+    a line is replaced by."""
+    section = _section(_PROFILES, "Pushing a profile")
+    marked = re.findall(
+        r"\btool_may_echo_value=True\b", inspect.getsource(profile_push)
+    )
+
+    assert len(marked) == 1, "the push marks more than one step, or none"
+    assert "tool_may_echo_value=True" in inspect.getsource(profile_push.GhLogin), (
+        "the step the push marks is not the sign-in the document names"
+    )
+    assert " ".join(profile_push._GH_LOGIN[:4]) in section
+    assert "the only step" in section
+    assert REDACTED in section
+    assert "first line of its standard error" in section
 
 
 # ---------------------------------------------------------------------------

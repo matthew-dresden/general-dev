@@ -28,6 +28,8 @@ probe unless a case installs it, whatever the machine running the suite carries.
 token`, `security find-generic-password` and `aws configure export-credentials`. Each
 answer is a sentinel, a value generated for the run, so a test can plant a value and
 then ask where it appears. It records argv, stdin and the environment of every call.
+`said_in` is that question: whether a text says a planted value as it is, reversed,
+encoded or in pieces.
 
 `module` imports a module of `devcontainer_config` when a case runs and fails the case,
 naming the module, when it does not exist yet, so a suite written before the module is
@@ -38,6 +40,7 @@ Subprocess timeouts come from `hostprobe.read_positive_seconds`, as every suite 
 
 from __future__ import annotations
 
+import base64
 import importlib
 import json
 import os
@@ -267,6 +270,64 @@ def module(name: str) -> ModuleType:
 def sentinel(label: str) -> str:
     """A value generated for this run, which no source file holds."""
     return f"sentinel-{label}-{uuid.uuid4().hex}"
+
+
+# The shortest part of a value's random tail that counts as the value being said. A
+# shorter one would match ordinary text.
+_WINDOW = 12
+
+# The first characters of a base64 text that depend on the bytes before the value, for a
+# value that starts after 0, 1 and 2 bytes of a longer text. The last group, which may
+# hold bytes after the value, is left out too.
+_BASE64_LEADING = (0, 2, 3)
+_BASE64_TRAILING = 4
+
+
+def _forms(value: str) -> set[str]:
+    """Every way a command may say `value`, in lower case: as it is, reversed,
+    percent-encoded, as hex, as base64 whatever the place of the value in a longer text,
+    and every window of its random tail and of that tail reversed, which is what a
+    prefix, a suffix or a piece of it leaves.
+
+    Raises:
+        ValueError: `value` is shorter than a window, so it could not be told from
+            ordinary text.
+    """
+    if len(value) < _WINDOW:
+        raise ValueError(
+            f"a value of {len(value)} characters is too short to tell from text"
+        )
+    raw = value.encode()
+    forms = {value, value[::-1], raw.hex(), "".join(f"%{byte:02x}" for byte in raw)}
+    for padding, leading in enumerate(_BASE64_LEADING):
+        encoded = base64.b64encode(bytes(padding) + raw).decode()
+        forms.add(encoded[leading:-_BASE64_TRAILING])
+    tail = value.rsplit("-", 1)[-1]
+    for part in (tail, tail[::-1]):
+        forms |= {
+            part[start : start + _WINDOW] for start in range(len(part) - _WINDOW + 1)
+        }
+    return {form.lower() for form in forms}
+
+
+def said_in(values: Mapping[str, str], text: str) -> list[str]:
+    """The names of the planted values that `text` says, in any form `_forms` lists.
+
+    The comparison ignores case and also reads `text` with its white space removed, so a
+    value that a command split over lines, or a base64 text that wraps, is still seen.
+    A check for the value as it is cannot see a command that prints it reversed or
+    encoded, which is what a leak through a script would most likely look like.
+
+    Raises:
+        ValueError: a value is too short to tell from ordinary text.
+    """
+    heard = text.lower()
+    joined = "".join(heard.split())
+    return [
+        name
+        for name, value in values.items()
+        if any(form in heard or form in joined for form in _forms(value))
+    ]
 
 
 def profile_of(*edits: Edit, name: str = "demo") -> Profile:

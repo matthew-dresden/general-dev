@@ -557,13 +557,20 @@ A push has four steps, and nothing in the container changes before the fourth.
    and so cannot answer for one.
 
 A value travels on standard input and never on a command line. A failed step
-names its item and quotes the first line of the error, except for a step that
-carries a secret, whose error is not quoted at all, because a tool may echo
-what it was given. That is the write of a credential fragment, of
-`~/.git-credentials` and of the `gh` sign-in, and each reads
-`<item> failed (exit N)` with no cause. A root-owned `~/.hostcreds`, a full
-disk and a stopped container read the same, so look in the container with
-`make exec PROFILE=<name>`.
+names its item and its exit status and quotes the first line of its standard
+error, or `<redacted>` when that line has the shape of a credential, such as a
+GitHub token. That check is a second layer and cannot recognize an opaque
+value. The one exception is the `gh` sign-in, the only step whose command is a
+tool that may echo the value it is given: `gh auth login --with-token` is given
+the token, so that step reads `<item> failed (exit N)` with no cause, and the
+cause is found by looking in the container with `make exec PROFILE=<name>`.
+
+Every other step quotes its first line, because its command is the push's own
+script or is given no value. The write of a credential fragment and of
+`~/.git-credentials` is that script, which copies its standard input to a file
+with `cat` and prints none of it, so what it says names a path, a mode or an
+error and never a value. A root-owned `~/.hostcreds`, a full disk and a stopped
+container each read differently as a result.
 
 ### What a push writes
 
@@ -630,8 +637,7 @@ The container needs a `gh` whose `gh auth logout` has `--no-revoke`, which `gh`
 2.106.1 and 2.108.0 have. The image installs the latest `gh` when it is built,
 so an image built before the flag existed lacks it. A push that drops an
 account then stops at the first sign-out, before it has written anything, and
-says so in the error of the step, since a sign-out carries no secret and the
-first line of its error is quoted:
+says so in the error of the step, which quotes the first line of what `gh` said:
 
 ```text
 gh sign-out <account> failed (exit 1): unknown flag: --no-revoke
@@ -802,10 +808,8 @@ and no value is ever on its command line.
   A build runs it as its last step on every engine, and `make up PROFILE=<name>`
   runs it for a container that exists. A value the keychain does not hold stops
   it, naming the item and the command that stores it,
-  `make creds-init PROFILE=<name>`. A step that fails in the container reads
-  `<item> failed (exit N)` when it carries a secret, and the cause is found
-  with `make exec PROFILE=<name>`, as [Pushing a profile](#pushing-a-profile)
-  says.
+  `make creds-init PROFILE=<name>`. What a step that fails in the container
+  says is in [Pushing a profile](#pushing-a-profile).
 - `make verify-container PROFILE=<name>` is `profile-verify`. It prints `PASS`
   and the item for each check that holds to standard output, `FAIL`, the item
   and the problem for each that does not to standard error, and the target

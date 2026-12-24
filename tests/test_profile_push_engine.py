@@ -181,28 +181,6 @@ def test_the_first_failing_step_stops_the_push_naming_its_item(tmp_path: Path) -
     assert not any(value in message for value in values.values())
 
 
-def test_the_message_of_a_step_that_carries_a_secret_is_not_repeated(
-    tmp_path: Path,
-) -> None:
-    push = module("profile_push")
-    mac, values = a_mac()
-    inner = a_container(tmp_path, values)
-    container = _FailingOn(inner, ".git-credentials", f"cat: {values['git-work-user']}")
-
-    with pytest.raises(push.PushError) as raised:
-        push.push(
-            profile_of(),
-            templates_dir=TEMPLATES,
-            keychain_project="demo-project",
-            container=container,
-            mac=mac,
-        )
-
-    message = str(raised.value)
-    assert "git credentials file" in message
-    assert values["git-work-user"] not in message
-
-
 def test_a_second_push_of_the_same_profile_changes_nothing_it_did_not_have_to(
     tmp_path: Path,
 ) -> None:

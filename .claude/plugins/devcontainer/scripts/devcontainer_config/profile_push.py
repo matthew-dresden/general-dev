@@ -22,8 +22,10 @@ A value travels on stdin only. The writer script takes the path, the mode, the m
 the directory and an umask as arguments and the text on stdin, writes a temporary file
 next to the target under that umask, sets the mode and renames it into place, so no
 reader sees half a file and a zero umask in the exec widens nothing. A failure names the
-item and quotes the first line of stderr, except for a step that carries a secret, whose
-stderr is not quoted at all.
+item and quotes the first line of stderr, with the marker of a withheld text in place of
+a line that has the shape of a credential, except for a step whose command is a tool
+that may echo the value it is given (`Step.tool_may_echo_value`), whose stderr is not
+quoted at all.
 
 A `gh` account that the profile no longer declares is signed out of the container only:
 the sign-out is `--no-revoke`, since the token in the container is a copy of the Mac's
@@ -49,6 +51,7 @@ from pathlib import Path
 from typing import Protocol
 
 from gd_kit.profile.model import Profile, RenderError
+from gd_kit.profile.redaction import REDACTED, credential_kind
 from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH, render_claude_settings
 from gd_kit.profile.render_aws import AWS_CONFIG_PATH
 from gd_kit.profile.render_git import (
@@ -103,6 +106,15 @@ PROVIDER_TEMPLATES_DIRECTORY = "claude-providers"
 # Arguments: the path, the mode of the file, the mode of its directory or `-`, and the
 # umask. The umask is the push's own, so the mode of the file does not depend on the
 # exec that runs it.
+#
+# The one command that reads standard input is `cat`, which copies it to the file, and
+# nothing prints it, so a line this script writes to stderr names a path, a mode or an
+# error and never the value it was given. That is why `run_step` quotes the line for a
+# write. A change that runs another command on the input, such as a validator or a
+# filter, makes the write a step whose command is a tool that may echo the value, which
+# `Step.tool_may_echo_value` says to withhold. The suite in
+# `tests/test_profile_push_secret_stderr.py` runs this script for real and fails when a
+# value reaches its stderr.
 WRITE_SCRIPT = (
     "set -eu\n"
     + TARGET_PRELUDE
@@ -207,9 +219,6 @@ class Context:
 class Source(Protocol):
     """Where the text of a write comes from. A source holds a name, never a value."""
 
-    @property
-    def secret(self) -> bool: ...
-
     def resolve(self, context: Context) -> str:
         """The text, asked of the Mac or read from the container, at the time of the
         push."""
@@ -221,10 +230,6 @@ class Literal:
     """Text the plan already holds, which has no secret in it."""
 
     text: str
-
-    @property
-    def secret(self) -> bool:
-        return False
 
     def resolve(self, context: Context) -> str:
         return self.text
@@ -242,10 +247,6 @@ class Fragment:
 
     spec: hostcreds.CredentialSpec
     profile: str
-
-    @property
-    def secret(self) -> bool:
-        return True
 
     def resolve(self, context: Context) -> str:
         try:
@@ -270,10 +271,6 @@ class GitStore:
     host: str
     usernames: tuple[str, ...]
 
-    @property
-    def secret(self) -> bool:
-        return True
-
     def resolve(self, context: Context) -> str:
         accounts = gitcreds.resolve_profile_accounts(
             self.host, self.usernames, context.mac
@@ -289,10 +286,6 @@ class GhToken:
     host: str
     username: str
 
-    @property
-    def secret(self) -> bool:
-        return True
-
     def resolve(self, context: Context) -> str:
         return gitcreds.resolve_gh_token(self.host, self.username, context.mac) + "\n"
 
@@ -302,10 +295,6 @@ class GitconfigWithInclude:
     """`~/.gitconfig` as the container holds it, with the identity include made the last
     thing."""
 
-    @property
-    def secret(self) -> bool:
-        return False
-
     def resolve(self, context: Context) -> str:
         return ensure_identity_include(
             read_file(context.container, GITCONFIG_PATH, missing_ok=True)
@@ -314,13 +303,25 @@ class GitconfigWithInclude:
 
 @dataclass(frozen=True)
 class Step:
-    """One command in the container, ready to run: nothing in it is left to resolve."""
+    """One command in the container, ready to run: nothing in it is left to resolve.
+
+    `tool_may_echo_value` is true when the command is a tool that is given a value on
+    standard input and reports on what it was given. What such a tool says when it
+    fails may repeat the value, and nothing here can tell, so `run_step` quotes none of
+    it. Only the `gh` sign-in is such a step. Every other step runs the push's own
+    script, which prints none of its input (`WRITE_SCRIPT`), or a command that is given
+    no value, so `run_step` quotes the first line of what it said.
+
+    The flag defaults to quoting. A new kind of step must be added to the sweep in
+    `tests/test_profile_push_secret_stderr.py`, which fails until it is, and a step
+    whose command is a tool that may echo a value must set the flag.
+    """
 
     item: str
     argv: tuple[str, ...]
     stdin: str | None = field(default=None, repr=False)
     root: bool = False
-    secret: bool = False
+    tool_may_echo_value: bool = False
 
 
 class Operation(Protocol):
@@ -371,7 +372,7 @@ class WriteFile:
             "-" if file.dir_mode is None else f"{file.dir_mode:o}",
             _umask(file.mode),
         )
-        return Step(file.item, argv, text, file.root, self.source.secret)
+        return Step(file.item, argv, text, file.root)
 
 
 @dataclass(frozen=True)
@@ -429,7 +430,7 @@ class GhLogin:
             self.item,
             (*_GH_LOGIN, self.host),
             token.resolve(context),
-            secret=token.secret,
+            tool_may_echo_value=True,
         )
 
 
@@ -712,16 +713,28 @@ def prepare(planned: Plan, context: Context) -> tuple[Step, ...]:
     return tuple(steps)
 
 
+def _said(stderr: str) -> str:
+    """The first line of `stderr` for a message, or the marker of a withheld text when
+    the line has the shape of a credential.
+
+    This is a second layer. The shape check knows the credentials the repository's own
+    scanner knows, so it cannot see an opaque value, and the first layer is that the
+    steps that are quoted run no command that prints a value.
+    """
+    line = first_line(stderr)
+    return REDACTED if credential_kind(line) is not None else line
+
+
 def run_step(step: Step, container: ContainerRunner) -> None:
     """Run one step, or raise `PushError` naming its item.
 
-    The first line of stderr is quoted unless the step carries a secret, since a tool
-    may echo what it was given and nothing here can tell.
+    The first line of stderr is quoted, as `_said` has it, unless the step's command is
+    a tool that may echo the value it is given and nothing here can tell.
     """
     done = container(step.argv, step.stdin, root=step.root)
     if done.returncode == 0:
         return
-    detail = "" if step.secret else f": {first_line(done.stderr)}"
+    detail = "" if step.tool_may_echo_value else f": {_said(done.stderr)}"
     raise PushError(f"{step.item} failed (exit {done.returncode}){detail}")
 
 

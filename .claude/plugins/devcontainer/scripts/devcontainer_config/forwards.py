@@ -74,6 +74,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Protocol
 
+from gd_kit.nesting import TooDeepError, parse_json
+
 from devcontainer_config import (
     instances,
     repo,
@@ -249,14 +251,17 @@ class ForwardRecord:
         return json.dumps(dataclasses.asdict(self), indent=2, sort_keys=True) + "\n"
 
     @classmethod
-    def from_json(cls, text: str) -> ForwardRecord:
+    def from_json(cls, text: str, source: Path) -> ForwardRecord:
+        """The record `text` holds, which was read from the file `source`."""
         try:
-            payload: object = json.loads(text)
+            payload: object = parse_json(text, f"the forward record {source}")
         except json.JSONDecodeError as exc:
             raise ForwardError(
                 "the forward record is not valid JSON; delete it and re-open the "
                 "forward"
             ) from exc
+        except TooDeepError as exc:
+            raise ForwardError(f"{exc}; delete it and re-open the forward") from exc
         if not isinstance(payload, dict):
             raise ForwardError("the forward record is not a JSON object")
         try:
@@ -409,7 +414,7 @@ def read_record(instance: str) -> ForwardRecord | None:
         return None
     except OSError as exc:
         raise ForwardError(f"could not read {path}: {exc}") from exc
-    return ForwardRecord.from_json(text)
+    return ForwardRecord.from_json(text, path)
 
 
 def _write_record(record: ForwardRecord) -> None:

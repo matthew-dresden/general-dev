@@ -24,6 +24,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from gd_kit.nesting import TooDeepError, parse_json
+
 from . import answers as answers_module
 from . import repo
 
@@ -223,18 +225,16 @@ def render_shell_env(
 
 def render_devcontainer_env_json(validated: dict[str, Any], example: str) -> str:
     """`devcontainer-environment-variables.json` content for the given answers."""
+    name = repo.example_for(repo.DEVCONTAINER_ENV_JSON)
     try:
-        document = json.loads(example)
+        document = parse_json(example, name)
     except json.JSONDecodeError as exc:
-        raise RenderError(
-            f"{repo.example_for(repo.DEVCONTAINER_ENV_JSON)} does not parse: {exc}"
-        ) from exc
+        raise RenderError(f"{name} does not parse: {exc}") from exc
+    except TooDeepError as exc:
+        raise RenderError(str(exc)) from exc
 
     if "containerEnv" not in document:
-        raise RenderError(
-            f"{repo.example_for(repo.DEVCONTAINER_ENV_JSON)} has no 'containerEnv' "
-            "object"
-        )
+        raise RenderError(f"{name} has no 'containerEnv' object")
 
     document["template_name"] = validated["template_name"]
     # The example documents template_path as optional. Nothing in this repo

@@ -39,6 +39,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit.nesting import TooDeepError, parse_json
 from gd_kit.profile.bundles import BUNDLES
 
 FOLDER_NAME = "bundles"
@@ -94,8 +95,8 @@ def read_bundles(folder: Path, names: Sequence[str]) -> list[Bundle]:
 
     Raises:
         BundleError: a name is not the name of a bundle, a file is missing or cannot be
-            read, is not JSON, or holds a key, a feature, a tool, an extension or a
-            setting that the format does not allow.
+            read, is not JSON or is nested too deeply, or holds a key, a feature, a
+            tool, an extension or a setting that the format does not allow.
     """
     for name in names:
         if name not in BUNDLES:
@@ -141,9 +142,11 @@ def _document_of(path: Path) -> dict[str, object]:
             f"the bundle file {path} cannot be read: {error.strerror}"
         ) from error
     try:
-        document = json.loads(text)
+        document = parse_json(text, f"the bundle file {path}")
     except json.JSONDecodeError as error:
         raise BundleError(f"the bundle file {path} is not JSON: {error}") from error
+    except TooDeepError as error:
+        raise BundleError(str(error)) from error
     if not isinstance(document, dict):
         raise BundleError(f"the bundle file {path} is not a JSON object")
     return {str(key): value for key, value in document.items()}

@@ -48,7 +48,8 @@ Each module has one job. The import name is `gd_kit`.
   parser read it or gave up on it first. The message is `<name> is nested too
   deeply, more than 32 levels` and holds no part of the document. A text that
   is not JSON is still the parser's `json.JSONDecodeError`, which the caller
-  words for itself.
+  words for itself. Every reader of a JSON file in `devcontainer_config` calls
+  it, and keeps its own error type and its own words around the message.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

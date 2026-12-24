@@ -94,6 +94,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit.nesting import TooDeepError, parse_json
+
 from devcontainer_config import repo
 from devcontainer_config.hostprobe import (
     CommandRunner,
@@ -486,8 +488,9 @@ def _parsed_manifest(root: Path, name: str) -> object:
     each caller re-implementing the failure.
 
     Raises:
-        EngineManifestError: the manifest is missing, unreadable, or not
-            valid JSON (the message carries `json`'s own error text).
+        EngineManifestError: the manifest is missing, unreadable, not valid JSON
+            (the message carries `json`'s own error text), or nested more than
+            `gd_kit.nesting.MAX_NESTING_DEPTH` levels.
     """
     manifest = engine_manifest_path(root, name)
     try:
@@ -506,12 +509,16 @@ def _parsed_manifest(root: Path, name: str) -> object:
             "Resolve the read error above, then retry."
         ) from exc
     try:
-        return json.loads(text)
+        return parse_json(text, f"the engine manifest at {manifest}")
     except json.JSONDecodeError as exc:
         raise EngineManifestError(
             f"ERROR: the engine manifest at {manifest} is not valid JSON\n"
             f"{exc}\n"
             "Fix the JSON syntax named above, then retry."
+        ) from exc
+    except TooDeepError as exc:
+        raise EngineManifestError(
+            f"ERROR: {exc}\nRewrite the manifest with fewer levels, then retry."
         ) from exc
 
 
@@ -848,8 +855,9 @@ def engine_address(root: Path, name: str) -> dict[str, object]:
         InvalidInstanceNameError: `name` fails `validate_name`.
         EngineAddressError: the record is missing (the remedy names the
             deploy that writes it) or is present but is not one JSON
-            object, whether from a syntax error or another JSON shape
-            (the message names the file and the reason).
+            object, whether from a syntax error, another JSON shape or
+            nesting past `gd_kit.nesting.MAX_NESTING_DEPTH` levels (the
+            message names the file and the reason).
     """
     path = engine_address_path(name)
     try:
@@ -862,12 +870,17 @@ def engine_address(root: Path, name: str) -> dict[str, object]:
             f"Deploy it first: make instance-deploy INSTANCE={name}"
         ) from exc
     try:
-        payload: object = json.loads(text)
+        payload: object = parse_json(text, f"the engine address record at {path}")
     except json.JSONDecodeError as exc:
         raise EngineAddressError(
             f"ERROR: the engine address record at {path} is not valid JSON\n"
             f"{exc}\n"
             "Fix the JSON syntax named above, then retry."
+        ) from exc
+    except TooDeepError as exc:
+        raise EngineAddressError(
+            f"ERROR: {exc}\n"
+            f"Redeploy to rewrite it: make instance-deploy INSTANCE={name}"
         ) from exc
     if not isinstance(payload, dict):
         raise EngineAddressError(

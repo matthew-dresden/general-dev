@@ -667,7 +667,7 @@ def test_end_to_end_zero_then_three_findings(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# AC-FUNC-011: report-only, standard-library-only.
+# AC-FUNC-011: report-only, nothing imported beyond the standard library and the kit.
 # ---------------------------------------------------------------------------
 
 
@@ -690,7 +690,11 @@ def test_verify_module_has_no_write_path() -> None:
         )
 
 
-def test_verify_module_imports_only_stdlib_and_local_package() -> None:
+def test_verify_module_imports_only_stdlib_the_kit_and_local_package() -> None:
+    """Nothing is imported from outside the standard library, this package and
+    `gd_kit`, the repository's own package, which is standard-library-only
+    (`tests/test_gd_kit_package.py` holds it to that) and which `repo`, imported here,
+    already needs. The kit is where the one bounded parse of JSON lives."""
     verify = _import_verify()
     source = Path(verify.__file__ or "").read_text(encoding="utf-8")
     tree = ast.parse(source)
@@ -703,9 +707,11 @@ def test_verify_module_imports_only_stdlib_and_local_package() -> None:
             assert node.module is not None
             external_imports.append(node.module.split(".")[0])
 
+    allowed = set(sys.stdlib_module_names) | {"gd_kit"}
     for module_name in external_imports:
-        assert module_name in sys.stdlib_module_names, (
-            f"verify.py imports {module_name!r}, which is outside the standard library"
+        assert module_name in allowed, (
+            f"verify.py imports {module_name!r}, which is outside the standard "
+            "library and the kit"
         )
 
 

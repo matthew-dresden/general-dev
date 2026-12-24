@@ -33,6 +33,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from gd_kit import release
+from gd_kit.nesting import TooDeepError, parse_json
 from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError, Runner, subprocess_runner
 from gd_kit.semver import NAME_GRAMMAR, SemverError, validate_name
 
@@ -48,16 +49,19 @@ def read_name(manifest: Path) -> str:
     """The plugin name the manifest at `manifest` declares.
 
     Raises:
-        ReleaseError: the file is missing or unreadable, is not a JSON object, its
-            `name` is not a lowercase hyphenated name, or it carries a `version`, which
-            the release tag replaces.
+        ReleaseError: the file is missing or unreadable, is not a JSON object or is
+            nested more than `gd_kit.nesting.MAX_NESTING_DEPTH` levels, its `name` is
+            not a lowercase hyphenated name, or it carries a `version`, which the
+            release tag replaces.
     """
     try:
-        parsed = json.loads(manifest.read_text(encoding="utf-8"))
+        parsed = parse_json(manifest.read_text(encoding="utf-8"), str(manifest))
     except OSError as exc:
         raise ReleaseError(f"ERROR: cannot read {manifest} ({exc})") from exc
     except json.JSONDecodeError as exc:
         raise ReleaseError(f"ERROR: {manifest} is not valid JSON ({exc})") from exc
+    except TooDeepError as exc:
+        raise ReleaseError(f"ERROR: {exc}") from exc
     if not isinstance(parsed, dict):
         raise ReleaseError(f"ERROR: {manifest} must hold a JSON object")
     name = parsed.get("name")

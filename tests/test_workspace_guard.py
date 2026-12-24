@@ -3322,6 +3322,55 @@ def test_the_command_ends_with_the_status_the_container_ended_with(
     assert run_cli(monkeypatch, tmp_path, _COMMAND) == status
 
 
+def test_a_docker_exec_that_timed_out_is_a_workspace_that_could_not_be_inspected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The caller reads 1 as work that exists nowhere else, so a call that was ended
+    before the guard answered ends with 2, as a git call that was ended does, and says
+    what the runner says: the command and the seconds it was given."""
+    timed_out = hostcreds.CommandTimedOutError(
+        ["docker", "exec", "-i", "abc123", "python3", "-"], _deadline()
+    )
+
+    def fake(
+        argv: list[str], stdin: str | None, *, env: object = None
+    ) -> subprocess.CompletedProcess[str]:
+        raise timed_out
+
+    monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
+
+    code = run_cli(monkeypatch, tmp_path, _COMMAND)
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert shown.out == "", "a workspace that was not looked at is reported as nothing"
+    assert shown.err.strip() == str(timed_out).strip()
+    assert "docker exec" in shown.err, "the command that gave no answer"
+    assert f"{_deadline()} seconds" in shown.err, "how long it was given"
+    assert hostcreds.COMMAND_TIMEOUT_ENV_VAR in shown.err, "how to give it longer"
+
+
+def test_a_docker_exec_that_failed_for_any_other_reason_still_ends_with_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only a call that gave no answer in time is turned into a workspace that could not
+    be inspected: any other error of the runner is the command's own to report."""
+    failed = hostcreds.ResolutionError("ERROR: docker could not be started")
+
+    def fake(
+        argv: list[str], stdin: str | None, *, env: object = None
+    ) -> subprocess.CompletedProcess[str]:
+        raise failed
+
+    monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
+
+    code = run_cli(monkeypatch, tmp_path, _COMMAND)
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert shown.err.strip() == str(failed)
+
+
 def _docker_exec_the_command_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> list[str]:

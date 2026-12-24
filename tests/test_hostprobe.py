@@ -520,8 +520,8 @@ def test_docker_probe_reports_missing_cli_never_as_an_empty_context_list() -> No
 
 
 def test_docker_probe_reports_a_failed_context_list_never_as_ok() -> None:
-    """A non-zero `docker context ls` exit is its own failing result, not a passing '0
-    context(s)'.
+    """A non-zero `docker context ls` exit is its own failing result, not a passing
+    '0 context(s)'.
 
     Reproduces the case where the docker CLI is present but the context
     store is unreadable (permission denied): the command runs, exits

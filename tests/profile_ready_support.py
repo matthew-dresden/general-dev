@@ -8,8 +8,8 @@ helper, a real `gh` sign-in or a real AWS session, and the stand-in does these t
 for the case:
 
 - It answers from what the case said is present, and fails as the real command does for
-  anything else: `security` exits 44, `gh` exits 1, `aws` exits 255 and `git credential
-  fill` exits 128.
+  anything else: `security` exits 44, `gh` exits 1, `aws` exits 255 and
+  `git credential fill` exits 128.
 - It prints a value on standard output for everything it answers, the secret itself on
   every command and not only where the real one would, so a case that asserts the value
   reached no output is a case about what the code prints, and never about what the

@@ -1,11 +1,11 @@
 """The unpushed-work guard: every repository under a workspace, reported by what would
 be lost.
 
-A workspace volume is destroyed by `make clean PROFILE=<name>` and by `make rebuild
-PROFILE=<name>`, and whatever it holds that exists nowhere else goes with it. This
-module finds that work. It walks every directory under a workspace that holds an entry
-named `.git`, a directory or a gitfile, so a linked worktree and a submodule count as
-repositories and so does every clone under `repos/`, and it reports, for each:
+A workspace volume is destroyed by `make clean PROFILE=<name>` and by
+`make rebuild PROFILE=<name>`, and whatever it holds that exists nowhere else goes with
+it. This module finds that work. It walks every directory under a workspace that holds
+an entry named `.git`, a directory or a gitfile, so a linked worktree and a submodule
+count as repositories and so does every clone under `repos/`, and it reports, for each:
 
 - `UNCOMMITTED`: a change `git status` shows, tracked or not and not ignored. The status
   is asked for every untracked file and every change to a submodule on the command line,
@@ -32,10 +32,10 @@ the repository path and the names that it is about, never what is in a file. Eve
 printed is made printable first, so a commit subject or a file name from a repository
 this module does not control cannot drive the terminal of the person who reads it.
 
-It runs inside the container, from its source on the standard input of `docker exec -i
-... python3 -`, so what runs is the copy in the checkout that asked and never the one
-the container was built with. It therefore imports the standard library and nothing
-else, and a test pins that.
+It runs inside the container, from its source on the standard input of
+`docker exec -i ... python3 -`, so what runs is the copy in the checkout that asked and
+never the one the container was built with. It therefore imports the standard library
+and nothing else, and a test pins that.
 
 The exit status says which: 0 when everything is pushed, 1 when something is not, and 2
 when the guard could not look: no git, a folder it cannot read, a workspace with no

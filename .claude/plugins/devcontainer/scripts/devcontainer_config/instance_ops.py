@@ -2525,6 +2525,20 @@ def _delete_gcp_secret(
     )
 
 
+def _gcp_secret_ids_to_delete_by_hand(prefix: str) -> tuple[str, ...]:
+    """Every secret a gcp instance can leave behind under `prefix`: the five its
+    publish and payload paths write, then the one an earlier release published.
+
+    The registry's own id is named here, so a cleanup that deleted nothing still lists
+    it: a destroyed instance must not keep it, and only the enumeration of a usable
+    record would have found it.
+    """
+    return (
+        *certs.gcp_instance_secret_ids(prefix),
+        legacy.ENTRIES[instances.ENGINE_KIND_GCP].name_under(prefix),
+    )
+
+
 def _gcp_cleanup_manual_remedy(
     secret_ids: Sequence[str], project_id: str | None
 ) -> str:
@@ -2561,10 +2575,10 @@ def _cleanup_gcp_secrets(
     failure entries name the manual `gcloud secrets delete` commands. A
     genuinely absent record deletes nothing at all (a composed prefix is
     a guess, and a guess that deletes in Secret Manager is not a cleanup)
-    but still names the five manual commands, composed from the same
-    scaffold readers the state store composes from, with the
-    `gcloud secrets list --filter` form beside them for anything an older
-    prefix wrote.
+    but still names the manual commands for the instance's five secrets and
+    the legacy one, composed from the same scaffold readers the state store
+    composes from, with the `gcloud secrets list --filter` form beside them
+    for anything an older prefix wrote.
 
     Returns:
         True when the secrets surface is confirmed clean (nothing was
@@ -2588,7 +2602,7 @@ def _cleanup_gcp_secrets(
         "value(name)",
     ]
     remedy = _gcp_cleanup_manual_remedy(
-        certs.gcp_instance_secret_ids(prefix), project_id
+        _gcp_secret_ids_to_delete_by_hand(prefix), project_id
     )
     try:
         result = runner(list(listed_argv), None)
@@ -2627,10 +2641,11 @@ def _cleanup_gcp_secrets_without_record(
     The ids are composed the way the scaffold composes them -- the project
     from the scaffolded terragrunt.hcl (the state store's own pre-deploy
     reader) and the prefix from the ONE sanitizer the scaffold minted
-    `name_prefix` with -- so the error can name all five manual deletes
-    without the record. When even the sanitizer refuses the name, the
-    entry names the `gcloud secrets list --filter` discovery instead,
-    because a prefix that cannot be composed must never be guessed at.
+    `name_prefix` with -- so the error can name every manual delete (the five
+    secrets and the legacy one) without the record. When even the sanitizer
+    refuses the name, the entry names the `gcloud secrets list --filter`
+    discovery instead, because a prefix that cannot be composed must never be
+    guessed at.
     """
     project: str | None = None
     try:
@@ -2655,7 +2670,7 @@ def _cleanup_gcp_secrets_without_record(
         "the engine address record is unusable, so no Secret Manager secret was "
         f"deleted for {name!r}\n"
         f"  list what is there: {discovery}\n"
-        + _gcp_cleanup_manual_remedy(certs.gcp_instance_secret_ids(prefix), project)
+        + _gcp_cleanup_manual_remedy(_gcp_secret_ids_to_delete_by_hand(prefix), project)
     )
     return False
 
@@ -2954,6 +2969,51 @@ def _remove_legacy_vault_secret(
     return LegacyRemoval(entry.kind, entry.store, secret, LEGACY_REMOVED, note)
 
 
+# The status gcloud prints for a secret that does not exist, the one answer the removal
+# reads as an absent entry. `certs.SECRET_NOT_FOUND_MARKERS` is wider (a bare `404` and
+# `not found`), and a permission failure whose text holds those digits, as a project id
+# can, would read as an absent secret and hide the failure.
+_GCLOUD_NOT_FOUND_STATUS = "NOT_FOUND"
+
+
+def _remove_legacy_secret(
+    entry: legacy.LegacyStoreEntry,
+    root: Path,
+    name: str,
+    region: str | None,
+    runner: Runner,
+) -> LegacyRemoval:
+    """Delete the one secret, in the record's project, under the record's prefix.
+
+    The delete itself says whether the secret was there: a `NOT_FOUND` answer is an
+    absent entry, and any other failure is a failure. `--quiet` keeps gcloud from
+    asking to confirm the delete on a terminal.
+    """
+    try:
+        project = instances.gcp_project_id(root, name)
+        prefix = instances.gcp_secrets_prefix(root, name)
+    except instances.InstancesError as exc:
+        raise LegacyRemovalError(f"ERROR: {exc}") from exc
+    secret_id = entry.name_under(prefix)
+    argv = [
+        GCLOUD_EXECUTABLE,
+        "secrets",
+        "delete",
+        secret_id,
+        "--project",
+        project,
+        "--quiet",
+    ]
+    result = _legacy_run(runner, name, secret_id, argv)
+    if result.returncode == 0:
+        outcome = LEGACY_REMOVED
+    elif _GCLOUD_NOT_FOUND_STATUS in result.stderr:
+        outcome = LEGACY_ABSENT
+    else:
+        raise _legacy_failure(name, secret_id, argv, result)
+    return LegacyRemoval(entry.kind, entry.store, secret_id, outcome)
+
+
 # Each kind of engine that has a store, and the function that removes its entry.
 _LEGACY_REMOVERS: dict[
     str,
@@ -2964,6 +3024,7 @@ _LEGACY_REMOVERS: dict[
 ] = {
     instances.ENGINE_KIND_EC2: _remove_legacy_parameter,
     instances.ENGINE_KIND_AZURE: _remove_legacy_vault_secret,
+    instances.ENGINE_KIND_GCP: _remove_legacy_secret,
 }
 
 

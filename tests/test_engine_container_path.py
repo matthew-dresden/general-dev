@@ -282,15 +282,18 @@ def test_ssh_remote_config_still_demands_the_docker_context(tmp_path: Path) -> N
     )
 
 
-def test_ec2_remote_config_is_unchanged(tmp_path: Path) -> None:
-    """KIND unset (EC2): the id and the AWS variables are demanded as before."""
+def test_ec2_remote_config_demands_the_region_and_the_profile_with_no_default(
+    tmp_path: Path,
+) -> None:
+    """KIND unset (EC2): the AWS variables have no default and the id comes from the
+    id store."""
     bin_dir = _fake_resolver_bin(tmp_path, _resolver_block(tmp_path, kind="ec2"))
     missing = _run_snippet(
         "rd_resolve_instance_quiet\nrd_require_remote_config\n", path_prepend=bin_dir
     )
-    assert missing.returncode != 0, "EC2 without AWS values must still be refused"
+    assert missing.returncode != 0, "EC2 without AWS values must be refused"
     assert "REMOTE_AWS_REGION is required and has no default" in missing.stderr, (
-        "the EC2 refusal must be the AWS one, unchanged; "
+        "the EC2 refusal must name the region and say it has no default; "
         f"stderr={missing.stderr[:400]!r}"
     )
     satisfied = _run_snippet(
@@ -304,9 +307,7 @@ def test_ec2_remote_config_is_unchanged(tmp_path: Path) -> None:
     assert satisfied.returncode == 0, (
         f"EC2 with its values must pass; stderr={satisfied.stderr[:400]!r}"
     )
-    assert "id=i-" in satisfied.stdout, (
-        "the id-store read must still feed the requirement"
-    )
+    assert "id=i-" in satisfied.stdout, "the id-store read feeds the requirement"
 
 
 def test_azure_resolution_satisfies_remote_config_without_any_aws_value(

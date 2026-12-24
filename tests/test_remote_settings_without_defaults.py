@@ -300,6 +300,40 @@ def test_a_deploy_takes_the_region_and_the_profile_from_shell_env(
         assert value_after(call, "--profile") == deploy.identity.profile
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param(("instance-plan",), id="instance-plan"),
+        pytest.param(("instance-destroy",), id="instance-destroy"),
+        pytest.param(("instance-stop",), id="instance-stop"),
+        pytest.param(("instance-start",), id="instance-start"),
+        pytest.param(("bucket-list",), id="bucket-list"),
+        pytest.param(("bucket-delete",), id="bucket-delete"),
+        pytest.param(
+            ("bucket-delete", "ALL=1", "CONFIRM=delete"), id="bucket-delete-all"
+        ),
+    ],
+)
+def test_a_target_that_runs_terragrunt_or_powers_an_instance_reads_the_exported_region(
+    tmp_path: Path, arguments: tuple[str, ...]
+) -> None:
+    """`root.hcl` reads the region with `get_env`, which sees an exported variable and
+    no file, so these targets name `export REMOTE_AWS_REGION=` and do not read
+    `shell.env` (the scripts of `remote-docker`, `connect-start` and `instance-deploy`
+    do, as the README of `.devcontainer/remote-docker` says)."""
+    deploy = Ec2Deploy(tmp_path)
+    deploy.record_id()
+
+    done = deploy.make(
+        *arguments, named="ALL=1" not in arguments, settings=deploy.settings()
+    )
+
+    assert done.returncode != 0, f"the target must stop; stdout={done.stdout[-300:]!r}"
+    assert f"{_REGION} is required and has no default" in done.stderr
+    assert f"export {_REGION}=" in done.stderr, "what to set is named"
+    assert deploy.clouds.timeline() == [], "no aws or terragrunt call was made"
+
+
 @pytest.mark.parametrize("name", ["REMOTE_INSTANCE_ID", _REGION, _PROFILE])
 def test_config_env_assigns_no_default_to(name: str) -> None:
     assignments = [

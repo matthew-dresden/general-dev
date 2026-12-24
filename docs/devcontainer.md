@@ -1028,7 +1028,10 @@ it refuses a profile that has a container.
   removes it if it is yours.
 - A volume with the name of the Claude state volume that lacks the label is
   refused by a build before it is kept, and by a clean or a rebuild before
-  anything is removed, whatever `FORCE` says.
+  anything is removed, whatever `FORCE` says. A rebuild asks the same while a
+  container exists, and also refuses one that carries another label. The one it
+  takes instead is the volume the container itself mounts with no label, which
+  the build makes again with the label.
 
 ## Git credentials
 
@@ -1382,8 +1385,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
    and postCreate and propagates its exit code.
 8. The profile push step, which is last.
 
-A rebuild runs the checks, the override config and the store check first, so
-nothing is removed for a build that could not start. Then it tears the
+A rebuild runs the checks, the override config, the store check and [the label
+check of the Claude state volume](#a-volume-with-no-container) first, so nothing
+is removed for a build that could not start. Then it tears the
 container down, which [One container for each
 profile](#one-container-for-each-profile) describes, and runs the build above
 from the top. The teardown lists the volumes it removed and the ones it kept.

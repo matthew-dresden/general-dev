@@ -1911,6 +1911,22 @@ rdc_persist_label() {
   rd_docker volume inspect --format "{{index .Labels \"${PERSIST_LABEL_KEY}\"}}" "$1"
 }
 
+# What a rebuild leaves of the Claude state volume is what its build keeps, and the build refuses one
+# that lacks the label (rdc_ensure_claude_volume), by when the teardown has removed the container, the
+# workspace volume and the image. So the label is asked before the teardown removes anything. The one
+# volume the teardown takes instead of leaving is a Claude volume the container mounts with no label,
+# which the build makes again with the label, so that one is not asked. $1 is the volumes the
+# container mounts, one name per line, as rdc_project_volumes lists them.
+rdc_require_claude_volume_kept() {
+  local mounted="$1" nl=$'\n'
+  case "${nl}${mounted}${nl}" in
+    *"${nl}${CLAUDE_VOLUME}${nl}"*)
+      [ -n "$(rdc_persist_label "$CLAUDE_VOLUME")" ] || return 0
+      ;;
+  esac
+  rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
+}
+
 # One container's teardown: guards, container, its private volumes, then the image, only when the
 # engine still holds it and no surviving container still uses it. Several containers of this project
 # share one image, so an unconditional rmi would either fail mid-teardown (docker refuses an image a
@@ -1939,6 +1955,9 @@ rdc_clean_one() {
   name="$(rdc_container_name "$id")"
   image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
   volumes="$(rdc_project_volumes "$id")"
+  if [ "$persist" = "keep" ]; then
+    rdc_require_claude_volume_kept "$volumes"
+  fi
   docker image inspect "$image" > /dev/null 2>&1 || image_held=0
 
   rd_log "removing container ${name}"

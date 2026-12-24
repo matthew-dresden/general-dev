@@ -553,9 +553,9 @@ make rebuild PROFILE=<name>    # clean, then build
   postCreate, and exit non-zero if either fails, so they are safe to script.
 - `rebuild` checks everything the build needs before destroying anything: the
   tools, `shell.env`, the configuration, the profile, the credential for origin
-  and the label of a Claude state volume that is left with no container, so a
-  check that fails cannot leave you with neither a container nor a way to
-  create one.
+  and [the label of the Claude state
+  volume](../../docs/devcontainer.md#a-volume-with-no-container), so a check
+  that fails cannot leave you with neither a container nor a way to create one.
 - `rebuild` says which volumes it removed and which it kept.
 
 What `build` does:

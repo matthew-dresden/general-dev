@@ -28,7 +28,8 @@ volume of the same name and the Claude state volume `general-dev-<name>-claude`;
 not restate it. `make clean PROFILE=<name>` already refuses when the workspace
 holds unpushed work, or, with no container, when a workspace volume is left
 that nothing has looked at, and `make rebuild PROFILE=<name>` already refuses,
-before anything is destroyed, when the build prerequisites fail (`## Guards`);
+before anything is destroyed, when the build prerequisites fail or a volume
+with the name of the Claude state volume cannot be kept (`## Guards`);
 this skill re-implements none of these refusals, since doing so would be
 exactly the duplicated primitive Section 3 forbids. What the two targets
 cannot do on their own is say why each guard exists, what `FORCE=1` gives up,
@@ -245,9 +246,11 @@ differently than the target it is about to run.
     volume, `claude` on the Claude state volume) is never removed, with
     `FORCE=1` or without it, and a build refuses a volume with the name of the
     Claude state volume that lacks the label before it keeps it, as a clean and
-    a rebuild refuse it before they remove anything, whatever `FORCE` says. The
-    Claude state volume holds Claude's login and its history,
-    and no work that exists nowhere else, so a clean removes it without asking.
+    a rebuild refuse it before they remove anything, whatever `FORCE` says, and
+    a rebuild asks the same while a container exists (`docs/devcontainer.md`, A
+    volume with no container). The Claude state volume holds Claude's login and
+    its history, and no work that exists nowhere else, so a clean removes it
+    without asking.
   - Satisfied properly by: Push from inside the container, from each repository
     the finding names: `make exec PROFILE=<name>` (a shell as the container
     user), then `git push` there (a branch with no upstream needs

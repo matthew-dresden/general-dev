@@ -495,15 +495,98 @@ def test_the_apply_bullet_says_what_a_failed_write_reports_and_what_to_run() -> 
     assert "`make github-verify`" in bullet
 
 
-def test_the_apply_target_says_what_it_saves_in_the_words_the_page_uses() -> None:
-    makefile = _makefile_text()
+def test_the_apply_bullet_says_each_write_is_judged_by_its_response() -> None:
+    bullet = collapse(_github_apply_bullet())
 
     assert (
-        "The live repository settings and rulesets are saved there before anything is "
-        "written." in makefile
+        "comparing the response GitHub gives to each write with the declaration and "
+        "stopping if it differs"
+    ) in bullet
+    assert "It does not read the settings back after a write" in bullet
+    assert (
+        "what it did not write matched when it read first, and what it wrote is "
+        "compared with the response to that write"
+    ) in bullet
+    assert "A response that is empty or not JSON is an error that names the write" in (
+        bullet
     )
-    assert "The live ruleset is saved there" not in makefile
-    assert "The live repository settings and ruleset are saved there" not in makefile
+    assert "reading each ruleset back" not in bullet
+    assert "It reads the settings back at the end" not in bullet
+
+
+def test_the_apply_bullet_says_what_the_closing_line_compared_and_what_reads_live() -> (
+    None
+):
+    bullet = collapse(_github_apply_bullet())
+
+    assert "not that the live settings were verified" in bullet
+    assert "`make github-verify` reads them" in bullet
+    assert "like a response that differs from the declaration" in bullet
+
+
+def test_the_module_and_apply_say_a_write_is_judged_by_its_response() -> None:
+    from gd_kit import github_settings
+
+    module = collapse(github_settings.__doc__ or "")
+    function = collapse(github_settings.apply.__doc__ or "")
+
+    assert "judges each write by the response GitHub gives to it" in module
+    assert "It does not read the settings again after a write" in module
+    assert "and then reads it back" not in module
+    assert "no read follows a write" in function
+    assert "each read back" not in function
+
+
+def test_the_apply_bullet_says_the_path_reaches_the_command_in_the_environment() -> (
+    None
+):
+    bullet = collapse(_github_apply_bullet())
+
+    assert (
+        "The path reaches the command in the environment variable `RULESET_BACKUP` "
+        "(`--backup-env`), never as shell text, so a path with shell syntax, such as "
+        "a quote or a semicolon, is one path and runs nothing"
+    ) in bullet
+    assert "The command refuses a variable that is not set or is empty" in bullet
+    assert "`--backup <path>` takes the path itself" in bullet
+    assert (
+        "A path that holds a function call, such as `$(shell ...)`, is evaluated by "
+        "`make` when it is given as an argument, so give such a path in the "
+        "environment"
+    ) in bullet
+    assert "because make expands a variable given as an argument" in bullet
+
+
+def test_the_module_says_how_the_backup_path_is_given() -> None:
+    from gd_kit import github_settings
+
+    module = collapse(github_settings.__doc__ or "")
+
+    assert (
+        "The path comes from `--backup <path>` or from `--backup-env NAME`, the name "
+        "of an environment variable that holds it, and exactly one is required"
+    ) in module
+    assert (
+        "a path that holds shell syntax, such as a quote or a semicolon, is one path "
+        "and runs nothing"
+    ) in module
+    assert (
+        "A path that holds a function call, such as `$(shell ...)`, is evaluated by "
+        "`make` when it is given as an argument, so give such a path in the "
+        "environment"
+    ) in module
+    assert "python3 -m gd_kit.github_settings apply" in module
+    assert "--backup-env <NAME>" in module
+
+
+def test_the_apply_target_says_what_it_saves_in_the_words_the_page_uses() -> None:
+    comment = _comment_above("github-apply")
+
+    assert (
+        "The live repository settings and rulesets are saved to RULESET_BACKUP first."
+    ) in comment
+    assert "The live ruleset is saved" not in comment
+    assert "The live repository settings and ruleset are saved" not in comment
 
 
 # ---------------------------------------------------------------------------

@@ -22,13 +22,17 @@ import pytest
 from gd_kit.github_settings import GitHubSettingsError, load_settings, main
 from gitfixtures import generated_root
 from github_fakes import (
+    APPLY_DONE,
     BRANCH_RULESET,
     OWNER_NAME,
+    SEE_LIVE,
     TAG_PATTERN,
     TAG_RULESET,
     FakeGitHub,
     branch_ruleset,
+    checked,
     declared,
+    differs,
     tag_ruleset,
     write_config,
 )
@@ -529,8 +533,8 @@ def test_apply_creates_a_missing_tag_ruleset_and_leaves_the_branch_ruleset_alone
             f"{backup} "
             f"(no ruleset {TAG_RULESET} exists yet)",
             f"created ruleset {TAG_RULESET}",
-            f"read ruleset {TAG_RULESET} back: it matches the declaration",
-            "verified: the live settings match the declaration",
+            checked(f"ruleset {TAG_RULESET}"),
+            APPLY_DONE,
         ],
         "",
     )
@@ -555,8 +559,8 @@ def test_apply_updates_a_tag_ruleset_that_changed_and_leaves_the_branch_ruleset_
             f"backed up the live repository settings and rulesets {BRANCH_RULESET}, "
             f"{TAG_RULESET} to {backup}",
             f"updated ruleset {TAG_RULESET}",
-            f"read ruleset {TAG_RULESET} back: it matches the declaration",
-            "verified: the live settings match the declaration",
+            checked(f"ruleset {TAG_RULESET}"),
+            APPLY_DONE,
         ],
         "",
     )
@@ -582,7 +586,6 @@ def test_apply_leaves_both_rulesets_untouched_when_they_match_and_says_so(
             f"backed up the live repository settings and rulesets {BRANCH_RULESET}, "
             f"{TAG_RULESET} to {backup}",
             "nothing differs, so nothing was written",
-            "verified: the live settings match the declaration",
         ],
         "",
     )
@@ -719,7 +722,7 @@ def test_a_backup_path_that_exists_stops_before_any_write_to_either_ruleset(
     assert backup.read_text(encoding="utf-8") == "an earlier backup"
 
 
-def test_a_tag_ruleset_write_with_no_effect_stops_apply_before_the_repository_write(
+def test_a_tag_ruleset_create_whose_response_shows_nothing_stops_apply_early(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     declaration = declared(tag=True)
@@ -730,10 +733,59 @@ def test_a_tag_ruleset_write_with_no_effect_stops_apply_before_the_repository_wr
     result = _apply(capsys, config, backup, live)
 
     assert result.code == 2
-    assert f"ruleset {TAG_RULESET} still differs after it was written" in result.err
+    assert differs(f"ruleset {TAG_RULESET}") in result.err
+    assert f"  ruleset {TAG_RULESET}.enforcement: missing live, declared" in result.err
     assert f"writes already made: created ruleset {TAG_RULESET}" in result.err
+    assert SEE_LIVE in result.err
     assert live.writes() == [f"POST repos/{OWNER_NAME}/rulesets"]
     assert live.repository["allow_auto_merge"] is False
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
+
+
+def test_a_tag_ruleset_update_whose_response_shows_the_old_state_stops_apply(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    declaration = declared(tag=True)
+    config, backup = _paths(tmp_path, declaration)
+    live = FakeGitHub(declaration, ignore_writes=True)
+    _drift_everything(live)
+
+    result = _apply(capsys, config, backup, live)
+
+    lines = result.err.splitlines()
+    assert result.code == 2
+    assert differs(f"ruleset {BRANCH_RULESET}") in lines[0]
+    assert (
+        f'  ruleset {BRANCH_RULESET}.enforcement: live "evaluate", declared "active"'
+    ) in lines
+    assert live.writes() == [
+        f"PUT repos/{OWNER_NAME}/rulesets/{live.live_id(BRANCH_RULESET)}"
+    ]
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
+
+
+def test_apply_exits_zero_when_a_read_after_its_writes_is_stale(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """The writes landed, and a read right after them still showed the old state: the
+    response to each write is what apply goes by, and a later `verify` matches."""
+    declaration = declared(tag=True)
+    config, backup = _paths(tmp_path, declaration)
+    live = FakeGitHub(declaration, absent=[TAG_RULESET], stale_reads=True)
+    live.repository.update(allow_auto_merge=False)
+
+    result = _apply(capsys, config, backup, live)
+
+    assert result.code == 0, result.err
+    assert result.out[-1] == APPLY_DONE
+    assert live.writes() == [
+        f"POST repos/{OWNER_NAME}/rulesets",
+        f"PATCH repos/{OWNER_NAME}",
+    ]
+    live.settle()
+    assert _verify(capsys, tmp_path, live, declaration) == _Result(0, [MATCH], "")
 
 
 def test_a_failed_tag_ruleset_write_is_named_beside_the_branch_write_already_made(

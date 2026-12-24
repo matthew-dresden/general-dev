@@ -477,9 +477,21 @@ class _Interrupted(Exception):
     for."""
 
 
-def test_a_wait_that_is_interrupted_leaves_no_child_running(tmp_path: Path) -> None:
+def test_a_wait_that_is_interrupted_leaves_no_child_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     wait = read_positive_seconds(_WAIT_ENV_VAR, _DEFAULT_WAIT_SECONDS)
     argv = [sys.executable, "-c", _WAITS_FOR_ITS_ARGUMENT, str(wait)]
+    # The group is signaled for real, and the signal is recorded: a child's own
+    # workers are in its group, and the child's status says nothing about them.
+    signaled: list[tuple[int, int]] = []
+    killpg = os.killpg
+
+    def record_and_signal(pgid: int, sig: int) -> None:
+        signaled.append((pgid, sig))
+        killpg(pgid, sig)
+
+    monkeypatch.setattr(os, "killpg", record_and_signal)
 
     with (
         pytest.raises(_Interrupted),
@@ -490,4 +502,7 @@ def test_a_wait_that_is_interrupted_leaves_no_child_running(tmp_path: Path) -> N
     assert child.returncode == -signal.SIGKILL, (
         "the child was not killed when the wait for it was interrupted: it went on "
         f"until its own bound of {wait:g}s and ended with status {child.returncode}"
+    )
+    assert signaled == [(child.pid, signal.SIGKILL)], (
+        f"the group of the child was not the one signaled: {signaled}"
     )

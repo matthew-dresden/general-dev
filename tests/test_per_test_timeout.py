@@ -188,14 +188,27 @@ def {_FINISHING_TEST}():
 """
 
 
+def _kill_group(child: subprocess.Popen[str]) -> None:
+    """SIGKILL to the child and every process it started, which are its process group
+    because it leads a session of its own."""
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        # Nothing of the group is left: the child and its workers have all ended.
+        pass
+
+
 @contextmanager
 def _in_a_group_of_its_own(
     argv: Sequence[str], *, env: Mapping[str, str], cwd: Path
 ) -> Iterator[subprocess.Popen[str]]:
-    """`argv` as a child in a session of its own, with its output piped back.
+    """`argv` as a child in a session of its own, with its output piped back, and its
+    whole group killed however the block ends.
 
-    The child leads a process group of its own, so `os.killpg(child.pid, ...)` reaches
-    it and every process it starts, as the workers of a session are.
+    The block ends by an exception as well as by the child's output: the run that holds
+    a case has a limit of its own, and when that is the lower one the plugin fails the
+    case while it waits here. Leaving the block then waits for the child, which is
+    still running, and so the case would never end and the child would be left behind.
     """
     with subprocess.Popen(
         argv,
@@ -207,7 +220,10 @@ def _in_a_group_of_its_own(
         text=True,
         start_new_session=True,
     ) as child:
-        yield child
+        try:
+            yield child
+        finally:
+            _kill_group(child)
 
 
 def _run_pytest(
@@ -251,7 +267,7 @@ def _run_pytest(
         try:
             printed, _ = child.communicate(timeout=wait)
         except subprocess.TimeoutExpired:
-            os.killpg(child.pid, signal.SIGKILL)
+            _kill_group(child)
             printed, _ = child.communicate(timeout=wait)
             pytest.fail(
                 f"pytest was still running {wait:g}s after it was given a limit of "

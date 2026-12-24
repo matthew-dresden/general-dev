@@ -242,13 +242,18 @@ def test_a_marker_that_is_not_one_non_blank_line_is_refused_before_anything_is_w
 
 
 def test_one_string_is_not_a_tuple_of_markers_and_is_refused(tmp_path: Path) -> None:
-    """A string is a sequence of one-character lines, each of them a marker."""
+    """A string is a sequence of one-character lines, each of them a marker.
+
+    The string has no whitespace, so each of its characters would pass as a marker of
+    its own: only the refusal of the string itself keeps them out.
+    """
     githooks = import_githooks()
     root = _repository(tmp_path)
+    one_string = "#written-by-an-earlier-writer"
 
     with pytest.raises(githooks.GitHooksError, match="earlier marker"):
         githooks.install_hooks(
-            root, install_target=_INSTALL_TARGET, earlier_markers=EARLIER_MARKER
+            root, install_target=_INSTALL_TARGET, earlier_markers=one_string
         )
 
     assert _no_hook_is_written(root)

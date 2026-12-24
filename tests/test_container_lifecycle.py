@@ -636,6 +636,32 @@ def test_a_rebuild_whose_label_lookup_of_the_claude_volume_fails_removes_nothing
     assert_nothing_was_touched(build, done)
 
 
+def test_a_rebuild_of_a_container_with_no_claude_volume_goes_on_and_makes_one(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build, mounts_claude=False)
+    build.kit.docker.answer(
+        "volume", "inspect", CLAUDE_VOLUME, returncode=1, stderr=NO_SUCH_VOLUME
+    )
+
+    done = build.make("rebuild")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME], (
+        "a volume the engine does not hold is not asked about, and not removed"
+    )
+    created = [
+        line
+        for line in stages(build)
+        if line.startswith("volume create") and line.endswith(CLAUDE_VOLUME)
+    ]
+    assert created == [
+        f"volume create --label devcontainer.persist=claude {CLAUDE_VOLUME}"
+    ], "and the build that follows makes it, with the label"
+    assert any(line.startswith("up ") for line in stages(build))
+
+
 # ---------------------------------------------------------------------------
 # 11b. a rebuild of a profile that pins its tooling resolves the ref before it
 # destroys anything

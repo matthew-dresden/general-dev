@@ -74,6 +74,8 @@ EXPIRY = "2099-01-01T00:00:00+00:00"
 # One change to the fixture profile: the path to a key, and what it is set to.
 Edit = tuple[tuple[str, ...], object]
 
+# Python removes a trailing backslash and its newline inside this string, so the script
+# text has no line break where a line below ends in a backslash.
 _GH_STUB = '''#!@PYTHON@
 """A stand-in for gh: sign in with a token on stdin, sign out, keep hosts.yml in \
 gh's shape.

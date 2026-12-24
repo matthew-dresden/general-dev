@@ -70,6 +70,8 @@ _STATE_MARKER = "__STATE_DIRECTORY__"
 _TIMELINE_MARKER = "__TIMELINE_FILE__"
 _NAME_MARKER = "__COMMAND_NAME__"
 
+# Python removes a trailing backslash and its newline inside this string, so the script
+# text has no line break where a line below ends in a backslash.
 _STUB_SOURCE = '''#!__INTERPRETER__
 """Stand-in: records the call and answers from the rules the test wrote."""
 

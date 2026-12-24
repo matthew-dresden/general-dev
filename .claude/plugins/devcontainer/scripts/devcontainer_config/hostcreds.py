@@ -619,6 +619,8 @@ _BLOCK_TEMPLATE = (
 # non-fatal there. No value is ever echoed.
 if [ -d "$HOME/{_STORE_DIR_TOKEN}" ]; then
   {{ __hostcreds_fragments="$(printf '%s\\n' "$HOME"/{_STORE_DIR_TOKEN}/*.env)"; }} """
+    # The two literals are one text: the second starts in the middle of the line above
+    # and carries its redirection.
     """2>/dev/null
   while IFS= read -r __hostcreds_fragment; do
     [ -e "$__hostcreds_fragment" ] || continue

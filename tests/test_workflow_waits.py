@@ -382,6 +382,7 @@ _AZ_PARSE_SHIM = (
     """\
 echo "az $*" >> "$STUB_LOG"
 shape="$(printf '%s ' "$@" | sed -E 's/--namespace [^ ]+/--namespace NS/' """
+    # The two literals are one text: the second starts in the middle of the line above.
     """| cksum | cut -d' ' -f1)"
 if [ ! -e "$STUB_SHAPES/$shape" ]; then
   status=0

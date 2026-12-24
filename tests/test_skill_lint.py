@@ -121,6 +121,7 @@ _REFERENCE_PATTERN = re.compile(
     r"""
     (?<![\w-])                      # not the tail of a longer word or name
     (?:(?<!packages/)|(?!gd-kit(?![\w-])))  # not the kit directory: """
+    # The two literals are one text: the second finishes the regex comment above.
     r"""`packages/` then `gd-kit`
     (?!gd-kit\.md\b)                # not the kit page
     gd-[a-z0-9]+(?:-[a-z0-9]+)*     # the name

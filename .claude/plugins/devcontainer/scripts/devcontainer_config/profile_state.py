@@ -127,6 +127,7 @@ function indent(line) { match(line, /^ */); return RLENGTH }
   sub(/:.*$/, "", key)
 }
 depth == 0 { host = (key == "github.com"); users = 0; """
+    # The two literals are one text: the second starts in the middle of the line above.
     r"""child = -1; account_depth = -1; next }
 !host { next }
 child < 0 { child = depth }
@@ -177,8 +178,10 @@ if [ -f "$HOME/@HOSTS@" ]; then
   awk '@AWK@' "$HOME/@HOSTS@"
 fi
 if value="$(printenv "$bundles_name" 2>/dev/null)"; then """
+    # The two literals are one text: the second starts in the middle of the line above.
     r"""printf 'bundles %s\n' "$value"; fi
 if value="$(printenv "$tool_ref_name" 2>/dev/null)"; then """
+    # The two literals are one text: the second starts in the middle of the line above.
     r"""printf 'tool %s\n' "$value"; fi
 """
 )

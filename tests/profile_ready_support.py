@@ -47,6 +47,8 @@ _INTERPRETER_MARKER = "__INTERPRETER__"
 _STATE_MARKER = "__STATE_DIRECTORY__"
 _NAME_MARKER = "__COMMAND_NAME__"
 
+# Python removes a trailing backslash and its newline inside this string, so the script
+# text has no line break where a line below ends in a backslash.
 _SOURCE = '''#!__INTERPRETER__
 """Stand-in: records the call and answers from what the case said is present."""
 

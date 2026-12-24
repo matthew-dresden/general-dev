@@ -432,7 +432,8 @@ def test_a_run_started_by_a_git_hook_never_acts_on_the_repository_the_hook_names
 
 # Starts a pytest session in this interpreter and records the process environment on
 # both sides of it, so what the session leaves behind once it has ended is visible from
-# outside.
+# outside. Python removes a trailing backslash and its newline inside this string, so
+# the script text has no line break where a line below ends in a backslash.
 _SESSION_RECORDER = """\
 import json
 import os

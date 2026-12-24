@@ -1789,15 +1789,6 @@ def _keychain_specs(profile: Profile) -> tuple[hostcreds.CredentialSpec, ...]:
     )
 
 
-def _minus_one_trailing_newline(text: str) -> str:
-    """`text` with exactly one trailing newline removed, mirroring the resolvers.
-
-    Local because `hostcreds._stdout_value` is private; the rule (strip one,
-    never all) keeps a value that genuinely ends in newline bytes intact.
-    """
-    return text[:-1] if text.endswith("\n") else text
-
-
 class _KeychainItem(enum.Enum):
     """What one read of a keychain item answered."""
 
@@ -1835,7 +1826,7 @@ def _keychain_item(
     """
     result = runner(hostcreds.keychain_find_argv(spec), None)
     if result.returncode == 0:
-        if _minus_one_trailing_newline(result.stdout):
+        if hostcreds.value_of_output(result.stdout):
             return _KeychainItem.PRESENT
         return _KeychainItem.EMPTY
     if result.returncode == hostcreds.KEYCHAIN_ITEM_NOT_FOUND_STATUS:
@@ -2039,7 +2030,7 @@ def _run_creds_init(args: argparse.Namespace) -> int:
             )
             return EXIT_USAGE_ERROR
         stdin_name = args.stdin
-        stdin_value = _minus_one_trailing_newline(sys.stdin.read())
+        stdin_value = hostcreds.value_of_output(sys.stdin.read())
         if not stdin_value:
             print(
                 f"ERROR: the value read on stdin for {args.stdin} is empty\n"

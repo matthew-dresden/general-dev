@@ -423,15 +423,18 @@ def _invoke(
     return result
 
 
-def _stdout_value(stdout: str) -> str:
-    """The resolved value: `stdout` minus exactly the one trailing newline.
+def value_of_output(output: str) -> str:
+    """The value `output` holds: `output` minus exactly the one trailing newline.
 
     Each source command prints the value followed by a line terminator;
     removing exactly one trailing newline (rather than rstripping all of
     them) keeps the removal from eating characters that are genuinely part
-    of a value ending in newline bytes.
+    of a value ending in newline bytes. Public because it is the one rule of the
+    newline: the resolvers read a command's output by it, and so does every caller
+    that must agree with them on what is empty (`creds-init`'s probe and the value
+    piped to it).
     """
-    return stdout[:-1] if stdout.endswith("\n") else stdout
+    return output[:-1] if output.endswith("\n") else output
 
 
 def _require_label(spec: CredentialSpec, key: str) -> str:
@@ -516,7 +519,7 @@ def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential
     """
     argv = keychain_find_argv(spec)
     result = _invoke(spec.name, spec.source, argv, None, runner)
-    value = _stdout_value(result.stdout)
+    value = value_of_output(result.stdout)
     if not value:
         raise EmptyValueError(
             _empty_value_message(
@@ -585,7 +588,7 @@ def resolve_aws_export(spec: CredentialSpec, runner: Runner) -> ResolvedCredenti
     profile = _require_label(spec, AWS_PROFILE_LABEL)
     argv = [AWS_EXECUTABLE, "configure", "export-credentials", "--profile", profile]
     result = _invoke(spec.name, spec.source, argv, None, runner)
-    value = _stdout_value(result.stdout)
+    value = value_of_output(result.stdout)
     if not value:
         raise EmptyValueError(
             _empty_value_message(

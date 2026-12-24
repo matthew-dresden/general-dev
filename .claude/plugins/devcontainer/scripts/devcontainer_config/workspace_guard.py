@@ -268,33 +268,44 @@ def _uncommitted(repository: str) -> list[Finding]:
     return [Finding(repository, UNCOMMITTED, summary, tuple(changes))]
 
 
-def _stray_entries(
-    folder: str, git_dir: str, walked: Collection[str], prefix: str = ""
-) -> list[str]:
-    """The entries under `folder` that no repository tracks, each named by its path from
-    the folder that the first call was given.
-
-    An entry is skipped when it is a `.git`, the git directory or a repository the walk
-    found: git reads those, and a repository is checked on its own. A folder that only
-    holds a repository is not one of those, so it is read in turn, and a file beside the
-    repository in it is named. A link is one entry and is not followed, since what it
-    points at is read where it is.
-    """
+def _entries_of(folder: str, prefix: str) -> list[tuple[str, str]]:
+    """The entries of `folder` other than a `.git`, each as its path and its name from
+    the first folder that was read, last name first so that a stack pops them in
+    order."""
     try:
-        names = sorted(os.listdir(folder))
+        names = sorted(os.listdir(folder), reverse=True)
     except OSError as error:
         _unreadable(error)
+    return [
+        (os.path.join(folder, name), f"{prefix}{name}")
+        for name in names
+        if name != _GIT_ENTRY
+    ]
+
+
+def _stray_entries(folder: str, git_dir: str, walked: Collection[str]) -> list[str]:
+    """The entries under `folder` that no repository tracks, each named by its path from
+    `folder`, in the order of their path components.
+
+    An entry is skipped when it is the git directory or a repository the walk found: git
+    reads those, and a repository is checked on its own. A folder that only holds a
+    repository is not one of those, so it is read in turn, and a file beside the
+    repository in it is named. A link is one entry and is not followed, since what it
+    points at is read where it is. The folders are read with a stack of the entries that
+    are left, so that no depth of folders is too deep to read.
+    """
     stray: list[str] = []
-    for name in names:
-        entry = os.path.join(folder, name)
+    pending = _entries_of(folder, "")
+    while pending:
+        entry, name = pending.pop()
         real = os.path.realpath(entry)
-        if name == _GIT_ENTRY or real == git_dir or real in walked:
+        if real == git_dir or real in walked:
             continue
         if any(path.startswith(real + os.sep) for path in walked):
             if not os.path.islink(entry):
-                stray.extend(_stray_entries(entry, git_dir, walked, f"{prefix}{name}/"))
+                pending.extend(_entries_of(entry, f"{name}/"))
             continue
-        stray.append(f"{prefix}{name}")
+        stray.append(name)
     return stray
 
 

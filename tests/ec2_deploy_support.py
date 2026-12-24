@@ -57,10 +57,11 @@ _ROOT_HCL = Path("remote-instances") / "root.hcl"
 # The commands that reach a cloud, each a stand-in in `Clouds.bin_dir`.
 CLOUD_COMMANDS = ("aws", "terragrunt")
 
-# Text a document uses to say "a value goes here": `<ec2-instance-id>`, `<region>`.
-# Words joined by hyphens between angle brackets, a digit allowed after the first letter
-# (the `2` of `ec2`).
-PLACEHOLDER = re.compile(r"<[a-z][a-z0-9-]*>")
+# Text a document uses to say "a value goes here": `<ec2-instance-id>`, `<region>`,
+# `<INSTANCE_ID>`. A word between angle brackets, in any case, with digits (the `2` of
+# `ec2`), hyphens and underscores after the first letter. A shell expansion (`${NAME}`,
+# `$(...)`) is no placeholder: a script sent to an instance holds them for its shell.
+PLACEHOLDER = re.compile(r"<[A-Za-z][A-Za-z0-9_-]*>")
 
 # The status of a call that no rule of a stand-in answers: neither a success nor a
 # status the real tools use, so a call the case did not expect reads as the failure it

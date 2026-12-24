@@ -25,8 +25,10 @@ def _deploy(deploy: Ec2Deploy) -> str:
     """The one `make instance-deploy` of the case, which must have converged."""
     done = deploy.make(
         "instance-deploy",
-        REMOTE_AWS_REGION=deploy.identity.region,
-        REMOTE_AWS_PROFILE=deploy.identity.profile,
+        env={
+            "REMOTE_AWS_REGION": deploy.identity.region,
+            "REMOTE_AWS_PROFILE": deploy.identity.profile,
+        },
     )
     assert done.returncode == 0, (
         f"the deploy must converge; stderr={done.stderr[-400:]!r}"

@@ -35,6 +35,7 @@ import re
 import shutil
 import subprocess
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -245,13 +246,13 @@ class Ec2Deploy:
         return self._python
 
     def environment(
-        self, *, settings: Path | None = None, **extra: str
+        self, *, settings: Path | None = None, env: Mapping[str, str] | None = None
     ) -> dict[str, str]:
         """The environment of a run: the stand-ins first on PATH, a home of the case's
-        own, and `extra`.
+        own, and `env`.
 
-        The region and the profile are in it only when `extra` gives them, so a case
-        says where its values come from: the environment, or the settings file.
+        The region and the profile are in it only when `env` gives them, so a case says
+        where its values come from: the environment, or the settings file.
         """
         folders = [str(self.clouds.bin_dir), self.kit.environment()["PATH"]]
         if self._python is not None:
@@ -265,7 +266,7 @@ class Ec2Deploy:
             GIT_CONFIG_GLOBAL=os.devnull,
             GIT_CONFIG_NOSYSTEM="1",
             PATH=os.pathsep.join(folders),
-            **extra,
+            **(env or {}),
         )
         for command in CLOUD_COMMANDS:
             found = shutil.which(command, path=environment["PATH"])
@@ -279,7 +280,7 @@ class Ec2Deploy:
         *arguments: str,
         named: bool = True,
         settings: Path | None = None,
-        **env: str,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """`make <arguments>` over the checkout, run to its end, for this instance
         unless `named` is false."""
@@ -290,23 +291,65 @@ class Ec2Deploy:
             run(
                 [make, "--no-print-directory", "-C", str(self.root), *arguments]
                 + instance,
-                self.environment(settings=settings, **env),
+                self.environment(settings=settings, env=env),
                 cwd=self.root,
             )
         )
 
     def script(
-        self, name: str, *arguments: str, settings: Path | None = None, **env: str
+        self,
+        name: str,
+        *arguments: str,
+        settings: Path | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """`.devcontainer/remote-docker/<name> <arguments>` of the checkout for this
         instance, as a target of make runs it."""
+        return self._script(name, arguments, settings, env, resolve_first=False)
+
+    def script_after_resolution(
+        self,
+        name: str,
+        *arguments: str,
+        settings: Path | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        """The script of `script`, run as a step of a recipe that has already resolved
+        the instance: it inherits the exports of the resolver and its flag that
+        resolution is done, as a script a recipe starts does."""
+        return self._script(name, arguments, settings, env, resolve_first=True)
+
+    def _script(
+        self,
+        name: str,
+        arguments: tuple[str, ...],
+        settings: Path | None,
+        env: Mapping[str, str] | None,
+        *,
+        resolve_first: bool,
+    ) -> subprocess.CompletedProcess[str]:
         bash = shutil.which("bash")
         assert bash is not None, "bash must be installed to run this suite"
-        script = self.root / ".devcontainer" / "remote-docker" / name
+        remote_docker = self.root / ".devcontainer" / "remote-docker"
+        command = [bash, str(remote_docker / name), *arguments]
+        if resolve_first:
+            resolve = (
+                'set -euo pipefail; source "$1"; shift; rd_resolve_instance; exec "$@"'
+            )
+            command = [
+                bash,
+                "-c",
+                resolve,
+                "resolve",
+                str(remote_docker / "lib.sh"),
+            ] + (command)
         return self._finish(
             run(
-                [bash, str(script), *arguments],
-                self.environment(settings=settings, INSTANCE=self.identity.name, **env),
+                command,
+                self.environment(
+                    settings=settings,
+                    env={"INSTANCE": self.identity.name, **(env or {})},
+                ),
                 cwd=self.root,
             )
         )

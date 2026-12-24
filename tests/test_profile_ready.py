@@ -62,6 +62,13 @@ TOKEN_ITEM, ZAI_ITEM = ALL_ITEMS[:2]
 ZAI_SERVICE = "example-service"
 ZAI_ACCOUNT = "personal-user"
 
+# What a person does about a keychain that would not answer, whether it refused the read
+# or nobody answered its prompt: `make creds-init` cannot do either.
+UNANSWERED_FIX = (
+    "unlock the keychain or allow the access, then run make profile-validate "
+    f"PROFILE={PROFILE} again"
+)
+
 
 def _mac() -> tuple[FakeMac, Mapping[str, str]]:
     """The Mac of the push suites, with the keychain items named for the pinned
@@ -423,7 +430,9 @@ def test_a_read_the_keychain_refuses_is_not_ready_and_gives_the_cause() -> None:
         f"is there (status {READ_REFUSED_STATUS}; a locked keychain or an access "
         "prompt that was denied can do that)"
     )
-    assert found[TOKEN_ITEM].fix == f"make creds-init PROFILE={PROFILE}"
+    assert found[TOKEN_ITEM].fix == UNANSWERED_FIX, (
+        "creds-init cannot unlock a keychain or answer a prompt"
+    )
     assert TOKEN_ITEM not in readiness.ready
     for text in hidden:
         assert text not in "\n".join(readiness.missing_lines())
@@ -442,6 +451,8 @@ def test_a_missing_item_keeps_the_line_it_has_always_had() -> None:
         f'the keychain holds no item with service "{ZAI_SERVICE}", '
         f'account "{ZAI_ACCOUNT}"'
     )
+    for item in (TOKEN_ITEM, ZAI_ITEM):
+        assert found[item].fix == f"make creds-init PROFILE={PROFILE}"
 
 
 @pytest.mark.parametrize("state", KEYCHAIN_STATES)

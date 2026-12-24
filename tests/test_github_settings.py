@@ -1461,9 +1461,9 @@ def test_a_response_that_cannot_be_read_is_an_error_naming_the_write(
     assert "--method" in live.calls[-1], "a read was made in place of the response"
 
 
-@pytest.mark.parametrize("method", ["PUT", "POST"])
+@pytest.mark.parametrize(("method", "attempt"), _WRITE_KINDS[1:])
 def test_a_ruleset_response_the_comparison_cannot_read_is_refused_naming_the_write(
-    tmp_path: Path, method: str
+    tmp_path: Path, method: str, attempt: str
 ) -> None:
     live = _needing_only(method, write_answer=json.dumps({"rules": {}}))
 
@@ -1473,6 +1473,8 @@ def test_a_ruleset_response_the_comparison_cannot_read_is_refused_naming_the_wri
     message = str(exc_info.value)
     assert "answered a ruleset whose 'rules' is not a list" in message
     assert f"gh api --method {method} " in message
+    assert f"attempted, outcome unknown: {attempt}" in message
+    assert SEE_LIVE in message
 
 
 def test_an_unusable_ruleset_response_stops_apply_before_auto_merge_is_enabled(

@@ -495,6 +495,48 @@ def test_the_apply_bullet_says_what_a_failed_write_reports_and_what_to_run() -> 
     assert "`make github-verify`" in bullet
 
 
+def test_the_apply_bullet_says_each_write_is_judged_by_its_response() -> None:
+    bullet = collapse(_github_apply_bullet())
+
+    assert (
+        "comparing the response GitHub gives to each write with the declaration and "
+        "stopping if it differs"
+    ) in bullet
+    assert "It does not read the settings back after a write" in bullet
+    assert (
+        "what it did not write matched when it read first, and what it wrote is "
+        "compared with the response to that write"
+    ) in bullet
+    assert "A response that is empty or not JSON is an error that names the write" in (
+        bullet
+    )
+    assert "reading each ruleset back" not in bullet
+    assert "It reads the settings back at the end" not in bullet
+
+
+def test_the_apply_bullet_says_what_the_closing_line_compared_and_what_reads_live() -> (
+    None
+):
+    bullet = collapse(_github_apply_bullet())
+
+    assert "not that the live settings were verified" in bullet
+    assert "`make github-verify` reads them" in bullet
+    assert "like a response that differs from the declaration" in bullet
+
+
+def test_the_module_and_apply_say_a_write_is_judged_by_its_response() -> None:
+    from gd_kit import github_settings
+
+    module = collapse(github_settings.__doc__ or "")
+    function = collapse(github_settings.apply.__doc__ or "")
+
+    assert "judges each write by the response GitHub gives to it" in module
+    assert "It does not read the settings again after a write" in module
+    assert "and then reads it back" not in module
+    assert "no read follows a write" in function
+    assert "each read back" not in function
+
+
 def test_the_apply_target_says_what_it_saves_in_the_words_the_page_uses() -> None:
     makefile = _makefile_text()
 

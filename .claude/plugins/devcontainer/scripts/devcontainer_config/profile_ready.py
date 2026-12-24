@@ -25,12 +25,14 @@ test reaches a real keychain, credential helper, `gh` or `aws`. A command that i
 installed stops the check with a message that names it, because what it would have
 reported is unknown and a list of missing items that leaves it out would be wrong.
 
-The fix of a keychain item is the `creds-init` target, which selects the profile as a
-build does and refuses a folder that no commit touched, whatever `FORCE` says: there is
-no ref to record. A profile that is only written has no such commit, which is where
-every first profile starts, so the fix of an item says to commit the folder first when
-none did (`folder_is_committed`, asked of git on its own runner and never of the
-machine's helpers).
+The fix of a keychain item that is missing or empty is the `creds-init` target, which
+selects the profile as a build does and refuses a folder that no commit touched,
+whatever `FORCE` says: there is no ref to record. A profile that is only written has no
+such commit, which is where every first profile starts, so the fix of an item says to
+commit the folder first when none did (`folder_is_committed`, asked of git on its own
+runner and never of the machine's helpers). A keychain that would not answer the read
+is not repaired by storing a value, so its fix is to unlock it or allow the access and
+run the check again.
 """
 
 from __future__ import annotations
@@ -104,16 +106,28 @@ class Readiness:
 
 
 @dataclass(frozen=True)
-class Probe:
-    """One question put to this machine: the item it is about, its fix, and how to ask.
+class Problem:
+    """What is wrong with one item, and the command or step that repairs that.
 
-    `ask` runs the question through the runner it is given and returns what is wrong, or
-    None when the item is there. What it returns names the item and never holds a value.
+    The fix belongs to the problem and not to the item: a keychain item that is missing
+    is stored by `creds-init`, and one the keychain would not answer for is not.
+    """
+
+    text: str
+    fix: str
+
+
+@dataclass(frozen=True)
+class Probe:
+    """One question put to this machine: the item it is about, and how to ask.
+
+    `ask` runs the question through the runner it is given and returns what is wrong
+    with the item and how to repair it, or None when the item is there. What it returns
+    names the item and never holds a value.
     """
 
     item: str
-    fix: str
-    ask: Callable[[hostcreds.Runner], str | None]
+    ask: Callable[[hostcreds.Runner], Problem | None]
 
 
 def creds_init_fix(profile: str, *, committed: bool) -> str:
@@ -142,65 +156,77 @@ def _keychain_probe(
     if account is not None:
         where += f', account "{account}"'
 
-    def ask(runner: hostcreds.Runner) -> str | None:
+    store = creds_init_fix(profile, committed=committed)
+    unanswered = (
+        "unlock the keychain or allow the access, then run "
+        f"{hostcreds.make_command('profile-validate', profile)} again"
+    )
+
+    def ask(runner: hostcreds.Runner) -> Problem | None:
         try:
             # The credential it returns holds the password and is not bound, so it is
             # dropped here.
             hostcreds.resolve_keychain(spec, runner)
         except hostcreds.EmptyValueError:
-            return f"the keychain item with {where} holds an empty password"
+            return Problem(
+                f"the keychain item with {where} holds an empty password", store
+            )
         except hostcreds.CommandFailedError as failed:
             if failed.returncode == hostcreds.KEYCHAIN_ITEM_NOT_FOUND_STATUS:
-                return f"the keychain holds no item with {where}"
-            return (
+                return Problem(f"the keychain holds no item with {where}", store)
+            return Problem(
                 f"the keychain would not say whether the item with {where} is there "
                 f"(status {failed.returncode}; a locked keychain or an access prompt "
-                "that was denied can do that)"
+                "that was denied can do that)",
+                unanswered,
             )
         return None
 
-    return Probe(
-        secret_item(spec.name), creds_init_fix(profile, committed=committed), ask
-    )
+    return Probe(secret_item(spec.name), ask)
 
 
 def _git_probe(host: str, username: str) -> Probe:
-    def ask(runner: hostcreds.Runner) -> str | None:
+    fix = f"{_LOGIN.format(host=host)}, signing in as {username}"
+
+    def ask(runner: hostcreds.Runner) -> Problem | None:
         try:
             gitcreds.resolve_profile_accounts(host, [username], runner)
         except gitcreds.GitCredsError:
-            return (
-                f"the git credential helper of this machine has no credential on {host}"
+            return Problem(
+                "the git credential helper of this machine has no credential on "
+                f"{host}",
+                fix,
             )
         return None
 
-    fix = f"{_LOGIN.format(host=host)}, signing in as {username}"
-    return Probe(git_store_item(username), fix, ask)
+    return Probe(git_store_item(username), ask)
 
 
 def _gh_probe(host: str, username: str) -> Probe:
-    def ask(runner: hostcreds.Runner) -> str | None:
+    fix = f"{_LOGIN.format(host=host)}, signing in as {username}"
+
+    def ask(runner: hostcreds.Runner) -> Problem | None:
         try:
             gitcreds.resolve_gh_token(host, username, runner)
         except gitcreds.GitCredsError:
-            return f"gh is not signed in on {host}"
+            return Problem(f"gh is not signed in on {host}", fix)
         return None
 
-    fix = f"{_LOGIN.format(host=host)}, signing in as {username}"
-    return Probe(gh_sign_in_item(username), fix, ask)
+    return Probe(gh_sign_in_item(username), ask)
 
 
 def _aws_probe(spec: hostcreds.CredentialSpec) -> Probe:
     profile = spec.labels[hostcreds.AWS_PROFILE_LABEL]
+    fix = f"aws sso login --profile {profile}"
 
-    def ask(runner: hostcreds.Runner) -> str | None:
+    def ask(runner: hostcreds.Runner) -> Problem | None:
         try:
             hostcreds.resolve(spec, runner)
         except hostcreds.HostCredsError:
-            return "aws has no valid session for the profile"
+            return Problem("aws has no valid session for the profile", fix)
         return None
 
-    return Probe(aws_export_item(profile), f"aws sso login --profile {profile}", ask)
+    return Probe(aws_export_item(profile), ask)
 
 
 def probes(profile: Profile, *, committed: bool) -> tuple[Probe, ...]:
@@ -273,7 +299,7 @@ def check(profile: Profile, runner: hostcreds.Runner, *, committed: bool) -> Rea
         if problem is None:
             ready.append(probe.item)
         else:
-            missing.append(Missing(probe.item, problem, probe.fix))
+            missing.append(Missing(probe.item, problem.text, problem.fix))
     return Readiness(tuple(ready), tuple(missing))
 
 

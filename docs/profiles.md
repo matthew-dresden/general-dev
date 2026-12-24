@@ -983,16 +983,18 @@ with, so it is ready exactly when a push would resolve it.
   push. An item whose password is empty is not ready, and neither is a read that
   the keychain refuses, such as a locked keychain or a prompt that was denied:
   it says nothing of whether the item is there, so its line gives the status of
-  the read instead of saying the item is missing. The fix of all three is
-  `make creds-init PROFILE=<name>`, which stores over an empty item under the
-  account it stores under, since it treats an empty password as missing, and
-  stops at a refused read, telling the developer to unlock the keychain or allow
-  the access. An empty item under another account is not the item it updates,
-  and what the run does then is in
+  the read instead of saying the item is missing. The fix of a missing item and
+  of an empty one is `make creds-init PROFILE=<name>`, which stores over an
+  empty item under the account it stores under, since it treats an empty
+  password as missing. The fix of a refused read is to unlock the keychain or
+  allow the access and run `make profile-validate PROFILE=<name>` again, since
+  storing the item again would not change an answer the keychain will not give.
+  An empty item under another account is not the item it updates, and what the
+  run does then is in
   [how it stores](environment-files.md#host-credentials-hostcreds). The fix
-  line of an item says to commit the profile folder first when no commit has
-  touched it, since `creds-init` selects the profile as a build does and
-  refuses a folder that no commit touched.
+  line of a missing or empty item says to commit the profile folder first when
+  no commit has touched it, since `creds-init` selects the profile as a build
+  does and refuses a folder that no commit touched.
 - Each account that gets a git credential, which is the default and each one an
   organization routes to: the credential helper of this machine answers for it
   on `github.com`.

@@ -33,12 +33,14 @@ Pushing a profile sections.
     valid is reported before this machine is asked anything. It reads a
     keychain item's password in memory, as a push does, and drops it, so an
     item whose password is empty is not ready, and neither is a read the
-    keychain refuses; `make creds-init PROFILE=<name>` stores over an empty
-    one under the account it stores under, and can name one under another
-    account (`docs/environment-files.md`, Host credentials). For a
-    profile whose folder no commit has touched, the fix line of a keychain item
-    says to commit the folder first, since `creds-init` refuses a folder no
-    commit touched.
+    keychain refuses. `make creds-init PROFILE=<name>` is the fix of a missing
+    or empty item: it stores over an empty one under the account it stores
+    under, and can name one under another account (`docs/environment-files.md`,
+    Host credentials). A refused read is fixed by unlocking the keychain or
+    allowing the access, then running `make profile-validate PROFILE=<name>`
+    again. For a profile whose folder no commit has touched, the fix line of a
+    missing or empty keychain item says to commit the folder first, since
+    `creds-init` refuses a folder no commit touched.
 - The container against the profile
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Names each item the profile declares that the container lacks, never

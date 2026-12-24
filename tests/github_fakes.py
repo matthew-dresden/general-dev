@@ -316,6 +316,16 @@ class FakeGitHub:
             if "--method" in call
         ]
 
+    def reads_after_the_last_write(self) -> list[str]:
+        """The path of every read made after the last write, in order.
+
+        A case that expects a run to have stopped at a write asserts this is empty. It
+        raises, and so fails the case, when no write was made, because a run that wrote
+        nothing has no last write to stop at.
+        """
+        last_write = max(at for at, call in enumerate(self.calls) if "--method" in call)
+        return [call[-1] for call in self.calls[last_write + 1 :]]
+
     def live_ruleset(self, name: str = BRANCH_RULESET) -> dict[str, Any]:
         """The live ruleset called `name`, which must exist exactly once."""
         (found,) = [

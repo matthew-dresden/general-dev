@@ -1308,6 +1308,8 @@ def test_the_response_to_a_ruleset_write_is_checked_before_auto_merge_is_enabled
     assert str(backup) in message
     assert live.writes() == [f"PUT repos/{OWNER_NAME}/rulesets/7"]
     assert live.repository["allow_auto_merge"] is False
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
 
 
 def test_a_repository_write_whose_response_shows_the_old_state_is_an_error(
@@ -1328,6 +1330,8 @@ def test_a_repository_write_whose_response_shows_the_old_state_is_an_error(
         "writes already made: updated ruleset "
         f"{BRANCH_RULESET}, updated repository settings"
     ) in lines
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
 
 
 def test_the_repository_response_is_checked_before_a_ruleset_is_loosened(
@@ -1348,6 +1352,8 @@ def test_the_repository_response_is_checked_before_a_ruleset_is_loosened(
     assert "repository.allow_auto_merge: live true, declared false" in str(
         exc_info.value
     )
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
 
 
 def test_a_response_that_lacks_a_declared_setting_is_a_difference_naming_it(

@@ -739,6 +739,8 @@ def test_a_tag_ruleset_create_whose_response_shows_nothing_stops_apply_early(
     assert SEE_LIVE in result.err
     assert live.writes() == [f"POST repos/{OWNER_NAME}/rulesets"]
     assert live.repository["allow_auto_merge"] is False
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
 
 
 def test_a_tag_ruleset_update_whose_response_shows_the_old_state_stops_apply(
@@ -760,6 +762,8 @@ def test_a_tag_ruleset_update_whose_response_shows_the_old_state_stops_apply(
     assert live.writes() == [
         f"PUT repos/{OWNER_NAME}/rulesets/{live.live_id(BRANCH_RULESET)}"
     ]
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
 
 
 def test_apply_exits_zero_when_a_read_after_its_writes_is_stale(

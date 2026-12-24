@@ -62,7 +62,7 @@ _GUARD_MODULE = (
 CONTAINER = "cid123"
 CONTAINER_NAME = f"{PROJECT}-{PROFILE}"
 IMAGE = "vsc-general-dev-image"
-IMAGE_ID = "sha256:0f3c"
+IMAGE_ID = "sha256:" + "0f3c" * 16
 WORKSPACE = f"/workspaces/{PROJECT}"
 # What an engine says when it cannot be reached, which a call it fails is refused for.
 DAEMON_DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n"
@@ -79,8 +79,12 @@ STATE_FORMAT = "{{.State.Status}}"
 NAME_FORMAT = "{{.Name}}"
 IMAGE_FORMAT = "{{.Config.Image}}"
 
-# The call that finds out whether the engine holds the image a container records: the
-# images whose reference matches it, none for a name the engine lacks.
+# The call that finds out whether the engine holds the image a container records: it
+# resolves a name, an id or a digest as the removal does, and fails for one the engine
+# lacks. A failure is told from an engine that is down by a second call, one that
+# succeeds only when the engine answers.
+IMAGE_PROBE = ("image", "inspect", IMAGE)
+ENGINE_PROBE = ("version",)
 IMAGE_LOOKUP = ("image", "ls", f"reference={IMAGE}")
 MOUNTS_FORMAT = (
     r'{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} '
@@ -779,19 +783,30 @@ def test_a_rebuild_keeps_the_image_a_sibling_uses_as_a_clean_does(
 
 # What an engine says for an image it does not hold, which a name the container
 # records can be: the tag was removed, or moved to another image, after it was made.
-NO_SUCH_IMAGE = f"Error response from daemon: No such image: {IMAGE}:latest\n"
 IMAGE_IN_USE = (
     f"Error response from daemon: conflict: unable to delete {IMAGE_ID} "
     "(cannot be forced) - image has dependent child images\n"
 )
 
 
-def image_gone(build: Build) -> None:
+def no_such_image(image: str) -> str:
+    """What an engine says for an image it does not hold."""
+    return f"Error response from daemon: No such image: {image}\n"
+
+
+def image_gone(build: Build, image: str = IMAGE) -> None:
     """Answer as an engine does that no longer holds the image the container records:
-    no image matches its reference, and removing it is refused."""
+    the name resolves to nothing, and removing it is refused."""
     docker = build.kit.docker
-    docker.answer(*IMAGE_LOOKUP)
-    docker.answer("rmi", IMAGE, returncode=1, stderr=NO_SUCH_IMAGE)
+    docker.answer("image", "inspect", image, returncode=1, stderr=no_such_image(image))
+    docker.answer("rmi", image, returncode=1, stderr=no_such_image(image))
+
+
+def recording_the_image_by_id(build: Build) -> None:
+    """The container was made from an image that has since lost its tag, so it records
+    the id."""
+    a_container(build)
+    build.kit.docker.answer("inspect", CONTAINER, IMAGE_FORMAT, stdout=f"{IMAGE_ID}\n")
 
 
 def test_the_image_is_looked_for_before_the_container_is_removed(
@@ -805,12 +820,7 @@ def test_the_image_is_looked_for_before_the_container_is_removed(
     assert done.returncode == 0, done.stderr[-600:]
     lines = stages(build)
     looked = next(
-        (
-            at
-            for at, line in enumerate(lines)
-            if line.startswith("image ls ") and IMAGE_LOOKUP[-1] in line
-        ),
-        None,
+        (at for at, line in enumerate(lines) if line == " ".join(IMAGE_PROBE)), None
     )
     removed = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
     assert looked is not None, (
@@ -827,7 +837,8 @@ def test_an_engine_that_fails_to_look_for_the_image_is_not_taken_for_one_without
 ) -> None:
     build = Build(tmp_path)
     a_container(build)
-    build.kit.docker.answer(*IMAGE_LOOKUP, returncode=1, stderr=DAEMON_DOWN)
+    build.kit.docker.answer(*IMAGE_PROBE, returncode=1, stderr=DAEMON_DOWN)
+    build.kit.docker.answer(*ENGINE_PROBE, returncode=1, stderr=DAEMON_DOWN)
 
     done = build.make(target)
 
@@ -856,8 +867,44 @@ def test_a_teardown_whose_image_is_already_gone_says_so_and_completes(
     assert not [line for line in stages(build) if ANCESTOR_FILTER in line], (
         "nor is it asked who else uses an image that is not there"
     )
-    assert any(line.startswith("rm -f ") for line in stages(build))
+    lines = stages(build)
+    assert " ".join(IMAGE_PROBE) in lines, "the engine is asked for the image"
+    looked = lines.index(" ".join(IMAGE_PROBE))
+    answered = next(
+        (at for at, line in enumerate(lines) if line.startswith("version ")), None
+    )
+    removed = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
+    assert answered is not None, "a failed look is told from a failed engine"
+    assert looked < answered < removed, "and that is settled before the first removal"
     assert WORKSPACE_VOLUME in removals(build, "volume"), "the volumes went as well"
+
+
+def test_an_image_the_container_records_by_id_is_removed_when_the_engine_holds_it(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    recording_the_image_by_id(build)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert f"image inspect {IMAGE_ID}" in stages(build), "the id is resolved as it is"
+    assert removed_images(build) == [IMAGE_ID]
+    assert "already gone" not in done.stdout
+
+
+def test_an_image_the_container_records_by_id_is_reported_gone_when_the_engine_lacks_it(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    recording_the_image_by_id(build)
+    image_gone(build, IMAGE_ID)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert f"image {IMAGE_ID} is already gone" in done.stdout
+    assert removed_images(build) == [], "docker is not asked to remove what it lacks"
 
 
 def test_a_rebuild_whose_image_is_already_gone_goes_on_to_build(

@@ -259,11 +259,11 @@ def _tokens_of_two_kinds(tmp_path: Path) -> str:
     return _problem(_undeclared_token(tmp_path, CREDENTIALS_FILE, lines))
 
 
-def _could_not_be_checked(tmp_path: Path, status: int) -> str:
+def _could_not_be_checked(tmp_path: Path, status: int, answer: str = "") -> str:
     """What the check of the credentials file says when its script ends with
-    `status`."""
+    `status` and prints `answer`."""
     _, values = a_mac()
-    container = TokenCheckAnswering(a_container(tmp_path, values), status, "")
+    container = TokenCheckAnswering(a_container(tmp_path, values), status, answer)
     lines = verify_profile(profile_of(), container).lines()
     return _problem(
         _the_line(lines, f"FAIL no undeclared token in ~/{CREDENTIALS_FILE}:")
@@ -284,6 +284,10 @@ def _awk_failed(tmp_path: Path) -> str:
 
 def _a_nul_byte_or_a_tool_failed(tmp_path: Path) -> str:
     return _could_not_be_checked(tmp_path, 34)
+
+
+def _awk_gave_a_wrong_answer(tmp_path: Path) -> str:
+    return _could_not_be_checked(tmp_path, 35, "3\n")
 
 
 def _pushed_container_with_a_gh_account_named(
@@ -340,6 +344,7 @@ VERIFY_QUOTES: list[tuple[str, _Maker]] = [
     (PAGE, _a_tool_is_missing),
     (PAGE, _awk_failed),
     (PAGE, _a_nul_byte_or_a_tool_failed),
+    (PAGE, _awk_gave_a_wrong_answer),
     (PAGE, _group_for_a_gh_account_without_a_name),
     (PAGE, _the_refusal_of_a_push),
     (DOCTOR, _gh_account_without_a_name),

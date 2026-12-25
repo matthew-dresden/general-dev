@@ -839,9 +839,14 @@ A tool that fails never reads as a file with no token. One program, `awk`,
 reads the file, with nothing piped through another tool, and the check needs
 `awk`, `tr` and `cmp`, which it looks for first. A file that holds a NUL byte is
 refused, since a tool may stop reading a line at one or call the file binary
-and print nothing. A check that could not run fails and says why, with the
-status the check ended with when it has one, and it never repeats what the
-container answered:
+and print nothing. An `awk` that ends well and prints nothing would read as a
+file with no token, so before the file is read the same program is run over a
+few lines whose answer is known, one for each kind of line it tells apart, and
+what it prints has to be that answer exactly. The tokens of those lines are
+made when the check is built, from the prefixes the secrets scan knows and
+generated characters, so no file holds one. A check that could not run fails
+and says why, with the status the check ended with when it has one, and it
+never repeats what the container answered:
 
 - `could not be checked: the path is not a readable file`, for a path that is
   not a file the user can read
@@ -849,6 +854,10 @@ container answered:
 - `could not be checked (the check exited 33): awk failed in the container`
 - `could not be checked (the check exited 34): the file holds a NUL byte, or tr
   or cmp failed in the container`
+- `could not be checked (the check exited 35): awk gave a wrong answer for its
+  known sample 3`, for an `awk` that printed something other than the known
+  answer for that sample, nothing at all included. It names the number of the
+  sample and nothing of what the sample held or of what `awk` printed
 
 A `PASS` proves files, modes, text and the answers git gives. It does not prove
 that a shell exports a secret, or that an AWS session has not expired. Each

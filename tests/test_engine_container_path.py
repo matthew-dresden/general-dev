@@ -790,9 +790,6 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
     assert "aws sso login" not in ssh_branch, (
         "no aws sso login remedy in the ssh branch"
     )
-    assert "make connect-refresh INSTANCE=" in ssh_branch, (
-        "the failure remedy names the refresh"
-    )
 
     ssm_branch = body[ssm_at : body.index("\n    else\n", ssm_at)]
     assert "devcontainer_config.forwards open" in ssm_branch, (
@@ -820,34 +817,83 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
     )
 
 
-def test_the_ssm_up_remedy_names_connect_start_and_refresh_not_remote() -> None:
-    """The stopped-instance remedy of `rdc_up`'s ssm branch is a pair of targets.
+# The branches of `rdc_up` that open a remote engine's forward, by kind: the line that
+# opens each, and how many lines of its failure message send a person to a target (an
+# authentication failure and the plain reopen each have one; the ssm branch has the
+# stopped-instance line).
+_UP_BRANCHES = {
+    "ssh": ('if [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "ssh" ]', 1),
+    "azure": ('elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "azure" ]', 2),
+    "gcp": ('elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "gcp" ]', 2),
+    "ssm": ('elif [ "$backend" = "remote" ]; then', 1),
+}
 
-    The branch has just failed to open the forward, which writes no record, so
-    `connect-start` is the target that works from nothing and `connect-refresh`
-    the one for a forward that was open before. `make remote` is neither: it also
-    makes the engine the machine's active docker context, which opening a forward
-    does not need.
-    """
+
+def _up_branch_code(kind: str) -> list[str]:
+    """The lines of `rdc_up`'s branch for `kind` that are not comments."""
     body = _sh_function_body("rdc_up", _container_text())
-    ssm_at = body.index('elif [ "$backend" = "remote" ]')
-    ssm_branch = body[ssm_at : body.index("\n    else\n", ssm_at)]
-    stopped_remedy = next(
-        line for line in ssm_branch.splitlines() if "If the instance is stopped" in line
+    starts = [body.index(marker) for marker, _count in _UP_BRANCHES.values()]
+    start = body.index(_UP_BRANCHES[kind][0])
+    later = [at for at in starts if at > start]
+    end = min(later) if later else body.index("\n    else\n", start)
+    lines = body[start:end].splitlines()
+    return [line for line in lines if not line.lstrip().startswith("#")]
+
+
+@pytest.mark.parametrize("kind", list(_UP_BRANCHES))
+def test_every_up_failure_remedy_opens_a_forward_from_nothing_or_reopens_one(
+    kind: str,
+) -> None:
+    """A failed `forwards open` is followed by one remedy that works on a first open.
+
+    The branch has just failed to open the forward, which writes no record, and
+    `connect-refresh` re-runs a recorded command, so on a first-ever open it answers
+    that there is nothing to refresh. Each line of the failure message that names the
+    refresh, or says it reopens from a recorded command, names `connect-start` beside
+    it, either through `rdc_open_forward_remedy` or in the line itself, and none names
+    `make remote`, which also makes the engine the machine's active docker context.
+    """
+    code = _up_branch_code(kind)
+
+    def names_the_pair(line: str) -> bool:
+        return "$(rdc_open_forward_remedy)" in line or (
+            "make connect-start" in line and "make connect-refresh" in line
+        )
+
+    alone = [
+        line
+        for line in code
+        if ("make connect-refresh" in line or "recorded command" in line)
+        and not names_the_pair(line)
+    ]
+    assert alone == [], f"lines that send a first-ever open to a refresh: {alone}"
+    pair = [line for line in code if names_the_pair(line)]
+    assert len(pair) == _UP_BRANCHES[kind][1], (
+        f"the {kind} failure message names the target pair on "
+        f"{_UP_BRANCHES[kind][1]} line(s); got {pair}"
+    )
+    assert not [line for line in code if "make remote" in line]
+
+
+def test_the_open_forward_remedy_names_both_targets_for_the_instance() -> None:
+    """`connect-start` opens a forward from nothing, `connect-refresh` re-runs the
+    recorded command of one that was open before, and the first comes first because a
+    failed open writes no record to refresh."""
+    function = _sh_function_body("rdc_open_forward_remedy", _container_text())
+
+    result = _run_snippet(
+        f"rdc_open_forward_remedy() {{{function}}}\n"
+        "INSTANCE=fake-inst\n"
+        "rdc_open_forward_remedy\n"
     )
 
-    assert "make connect-start INSTANCE=${INSTANCE}" in stopped_remedy, (
-        "the forward this run just failed to open is opened by connect-start, "
-        "which needs no record of an earlier forward"
-    )
-    assert "make connect-refresh INSTANCE=${INSTANCE}" in stopped_remedy, (
-        "a forward that was open before is reopened by connect-refresh, naming "
-        "the instance this run addresses"
-    )
-    assert "make remote" not in ssm_branch, (
-        "make remote also makes the engine the machine's active docker context, "
-        "which opening a forward does not need"
-    )
+    assert result.returncode == 0, result.stderr[:400]
+    text = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+    start = text.index("make connect-start INSTANCE=fake-inst")
+    refresh = text.index("make connect-refresh INSTANCE=fake-inst")
+    assert start < refresh, text
+    assert "re-runs the recorded command of a forward that was open before" in text
+    assert "make remote" not in text
 
 
 def test_status_backend_line_is_kind_aware_and_never_reads_the_ec2_id_for_ssh() -> None:

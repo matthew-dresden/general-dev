@@ -449,7 +449,7 @@ help:
 	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, dash rule, staged secrets. Fails on any finding."; \
 	row "make lint-python"      "host"   "ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-types"       "host"   "mypy in strict mode over every tracked Python file: tests, scripts, hooks and both packages. A finding is fixed in the code; there is no ignore list."; \
-	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code."; \
+	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with three rules skipped until their issues are done. A finding is fixed in the code."; \
 	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
 	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Make exits non-zero on any finding (docs/gd-kit.md#commands); there is no ignore list."; \
 	row "make format"           "host"   "Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left."; \

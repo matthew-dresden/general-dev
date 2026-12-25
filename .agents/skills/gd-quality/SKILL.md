@@ -177,8 +177,8 @@ sub-target's own author never gave it.
   - Fix: Correct the code per the cited rule. A `# nosec` annotation, a new
     entry in `[tool.bandit]`'s `skips`, a severity floor or an excluded path is
     this sub-target's own instance of `## Never`'s suppression prohibition. The
-    four skips already there (B105, B404, B603, B607) were approved by a human
-    and each is removed by an open issue; do not add a fifth.
+    three skips already there (B105, B404, B603) were approved by a human and
+    each is removed by an open issue; do not add a fourth.
 - `lint-workflows`
   - Failure means: `actionlint` reported a finding in a file under
     `.github/workflows`, including a shellcheck finding in a `run` step.

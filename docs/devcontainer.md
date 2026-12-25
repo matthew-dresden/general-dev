@@ -1252,8 +1252,8 @@ Every linter runs with its rules intact.
   The one exception is bandit, which skips `tests/` ([issue
   #66](https://github.com/matthew-dresden/general-dev/issues/66)). A finding is
   fixed in the code or the document and never hidden.
-- The only skips are bandit's four, each approved by a human and each removed by
-  an open issue.
+- The only skips are bandit's three, each approved by a human and each removed
+  by an open issue.
 - Markdown is checked at `pymarkdownlnt`'s default rules, so a line is at most
   80 columns, a heading is a heading and not bold text, no heading text repeats
   within a document, and there is no inline HTML.

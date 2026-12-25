@@ -152,6 +152,27 @@ def test_the_shared_kit_record_says_why_the_code_moved_and_what_stays() -> None:
     assert "devcontainer--v" in text
 
 
+def test_the_shared_kit_record_says_the_caller_passes_the_earlier_marker_lines() -> (
+    None
+):
+    """The kit recognizes its own marker line and names no consumer, so the record says
+    that a repository passes the marker lines of its earlier writers, and links the
+    commands section for the option instead of spelling a consumer's line out."""
+    text = collapse(_text(_ADR_SHARED))
+    bullet = next(
+        paragraph
+        for paragraph in (collapse(block) for block in _text(_ADR_SHARED).split("\n- "))
+        if paragraph.startswith("The hooks are repository-agnostic")
+    )
+
+    assert "are the only markers recognized" not in text
+    assert "devcontainer_config.githooks" not in text
+    assert "recognizes only its own marker line" in bullet
+    assert "passes" in bullet
+    assert "`--earlier-marker`" in bullet
+    assert "(../gd-kit.md#commands)" in bullet
+
+
 def test_the_merge_record_keeps_the_owners_decision_and_the_rule_it_overrides() -> None:
     text = _text(_ADR_MERGE)
 

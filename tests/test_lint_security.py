@@ -1,15 +1,17 @@
-"""`make lint` runs bandit over the project's own Python, with four rules skipped.
+"""`make lint` runs bandit over the project's own Python, with three rules skipped.
 
 `lint-security` joins the lint composition, so the pre-commit hook, `make validate` and
 the CI `lint` job run it. bandit comes from the locked `dev` dependency group and reads
 `[tool.bandit]` from `pyproject.toml`. It scans the tracked Python files outside
 `tests/`, at every severity: the config sets no severity floor and no excluded path.
 
-Four rules are skipped, because every use of the `subprocess` module and every constant
-that names a credential matches them (B404, B603, B607, B105). Each skip names the issue
-that removes it. The tests here keep that list exactly as approved, so a fifth skip, a
+Three rules are skipped, because every use of the `subprocess` module and every constant
+that names a credential matches them (B404, B603, B105). Each skip names the issue
+that removes it. The tests here keep that list exactly as approved, so a fourth skip, a
 severity floor or an excluded path fails the suite and has to be argued for, and they
 run the real bandit with the real config to show what is still reported and what is not.
+A process started by a bare executable name (B607) is reported, so a call that names an
+executable by its absolute path is the only way to start one.
 
 The text tests pin the wiring. The behavior tests run the real recipe with a stub tool
 for what it asks of bandit and for the guard against an empty file list, and the real
@@ -38,7 +40,7 @@ _TIMEOUT_ENV_VAR = "BANDIT_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 120.0
 
 # The skipped rules, each with the issue whose work removes the skip.
-_SKIPS = {"B105": 58, "B404": 57, "B603": 56, "B607": 55}
+_SKIPS = {"B105": 58, "B404": 57, "B603": 56}
 
 
 def _bandit_config() -> dict[str, Any]:
@@ -81,7 +83,7 @@ def test_the_recipe_scans_the_listed_files_with_the_repository_config() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_skipped_rules_are_exactly_the_four_approved() -> None:
+def test_the_skipped_rules_are_exactly_the_three_approved() -> None:
     assert sorted(_bandit_config()["skips"]) == sorted(_SKIPS)
 
 
@@ -96,6 +98,32 @@ def test_each_skip_names_the_issue_that_removes_it(rule: str, issue: int) -> Non
     assert re.search(
         rf"^#\s+{rule}\s+#{issue}\b", _PYPROJECT.read_text(encoding="utf-8"), re.M
     )
+
+
+def test_the_comment_above_the_skips_lists_exactly_the_skipped_rules() -> None:
+    listed = re.findall(
+        r"^#\s+(B\d+)\s+#(\d+)\b", _PYPROJECT.read_text(encoding="utf-8"), re.M
+    )
+
+    assert {rule: int(issue) for rule, issue in listed} == _SKIPS
+    assert len(listed) == len(_SKIPS)
+
+
+def _words(relative: str) -> str:
+    return " ".join((_ROOT / relative).read_text(encoding="utf-8").split())
+
+
+def test_the_quality_skill_names_the_skips_that_remain() -> None:
+    skill = _words(".agents/skills/gd-quality/SKILL.md")
+
+    assert "The three skips already there (B105, B404, B603)" in skill
+    assert "do not add a fourth" in skill
+    assert "B607" not in skill
+
+
+def test_the_lint_page_and_the_help_row_count_the_skips_that_remain() -> None:
+    assert "The only skips are bandit's three" in _words("docs/devcontainer.md")
+    assert "with three rules skipped" in _makefile_text()
 
 
 # ---------------------------------------------------------------------------
@@ -188,12 +216,30 @@ def test_a_swallowed_exception_is_reported(tmp_path: Path) -> None:
     assert "B110" in done.stdout
 
 
-def test_the_four_skipped_rules_are_not_reported(tmp_path: Path) -> None:
+def test_the_three_skipped_rules_are_not_reported(tmp_path: Path) -> None:
     source = (
         "import subprocess\n"
         "\n"
-        "subprocess.run(['git', 'status'], check=False)\n"
+        "subprocess.run(['/usr/bin/git', 'status'], check=False)\n"
         "session_token = 'AWS_SESSION_TOKEN'\n"
     )
     done = _bandit(tmp_path, source)
     assert done.returncode == 0, done.stdout
+
+
+@pytest.mark.parametrize("executable", ["git", "df", "openssl"])
+def test_a_process_started_by_a_bare_executable_name_is_reported(
+    tmp_path: Path, executable: str
+) -> None:
+    source = f"import subprocess\n\nsubprocess.run(['{executable}', 'status'])\n"
+    done = _bandit(tmp_path, source)
+    assert done.returncode == 1, done.stdout
+    assert "B607" in done.stdout
+
+
+def test_a_process_started_by_an_absolute_path_is_not_reported_as_a_bare_name(
+    tmp_path: Path,
+) -> None:
+    source = "import subprocess\n\nsubprocess.run(['/usr/bin/git', 'status'])\n"
+    done = _bandit(tmp_path, source)
+    assert "B607" not in done.stdout

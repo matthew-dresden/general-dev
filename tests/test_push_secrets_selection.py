@@ -33,6 +33,9 @@ _PUSH_SECRETS_SH = _ROOT / ".devcontainer" / "remote-docker" / "push-secrets.sh"
 PROJECT_LABEL = "label=devcontainer.project=general-dev"
 PROFILE_LABEL_PREFIX = "label=devcontainer.profile="
 WORKSPACE = "/workspaces/general-dev"
+# The docker context the stand-in resolver prints for the engine; every call of the
+# script names it ahead of the verb.
+ENGINE_CONTEXT = "fake-engine-context"
 
 
 def _resolver_bin(tmp_path: Path) -> Path:
@@ -45,7 +48,7 @@ def _resolver_bin(tmp_path: Path) -> Path:
     block = (
         "INSTANCE=fake-engine\n"
         "KIND=ssh\n"
-        "DOCKER_CONTEXT=fake-engine-context\n"
+        f"DOCKER_CONTEXT={ENGINE_CONTEXT}\n"
         f"CERTS_DIR={certs}\n"
         "ENGINE_HOST=engine.example.invalid\n"
         "ENGINE_PORT=22022\n"
@@ -93,12 +96,26 @@ def _push(
     return run(["bash", str(_PUSH_SECRETS_SH)], environment, cwd=_ROOT), marker
 
 
+def _engine_calls(kit: StubKit) -> list[tuple[str, ...]]:
+    """Each docker call of the run as its verb and arguments.
+
+    Every call names the engine the resolver printed ahead of the verb, so none of them
+    depends on the machine's active context. A call that does not fails here, instead of
+    being passed over by a filter on its verb.
+    """
+    pin = ("--context", ENGINE_CONTEXT)
+    calls = [call.argv for call in kit.docker.calls()]
+    unpinned = [argv for argv in calls if argv[:2] != pin]
+    assert not unpinned, f"calls that do not name the engine: {unpinned}"
+    return [argv[len(pin) :] for argv in calls]
+
+
 def _ps_calls(kit: StubKit) -> list[tuple[str, ...]]:
-    return [call.argv for call in kit.docker.calls() if call.argv[:1] == ("ps",)]
+    return [argv for argv in _engine_calls(kit) if argv[:1] == ("ps",)]
 
 
 def _exec_calls(kit: StubKit) -> list[tuple[str, ...]]:
-    return [call.argv for call in kit.docker.calls() if call.argv[:1] == ("exec",)]
+    return [argv for argv in _engine_calls(kit) if argv[:1] == ("exec",)]
 
 
 def test_every_running_container_of_the_project_receives_the_payload(
@@ -165,6 +182,6 @@ def test_container_is_not_a_way_to_select_a_receiver(tmp_path: Path) -> None:
     done, _marker = _push(tmp_path, kit, **{selector: "some-other-container"})
 
     assert done.returncode == 0, done.stderr
-    asked = [call.argv for call in kit.docker.calls()]
+    asked = _engine_calls(kit)
     assert [argv for argv in asked if argv[:1] == ("inspect",)] == []
     assert all("some-other-container" not in argv for argv in asked)

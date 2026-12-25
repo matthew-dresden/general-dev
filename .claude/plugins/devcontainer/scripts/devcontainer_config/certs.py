@@ -1797,8 +1797,9 @@ _PEM_MARKER = b"-----BEGIN"
 def _require_parseable_ca_component(path: Path, instance: str) -> None:
     """Raise unless `path` contains a PEM block.
 
-    `_require_ca`'s own `Path.is_file()` check is true for a zero-byte or
-    otherwise corrupt file, which would let `issue_server`/`issue_client`
+    The existence check of `_require_ca` (`_ca_files_exist`, which looks both files
+    up with `pathlook.is_file`) is true for a zero-byte or otherwise corrupt file,
+    which would let `issue_server`/`issue_client`
     hand it straight to `openssl x509 -req -CAkey`: that fails with a raw
     `openssl` stderr line naming neither this path nor a remedy, while a
     second `create_ca` call for the same instance reports "already exists"

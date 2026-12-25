@@ -3274,6 +3274,7 @@ def engine_remove(
     _remove_certificate_directory(name, failures=failures, messages=messages)
 
     directory = instances.terragrunt_dir(root, name)
+    # `Path.is_dir` kept on purpose: `read_kind` above looked up engine.json below it.
     if directory.is_dir():
         try:
             shutil.rmtree(directory)

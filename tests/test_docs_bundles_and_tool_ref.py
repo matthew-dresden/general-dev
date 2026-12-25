@@ -340,7 +340,11 @@ def test_local_skill_never_calls_pinned_reopen_usable_and_says_what_it_needs() -
     assert "already usable" not in flat
     assert "git, python3, `timeout` and an origin that answers" in entry
     assert "It refuses a password in the URL of origin" in entry
-    assert "names `make reopen PROFILE=<name>`" in entry
+    assert "name `make reopen PROFILE=<name>`" in entry
+    assert "the resolver's own messages say what is wrong with the ref" in entry
+    assert "Every refusal of the resolver" not in entry, (
+        "the messages of the resolver name no make command, the call around it does"
+    )
     assert _PINNED_BUILD_HOME in entry, (
         "it does not say where what a pinned run asks is"
     )

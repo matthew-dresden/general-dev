@@ -270,7 +270,9 @@ differently than the target it is about to run.
     without asking.
   - Satisfied properly by: Push from inside the container, from each repository
     the finding names: `make exec PROFILE=<name>` (a shell as the container
-    user), then `git push` there (a branch with no upstream needs
+    user; with no terminal, `make exec PROFILE=<name> CMD='<command>'` runs one
+    command, see `docs/devcontainer.md`, A shell or one command in the
+    container), then `git push` there (a branch with no upstream needs
     `git push -u origin <branch>`), the remedy `rdc_check_one` states. With no
     container there is nothing to push from, so the operator looks at the left
     volume on the engine before deciding on `FORCE=1`.

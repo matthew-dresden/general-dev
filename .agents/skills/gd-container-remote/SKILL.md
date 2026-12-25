@@ -164,7 +164,9 @@ engine the profile names, and refused otherwise.
   - Failure message: `make check PROFILE=<name>` reports uncommitted or unpushed
     work in the volume
   - Remedy: State the check's own remedy (push from inside the container, by
-    way of `make exec PROFILE=<name>`), wait for the operator, then re-run
+    way of `make exec PROFILE=<name>`, or with no terminal `make exec
+    PROFILE=<name> CMD='<command>'`, see `docs/devcontainer.md`, A shell or one
+    command in the container), wait for the operator, then re-run
     `make check PROFILE=<name>`; rebuilding is refused until it is clean.
 
 ## Failure semantics

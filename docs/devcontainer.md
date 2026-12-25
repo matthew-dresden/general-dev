@@ -1797,6 +1797,58 @@ machine. The decision record says why those keys are not refused.
   pinned build needs an `origin` remote and a credential for it on the local
   engine too.
 
+## A shell or one command in the container
+
+`make exec PROFILE=<name>` acts on the running container the profile names, on
+the engine the profile names, as the container user. It has two forms.
+
+- A shell: `make exec PROFILE=<name>` opens `CONTAINER_SHELL`, which is
+  `/bin/zsh` unless set otherwise, and needs a terminal on standard input.
+  - Without one, as in a script, a CI step or an agent, it stops with status 1
+    and one line that says standard input is not a terminal and names the way
+    on: run it from a terminal, or use the command form. Another shell does not
+    help, and the line does not suggest one.
+  - A shell that cannot be started in a terminal ends with a banner that names
+    it and offers `CONTAINER_SHELL=/bin/bash make exec PROFILE=<name>` for an
+    image that does not ship it.
+- One command: `make exec PROFILE=<name> CMD='<command line>'` runs that one
+  command line and allocates no terminal.
+  - `CMD` counts only when it is given on the command line of `make`. A `CMD`
+    that is only in the environment, as a CI job may export for its own reasons,
+    is ignored and the target opens a shell.
+  - The container's `CONTAINER_SHELL` parses the line, once, as the argument of
+    `-lc --`. Make, the shell that started it and docker do not read it again,
+    so quotes, `$`, backticks, `;`, `&&`, a glob, a backslash, a newline and a
+    leading dash mean what they mean when typed into that shell. Make takes
+    nothing out of it, so `$HOME` is written `$HOME`, not `$$HOME`. The one
+    change is that spaces before the first character are lost, as they are from
+    the value of any variable of `make`. `CONTAINER_SHELL=/bin/bash make exec
+    PROFILE=<name> CMD='<command line>'` has bash parse it.
+  - The shell is a login shell (`-l`), as the check of a bundle's commands runs
+    it, because the node feature sets the path of the global npm tools for a
+    login and a plain `docker exec` does not have it. zsh reads `~/.zshenv`,
+    where the startup block sources the credentials a profile pushes
+    ([Secrets model](#secrets-model)), in every invocation. The block is
+    appended to `~/.bashrc` as well, but whether a bash that is not interactive
+    reads that file depends on the image's own startup files, so under
+    `CONTAINER_SHELL=/bin/bash` try a command that needs a credential before
+    relying on it.
+  - Standard input is passed through, so a pipe into the target reaches the
+    command, as in `printf x | make exec PROFILE=<name> CMD=cat`. With no
+    terminal, the command's standard output and error stay two streams and come
+    through as written. What the shell's startup files print comes first, such
+    as the `notice:` line of an expired credential.
+  - The target exits as the command does and prints nothing of its own on
+    success. When the command fails, the line `make: *** [exec] Error N`
+    appears with `N` the status the command exited with. Make itself exits 2
+    whatever `N` is, so a caller that needs the status reads it from that line
+    and never from the status of `make`.
+  - A blank `CMD` is refused with `CMD is empty` before a container is looked
+    for. `CMD` without `PROFILE` gets the refusal every acting target gives, and
+    a profile with no container gets the message of the other container
+    targets, which names `make up PROFILE=<name>`. A container that exists but
+    is stopped is for `make start PROFILE=<name>`.
+
 ## Certificate lifecycle
 
 A remote engine is reached over mTLS: the docker daemon authenticates the

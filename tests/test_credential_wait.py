@@ -481,3 +481,23 @@ def test_the_one_call_of_git_credential_fill_is_bounded_and_told_not_to_prompt()
     assert len(calls) == 1, calls
     assert '"$timer" "$CREDENTIAL_HELPER_TIMEOUT"' in calls[0], calls[0]
     assert "${RDC_NO_PROMPT_ENV[@]}" in calls[0], calls[0]
+
+
+def test_every_caller_of_the_credential_calls_stops_the_run_when_they_refuse() -> None:
+    """These functions run in a command substitution, where their `exit` ends only that
+    subshell, so each caller ends the run with the status it gave. A caller of the
+    credential asks, and of the timer they need, is a line that reads one."""
+    asks = ("rdc_origin_credentials", "rdc_git_credentials", "rdc_timeout_command")
+    reads = [
+        line.strip()
+        for line in _CONTAINER_SH.read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+        and any(f"$({name} " in line for name in asks)
+    ]
+
+    for name in asks:
+        assert [line for line in reads if f"$({name} " in line], f"{name} has no caller"
+    for line in reads:
+        assert line.endswith("|| exit $?"), (
+            f"a caller does not stop on a refusal: {line}"
+        )

@@ -1523,6 +1523,26 @@ def test_remote_switches_nothing_when_the_forward_cannot_open(tmp_path: Path) ->
     assert _active_context(kit, tmp_path) == STUB_CONTEXT
 
 
+def test_remote_names_the_switch_to_make_by_hand_when_docker_refuses_it(
+    tmp_path: Path,
+) -> None:
+    """The forward is open but the switch failed: the run says what to run by hand.
+
+    The context is the one thing left to do, so the message names the exact
+    command, beside the context it could not make the active one.
+    """
+    kit = _engine_kit(tmp_path)
+    kit.docker.answer("context", "use", returncode=1, stderr="stand-in refusal\n")
+
+    result, _marker = _run_on_engine(tmp_path, "ssh", kit, "remote")
+
+    tail = result.stderr[-600:]
+    assert result.returncode != 0
+    refusal = f"docker context {_RESOLVER_CONTEXT} could not be made the active one"
+    assert refusal in result.stderr, tail
+    assert f"docker context use {_RESOLVER_CONTEXT}" in result.stderr, tail
+
+
 def test_connect_start_ignores_a_switch_the_environment_asks_for(
     tmp_path: Path,
 ) -> None:

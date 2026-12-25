@@ -178,6 +178,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
 
+from gd_kit import pathlook
+
 from devcontainer_config import instances, repo
 
 # The three external commands this module ever shells out to. Every openssl
@@ -1470,9 +1472,10 @@ def _publication_contents(paths: CertPaths) -> dict[str, str]:
     can never be handed different bytes for the same instance.
 
     Raises:
-        CertsError: the CA is missing, so there is nothing to sign with.
+        CertsError: the CA is missing, so there is nothing to sign with, or the disk
+            refuses to look it up.
     """
-    if not paths.ca_key.is_file() or not paths.ca_cert.is_file():
+    if not _ca_files_exist(paths):
         raise CertsError(
             f"ERROR: no certificate authority for {paths.instance!r}\n"
             f"Expected {paths.ca_key} and {paths.ca_cert}.\n"
@@ -1683,6 +1686,47 @@ def _raise_from_oserror(action: str, path: Path, exc: OSError) -> NoReturn:
     ) from exc
 
 
+def _looked_up(look: Callable[[Path], bool], path: Path) -> bool:
+    """`look(path)`, one of the `gd_kit.pathlook` look-ups, with the refusal of the disk
+    raised as `CertsError`.
+
+    A path the disk refuses to look up is not one that is not there: reading it as
+    absent would send the operator to create an authority or issue a certificate over
+    material that is only out of reach. The refusal is the same on every Python.
+
+    Raises:
+        CertsError: the disk refuses to look `path` up.
+    """
+    try:
+        return look(path)
+    except OSError as exc:
+        _raise_from_oserror("look up", path, exc)
+
+
+def _ca_files_exist(paths: CertPaths) -> bool:
+    """Whether both files of the authority for `paths.instance` are there.
+
+    Raises:
+        CertsError: the disk refuses to look either file up (see `_looked_up`).
+    """
+    return _looked_up(pathlook.is_file, paths.ca_key) and _looked_up(
+        pathlook.is_file, paths.ca_cert
+    )
+
+
+def _existing_ca_files(paths: CertPaths) -> list[Path]:
+    """The files of the authority for `paths.instance` that exist, key first.
+
+    Raises:
+        CertsError: the disk refuses to look either file up (see `_looked_up`).
+    """
+    return [
+        path
+        for path in (paths.ca_key, paths.ca_cert)
+        if _looked_up(pathlook.exists, path)
+    ]
+
+
 def _prepare_output_file(path: Path, mode: int, *, allow_overwrite: bool) -> None:
     """Pre-create `path` at `mode` before `openssl` ever writes to it.
 
@@ -1753,8 +1797,9 @@ _PEM_MARKER = b"-----BEGIN"
 def _require_parseable_ca_component(path: Path, instance: str) -> None:
     """Raise unless `path` contains a PEM block.
 
-    `_require_ca`'s own `Path.is_file()` check is true for a zero-byte or
-    otherwise corrupt file, which would let `issue_server`/`issue_client`
+    The existence check of `_require_ca` (`_ca_files_exist`, which looks both files
+    up with `pathlook.is_file`) is true for a zero-byte or otherwise corrupt file,
+    which would let `issue_server`/`issue_client`
     hand it straight to `openssl x509 -req -CAkey`: that fails with a raw
     `openssl` stderr line naming neither this path nor a remedy, while a
     second `create_ca` call for the same instance reports "already exists"
@@ -1803,8 +1848,12 @@ def _require_ca(paths: CertPaths) -> None:
     existence check, each component is also checked for being a parseable
     PEM file (`_require_parseable_ca_component`), so a corrupt authority is
     rejected by name rather than reaching `openssl` as an opaque failure.
+
+    An authority the disk refuses to look up is not one that does not exist: the
+    refusal is a `CertsError` that names the file and the reason, and no remedy
+    that creates a new authority is given for it.
     """
-    if not paths.ca_key.is_file() or not paths.ca_cert.is_file():
+    if not _ca_files_exist(paths):
         raise CertsError(
             f"ERROR: no certificate authority exists for instance {paths.instance!r}\n"
             f"Expected {paths.ca_key} and {paths.ca_cert} to already exist.\n"
@@ -1828,8 +1877,9 @@ def _random_serial() -> int:
     return secrets.randbits(63) | 1
 
 
-def _ca_already_exists_message(paths: CertPaths) -> str:
-    """Name whichever CA component(s) already exist for `paths.instance`.
+def _ca_already_exists_message(paths: CertPaths, existing_files: Sequence[Path]) -> str:
+    """Name whichever CA component(s) already exist for `paths.instance`, which are
+    `existing_files`.
 
     `create_ca`'s pre-flight check (round 3 fix, BLOCKING A) raises whenever
     either `paths.ca_key` or `paths.ca_cert` is present, alone or together,
@@ -1837,7 +1887,7 @@ def _ca_already_exists_message(paths: CertPaths) -> str:
     naming `paths.ca_key` -- a lone pre-existing `ca.pem` with no matching
     `ca-key.pem` is exactly the case that fix exists to protect.
     """
-    existing = [str(path) for path in (paths.ca_key, paths.ca_cert) if path.exists()]
+    existing = [str(path) for path in existing_files]
     verb = "is" if len(existing) == 1 else "are"
     return (
         "ERROR: a certificate authority already exists for instance "
@@ -1873,11 +1923,14 @@ def create_ca(paths: CertPaths) -> None:
 
     Raises:
         CertsError: `openssl` is not on PATH (checked first, before anything
-            is created), or an authority already exists for `paths.instance`.
+            is created), an authority already exists for `paths.instance`, or the
+            disk refuses to look either file up, so whether one exists is not known
+            and nothing is created.
     """
     _require_openssl()
-    if paths.ca_key.exists() or paths.ca_cert.exists():
-        raise CertsError(_ca_already_exists_message(paths))
+    existing = _existing_ca_files(paths)
+    if existing:
+        raise CertsError(_ca_already_exists_message(paths, existing))
     lifetime = _resolve_lifetime_days(CERT_CA_DAYS_ENV_VAR, CERT_CA_DAYS_DEFAULT)
     created_ca_key = False
     created_ca_cert = False
@@ -1948,19 +2001,24 @@ def _commit_pair(
     nothing at either path, matching `issue_client`'s existing "nothing
     created" guarantee.
 
+    A destination the disk refuses to look up (see `gd_kit.pathlook`) is an `OSError`
+    of the same kind: a rename replaces a link without looking through it, so reading
+    the refusal as "not there" would install over a key that could not be looked at.
+
     Raises:
-        CertsError: any `os.replace` call above raises `OSError` -- a
-            read-only material root, or a cross-device destination.
+        CertsError: any `os.replace` call above, or the look-up of a destination
+            before it, raises `OSError` -- a read-only material root, a cross-device
+            destination, or a destination the disk refuses to look up.
     """
     key_backup = key_out.with_name(key_out.name + _PAIR_BACKUP_SUFFIX)
     cert_backup = cert_out.with_name(cert_out.name + _PAIR_BACKUP_SUFFIX)
     backed_up_key = False
     backed_up_cert = False
     try:
-        if key_out.exists():
+        if pathlook.exists(key_out):
             os.replace(key_out, key_backup)
             backed_up_key = True
-        if cert_out.exists():
+        if pathlook.exists(cert_out):
             os.replace(cert_out, cert_backup)
             backed_up_cert = True
         os.replace(issued_key, key_out)
@@ -2568,11 +2626,21 @@ def _discover_instances(root: Path) -> tuple[str, ...]:
     `root` not existing at all is the identical "nothing configured yet"
     case as an existing, empty `root` (AC-FUNC-006's empty-inventory edge
     case): both return no instances rather than one raising `OSError` where
-    the other returns an empty tuple.
+    the other returns an empty tuple. A `root` or an entry the disk refuses to
+    look up is neither: it is a `CertsError`, since an empty report would say
+    that nothing is configured.
+
+    Raises:
+        CertsError: the disk refuses to look `root` up or to list it, or to look up
+            one of its entries.
     """
-    if not root.is_dir():
+    if not _looked_up(pathlook.is_dir, root):
         return ()
-    return tuple(sorted(entry.name for entry in root.iterdir() if entry.is_dir()))
+    try:
+        entries = sorted(root.iterdir())
+    except OSError as exc:
+        _raise_from_oserror("list", root, exc)
+    return tuple(entry.name for entry in entries if _looked_up(pathlook.is_dir, entry))
 
 
 def _missing_role_message(instance: str, missing_role: str) -> str:
@@ -2632,7 +2700,8 @@ def _instance_rows(
     rendering a table with a blank row (Error Handling Contract).
     """
     present = {
-        role: _role_cert_path(paths, role).is_file() for role in _INSPECTABLE_ROLES
+        role: _looked_up(pathlook.is_file, _role_cert_path(paths, role))
+        for role in _INSPECTABLE_ROLES
     }
     if not any(present.values()):
         return ()

@@ -14,6 +14,7 @@ produce on purpose, and the case says so.
 from __future__ import annotations
 
 import dataclasses
+import errno
 import inspect
 import os
 import shlex
@@ -29,6 +30,7 @@ import pytest
 from gd_kit.runner import Runner, subprocess_runner
 from gitfixtures import generated_root
 from origin_password_cases import PASSWORD_REFUSAL, PORT_REFUSAL, UNUSABLE_REFUSAL
+from refusal_support import name_too_long, raised_error, refused_link
 from tool_ref_support import (
     CONFIG,
     CONFIG_FILES,
@@ -63,6 +65,7 @@ NO_FOLDER_RULE = (
     "be built."
 )
 ORIGIN_REMEDY = "Check the network and this machine's git credentials for origin."
+CACHE_REMEDY = "\nSet TOOL_CACHE_DIR to a folder this user can read and write."
 EMPTY_ORIGIN = (
     "ERROR: the URL of origin is empty\n"
     "This checkout needs an origin remote:  git remote add origin <url>"
@@ -1218,9 +1221,126 @@ def test_a_cache_folder_that_cannot_be_used_is_refused_naming_it(
     message = refusal(lambda: resolve(origin.url, RELEASE, blocked))
 
     assert message.startswith(f"ERROR: cannot use the tool cache ({blocked}): ")
-    assert message.endswith(
-        "\nSet TOOL_CACHE_DIR to a folder this user can read and write."
+    assert message.endswith(CACHE_REMEDY)
+
+
+def test_a_repository_the_disk_refuses_to_look_into_is_a_cache_that_cannot_be_used(
+    origin: Origin, cache: Path
+) -> None:
+    """A repository whose `HEAD` cannot be looked up is not a missing one: reading it as
+    missing would have git make a repository over it."""
+    new_release(origin)
+    module = tool_ref_module()
+    repository = cache / module.REPOSITORY_FOLDER
+    repository.mkdir(mode=0o700)
+    head = refused_link(repository / "HEAD")
+    runner = RecordingRunner()
+
+    error = raised_error(
+        lambda: resolve(origin.url, RELEASE, cache, runner=runner),
+        module.ToolRefError,
     )
+
+    message = str(error)
+    assert message.startswith(f"ERROR: cannot use the tool cache ({cache}): ")
+    assert f"'{head}'" in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
+    assert message.endswith(CACHE_REMEDY)
+    assert "init" not in runner.subcommands()
+
+
+def test_an_export_folder_the_disk_refuses_is_a_cache_that_cannot_be_used(
+    origin: Origin, cache: Path
+) -> None:
+    """The entry of a commit is looked up inside the export folder. An entry that is a
+    link into a name that is too long is named as the cache's refusal, and an export
+    is not renamed over it."""
+    commit = new_release(origin)
+    module = tool_ref_module()
+    exports = cache / module.EXPORT_FOLDER
+    exports.mkdir(mode=0o700)
+    entry = refused_link(exports / commit)
+
+    error = raised_error(
+        lambda: resolve(origin.url, RELEASE, cache), module.ToolRefError
+    )
+
+    message = str(error)
+    assert message.startswith(f"ERROR: cannot use the tool cache ({cache}): ")
+    assert f"'{entry}'" in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
+    assert message.endswith(CACHE_REMEDY)
+    assert entry.is_symlink(), "the link was not replaced"
+
+
+def test_a_cache_folder_the_disk_refuses_is_named_before_anything_is_fetched(
+    origin: Origin, tmp_path: Path
+) -> None:
+    """The folders of the cache are made before they are looked up, and the made
+    one raises the refusal; it is the same on every Python."""
+    new_release(origin)
+    cache = tmp_path / name_too_long(tmp_path)
+    runner = RecordingRunner()
+
+    error = raised_error(
+        lambda: resolve(origin.url, RELEASE, cache, runner=runner),
+        tool_ref_module().ToolRefError,
+    )
+
+    message = str(error)
+    assert message.startswith(f"ERROR: cannot use the tool cache ({cache}): ")
+    assert os.strerror(errno.ENAMETOOLONG) in message
+    assert message.endswith(CACHE_REMEDY)
+    assert "fetch" not in runner.subcommands()
+
+
+def test_a_repository_that_is_a_link_the_disk_refuses_is_named_before_the_lock_is_taken(
+    origin: Origin, cache: Path
+) -> None:
+    """The cache and export folders are made, and the made one raises the refusal. The
+    repository is not made there, so the check of the cache's folders is what looks it
+    up: from Python 3.14 a link into a name that is too long was read as no folder, the
+    lock was taken, and only the look-up inside the repository named it."""
+    new_release(origin)
+    module = tool_ref_module()
+    repository = refused_link(cache / module.REPOSITORY_FOLDER)
+    runner = RecordingRunner()
+
+    error = raised_error(
+        lambda: resolve(origin.url, RELEASE, cache, runner=runner),
+        module.ToolRefError,
+    )
+
+    message = str(error)
+    assert message.startswith(f"ERROR: cannot use the tool cache ({cache}): ")
+    assert f"'{repository}'" in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
+    assert message.endswith(CACHE_REMEDY)
+    assert not (cache / module.LOCK_FILE).exists(), "the lock is not taken"
+    assert "init" not in runner.subcommands()
+
+
+def test_a_partial_export_that_is_a_link_the_disk_refuses_is_named_for_what_it_is(
+    origin: Origin, cache: Path
+) -> None:
+    """A folder an export was started in stands in the way of the next. A link into a
+    name that is too long was read from Python 3.14 as no folder, and the folder made in
+    its place failed with "File exists", which hides what the disk refused."""
+    commit = new_release(origin)
+    module = tool_ref_module()
+    exports = cache / module.EXPORT_FOLDER
+    exports.mkdir(mode=0o700)
+    partial = refused_link(exports / f"{module.PARTIAL_PREFIX}{commit}")
+
+    error = raised_error(
+        lambda: resolve(origin.url, RELEASE, cache), module.ToolRefError
+    )
+
+    message = str(error)
+    assert message.startswith(f"ERROR: cannot use the tool cache ({cache}): ")
+    assert f"'{partial}'" in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
+    assert message.endswith(CACHE_REMEDY)
 
 
 # ---------------------------------------------------------------------------

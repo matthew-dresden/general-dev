@@ -94,6 +94,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit import pathlook
 from gd_kit.nesting import TooDeepError, parse_json
 
 from devcontainer_config import repo
@@ -356,21 +357,26 @@ def discover(root: Path) -> tuple[str, ...]:
     """Every configured instance name under `root/remote-instances/`, sorted.
 
     Only directories count (spec Section 9): `root.hcl` is a file and is
-    filtered out by the `is_dir()` check alone; `_envcommon/` is a
+    filtered out by the directory check alone; `_envcommon/` is a
     directory but shared configuration, not an instance, and is filtered
     out by name (AC-FUNC-004). Returns an empty tuple, never an error, when
     `remote-instances/` itself does not exist yet, so `resolve` is what
     turns "nothing configured" into `NoInstancesConfiguredError` on a
     remote backend, not this function, so a caller that only wants a
     listing is not forced to handle an exception for the empty case.
+
+    Raises:
+        OSError: the disk refuses to list `remote-instances/` or to look up one of
+            its entries (see `gd_kit.pathlook`), so which instances exist is not
+            known; the same on every Python.
     """
     instances_dir = root / INSTANCES_DIR_NAME
-    if not instances_dir.is_dir():
+    if not pathlook.is_dir(instances_dir):
         return ()
     names = [
         entry.name
         for entry in instances_dir.iterdir()
-        if entry.is_dir() and entry.name != _ENVCOMMON_DIR_NAME
+        if pathlook.is_dir(entry) and entry.name != _ENVCOMMON_DIR_NAME
     ]
     return tuple(sorted(names))
 
@@ -684,13 +690,20 @@ def read_kind(root: Path, name: str) -> str:
     consumer that already acted on the kind; a terragrunt.hcl that exists
     but cannot be read raises the read error itself, the same
     real-read-error discipline `recorded_instance_id` follows.
+
+    Raises:
+        InvalidInstanceNameError: `name` fails `validate_name`.
+        EngineManifestError: the manifest exists and is unreadable or invalid.
+        OSError: the disk refuses to look up the manifest or the `terragrunt.hcl`
+            (see `gd_kit.pathlook`), or to read the `terragrunt.hcl`, so the kind is
+            not known; the same on every Python.
     """
     validate_name(name)
-    if engine_manifest_path(root, name).exists():
+    if pathlook.exists(engine_manifest_path(root, name)):
         _parsed_manifest(root, name)
         return ENGINE_KIND_SSH
     terragrunt_hcl = terragrunt_dir(root, name) / "terragrunt.hcl"
-    if terragrunt_hcl.is_file():
+    if pathlook.is_file(terragrunt_hcl):
         text = terragrunt_hcl.read_text(encoding="utf-8")
         if _AZURE_ENVCOMMON_TARGET in text:
             return ENGINE_KIND_AZURE

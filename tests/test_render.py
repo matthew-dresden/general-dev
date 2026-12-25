@@ -35,6 +35,7 @@ rather than growing the shared builders' parameter surface for one caller.
 from __future__ import annotations
 
 import ast
+import errno
 import importlib
 import json
 import os
@@ -61,6 +62,7 @@ from deep_json import (
 )
 from devcontainer_config import answers as answers_module
 from devcontainer_config import repo
+from refusal_support import name_too_long, raised_error, refused_link
 
 _PLACEHOLDER_PATTERN = re.compile(r"<[^<>]*>")
 # Deliberately excludes commented-out lines: shell.env.example ships several
@@ -154,6 +156,26 @@ def test_render_all_raises_naming_every_missing_example(tmp_path: Path) -> None:
 
     for relative in repo.PRIVATE_FILES:
         assert repo.example_for(relative) in str(excinfo.value)
+
+
+def test_render_all_names_an_example_the_disk_refuses_instead_of_calling_it_missing(
+    tmp_path: Path,
+) -> None:
+    """A file that cannot be looked up is not a file that is not there: the person is
+    not told to restore examples the disk simply will not show."""
+    render = _import_render()
+    root = tmp_path / name_too_long(tmp_path)
+    home = _generated_dir(tmp_path, "home")
+
+    error = raised_error(
+        lambda: render.render_all(_valid_local_payload(), root, home),
+        render.RenderError,
+    )
+
+    first = root / repo.example_for(repo.PRIVATE_FILES[0])
+    assert str(first) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+    assert "are missing" not in str(error)
 
 
 def test_render_all_raises_naming_only_the_missing_examples(tmp_path: Path) -> None:
@@ -655,6 +677,28 @@ def test_write_all_refuses_without_overwrite_naming_existing_paths(
         assert relative in str(excinfo.value)
     for relative in repo.PRIVATE_FILES:
         assert (root / relative).read_bytes() == original_bytes[relative]
+
+
+@pytest.mark.parametrize("overwrite", [False, True], ids=["refuse", "overwrite"])
+def test_write_all_names_a_target_that_is_a_refused_link_and_writes_no_file(
+    tmp_path: Path, overwrite: bool
+) -> None:
+    """The folder can be searched and the second target is a link into a path the disk
+    refuses: from Python 3.14 that was read as "not there", the first file was written
+    over and the second then failed, so the refusal comes before any file is written,
+    and the file that was there is untouched."""
+    render = _import_render()
+    root = _generated_dir(tmp_path, "root")
+    kept = root / repo.SHELL_ENV
+    kept.write_text("kept\n", encoding="utf-8")
+    refused_target = refused_link(root / repo.DEVCONTAINER_ENV_JSON)
+    rendered = {repo.SHELL_ENV: "new\n", repo.DEVCONTAINER_ENV_JSON: "{}\n"}
+
+    error = raised_error(lambda: render.write_all(rendered, root, overwrite), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(refused_target) in str(error)
+    assert kept.read_text(encoding="utf-8") == "kept\n", "nothing is written"
 
 
 def test_write_all_overwrites_when_overwrite_true(tmp_path: Path) -> None:

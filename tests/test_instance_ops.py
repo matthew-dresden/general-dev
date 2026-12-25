@@ -30,6 +30,7 @@ happened.
 
 from __future__ import annotations
 
+import errno
 import importlib
 import json
 import os
@@ -43,6 +44,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 from gitfixtures import generated_root, init_repo
+from refusal_support import (
+    NEEDS_A_PERMISSION_REFUSAL,
+    name_too_long,
+    raised_error,
+    refused,
+    refused_link,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -3232,6 +3240,211 @@ def test_cleanup_gcp_an_unreadable_record_preserves_it_and_names_the_manual_dele
         "project; it must survive the failed cleanup"
     )
     assert runner.calls == []
+
+
+# ---------------------------------------------------------------------------
+# a path the disk refuses is named, not read as one that is not there
+# ---------------------------------------------------------------------------
+
+
+@NEEDS_A_PERMISSION_REFUSAL
+def test_scaffold_names_a_directory_the_disk_refuses_and_writes_nothing(
+    tmp_path: Path,
+) -> None:
+    """From Python 3.14 a directory the disk refused to look up was read as one that
+    is not there, and the scaffold went on to allocate and to write."""
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    folder = root / "remote-instances"
+    folder.mkdir()
+    ignore_before = (root / ".gitignore").read_text(encoding="utf-8")
+
+    with refused(folder):
+        error = raised_error(
+            lambda: ops.scaffold(
+                root, name, region=REGION, ami=_ami_id(), runner=_FakeRunner()
+            ),
+            ops.ScaffoldError,
+        )
+
+    assert str(folder / name) in str(error)
+    assert os.strerror(errno.EACCES) in str(error)
+    assert f"Make {folder} searchable by this user, then retry." in str(error)
+    assert (root / ".gitignore").read_text(encoding="utf-8") == ignore_before
+
+
+def test_scaffold_does_not_ask_for_a_mode_when_the_name_it_looks_up_is_too_long(
+    tmp_path: Path,
+) -> None:
+    """The remedy depends on what the disk refused: a link into a name that is too long
+    is not mended by a permission, so the message does not ask for one."""
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    folder = root / "remote-instances"
+    folder.mkdir()
+    directory = refused_link(folder / name)
+    ignore_before = (root / ".gitignore").read_text(encoding="utf-8")
+
+    error = raised_error(
+        lambda: ops.scaffold(
+            root, name, region=REGION, ami=_ami_id(), runner=_FakeRunner()
+        ),
+        ops.ScaffoldError,
+    )
+
+    assert str(directory) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+    assert "searchable" not in str(error)
+    assert "Shorten the names in the path, then retry." in str(error)
+    assert (root / ".gitignore").read_text(encoding="utf-8") == ignore_before
+
+
+def test_state_raises_the_refusal_for_an_instance_directory_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """`state` read a directory it was refused as "no directory" and went on to probe
+    an instance of the EC2 kind that was never looked at."""
+    ops = _import_instance_ops()
+    root = tmp_path / name_too_long(tmp_path)
+    name = _instance_name()
+    directory = root / "remote-instances" / name
+
+    error = raised_error(lambda: ops.state(root, name, runner=_FakeRunner()), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert f"'{directory}'" in str(error)
+
+
+def test_state_raises_the_refusal_for_a_certificate_directory_that_is_a_refused_link(
+    tmp_path: Path,
+) -> None:
+    """The id of the instance is read from the certificate directory, below it, before
+    the client certificate in it is looked up, so a refusal of the directory itself, a
+    link as well as a folder, ends the row there, the same on every Python."""
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    cert_directory = instances.certs_dir(name)
+    cert_directory.parent.mkdir(parents=True)
+    refused_link(cert_directory)
+
+    error = raised_error(lambda: ops.state(root, name, runner=_FakeRunner()), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert f"'{cert_directory / ops.INSTANCE_ID_FILENAME}'" in str(error)
+
+
+def test_state_raises_the_refusal_for_a_client_certificate_that_is_a_refused_link(
+    tmp_path: Path,
+) -> None:
+    """The certificate directory is read first and can be read, so what is refused is
+    the certificate itself, a link into a path the disk refuses: from Python 3.14 that
+    was read as "no certificate" and the row went on without one."""
+    ops = _import_instance_ops()
+    certs = _import_certs()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    certificate = instances.certs_dir(name) / certs.CLIENT_CERT_FILENAME
+    certificate.parent.mkdir(parents=True)
+    refused_link(certificate)
+    runner = _FakeRunner()
+    runner.queue(_params_result([]))
+    runner.queue(_err("no context"))
+
+    error = raised_error(lambda: ops.state(root, name, runner=runner), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert f"'{certificate}'" in str(error)
+
+
+def test_cleanup_reports_a_certificate_directory_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """The folder stays, so cleanup must not say "nothing to remove" and finish."""
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    cert_directory = instances.certs_dir(name)
+    cert_directory.parent.mkdir(parents=True)
+    refused_link(cert_directory)
+    runner = _FakeRunner()
+    runner.queue(_params_result([]))
+    runner.queue(_err("no such context"))
+
+    error = raised_error(
+        lambda: ops.cleanup(root, name, region=REGION, runner=runner),
+        ops.CleanupError,
+    )
+
+    assert f"look up certificate directory {cert_directory}" in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+
+
+def test_engine_remove_reports_a_certificate_directory_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """The other removals are still attempted and the failure is listed with them."""
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name("engine")
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
+    context = instances.docker_context(root, name)
+    cert_directory = instances.certs_dir(name)
+    cert_directory.parent.mkdir(parents=True)
+    refused_link(cert_directory)
+    runner = _FakeRunner()
+    runner.queue(_ok(""))  # the container probe
+    runner.queue(_err(f"no such context: {context}"))
+
+    error = raised_error(
+        lambda: ops.engine_remove(
+            root, name, runner=runner, stop_forward=_RecordingStopper()
+        ),
+        ops.EngineRemoveError,
+    )
+
+    assert f"look up certificate directory {cert_directory}" in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+    assert not (root / "remote-instances" / name).exists(), (
+        "the registration is removed whatever the certificate folder did"
+    )
+
+
+def test_engine_remove_raises_the_refusal_for_a_registration_that_is_a_refused_link(
+    tmp_path: Path,
+) -> None:
+    """The kind is read first, below the registration folder and so through it, and an
+    instance whose folder cannot be looked up is not an EC2 instance, which
+    `engine_remove` told the person to destroy instead. The look-up of the folder
+    itself, after the removals, is never reached for a refusal, a link as well as a
+    folder."""
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name("engine")
+    (root / "remote-instances").mkdir()
+    registration = refused_link(instances.terragrunt_dir(root, name))
+    manifest = instances.engine_manifest_path(root, name)
+    runner = _FakeRunner()
+    stopper = _RecordingStopper()
+
+    error = raised_error(
+        lambda: ops.engine_remove(root, name, runner=runner, stop_forward=stopper),
+        OSError,
+    )
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(manifest) in str(error)
+    assert runner.calls == [] and stopper.calls == [], "nothing is run or removed"
+    assert registration.is_symlink()
 
 
 def test_cleanup_gcp_a_failed_enumeration_names_every_secret_to_delete_by_hand(

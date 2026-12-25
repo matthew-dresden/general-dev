@@ -441,6 +441,7 @@ def _write_sidecar(root: Path, instance: str, *, bucket: str) -> str:
     """
     path = sidecar_path(root, instance)
     payload = {"bucket": bucket}
+    # `Path.is_dir` kept on purpose: `ensure` read terragrunt.hcl below this directory.
     if not path.parent.is_dir():
         raise StateStoreGCPError(
             f"ERROR: no instance directory at {path.parent}\n"

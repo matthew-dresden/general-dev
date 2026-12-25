@@ -92,6 +92,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit import pathlook
+
 from devcontainer_config import (
     certs,
     containers,
@@ -448,6 +450,24 @@ def _context_length_message(context: str) -> str:
         f"at {DOCKER_CONTEXT_NAME_LIMIT}.\n"
         "Choose a shorter instance name and retry."
     )
+
+
+def _already_there(directory: Path) -> bool:
+    """Whether `directory` exists, for a scaffold that never writes over one.
+
+    Raises:
+        ScaffoldError: the disk refuses to look `directory` up (see `gd_kit.pathlook`),
+            so whether it exists is not known and nothing is written.
+    """
+    try:
+        return pathlook.exists(directory)
+    except OSError as exc:
+        raise ScaffoldError(
+            f"ERROR: cannot look up {directory}\n"
+            f"{exc.strerror or type(exc).__name__}\n"
+            "A scaffold writes nothing until it can tell whether the directory "
+            f"exists. {pathlook.remedy_for(exc, directory.parent)}, then retry."
+        ) from exc
 
 
 def _exists_message(directory: Path, name: str) -> str:
@@ -989,7 +1009,7 @@ def scaffold(
     if len(context) > DOCKER_CONTEXT_NAME_LIMIT:
         raise ScaffoldError(_context_length_message(context))
     directory = instances.terragrunt_dir(root, name)
-    if directory.exists():
+    if _already_there(directory):
         raise ScaffoldError(_exists_message(directory, name))
 
     if cloud == instances.ENGINE_KIND_AZURE:
@@ -1177,7 +1197,7 @@ def scaffold_engine(
     if len(context) > DOCKER_CONTEXT_NAME_LIMIT:
         raise ScaffoldError(_context_length_message(context))
     directory = instances.terragrunt_dir(root, name)
-    if directory.exists():
+    if _already_there(directory):
         raise ScaffoldError(_engine_exists_message(directory, name))
     try:
         values = instances.validate_engine_values(
@@ -1617,6 +1637,10 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
     Raises:
         StateError: `name` fails `instances.validate_name` -- a malformed
             name is a usage error, not a probe outcome.
+        OSError: the disk refuses to look up the instance's directory or its client
+            certificate, or to read its recorded id or kind, which are local reads
+            and not probes of a surface that can be down, so a refusal ends the row
+            the way `recorded_id` documents; the same on every Python.
     """
     try:
         instances.validate_name(name)
@@ -1631,7 +1655,7 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
         if lookup_error is None:
             lookup_error = _one_line(str(reason))
 
-    directory = instances.terragrunt_dir(root, name).is_dir()
+    directory = pathlook.is_dir(instances.terragrunt_dir(root, name))
     instance_id = recorded_id(root, name)
     kind = _state_kind(root, name, record)
 
@@ -1725,7 +1749,7 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
             record(exc)
 
     client_cert_path = instances.certs_dir(name) / certs.CLIENT_CERT_FILENAME
-    certs_present = client_cert_path.is_file()
+    certs_present = pathlook.is_file(client_cert_path)
     client_cert_days_left: int | None = None
     if certs_present:
         try:
@@ -2454,9 +2478,20 @@ def _remove_certificate_directory(
     the forward record and its log, which live in the same directory. Shared
     by `cleanup` and `engine_remove` for the same reason the context removal
     is.
+
+    A directory the disk refuses to look up (see `gd_kit.pathlook`) is not an absent
+    one: it is a failed removal, listed in `failures` with the rest, because the
+    folder is still there.
     """
     cert_directory = instances.certs_dir(name)
-    if cert_directory.is_dir():
+    try:
+        there = pathlook.is_dir(cert_directory)
+    except OSError as exc:
+        failures.append(
+            f"look up certificate directory {cert_directory}: {_one_line(str(exc))}"
+        )
+        return
+    if there:
         try:
             shutil.rmtree(cert_directory)
         except OSError as exc:
@@ -3239,6 +3274,7 @@ def engine_remove(
     _remove_certificate_directory(name, failures=failures, messages=messages)
 
     directory = instances.terragrunt_dir(root, name)
+    # `Path.is_dir` kept on purpose: `read_kind` above looked up engine.json below it.
     if directory.is_dir():
         try:
             shutil.rmtree(directory)

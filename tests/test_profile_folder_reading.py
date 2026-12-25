@@ -15,9 +15,7 @@ gives is made by a patched `Path`.
 from __future__ import annotations
 
 import os
-import stat
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
 import pytest
@@ -32,36 +30,14 @@ from profile_select_support import (
     select_module,
     valid_documents,
 )
+from refusal_support import NEEDS_A_PERMISSION_REFUSAL, NO_SEARCH_MODES, refused
 
 _FOLDER = "profiles"
-_NO_ACCESS = 0
-# Read and write but no search: the folder can be listed, and nothing in it can be
-# reached.
-_NO_SEARCH = stat.S_IRUSR | stat.S_IWUSR
 _UNREADABLE_NEEDLE = "cannot read"
 _REMEDY = "Make the folder readable and the folders above it searchable"
 
 _Iterdir = Callable[[Path], Iterator[Path]]
 _Stat = Callable[..., os.stat_result]
-
-
-@contextmanager
-def _with_mode(folder: Path, mode: int) -> Iterator[None]:
-    """`folder` with the permissions `mode` gives its owner, restored when the block
-    ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root reads every folder, so no folder is unreadable to it")
-    original = stat.S_IMODE(folder.stat().st_mode)
-    folder.chmod(mode)
-    try:
-        yield
-    finally:
-        folder.chmod(original)
-
-
-def _unreadable(folder: Path) -> AbstractContextManager[None]:
-    """`folder` with no permission for anyone, restored when the block ends."""
-    return _with_mode(folder, _NO_ACCESS)
 
 
 def _names_the_variable_and_the_folder(stderr: str, folder: Path) -> None:
@@ -80,13 +56,14 @@ def _names_the_variable_and_the_folder(stderr: str, folder: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@NEEDS_A_PERMISSION_REFUSAL
 def test_profile_resolve_names_the_variable_when_the_profiles_folder_cannot_be_listed(
     tmp_path: Path,
 ) -> None:
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     folder = root / _FOLDER
 
-    with _unreadable(folder):
+    with refused(folder):
         done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
 
     assert done.returncode == 1
@@ -94,13 +71,14 @@ def test_profile_resolve_names_the_variable_when_the_profiles_folder_cannot_be_l
     _names_the_variable_and_the_folder(done.stderr, folder)
 
 
+@NEEDS_A_PERMISSION_REFUSAL
 def test_profile_list_names_the_variable_when_the_profiles_folder_cannot_be_listed(
     tmp_path: Path,
 ) -> None:
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     folder = root / _FOLDER
 
-    with _unreadable(folder):
+    with refused(folder):
         done = run_module(
             ["profile-list", "--local-context", "unused"],
             {PROFILES_VARIABLE: str(root)},
@@ -111,6 +89,7 @@ def test_profile_list_names_the_variable_when_the_profiles_folder_cannot_be_list
     _names_the_variable_and_the_folder(done.stderr, folder)
 
 
+@NEEDS_A_PERMISSION_REFUSAL
 def test_a_missing_profile_in_a_folder_that_cannot_be_listed_is_not_a_traceback(
     tmp_path: Path,
 ) -> None:
@@ -119,7 +98,7 @@ def test_a_missing_profile_in_a_folder_that_cannot_be_listed_is_not_a_traceback(
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     folder = root / _FOLDER
 
-    with _unreadable(folder):
+    with refused(folder):
         done = resolve(GD_PROFILES_DIR=str(root), PROFILE="gamma", FORCE="1")
 
     assert done.returncode == 1
@@ -189,13 +168,9 @@ def test_resolve_names_the_variable_and_the_folder_when_the_disk_refuses(
 # a root that the disk lets be listed but not searched
 # ---------------------------------------------------------------------------
 
-_NO_SEARCH_MODES = [
-    pytest.param(_NO_ACCESS, id="mode-000"),
-    pytest.param(_NO_SEARCH, id="mode-600"),
-]
 
-
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+@NEEDS_A_PERMISSION_REFUSAL
+@pytest.mark.parametrize("mode", NO_SEARCH_MODES)
 def test_profile_list_names_the_folder_when_the_root_cannot_be_searched(
     tmp_path: Path, mode: int
 ) -> None:
@@ -203,7 +178,7 @@ def test_profile_list_names_the_folder_when_the_root_cannot_be_searched(
     which is a permission error of `stat` and not an absent folder."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
 
-    with _with_mode(root, mode):
+    with refused(root, mode):
         done = run_module(
             ["profile-list", "--local-context", "unused"],
             {PROFILES_VARIABLE: str(root)},
@@ -215,7 +190,8 @@ def test_profile_list_names_the_folder_when_the_root_cannot_be_searched(
     assert "Permission denied" in done.stderr
 
 
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+@NEEDS_A_PERMISSION_REFUSAL
+@pytest.mark.parametrize("mode", NO_SEARCH_MODES)
 def test_profile_resolve_with_no_profile_names_the_folder_when_the_root_is_unsearchable(
     tmp_path: Path, mode: int
 ) -> None:
@@ -223,7 +199,7 @@ def test_profile_resolve_with_no_profile_names_the_folder_when_the_root_is_unsea
     looks."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
 
-    with _with_mode(root, mode):
+    with refused(root, mode):
         done = resolve(GD_PROFILES_DIR=str(root))
 
     assert done.returncode == 1
@@ -231,7 +207,8 @@ def test_profile_resolve_with_no_profile_names_the_folder_when_the_root_is_unsea
     _names_the_variable_and_the_folder(done.stderr, root / _FOLDER)
 
 
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+@NEEDS_A_PERMISSION_REFUSAL
+@pytest.mark.parametrize("mode", NO_SEARCH_MODES)
 def test_profile_resolve_with_a_profile_names_the_folder_when_the_root_is_unsearchable(
     tmp_path: Path, mode: int
 ) -> None:
@@ -241,7 +218,7 @@ def test_profile_resolve_with_a_profile_names_the_folder_when_the_root_is_unsear
     refusal of the disk is named."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
 
-    with _with_mode(root, mode):
+    with refused(root, mode):
         done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
 
     assert done.returncode == 1
@@ -265,6 +242,7 @@ def test_a_directory_that_is_not_a_clone_is_still_refused_as_not_a_repository(
     assert "is not inside a git repository" in done.stderr
 
 
+@NEEDS_A_PERMISSION_REFUSAL
 def test_profile_list_names_the_root_when_a_folder_above_it_cannot_be_searched(
     tmp_path: Path,
 ) -> None:
@@ -272,7 +250,7 @@ def test_profile_list_names_the_root_when_a_folder_above_it_cannot_be_searched(
     outer.mkdir()
     root = pushed(profiles_repo(outer, valid_documents(PROFILE)))
 
-    with _unreadable(outer):
+    with refused(outer):
         done = run_module(
             ["profile-list", "--local-context", "unused"],
             {PROFILES_VARIABLE: str(root)},
@@ -288,7 +266,8 @@ def test_profile_list_names_the_root_when_a_folder_above_it_cannot_be_searched(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+@NEEDS_A_PERMISSION_REFUSAL
+@pytest.mark.parametrize("mode", NO_SEARCH_MODES)
 def test_profile_resolve_names_the_profile_folder_when_it_cannot_be_looked_into(
     tmp_path: Path, mode: int
 ) -> None:
@@ -299,7 +278,7 @@ def test_profile_resolve_names_the_profile_folder_when_it_cannot_be_looked_into(
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE, "gamma")))
     entry = root / _FOLDER / PROFILE
 
-    with _with_mode(entry, mode):
+    with refused(entry, mode):
         done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
 
     assert done.returncode == 1
@@ -309,14 +288,15 @@ def test_profile_resolve_names_the_profile_folder_when_it_cannot_be_looked_into(
     assert "no profile named" not in done.stderr
 
 
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+@NEEDS_A_PERMISSION_REFUSAL
+@pytest.mark.parametrize("mode", NO_SEARCH_MODES)
 def test_profile_list_names_the_profile_folder_when_it_cannot_be_looked_into(
     tmp_path: Path, mode: int
 ) -> None:
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE, "gamma")))
     entry = root / _FOLDER / "gamma"
 
-    with _with_mode(entry, mode):
+    with refused(entry, mode):
         done = run_module(
             ["profile-list", "--local-context", "unused"],
             {PROFILES_VARIABLE: str(root)},
@@ -329,53 +309,9 @@ def test_profile_list_names_the_profile_folder_when_it_cannot_be_looked_into(
 
 
 # ---------------------------------------------------------------------------
-# the one look-up of a file: absent is "no", a refusal is an error, on every
-# Python version
+# a disk that refuses to look a folder up, whichever Python reads it (the look-ups
+# themselves are `gd_kit.pathlook`, held by `tests/test_gd_kit_pathlook.py`)
 # ---------------------------------------------------------------------------
-
-
-def test_is_file_answers_yes_for_a_regular_file_and_no_for_a_folder(
-    tmp_path: Path,
-) -> None:
-    file = tmp_path / "profile.json"
-    file.write_text("{}\n", encoding="utf-8")
-
-    assert select_module().is_file(file) is True
-    assert select_module().is_file(tmp_path) is False
-
-
-def test_is_file_answers_no_for_a_path_that_is_not_there(tmp_path: Path) -> None:
-    assert select_module().is_file(tmp_path / "absent" / "profile.json") is False
-    assert select_module().is_file(tmp_path / "profile.json") is False
-
-
-def test_is_file_answers_no_below_a_file_and_for_a_link_to_nothing(
-    tmp_path: Path,
-) -> None:
-    """`NotADirectoryError` (a file where a folder should be) and a link whose target is
-    gone are both nothing there; neither is a refusal."""
-    file = tmp_path / "plain"
-    file.write_text("x\n", encoding="utf-8")
-    link = tmp_path / "dangling"
-    link.symlink_to(tmp_path / "nowhere")
-
-    assert select_module().is_file(file / "profile.json") is False
-    assert select_module().is_file(link) is False
-
-
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
-def test_is_file_raises_for_a_path_below_a_folder_that_cannot_be_searched(
-    tmp_path: Path, mode: int
-) -> None:
-    """The same answer on every Python version: `Path.is_file` raises the permission
-    error before 3.14 and answers no from 3.14, and the callers that report a refusal
-    need it raised."""
-    folder = tmp_path / "locked"
-    folder.mkdir()
-    (folder / "profile.json").write_text("{}\n", encoding="utf-8")
-
-    with _with_mode(folder, mode), pytest.raises(PermissionError):
-        select_module().is_file(folder / "profile.json")
 
 
 def _refusing_stat(real: _Stat, refused: Path) -> _Stat:

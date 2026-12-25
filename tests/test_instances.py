@@ -30,6 +30,7 @@ for its local, single-purpose helpers).
 
 from __future__ import annotations
 
+import errno
 import importlib
 import json
 import re
@@ -47,6 +48,7 @@ from deep_json import (
     refusal,
 )
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
+from refusal_support import name_too_long, raised_error, refused_link
 
 
 def _import_instances() -> ModuleType:
@@ -1343,3 +1345,94 @@ def test_resolve_instance_cli_prints_the_gcp_address_block(
         "DOCKER_CONTEXT=acme-devcontainer-sandbox",
         f"CERTS_DIR={instances.certs_dir('sandbox')}",
     ]
+
+
+# ---------------------------------------------------------------------------
+# a path the disk refuses is raised, not read as one that is not there
+# ---------------------------------------------------------------------------
+
+
+def _refused_root(tmp_path: Path) -> Path:
+    """A root whose own name is one byte too long for the disk, so the disk refuses
+    every path below it."""
+    return tmp_path / name_too_long(tmp_path)
+
+
+def test_discover_raises_the_refusal_for_an_instances_folder_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """`()` is the answer for a folder that is not there yet. A folder the disk refuses
+    to look up is not that, and `resolve` turned the `()` into "no instances
+    configured"."""
+    instances = _import_instances()
+    root = _refused_root(tmp_path)
+
+    error = raised_error(lambda: instances.discover(root), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(root / instances.INSTANCES_DIR_NAME) in str(error)
+
+
+def test_discover_raises_the_refusal_for_an_entry_it_cannot_look_up(
+    tmp_path: Path,
+) -> None:
+    """The folder can be listed and searched, and one entry in it is a link the disk
+    refuses: leaving it out dropped it from the listing, and from Python 3.14 that was
+    what `Path.is_dir` did for it."""
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    folder = root / instances.INSTANCES_DIR_NAME
+    folder.mkdir(parents=True)
+    entry = refused_link(folder / "sandbox")
+
+    error = raised_error(lambda: instances.discover(root), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(entry) in str(error)
+
+
+def test_read_kind_raises_the_refusal_for_an_instance_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """An instance whose folder cannot be looked up is not the EC2 kind, which is what
+    `read_kind` answered for it from Python 3.14."""
+    instances = _import_instances()
+    root = _refused_root(tmp_path)
+
+    error = raised_error(lambda: instances.read_kind(root, "sandbox"), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(instances.engine_manifest_path(root, "sandbox")) in str(error)
+
+
+def test_read_kind_raises_the_refusal_for_an_instance_folder_that_is_a_refused_link(
+    tmp_path: Path,
+) -> None:
+    """The folder of the instance is itself what the disk refuses, below a root that can
+    be searched, so the manifest in it cannot be looked up."""
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    (root / instances.INSTANCES_DIR_NAME).mkdir(parents=True)
+    refused_link(root / instances.INSTANCES_DIR_NAME / "sandbox")
+
+    error = raised_error(lambda: instances.read_kind(root, "sandbox"), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(instances.engine_manifest_path(root, "sandbox")) in str(error)
+
+
+def test_read_kind_raises_the_refusal_for_a_terragrunt_link_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """The manifest is simply absent here, so only the look-up of `terragrunt.hcl`, a
+    link into a name that is too long, can be refused."""
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    directory = root / "remote-instances" / "sandbox"
+    directory.mkdir(parents=True)
+    terragrunt = refused_link(directory / "terragrunt.hcl")
+
+    error = raised_error(lambda: instances.read_kind(root, "sandbox"), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(terragrunt) in str(error)

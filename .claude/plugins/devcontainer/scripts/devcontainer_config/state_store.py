@@ -791,6 +791,7 @@ def _write_sidecar(
         "resource_group": resource_group,
         "storage_account_name": storage_account,
     }
+    # `Path.is_dir` kept on purpose: `ensure` read terragrunt.hcl below this directory.
     if not path.parent.is_dir():
         raise StateStoreError(
             f"ERROR: no instance directory at {path.parent}\n"

@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 import pytest
 from devcontainer_config import state_store
 from devcontainer_config.state_store import StateStoreError
+from refusal_support import raised_error, refused_link
 
 _PRINCIPAL_ID_HINT = f"00000000-0000-0000-0000-{1:012d}"
 
@@ -641,6 +642,26 @@ def test_ensure_refuses_an_ensure_without_an_instance_directory(tmp_path: Path) 
     assert runner.calls == [], (
         "a missing scaffold must fail before the subscription lookup"
     )
+
+
+def test_ensure_stops_before_any_az_call_in_an_instance_directory_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """The directory the side-car is written in is looked up last, and the instance's
+    terragrunt.hcl below it is read first, through the directory itself. A refusal of
+    the directory, a link as well as a folder, ends the ensure there on every Python, so
+    the side-car's own look-up never reads one as an absent directory."""
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    directory = refused_link(root / "remote-instances" / instance)
+    runner = _FakeRunner()
+
+    error = raised_error(
+        lambda: state_store.ensure(root, instance, runner), StateStoreError
+    )
+
+    assert str(directory / "terragrunt.hcl") in str(error)
+    assert runner.calls == [], "no az call before the instance directory is read"
 
 
 def test_ensure_is_idempotent_when_everything_exists(tmp_path: Path) -> None:

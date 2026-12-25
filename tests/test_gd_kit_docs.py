@@ -40,6 +40,7 @@ _MODULES = (
     "githooks",
     "github_settings",
     "nesting",
+    "pathlook",
     "profile",
 )
 
@@ -94,6 +95,19 @@ def test_the_page_names_every_module_the_package_carries() -> None:
 
     for module in _MODULES:
         assert f"`{module}`" in page or f"gd_kit.{module}" in page, module
+
+
+def test_the_page_says_what_the_look_ups_of_pathlook_are_and_why_they_exist() -> None:
+    entry = next(
+        item for item in blocks(_text(_PAGE)) if item.startswith("- `pathlook`:")
+    )
+    text = collapse(entry)
+
+    for look_up in ("mode_of", "is_file", "is_dir", "exists", "remedy_for"):
+        assert f"`{look_up}`" in text, look_up
+    assert "raises the `OSError` for any other refusal" in text
+    assert "before 3.14" in text
+    assert 'answer "no" for it from 3.14' in text
 
 
 def test_the_page_tells_another_repository_how_to_pin_the_kit() -> None:
@@ -354,6 +368,13 @@ def test_the_quality_skill_calls_the_workflow_review_advisory() -> None:
     assert "pull request body" in entry
 
 
+def test_the_shared_kit_record_names_every_helper_the_kit_shares() -> None:
+    text = collapse(_text(_ADR_SHARED))
+
+    for helper in ("runner", "gitcmd", "nesting", "pathlook"):
+        assert f"`{helper}`" in text, helper
+
+
 def test_the_shared_kit_record_states_the_name_grammar_without_a_caveat() -> None:
     text = _text(_ADR_SHARED)
 
@@ -367,6 +388,7 @@ def test_package_docstring_lists_every_module_group_including_profile_package() 
     assert gd_kit.__doc__ is not None
     assert "- `profile`:" in gd_kit.__doc__
     assert "- `nesting`:" in gd_kit.__doc__
+    assert "- `pathlook`:" in gd_kit.__doc__
 
 
 def test_merge_record_says_the_backup_holds_repository_settings_and_rulesets() -> None:

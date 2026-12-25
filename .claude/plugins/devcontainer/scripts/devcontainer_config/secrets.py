@@ -58,6 +58,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit import pathlook
 from gd_kit.gitcmd import run_git
 from gd_kit.profile import Profile, ProfileError, load_profile
 from gd_kit.profile.validate import name_problems
@@ -420,7 +421,7 @@ def _shell_env_comparison_lines(root: Path) -> tuple[tuple[str, ...], int]:
     """
     path = repo.private_paths(root)[repo.SHELL_ENV]
     try:
-        if not profile_select.is_file(path):
+        if not pathlook.is_file(path):
             return (), 0
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -506,7 +507,7 @@ def _folders_a_profile_cannot_be(root: Path, usable: Collection[str]) -> list[st
         if name in usable:
             continue
         try:
-            holds_a_profile = profile_select.is_file(
+            holds_a_profile = pathlook.is_file(
                 folder / name / profile_select.PROFILE_FILENAME
             )
         except OSError as exc:

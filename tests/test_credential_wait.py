@@ -23,6 +23,7 @@ import errno
 import importlib
 import os
 import re
+import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -38,6 +39,7 @@ from credential_shell_support import (
     URL,
     ask,
 )
+from docker_stub import command_timeout
 from gitfixtures import generated_root
 from origin_shell_support import SHELLS
 from profile_select_support import git
@@ -387,6 +389,87 @@ def test_a_call_ended_by_a_signal_or_by_timeout_failing_is_not_read_as_nothing(
     assert f"ended with status {status}" in asked.done.stderr, asked.done.stderr
     assert "did not answer" in asked.done.stderr
     assert HOST in asked.done.stderr and URL not in asked.done.stderr
+
+
+# What `rdc_build_prereqs` calls, each as a function that notes its name in the file
+# named by the first argument, so a case reads the order in which the checks were made.
+# `git` answers nothing, so no checkout needs to exist.
+_PREREQS_COLLABORATORS = r"""
+calls="$1"
+note() { printf '%s\n' "$1" >> "$calls"; }
+rdc_require_build_selection() { note selection; }
+rd_require_cmd() { note "tool $1"; }
+rdc_timeout_command() { note "timer for $1"; printf 'timeout\n'; }
+rdc_origin_url() { note origin; printf 'https://git.example.invalid/x.git\n'; }
+rdc_backend() { printf '%s\n' "$BACKEND"; }
+rdc_refuse_no_origin() { note refuse-no-origin; exit 1; }
+rdc_require_https_origin() { note https; }
+rdc_require_branch_on_origin() { note branch; }
+rdc_require_shell_env() { note shell-env; }
+rd_engine_kind() { printf 'ssh\n'; }
+rdc_origin_credentials() { note credentials; }
+rdc_resolve_tool_ref() { note resolve; }
+git() { :; }
+"""
+
+# The builds that clone origin, and the one that does not.
+_BUILDS = {
+    "a remote engine that pins nothing": ("remote", "", True),
+    "a remote engine that pins a tool_ref": ("remote", REF, True),
+    "a local engine that pins a tool_ref": ("local", REF, True),
+    "a local engine that pins nothing": ("local", "", False),
+}
+
+
+@_ON_EACH_SHELL
+@pytest.mark.parametrize("backend,tool_ref,clones", _BUILDS.values(), ids=_BUILDS)
+def test_a_build_that_clones_origin_looks_for_the_timer_with_the_other_tools(
+    tmp_path: Path, backend: str, tool_ref: str, clones: bool, shell: str
+) -> None:
+    """The check comes before origin is read and before the fetch of the branch from it,
+    so a machine with no timer is refused as one with no git is, and not after a call
+    that nothing bounds."""
+    body = _function_body(
+        "rdc_build_prereqs", _CONTAINER_SH.read_text(encoding="utf-8")
+    )
+    script = tmp_path / "prereqs.sh"
+    script.write_text(
+        f"set -euo pipefail\nrdc_build_prereqs() {{\n{body}\n}}\n"
+        f"{_PREREQS_COLLABORATORS}rdc_build_prereqs\n",
+        encoding="utf-8",
+    )
+    calls = tmp_path / "calls.txt"
+
+    done = subprocess.run(
+        [shell, str(script), str(calls)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "BACKEND": backend,
+            "TOOL_REF": tool_ref,
+            "DEVCONTAINER_CLI": "devcontainer",
+            "REPO_ROOT": str(tmp_path),
+        },
+        check=False,
+        timeout=command_timeout(),
+    )
+
+    assert done.returncode == 0, done.stderr
+    noted = calls.read_text(encoding="utf-8").splitlines()
+    timers = [line for line in noted if line.startswith("timer for ")]
+    if not clones:
+        assert timers == [], f"a build that clones nothing asks for no timer: {noted}"
+        return
+    assert len(timers) == 1, f"the timer is looked for once: {noted}"
+    assert "credential" in timers[0], "and it says what it is for"
+    at = noted.index(timers[0])
+    for later in ("origin", "branch", "https", "shell-env", "credentials", "resolve"):
+        if later in noted:
+            assert at < noted.index(later), f"the timer comes after {later}: {noted}"
+    assert noted.index("tool python3") < at, f"the other tools come first: {noted}"
 
 
 @_ON_EACH_SHELL

@@ -129,8 +129,9 @@ TARGETS                   REQUIREMENTS
   container targets       docker
   remote engine           aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)
   build and rebuild       devcontainer CLI, git, python3          make devcontainer-cli
-  a pinned tool_ref       timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
-                          and an origin remote that answers: build, rebuild, up and reopen each resolve the ref there
+  a clone of origin       timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
+                          a build and a rebuild on a remote engine clone origin, and so does a pinned tool_ref on any engine
+                          a pinned tool_ref also needs an origin remote that answers: build, rebuild, up and reopen each resolve the ref there
   up and reopen           jq                                      brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
                           a profile that pins a tool_ref also needs git and python3 here, as a build does
   lint                    uv                                      brew install uv

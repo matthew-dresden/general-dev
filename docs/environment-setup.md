@@ -1179,6 +1179,9 @@ Troubleshooting entries specific to this kind:
   missing: recording the applied address (the EC2 id, or the engine-address
   record written from the terragrunt outputs on the azure and gcp kinds),
   issuing and publishing the certificate material, and pushing secrets.
+- On the EC2 kind the id is recorded as soon as Terragrunt has created the
+  instance, and every follow-up reads it from the id store, so a first deploy
+  installs the material and pushes the secrets in the same run.
 - When the material is already present, the steps are skipped entirely, so a
   deploy never restarts a live daemon; renewals are manual, via
   `make cert-status`.

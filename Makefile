@@ -525,7 +525,11 @@ help:
 # only resolves WHICH instance and hands the resolved values over. The
 # lifecycle companions: connect-start (this target), connect-status,
 # connect-stop, connect-refresh and connect-list. lib.sh is sourced once,
-# unconditionally, before the dispatch: the kind checks below read the kind
+# unconditionally, before the dispatch, and rd_load_config runs with it, so
+# the region, the profile and the id of a single instance that a user keeps in
+# shell.env reach the ssm form as they reach `make up` (the id of a named
+# instance comes from its id store, which the resolver reads after the load):
+# the kind checks below read the kind
 # through rd_engine_kind, the one predicate, and the ssh branch can only run
 # for a resolved engine anyway. The azure kind (KIND=azure) routes to the
 # relay form and the gcp kind (KIND=gcp) to the iap form, which add only the
@@ -537,6 +541,7 @@ connect-start:
 	@set -euo pipefail; \
 	$(PROXY_ENV) \
 	. $(RD_DIR)/lib.sh; \
+	rd_load_config; \
 	transport="$${DEVCONTAINER_TRANSPORT:-}"; \
 	target=""; \
 	if [ -n "$(INSTANCE)" ]; then target="$(INSTANCE)"; \
@@ -654,7 +659,7 @@ connect-start:
 			if [ -n "$$target" ]; then \
 				[ -n "$${REMOTE_INSTANCE_ID:-}" ] || { \
 					printf '\033[0;31m[ERROR]\033[0m no EC2 instance id is recorded for instance %s\n' "$$target" >&2; \
-					printf '        Link it first: make instance-link INSTANCE=%s\n' "$$target" >&2; \
+					printf '        Link it first: make instance-link INSTANCE=%s INSTANCE_ID=<id>\n' "$$target" >&2; \
 					exit 1; \
 				}; \
 			else \
@@ -666,12 +671,12 @@ connect-start:
 			fi; \
 			[ -n "$${REMOTE_AWS_REGION:-}" ] || { \
 				printf '\033[0;31m[ERROR]\033[0m REMOTE_AWS_REGION is required and has no default: the forward opens an SSM session in it\n' >&2; \
-				printf '        Set it with: export REMOTE_AWS_REGION=<region>\n' >&2; \
+				printf '        Set it in shell.env, or export REMOTE_AWS_REGION=<region>\n' >&2; \
 				exit 2; \
 			}; \
 			[ -n "$${REMOTE_AWS_PROFILE:-}" ] || { \
 				printf '\033[0;31m[ERROR]\033[0m REMOTE_AWS_PROFILE is required and has no default: the SSM session resolves credentials through it\n' >&2; \
-				printf '        Set it with: export REMOTE_AWS_PROFILE=<sso-profile>, after: aws sso login --profile <sso-profile>\n' >&2; \
+				printf '        Set it in shell.env, or export REMOTE_AWS_PROFILE=<sso-profile>, after: aws sso login --profile <sso-profile>\n' >&2; \
 				exit 2; \
 			}; \
 			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards open \
@@ -1187,7 +1192,11 @@ engine-remove:
 	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli engine-remove "$(INSTANCE)"
 
 # Converge one instance, or every configured instance with ALL=1, aborting
-# on the first failure named. Per instance, in order: init, validate, a plan
+# on the first failure named. Per instance, in order: on the EC2 kind, the
+# check that the region and the profile are set (in the environment or in
+# shell.env, as the steps after the apply read them), before any cloud call,
+# so a laptop that lacks one stops before the apply creates the instance;
+# init, validate, a plan
 # guarded against accidental replacement (REFUSES below unless
 # CONFIRM=replace) whose saved plan file IS what apply consumes -- the guard
 # reads the plan's own output, then `apply -auto-approve tfplan.deploy`
@@ -1203,8 +1212,12 @@ engine-remove:
 # branch reads the same output and writes the same record from its own
 # outputs (instance_name, zone, project_id, region, secrets_prefix and
 # state_bucket, the keys the tunnel, the publication and the state store
-# read back), the EC2 branch links the output id -- then converge the
-# missing trust chain (cert
+# read back), the EC2 branch links the output id and clears the resolution
+# made before the apply, which holds the id recorded before it (none on a
+# first deploy, the replaced instance's on a replacement), so that each step
+# below resolves the instance again and reads the id the link has just
+# recorded (the azure and gcp resolution holds nothing the deploy writes, so
+# theirs stands) -- then converge the missing trust chain (cert
 # material and published TLS material are created only when the status
 # probes report them absent -- when params are already present the
 # publish/install steps are skipped entirely, so a live daemon is never
@@ -1252,6 +1265,11 @@ instance-deploy:
 		INSTANCE="$$name" rd_resolve_instance; \
 		kind="$$(rd_engine_kind)"; \
 		case "$$kind" in ec2|azure|gcp) ;; *) rd_require_engine_kind ec2 "$(EC2_KIND_REMEDY)" ;; esac; \
+		if [ "$$kind" = "ec2" ]; then \
+			rd_load_config; \
+			rd_require_aws_config; \
+			export REMOTE_AWS_REGION; \
+		fi; \
 		tg_init "$$name"; \
 		plan_file="$${PWD}/tfplan.deploy"; \
 		trap 'rm -f "$$plan_file"' EXIT; \
@@ -1305,6 +1323,7 @@ instance-deploy:
 				exit 1; \
 			}; \
 			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-link "$$name" --instance-id "$$id" || exit 1; \
+			unset RD_INSTANCE_RESOLVED RD_RESOLVE_DIAGNOSIS; \
 		fi; \
 		cd "$(CURDIR)"; \
 		status_json=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-status "$$name" --json) || { \
@@ -1586,7 +1605,7 @@ cert-install:
 		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli gcp-applied-checksum "$(INSTANCE)" || exit 1; \
 	elif [ "$$kind" = "ec2" ]; then \
 		id=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-status "$(INSTANCE)" --json | python3 -c "import json,sys; print(json.loads(sys.stdin.read())['recorded_id'] or '')"); \
-		[ -n "$$id" ] || { printf '\033[0;31m[ERROR]\033[0m no EC2 instance id is recorded for instance '%s'. Link it first: make instance-link INSTANCE=<name>\n' "$(INSTANCE)" >&2; exit 2; }; \
+		[ -n "$$id" ] || { printf '\033[0;31m[ERROR]\033[0m no EC2 instance id is recorded for instance '%s'. Link it first: make instance-link INSTANCE=<name> INSTANCE_ID=<id>\n' "$(INSTANCE)" >&2; exit 2; }; \
 		ok=0; \
 		for i in $$(seq 1 60); do \
 			state=$$(aws ec2 describe-instance-status --instance-ids "$$id" --include-all-instances --query 'InstanceStatuses[0].[SystemStatus.Status,InstanceStatus.Status]' --output text 2>/dev/null || true); \

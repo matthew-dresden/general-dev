@@ -1829,7 +1829,8 @@ def _require_instance_id(root: Path, name: str) -> str:
             f"ERROR: no EC2 instance id is recorded for instance {name!r}\n"
             "Power operations act on the id recorded when the instance was "
             "provisioned, and this instance has none.\n"
-            f"Link the provisioned instance first: make instance-link INSTANCE={name}"
+            "Link the provisioned instance first: make instance-link "
+            f"INSTANCE={name} INSTANCE_ID=<id>"
         )
     return instance_id
 

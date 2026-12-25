@@ -34,8 +34,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# The module the stand-in recognizes a call by, as every script in this repository
-# starts it.
+# The module the stand-in recognizes a call by unless it is given another (`module`),
+# as every script in this repository starts it.
 CLI_MODULE = "devcontainer_config.cli"
 
 # What a run answers for a subcommand a case did not give an answer for.
@@ -146,6 +146,7 @@ class StandInPython:
         timeline: Path | None = None,
         reading: Sequence[str] = (),
         environment: Sequence[str] = (),
+        module: str = CLI_MODULE,
     ) -> None:
         self.directory = root / "python-bin"
         self._state = root / "python-state"
@@ -160,7 +161,7 @@ class StandInPython:
             .replace("__SUBCOMMANDS__", repr(list(subcommands)))
             .replace("__READING__", repr(list(reading)))
             .replace("__RECORDED__", repr(list(environment)))
-            .replace("__MODULE__", CLI_MODULE)
+            .replace("__MODULE__", module)
             .replace("__SILENT__", repr(_SILENT))
         )
         executable = self.directory / "python3"

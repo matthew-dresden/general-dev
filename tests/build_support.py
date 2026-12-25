@@ -648,6 +648,19 @@ def resolver_bin(tmp_path: Path, block: str) -> Path:
     return bin_dir
 
 
+def ec2_settings() -> dict[str, str]:
+    """The region and the profile an EC2 engine takes from this machine, generated for
+    the case.
+
+    Neither has a default, so a run against an EC2 engine stops without both: a case
+    that runs one gives these, as a developer's `shell.env` or exports would.
+    """
+    return {
+        "REMOTE_AWS_REGION": f"region-{uuid.uuid4().hex[:6]}",
+        "REMOTE_AWS_PROFILE": f"profile-{uuid.uuid4().hex[:6]}",
+    }
+
+
 def remote_environment(
     tmp_path: Path,
     kit: StubKit,
@@ -664,9 +677,11 @@ def remote_environment(
     given directly. `docker context show` answers the remote context. With `python`, its
     directory is first on PATH, so a push of the profile is answered by the stand-in.
     The profile has no `tool_ref` unless `env` gives `TOOL_REF`, which is the selection
-    key that says so.
+    key that says so. An EC2 engine also gets the region and the profile
+    (`ec2_settings`) that this machine supplies; `env` may replace them.
     """
     kit.docker.answer("context", "show", stdout=f"{REMOTE_CONTEXT}\n")
+    settings = ec2_settings() if kind == "ec2" else {}
     environment = kit.environment(
         LOCAL_DOCKER_CONTEXT=LOCAL_CONTEXT,
         REPO_SHELL_ENV=str(tmp_path / "no-shell-env"),
@@ -678,7 +693,7 @@ def remote_environment(
         WORKSPACE_VOLUME=WORKSPACE_VOLUME,
         CLAUDE_VOLUME=CLAUDE_VOLUME,
         SKIP_SECRETS_CHECK="1",
-        **{"TOOL_REF": "", **env},
+        **{"TOOL_REF": "", **settings, **env},
     )
     resolver = resolver_bin(tmp_path, resolver_block(kind, tmp_path / "certs"))
     directories = [str(kit.bin_dir), str(resolver), os.environ["PATH"]]

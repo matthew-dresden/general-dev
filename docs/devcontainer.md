@@ -1819,7 +1819,8 @@ PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src \
 ```
 
 which is the same connection the operator targets make with, real values
-substituted from `config.env` and the instance's per-instance id store.
+substituted from the instance's per-instance id store (the id) and from the
+environment or `shell.env` (the region and the profile, which have no default).
 
 - The id store is the `instance-id` file under `<certs-root>/<instance>/`,
   written by `make instance-link` and recorded automatically by

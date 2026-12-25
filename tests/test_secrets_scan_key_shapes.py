@@ -30,6 +30,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from profile_push_support import a_github_token
 
 _SHAPES = {
     "anthropic-key": "Anthropic API key",
@@ -211,15 +212,6 @@ def test_the_other_detectors_still_find_what_they_found() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _github_sample(prefix: str) -> str:
-    """A token of the shape GitHub gives the kind `prefix` names, generated for this
-    run: the fine-grained kind is 22 characters, an underscore and 59, and every other
-    kind is 36."""
-    if prefix == "github_pat_":
-        return f"{prefix}{_body(22)}_{_body(59)}"
-    return f"{prefix}{_body(_CLASSIC_BODY)}"
-
-
 def test_the_detector_declares_the_six_prefixes_github_documents() -> None:
     declared = _prefixes(_GITHUB_TOKEN)
 
@@ -232,7 +224,7 @@ def test_a_github_token_is_reported_by_kind_and_line_and_never_as_itself(
     prefix: str,
 ) -> None:
     scan = _scan()
-    sample = _github_sample(prefix)
+    sample = a_github_token(prefix)
     lines = [(1, "first"), (2, "second"), (3, f"token = {sample}"), (4, "fourth")]
 
     findings = scan.scan_lines(lines, scan.select_detectors())

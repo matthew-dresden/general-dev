@@ -30,6 +30,7 @@ from gd_kit.profile.fields import github_username_problem
 from profile_push_support import (
     FakeContainer,
     a_container,
+    a_github_token,
     a_mac,
     a_token,
     module,
@@ -47,20 +48,14 @@ GH_HOSTS = ".config/gh/hosts.yml"
 GITHUB_MAX_NAME = 39
 
 
-def _github_pat() -> str:
-    """The shape of a fine-grained token: a prefix, 22 characters, an underscore and
-    59."""
-    return a_token("github_pat_", 22) + "_" + a_token("", 59)
-
-
 # The shapes a token takes when it is put in the user position, and the value of each.
 TOKEN_SHAPES: dict[str, Callable[[], str]] = {
-    "ghp": lambda: a_token("ghp_", 36),
-    "gho": lambda: a_token("gho_", 36),
-    "ghu": lambda: a_token("ghu_", 36),
-    "ghs": lambda: a_token("ghs_", 36),
-    "ghr": lambda: a_token("ghr_", 36),
-    "github_pat": _github_pat,
+    "ghp": lambda: a_github_token("ghp_"),
+    "gho": lambda: a_github_token("gho_"),
+    "ghu": lambda: a_github_token("ghu_"),
+    "ghs": lambda: a_github_token("ghs_"),
+    "ghr": lambda: a_github_token("ghr_"),
+    "github_pat": lambda: a_github_token("github_pat_"),
     "classic-hex": lambda: a_token("", 40),
 }
 

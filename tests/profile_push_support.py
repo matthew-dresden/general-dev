@@ -13,7 +13,8 @@ and keeps `hosts.yml` in the shape `gh` does. It signs out as `gh auth logout` d
 unless `--no-revoke` is given the token is revoked on GitHub, which `FakeGitHub` records
 and `FakeMac.token_is_valid` reads, and either way the host's saved credentials leave
 `~/.git-credentials`. Every call is recorded with its argv, its stdin, its stdout and
-its exit status.
+its exit status. `standing_in` puts a stand-in for one more command ahead of the real
+one for the length of a block, for a case that needs a tool of the container to fail.
 
 The commands of the bundles are stand-ins too, and they are kept apart on purpose.
 `login_commands` are installed where a login shell finds them: the folder `login-bin`,
@@ -50,7 +51,8 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -281,6 +283,14 @@ def a_token(prefix: str, length: int) -> str:
     return prefix + body[:length]
 
 
+def a_github_token(prefix: str) -> str:
+    """A token of the kind `prefix` names, in the length GitHub gives that kind: 22
+    characters, an underscore and 59 for a fine-grained one, and 36 for every other."""
+    if prefix == "github_pat_":
+        return a_token(prefix, 22) + "_" + a_token("", 59)
+    return a_token(prefix, 36)
+
+
 # The shortest part of a value's random tail that counts as the value being said. A
 # shorter one would match ordinary text.
 _WINDOW = 12
@@ -503,6 +513,7 @@ class FakeContainer:
         self.home.mkdir(parents=True, exist_ok=True)
         self.github = FakeGitHub(self.root / "github-revoked.json")
         (self.root / "bin").mkdir(exist_ok=True)
+        self.stand_ins.mkdir(exist_ok=True)
         stub = self.root / "bin" / "gh"
         stub.write_text(_GH_STUB.replace("@PYTHON@", sys.executable), encoding="utf-8")
         stub.chmod(stat.S_IRWXU)
@@ -533,6 +544,24 @@ class FakeContainer:
         return self.root / "login-bin"
 
     @property
+    def stand_ins(self) -> Path:
+        """The folder first on the PATH of a plain exec, empty unless a case is inside
+        `standing_in`."""
+        return self.root / "stand-ins"
+
+    @contextmanager
+    def standing_in(self, name: str, text: str) -> Iterator[None]:
+        """Inside the block the command `name` is the script `text`, ahead of the real
+        one, and it is gone again after it."""
+        target = self.stand_ins / name
+        target.write_text(text, encoding="utf-8")
+        target.chmod(stat.S_IRWXU)
+        try:
+            yield
+        finally:
+            target.unlink()
+
+    @property
     def home(self) -> Path:
         return self.root / "home"
 
@@ -552,7 +581,9 @@ class FakeContainer:
         directories = ["/usr/bin", "/bin"] + ([str(Path(git).parent)] if git else [])
         return {
             "HOME": str(self.home),
-            "PATH": os.pathsep.join([str(self.root / "bin"), *directories]),
+            "PATH": os.pathsep.join(
+                [str(self.stand_ins), str(self.root / "bin"), *directories]
+            ),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GH_STUB_TOKENS": str(self.root / "gh-tokens.json"),
             "GH_STUB_GITHUB": str(self.github.path),
@@ -624,17 +655,24 @@ def a_mac(
     keychain_project: str = PROJECT,
     with_any_service: str | None = None,
     accounts: Sequence[str] = (),
+    token_prefix: str | None = None,
 ) -> tuple[FakeMac, Mapping[str, str]]:
     """A Mac that answers for the fixture profile, and the sentinels it answers with.
 
     `accounts` names GitHub accounts beyond the fixture's two, each answered for by git
-    and by `gh` under the keys `git-<account>` and `gh-<account>`.
+    and by `gh` under the keys `git-<account>` and `gh-<account>`. The answers of git
+    and of `gh` are sentinels, or tokens of the kind `token_prefix` names when that is
+    given, which is what a push copies into a container.
     """
+
+    def account_value(label: str) -> str:
+        return sentinel(label) if token_prefix is None else a_github_token(token_prefix)
+
     values = {
-        "git-personal-user": sentinel("git-personal"),
-        "git-work-user": sentinel("git-work"),
-        "gh-personal-user": sentinel("gh-personal"),
-        "gh-work-user": sentinel("gh-work"),
+        "git-personal-user": account_value("git-personal"),
+        "git-work-user": account_value("git-work"),
+        "gh-personal-user": account_value("gh-personal"),
+        "gh-work-user": account_value("gh-work"),
         "keychain-token": sentinel("keychain-token"),
         "keychain-zai": sentinel("keychain-zai"),
         "aws-key": sentinel("aws-key"),
@@ -642,8 +680,8 @@ def a_mac(
         "aws-session": sentinel("aws-session"),
     }
     for account in accounts:
-        values[f"git-{account}"] = sentinel(f"git-{account}")
-        values[f"gh-{account}"] = sentinel(f"gh-{account}")
+        values[f"git-{account}"] = account_value(f"git-{account}")
+        values[f"gh-{account}"] = account_value(f"gh-{account}")
     users = ["personal-user", "work-user", *accounts]
     mac = FakeMac(
         git={user: values[f"git-{user}"] for user in users},

@@ -30,6 +30,7 @@ from profile_push_support import (
     FakeContainer,
     VerifyReported,
     a_container,
+    a_github_token,
     a_mac,
     a_token,
     module,
@@ -64,13 +65,6 @@ DIFF = "profile-diff"
 
 # The name the token check gives its script, which is how a case finds its command.
 TOKEN_SCRIPT_NAME = "token-check"
-
-
-def _token(prefix: str) -> str:
-    """A token of the kind `prefix` names, in the length GitHub gives it."""
-    if prefix == "github_pat_":
-        return a_token(prefix, 22) + "_" + a_token("", 59)
-    return a_token(prefix, 36)
 
 
 def _problem(prefix: str) -> str:
@@ -179,15 +173,19 @@ def test_a_declared_accounts_own_token_is_not_a_finding_whatever_its_prefix(
     container.write(
         CREDENTIALS,
         _credential_lines(
-            ("personal-user", _token(prefix)), ("work-user", _token(prefix))
+            ("personal-user", a_github_token(prefix)),
+            ("work-user", a_github_token(prefix)),
         ),
     )
     container.write(
         HOSTS,
         _hosts_yml(
-            {"personal-user": _token(prefix), "work-user": _token(prefix)},
+            {
+                "personal-user": a_github_token(prefix),
+                "work-user": a_github_token(prefix),
+            },
             active="personal-user",
-            active_token=_token(prefix),
+            active_token=a_github_token(prefix),
         ),
     )
 
@@ -205,8 +203,8 @@ def test_a_declared_account_is_still_declared_when_its_line_names_a_repository(
     profile, container = pushed
     container.write(
         CREDENTIALS,
-        f"https://personal-user:{_token('ghs_')}@github.com{path}\n"
-        f"https://work-user:{_token('ghs_')}@github.com\n",
+        f"https://personal-user:{a_github_token('ghs_')}@github.com{path}\n"
+        f"https://work-user:{a_github_token('ghs_')}@github.com\n",
     )
 
     assert _outcome(verify_profile(profile, container), CREDENTIALS_ITEM) is None
@@ -219,9 +217,9 @@ def test_blank_lines_beside_declared_accounts_are_no_finding(
     container.write(
         CREDENTIALS,
         "\n"
-        + _credential_lines(("personal-user", _token("ghp_")))
+        + _credential_lines(("personal-user", a_github_token("ghp_")))
         + "\n\n"
-        + _credential_lines(("work-user", _token("ghp_"))),
+        + _credential_lines(("work-user", a_github_token("ghp_"))),
     )
 
     assert _outcome(verify_profile(profile, container), CREDENTIALS_ITEM) is None
@@ -237,7 +235,7 @@ def test_a_token_of_an_account_the_profile_does_not_declare_is_reported_by_prefi
     pushed: tuple[Profile, FakeContainer], prefix: str
 ) -> None:
     profile, container = pushed
-    token = _token(prefix)
+    token = a_github_token(prefix)
     _append(container, CREDENTIALS, f"https://old-user:{token}@github.com\n")
 
     report = verify_profile(profile, container)
@@ -255,7 +253,7 @@ def test_a_token_where_the_user_name_belongs_is_reported_by_prefix(
     pushed: tuple[Profile, FakeContainer], prefix: str
 ) -> None:
     profile, container = pushed
-    token = _token(prefix)
+    token = a_github_token(prefix)
     _append(container, CREDENTIALS, f"https://{token}:x-oauth-basic@github.com\n")
 
     report = verify_profile(profile, container)
@@ -274,7 +272,7 @@ def test_a_token_on_a_line_for_another_host_is_reported_by_prefix(
         container,
         CREDENTIALS,
         _credential_lines(
-            ("personal-user", _token(prefix)), host="ghe.example.invalid"
+            ("personal-user", a_github_token(prefix)), host="ghe.example.invalid"
         ),
     )
 
@@ -290,7 +288,7 @@ def test_a_line_that_is_not_a_credential_url_is_read_as_text(
     pushed: tuple[Profile, FakeContainer],
 ) -> None:
     profile, container = pushed
-    _append(container, CREDENTIALS, f"{_token('ghs_')}\n")
+    _append(container, CREDENTIALS, f"{a_github_token('ghs_')}\n")
 
     report = verify_profile(profile, container)
 
@@ -335,7 +333,7 @@ def test_a_token_of_an_account_gh_is_not_declared_to_use_is_reported_by_prefix(
     pushed: tuple[Profile, FakeContainer], prefix: str
 ) -> None:
     profile, container = pushed
-    token = _token(prefix)
+    token = a_github_token(prefix)
     container.write(
         HOSTS,
         _hosts_yml(
@@ -368,7 +366,7 @@ def test_the_token_of_the_active_account_is_judged_by_the_account_it_names(
         _hosts_yml(
             {"personal-user": a_token("gho_", 36), "work-user": a_token("gho_", 36)},
             active="stranger",
-            active_token=_token(prefix),
+            active_token=a_github_token(prefix),
         ),
     )
 
@@ -384,7 +382,7 @@ def test_a_token_of_the_active_account_with_no_name_has_no_declared_owner(
         _hosts_yml(
             {"personal-user": a_token("gho_", 36), "work-user": a_token("gho_", 36)},
             active=None,
-            active_token=_token("gho_"),
+            active_token=a_github_token("gho_"),
         ),
     )
 
@@ -399,10 +397,10 @@ def test_the_name_of_the_active_account_may_come_before_its_token(
         HOSTS,
         "github.com:\n"
         "    user: personal-user\n"
-        f"    oauth_token: {_token('gho_')}\n"
+        f"    oauth_token: {a_github_token('gho_')}\n"
         "    users:\n"
-        f"        personal-user:\n            oauth_token: {_token('gho_')}\n"
-        f"        work-user:\n            oauth_token: {_token('gho_')}\n",
+        f"        personal-user:\n            oauth_token: {a_github_token('gho_')}\n"
+        f"        work-user:\n            oauth_token: {a_github_token('gho_')}\n",
     )
 
     assert _outcome(verify_profile(profile, container), HOSTS_ITEM) is None
@@ -412,7 +410,7 @@ def test_a_token_is_undeclared_when_it_is_the_name_of_the_account(
     pushed: tuple[Profile, FakeContainer],
 ) -> None:
     profile, container = pushed
-    pasted = _token("ghp_")
+    pasted = a_github_token("ghp_")
     container.write(
         HOSTS,
         _hosts_yml(
@@ -436,9 +434,9 @@ def test_a_profile_that_does_not_sign_gh_in_declares_no_account_in_hosts_yml(
     container.write(
         HOSTS,
         _hosts_yml(
-            {"personal-user": _token("gho_")},
+            {"personal-user": a_github_token("gho_")},
             active="personal-user",
-            active_token=_token("gho_"),
+            active_token=a_github_token("gho_"),
         ),
     )
 
@@ -454,8 +452,8 @@ def test_a_block_of_another_host_is_not_read(
     other = (
         "ghe.example.invalid:\n"
         "    users:\n"
-        f"        someone:\n            oauth_token: {_token('ghp_')}\n"
-        f"    oauth_token: {_token('ghp_')}\n"
+        f"        someone:\n            oauth_token: {a_github_token('ghp_')}\n"
+        f"    oauth_token: {a_github_token('ghp_')}\n"
         "    user: someone\n"
     )
     _append(container, HOSTS, other)
@@ -476,9 +474,9 @@ def test_every_token_of_a_file_is_one_finding_that_names_each_prefix_once(
         container,
         CREDENTIALS,
         _credential_lines(
-            ("old-user", _token("ghs_")),
-            ("older-user", _token("ghp_")),
-            ("oldest-user", _token("ghs_")),
+            ("old-user", a_github_token("ghs_")),
+            ("older-user", a_github_token("ghp_")),
+            ("oldest-user", a_github_token("ghs_")),
         ),
     )
 
@@ -495,11 +493,13 @@ def test_each_file_has_a_finding_of_its_own(
     pushed: tuple[Profile, FakeContainer],
 ) -> None:
     profile, container = pushed
-    _append(container, CREDENTIALS, _credential_lines(("old-user", _token("ghs_"))))
+    _append(
+        container, CREDENTIALS, _credential_lines(("old-user", a_github_token("ghs_")))
+    )
     container.write(
         HOSTS,
         _hosts_yml(
-            {"personal-user": a_token("gho_", 36), "stranger": _token("ghr_")},
+            {"personal-user": a_token("gho_", 36), "stranger": a_github_token("ghr_")},
             active="personal-user",
             active_token=a_token("gho_", 36),
         ),
@@ -560,7 +560,7 @@ def test_an_answer_that_is_not_a_list_of_known_prefixes_is_not_repeated(
 ) -> None:
     profile, container = pushed
     caplog.set_level(logging.DEBUG)
-    value = _token("ghs_")
+    value = a_github_token("ghs_")
 
     report = _verified_through(profile, _Answering(container, 0, f"{value}\nghz_\n"))
 
@@ -700,7 +700,7 @@ def test_no_value_reaches_an_output_a_log_a_command_line_or_a_commands_answer(
         monkeypatch, capsys, world.wire, PUSH, profile_file=profile
     )
     assert code == 0, err
-    token = _token(prefix)
+    token = a_github_token(prefix)
     # A body that starts with f, the first letter of a word the output prints after a
     # prefix, so that every run meets what a random body meets one time in sixteen.
     token = prefix + "f" + token[len(prefix) + 1 :]
@@ -744,7 +744,7 @@ def test_the_command_says_a_push_fixes_a_token_it_reports(
     world = machines(tmp_path)
     profile = profile_on_disk(tmp_path)
     run_profile_command(monkeypatch, capsys, world.wire, PUSH, profile_file=profile)
-    _plant(world.container, "credentials", _token("ghs_"))
+    _plant(world.container, "credentials", a_github_token("ghs_"))
 
     code, _, err = run_profile_command(
         monkeypatch, capsys, world.wire, VERIFY, profile_file=profile
@@ -765,7 +765,7 @@ def test_a_push_removes_what_the_verification_reports(
     container = a_container(tmp_path, values)
     profile = profile_of()
     push_profile(profile, container, mac)
-    _plant(container, where, _token("ghs_"))
+    _plant(container, where, a_github_token("ghs_"))
     assert not verify_profile(profile, container).ok
 
     push_profile(profile, container, mac)
@@ -785,7 +785,7 @@ def test_the_diff_names_the_account_and_has_no_line_for_the_token(
 ) -> None:
     profile, container = pushed
     push = module("profile_push")
-    _plant(container, where, _token("ghs_"))
+    _plant(container, where, a_github_token("ghs_"))
 
     difference = push.diff_profile(
         profile, templates_dir=TEMPLATES, container=container

@@ -36,6 +36,7 @@ from gitfixtures import (
     generated_root,
     hermetic_git_env,
 )
+from refusal_support import refused_link
 from test_githooks import import_githooks
 
 _TIMEOUT_ENV_VAR = "GITHOOKS_HOOKS_PATH_TEST_TIMEOUT_SECONDS"
@@ -500,6 +501,30 @@ def test_the_note_names_where_install_writes_before_the_hooks_directory_exists(
     assert code == 0
     assert f"The hooks that install writes to {written} run only if" in note
     assert all((written / name).is_file() for name in _HOOKS)
+
+
+@pytest.mark.parametrize("command", ["install", "check"])
+def test_a_hook_the_disk_refuses_to_look_up_is_an_error_and_no_note_is_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    """The note is held back until the command has run: a command that could not run
+    prints its error and nothing else, though git does run another directory."""
+    githooks = import_githooks()
+    root = generated_repository(tmp_path)
+    _git(root, "config", "core.hooksPath", str(_directory(tmp_path)))
+    hooks = root / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    refused_hook = refused_link(hooks / "pre-commit")
+    argv = _install_argv(root) if command == "install" else _check_argv(root)
+
+    code = githooks.main(argv)
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("ERROR: cannot look up ")
+    assert str(refused_hook) in captured.err
+    assert not (hooks / "pre-push").exists()
 
 
 # ---------------------------------------------------------------------------

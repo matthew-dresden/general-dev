@@ -61,6 +61,9 @@ RDC_NO_PROMPT_ENV=(GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=false)
 # of the signal's number added to the last of these.
 RDC_STATUS_TIMED_OUT=124
 RDC_STATUS_NO_CREDENTIAL=128
+# What a refusal calls the call that asks this machine's git credential helper for the credential of
+# origin, both when the command that bounds it is missing and when the helper does not answer.
+RDC_CREDENTIAL_CALL="the call that asks this machine's git credential helper for the credential of origin"
 
 # Runs when the script ends, however it ends. It removes the override configuration, and settles the
 # workspace volume a build made and did not finish.
@@ -589,9 +592,10 @@ rdc_timeout_command() {
 # The value of a variable that bounds a call, which must be a whole number of seconds of 1 or more
 # written as digits: no unit, no sign, no leading zero, no fraction and no white space, and at most
 # 8 digits. The timeout command takes a number with a unit, treats 0 as no limit at all, and reads a
-# number above 100000000 seconds as no limit with a warning, so each of those is refused here and
-# not handed to it. $1 is the name of the variable, and $2 says what it bounds, which the refusal
-# names. An empty value is refused too, by name. A refusal ends the run before anything is made.
+# number above 100000000 seconds as no limit with a warning (measured on GNU timeout 9.12 on macOS,
+# and not on another system), so each of those is refused here and not handed to it. $1 is the name
+# of the variable, and $2 says what it bounds, which the refusal names. An empty value is refused
+# too, by name. A refusal ends the run before anything is made.
 rdc_require_whole_seconds() {
   local name="$1" bounds="$2" value
   value="${!name:-}"
@@ -743,15 +747,22 @@ rdc_build_prereqs() {
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
 
+  # A build that clones origin asks git for the credential of origin under a time limit, so the
+  # command that gives the limit is looked for here with the other tools, and not at the first ask,
+  # which comes after the build has read origin and fetched the branch from it.
+  local dirty_config origin clones_origin=0
+  if [ "$(rdc_backend)" = "remote" ] || [ -n "$TOOL_REF" ]; then
+    clones_origin=1
+    rdc_timeout_command "$RDC_CREDENTIAL_CALL" > /dev/null
+  fi
+
   # Every build reads origin: a remote engine and a build of a pinned tool ref clone it, and the
   # local engine names it as the remote of the clone of this checkout. It is read before anything
   # is made, so a password in it is refused before the first volume. A remote engine, and a build of
   # a pinned tool ref, clone origin, and a checkout with no origin remote is refused first: it has no
   # branch on origin either, and the advice to push the branch there could not be followed.
-  local dirty_config origin clones_origin=0
   origin="$(rdc_origin_url)" || exit $?
-  if [ "$(rdc_backend)" = "remote" ] || [ -n "$TOOL_REF" ]; then
-    clones_origin=1
+  if [ "$clones_origin" -eq 1 ]; then
     [ -n "$origin" ] || rdc_refuse_no_origin
   fi
   if [ -n "$TOOL_REF" ]; then
@@ -1004,7 +1015,7 @@ rdc_remote_host() {
 # never the URL, which can hold a token in its query string.
 rdc_git_credentials() {
   local url="$1" bound timer answer status=0 host
-  bound="the call that asks this machine's git credential helper for the credential of origin"
+  bound="$RDC_CREDENTIAL_CALL"
   rdc_require_whole_seconds CREDENTIAL_HELPER_TIMEOUT "$bound"
   timer="$(rdc_timeout_command "$bound")" || exit $?
   # `git credential fill` exits non-zero when no helper holds a credential and it may not prompt,

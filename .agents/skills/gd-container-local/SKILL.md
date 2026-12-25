@@ -182,8 +182,10 @@ combination of container present or absent and running or stopped:
     origin, so it asks of this machine what a pinned build asks
     (`docs/devcontainer.md`, A pinned `tool_ref`): git, python3, `timeout` and
     an origin that answers. It refuses a password in the URL of origin, and a
-    URL of origin that is not usable, and every refusal comes before a window
-    opens and names `make reopen PROFILE=<name>`.
+    URL of origin that is not usable, before a window opens, and says to run
+    `git remote set-url origin ...`, with no `make` command. Every refusal of
+    the resolver comes before a window opens too and names
+    `make reopen PROFILE=<name>`.
 - A container exists, is running, but does not answer the stage 2 probe
   - Target: `make restart PROFILE=<name>`
   - Reason: The docker-reported state and the container's own responsiveness

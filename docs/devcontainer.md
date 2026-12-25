@@ -1475,19 +1475,30 @@ PROFILE=<name>` followed by it. It runs, in this order:
      never to prompt (`GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=false`). A
      helper that does not answer in time fails the run with a message that
      names the host and the variable, says to store a credential for the host
-     (`gh auth login` does) or to allow the helper longer, and names the command
-     that ran. It prints no part of the URL. A call that ends
+     (`gh auth login` does that for a host that `gh` serves) or to allow the
+     helper longer, and names the command that ran. It prints no part of the
+     URL, and none of what the helper had printed. A call that ends
      with a status above 124 other than 128, which is the `timeout` command
      failing or a signal ending the call, is refused as no answer too, and a
      helper that exits with any other failure holds nothing, which is the
-     refusal `no git credentials`. A value of the variable that is not a whole
+     refusal `no git credentials`. The `timeout` command is looked for with
+     the other tools, so a machine that has neither `timeout` nor `gtimeout` is
+     refused before origin is read. A value of the variable that is not a whole
      number of seconds is refused by name before anything is made, by the rule
      [the pinned `tool_ref` section](#a-pinned-tool_ref) gives for
      `TOOL_RESOLVE_TIMEOUT`. Each ask can wait as long as the variable, so a
      helper that answers one ask and then waits ends the run at a later one,
      which is after the Claude state volume was made and before the workspace
      volume is for a build, and after the teardown for the last two asks of a
-     rebuild.
+     rebuild. The `timeout` command ends the call with `TERM` and sends no
+     `KILL`. git ends on `TERM` whatever its helper does, so a helper that
+     ignores `TERM` does not hold the build, which was checked with git 2.50.1
+     and GNU timeout 9.12 on macOS.
+   - The bound starts at those asks and at the resolver's call, and not before
+     them. A remote build of a profile that pins nothing first runs
+     `git fetch origin <branch>` to check that the branch is on origin, and that
+     fetch has no limit and none of the no-prompt settings, so a helper that
+     waits for a person there holds the build.
    - A profile that pins a `tool_ref` clones **origin** at that ref on every
      engine, the local one included ([A pinned
      `tool_ref`](#a-pinned-tool_ref)).
@@ -1608,8 +1619,10 @@ machine. The decision record says why those keys are not refused.
   unit and no leading zero, at most 8 digits, and any other value (`0`, `010`,
   `10s`, `1.5`, `100000000`) is refused before the resolver runs, since a `0`
   is no limit to the `timeout` command, and neither is a number of seconds that
-  it cannot count, which a number of many digits can be.
-  `CREDENTIAL_HELPER_TIMEOUT` follows the same rule. The bound is `timeout`, or
+  it cannot count, which a number of many digits can be: GNU timeout 9.12 on
+  macOS warns and sets no limit for 100000001, and that is the one system it
+  was measured on. `CREDENTIAL_HELPER_TIMEOUT` follows the same rule. The
+  bound is `timeout`, or
   `gtimeout` where coreutils installs that name (`brew install coreutils` on
   macOS), and a machine with neither is refused with the install command, which
   names the call that needed it. A build, a rebuild, an `up` and a reopen of a

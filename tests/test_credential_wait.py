@@ -41,6 +41,7 @@ from credential_shell_support import (
     URL,
     ask,
     definitions,
+    variables,
 )
 from docker_stub import command_timeout
 from gitfixtures import generated_root
@@ -559,7 +560,7 @@ def test_a_build_that_clones_origin_looks_for_the_timer_with_the_other_tools(
     )
     script = tmp_path / "prereqs.sh"
     script.write_text(
-        f"set -euo pipefail\nrdc_build_prereqs() {{\n{body}\n}}\n"
+        f"set -euo pipefail\n{variables()}rdc_build_prereqs() {{\n{body}\n}}\n"
         f"{_PREREQS_COLLABORATORS}rdc_build_prereqs\n",
         encoding="utf-8",
     )

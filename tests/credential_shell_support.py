@@ -36,10 +36,11 @@ FUNCTIONS = (
     "rdc_make",
 )
 
-# The line of `container.sh` that lists what git is told so that it never prompts, and
-# the lines that name the statuses the call is read by.
+# The line of `container.sh` that lists what git is told so that it never prompts, the
+# lines that name the statuses the call is read by, and the line that names the call.
 NO_PROMPT_LINE = re.compile(r"^RDC_NO_PROMPT_ENV=\(.*\)$", re.MULTILINE)
 STATUS_LINES = re.compile(r"^RDC_STATUS_[A-Z_]+=[0-9]+$", re.MULTILINE)
+CREDENTIAL_CALL_LINE = re.compile(r'^RDC_CREDENTIAL_CALL=".*"$', re.MULTILINE)
 
 # The origin a case asks about. Its path is not the host, so a message that names the
 # path names the URL and not the host.
@@ -71,18 +72,28 @@ class Asked:
     stdin: str
 
 
-def definitions() -> str:
-    """The text that defines `FUNCTIONS`, the list of variables git is told and the
-    statuses the call is read by, as `container.sh` writes them."""
+def variables() -> str:
+    """The lines of `container.sh` that set what the credential call uses: the list of
+    variables git is told, the statuses the call is read by, and what a refusal calls
+    the call."""
     text = CONTAINER_SH.read_text(encoding="utf-8")
     found = NO_PROMPT_LINE.findall(text)
     assert len(found) == 1, f"container.sh lists the no-prompt variables {len(found)}x"
     statuses = STATUS_LINES.findall(text)
     assert len(statuses) == 2, f"container.sh names {len(statuses)} statuses, not 2"
+    named = CREDENTIAL_CALL_LINE.findall(text)
+    assert len(named) == 1, f"container.sh names the credential call {len(named)}x"
+    return "\n".join([found[0], *statuses, named[0], ""])
+
+
+def definitions() -> str:
+    """The text that defines `FUNCTIONS` and the variables they use, as `container.sh`
+    writes them."""
+    text = CONTAINER_SH.read_text(encoding="utf-8")
     functions = "".join(
         f"{name}() {{\n{_function_body(name, text)}\n}}\n" for name in FUNCTIONS
     )
-    return "\n".join([found[0], *statuses, functions])
+    return variables() + functions
 
 
 def ask(

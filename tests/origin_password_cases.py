@@ -1,12 +1,12 @@
 """The one table of origin URLs that the Python rule and the shell rule are both held
 to.
 
-A URL of origin is refused when it holds a password, white space or a control character,
-or a port that is not a number (`docs/devcontainer.md`, A pinned `tool_ref`). The rule
-is written once for each language: `tool_ref.parse_origin`, which the resolver calls,
-and `rdc_refuse_origin` of `.devcontainer/remote-docker/container.sh`, which every
-command that reads origin calls. A rule that is written twice can drift, so each case
-here is the answer of both, and `tests/test_origin_password.py` runs the same table
+A URL of origin is refused when it holds a password, a character that is not printable
+ASCII, or a port that is not a number (`docs/devcontainer.md`, A pinned `tool_ref`). The
+rule is written once for each language: `tool_ref.parse_origin`, which the resolver
+calls, and `rdc_refuse_origin` of `.devcontainer/remote-docker/container.sh`, which
+every command that reads origin calls. A rule that is written twice can drift, so each
+case here is the answer of both, and `tests/test_origin_password.py` runs the same table
 through each.
 
 The rule: the authority of a URL with a scheme (`scheme://`) is what stands between the
@@ -17,8 +17,14 @@ password is none, a user name alone is allowed, and an `@` after the authority i
 user-info. The port is the text after the `:` that follows the host, which is the first
 `:` of the host, or the first `:` after the `]` of a bracketed IPv6 host, and it is made
 of digits or is empty. An address with no scheme, which is an scp-like address or a
-path, has no password and no port. White space and control characters are refused
-anywhere in a URL of any kind.
+path, has no password and no port.
+
+Characters: every byte of a URL of any kind is a printable ASCII character, 0x21 to
+0x7E. White space, a control character and every character outside ASCII are refused,
+whatever the locale says about them. The shell cannot decide what Unicode calls white
+space or non-printable in a way that does not depend on the locale, and a rule that
+differs by locale is the defect, so both copies refuse the same set, a printable letter
+with an accent included.
 
 A template holds `{user}` and `{secret}`, each made for the run, so a case can say that
 no part of the user-info is in any output without a literal credential written in this
@@ -35,6 +41,10 @@ from urllib.parse import quote
 
 # What a refusal says, in both languages: the problem, and the command that fixes it.
 FIX = "git remote set-url origin https://<host>/<owner>/<repo>.git"
+
+# What the refusal of a character that is not printable ASCII tells, which the resolver
+# also says of a standard input that is not UTF-8 text.
+ASCII_ADVICE = "Write it as ASCII, with percent-encoding for any other byte"
 
 # What the refusal of a password adds, in both languages: a password can come from a
 # rule of a git config file that rewrites a URL, which git applies to origin, so the URL
@@ -59,7 +69,10 @@ class Refusal(enum.Enum):
 
     NONE = ""
     PASSWORD = "holds a password"
-    UNUSABLE = "is not usable: it holds white space or a control character"
+    UNUSABLE = (
+        "is not usable: it holds white space, a control character or a character that "
+        "is not printable ASCII"
+    )
     PORT = "is not usable: the port of its authority is not a number"
 
 
@@ -82,9 +95,8 @@ PASSWORD_REFUSAL = (
     f"{INSTEAD_OF_LINE}"
 )
 UNUSABLE_REFUSAL = (
-    "ERROR: the URL of origin is not usable: it holds white space or a control "
-    "character\n"
-    f"Write it on one line with no white space:  {FIX}"
+    f"ERROR: the URL of origin {Refusal.UNUSABLE.value}\n"
+    f"{ASCII_ADVICE}, on one line with no white space:  {FIX}"
 )
 PORT_REFUSAL = (
     "ERROR: the URL of origin is not usable: the port of its authority is not a "
@@ -335,6 +347,81 @@ CASES: tuple[Case, ...] = (
         "a space in an scp-like address", "git@github.com:owner/my repo.git", UNUSABLE
     ),
     Case("a space in a local path", "/srv/my repo.git", UNUSABLE),
+    # Every character outside printable ASCII is refused, whatever a locale or a
+    # dictionary of Unicode says of it: the space that no locale of the shell reads as
+    # white space, the one that Python reads as white space, a character that prints and
+    # is not ASCII, and one that is neither a space nor printable.
+    Case(
+        "a no-break space in the path",
+        "https://github.com/owner/my\u00a0repo.git",
+        UNUSABLE,
+    ),
+    Case(
+        "an ideographic space in the path",
+        "https://github.com/owner/my\u3000repo.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a next line character in the path",
+        "https://github.com/owner/my\u0085repo.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a zero-width space in the path",
+        "https://github.com/owner/my\u200brepo.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a letter with an accent in the path",
+        "https://github.com/owner/r\u00e9po.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a letter with an accent in the host",
+        "https://gith\u00fcb.com/owner/repo.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a letter with an accent in the user name",
+        "https://{user}\u00e9@github.com/owner/repo.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a letter with an accent in the query",
+        "https://github.com/owner/repo.git?q=\u00e9",
+        UNUSABLE,
+    ),
+    Case(
+        "a letter with an accent in the fragment",
+        "https://github.com/owner/repo.git#\u00e9",
+        UNUSABLE,
+    ),
+    Case(
+        "a letter outside the latin alphabet in the path",
+        "https://github.com/owner/\u0440\u0435\u043f\u043e.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a character outside the basic plane in the path",
+        "https://github.com/owner/repo\U0001f600.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a letter with an accent in an scp-like address",
+        "git@github.com:owner/r\u00e9po.git",
+        UNUSABLE,
+    ),
+    Case("a letter with an accent in a local path", "/srv/git/r\u00e9po.git", UNUSABLE),
+    Case(
+        "a letter with an accent before a password",
+        "https://{user}:{secret}@github.com/owner/r\u00e9po.git",
+        UNUSABLE,
+    ),
+    Case(
+        "a no-break space in the user-info of a password",
+        "https://{user}:{secret}\u00a0x@github.com/owner/repo.git",
+        UNUSABLE,
+    ),
     # An authority whose port is not made of digits. A password that holds an unencoded
     # '/', '?' or '#' ends the authority there, so the text after the ':' of what is
     # left reads as a port.

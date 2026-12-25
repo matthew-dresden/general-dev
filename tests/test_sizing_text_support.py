@@ -32,6 +32,8 @@ def test_a_claim_in_other_words_is_found_as_a_price_and_as_a_ranking() -> None:
         ("costs 0.12 USD", "USD"),
         ("costs 0.11 EUR", "EUR"),
         ("costs 0.10 GBP", "GBP"),
+        ("costs 12$", "2$"),
+        ("costs 12 $", "2 $"),
         ("billed per hour", "per hour"),
         ("billed by an hour", "an hour"),
         ("0.12/hr", "/hr"),

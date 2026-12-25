@@ -53,8 +53,8 @@ the context stays stable across reconnects), the local TCP acceptor binds on
 `127.0.0.1:<port>`, the `Connected:` line `devcontainer_config.forwards`
 polls for prints -- only after the acceptor is bound and the context is
 usable; the docker CLI's active context stays as it was, which is the
-machine's and which only the switching targets (`make remote`, `make local`)
-change -- and the
+machine's and which only the switching targets (`make remote`, `make local`,
+`make disconnect`) change -- and the
 daemon serves until SIGTERM/SIGINT: every accepted loopback connection
 opens a fresh relay sender (fresh header token) and is piped
 bidirectionally until either side closes. Connections are independent: one

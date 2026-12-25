@@ -913,7 +913,7 @@ def _run_connect(args: argparse.Namespace) -> int:
     `devcontainer_config.forwards` polls for, and holds the forward open
     until interrupted. The docker CLI's active context is left as it was: it
     is the machine's, and only the switching targets (`make remote`,
-    `make local`) change it. Every failure
+    `make local`, `make disconnect`) change it. Every failure
     after the launch runs inside
     `_teardown_forward_on_error` so the ssh child is stopped before the
     error propagates.

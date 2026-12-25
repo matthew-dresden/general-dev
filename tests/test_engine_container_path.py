@@ -67,6 +67,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
+import pytest
 from conftest import _function_body, _synthetic_instance_id
 from devcontainer_config import repo
 from devcontainer_config.hostprobe import read_positive_seconds
@@ -516,6 +517,84 @@ def test_engine_diagnosis_ec2_path_still_names_the_sso_remedy(tmp_path: Path) ->
     assert "ssh forward" not in out
 
 
+def _dropped_forward_diagnosis(
+    tmp_path: Path, kind: str, engine: str, *, aws_exit: int | None = None
+) -> str:
+    """What `rd_engine_diagnosis` says for a forward of `kind` that has dropped.
+
+    `engine` is the ENGINE a profile target pins, empty for none. With `aws_exit`
+    the machine has an `aws` that exits with it, which the EC2 branch reads as a
+    live or an expired SSO session; without it there is no `aws`, so the EC2
+    branch reaches the dropped-forward text itself.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    stand_ins = {"docker": 0}
+    if aws_exit is not None:
+        stand_ins["aws"] = aws_exit
+    for name, status in stand_ins.items():
+        tool = bin_dir / name
+        tool.write_text(f"#!/bin/sh\nexit {status}\n", encoding="utf-8")
+        tool.chmod(0o755)
+    result = _run_snippet(
+        f"ENGINE={engine}\n"
+        f"KIND={kind}\n"
+        "INSTANCE=fake-inst\n"
+        "REMOTE_INSTANCE_ID=i-fake\n"
+        "REMOTE_AWS_PROFILE=dev\n"
+        "REMOTE_AWS_REGION=us-east-1\n"
+        "REMOTE_DOCKER_CONTEXT=general-dev-fake-inst\n"
+        "rd_engine_diagnosis general-dev-fake-inst\n",
+        path_only=str(bin_dir),
+    )
+    assert result.returncode == 0, (
+        f"diagnosis must answer; stderr={result.stderr[:400]!r}"
+    )
+    return result.stdout
+
+
+@pytest.mark.parametrize("engine", ["", "fake-inst"])
+@pytest.mark.parametrize("kind", ["ec2", "ssh", "azure", "gcp"])
+def test_a_dropped_forward_is_never_sent_to_make_remote(
+    tmp_path: Path, kind: str, engine: str
+) -> None:
+    """A dropped forward is reopened by the target that reopens the tunnel.
+
+    `make remote` also makes the engine the machine's active docker context, which
+    reopening a forward does not need and a profile's run, aimed at its engine by
+    name, must not do.
+    """
+    out = _dropped_forward_diagnosis(tmp_path, kind, engine)
+
+    assert "make remote" not in out, out
+    assert "make connect-refresh INSTANCE=fake-inst" in out, out
+
+
+def test_a_dropped_ssm_forward_says_its_idle_timeout_ends_an_unused_forward(
+    tmp_path: Path,
+) -> None:
+    out = _dropped_forward_diagnosis(tmp_path, "ec2", "")
+
+    assert "SSM port forward" in out and "dropped" in out, out
+    assert "idle timeout" in out, out
+
+
+@pytest.mark.parametrize(
+    ("engine", "remedy"),
+    [
+        ("", "make connect-start"),
+        ("fake-inst", "make connect-start INSTANCE=fake-inst"),
+    ],
+)
+def test_an_expired_sso_session_is_sent_to_connect_start_never_to_make_remote(
+    tmp_path: Path, engine: str, remedy: str
+) -> None:
+    out = _dropped_forward_diagnosis(tmp_path, "ec2", engine, aws_exit=1)
+
+    assert "aws sso login --profile dev, then " + remedy in out, out
+    assert "make remote" not in out, out
+
+
 def test_engine_diagnosis_ssh_branch_text_is_forward_only() -> None:
     """Static: the ssh branch itself names ENGINE_ENDPOINT and no EC2 value.
 
@@ -561,13 +640,14 @@ def test_engine_diagnosis_azure_branch_text_is_relay_only() -> None:
     assert "SSM" not in branch, "the azure diagnosis never speaks of the SSM session"
 
 
-def test_engine_diagnosis_ec2_branch_is_unchanged() -> None:
-    """The SSM tail keeps its exact shape, after the ssh branch has returned."""
+def test_engine_diagnosis_ec2_tail_names_the_instance_and_the_refresh() -> None:
+    """The SSM tail, after the other kinds have returned, names the EC2 id and
+    reopens the forward from its recorded command."""
     body = _sh_function_body("rd_engine_diagnosis", _lib_text())
     tail_at = body.index("the SSM port forward to %s has dropped")
     tail = body[tail_at:]
     assert "$REMOTE_INSTANCE_ID" in tail
-    assert "$forward_remedy" in tail
+    assert "$refresh_remedy" in tail
 
 
 # ---------------------------------------------------------------------------

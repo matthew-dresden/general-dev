@@ -205,11 +205,15 @@ def test_the_resolver_consumes_engine_when_it_names_an_instance() -> None:
 
 def test_diagnosis_names_the_instance_qualified_forward_remedy() -> None:
     body = _lib_function_body("rd_engine_diagnosis")
-    assert "make remote INSTANCE=" in body, (
-        "under ENGINE, the forward remedy must name the instance this run "
-        "addresses: a bare 'make connect-start' refreshes the resolver's default, "
-        "which is not necessarily this one"
-    )
+    for remedy in (
+        'forward_remedy="make connect-start INSTANCE=${ENGINE}"',
+        'refresh_remedy="make connect-refresh INSTANCE=${ENGINE}"',
+    ):
+        assert remedy in body, (
+            "under ENGINE, the remedies must name the instance this run "
+            "addresses: a bare 'make connect-start' refreshes the resolver's default, "
+            f"which is not necessarily this one ({remedy})"
+        )
     assert '"make connect-start"' in body, (
         "with ENGINE unset the remedy must stay the plain 'make connect-start' it "
         "always was"

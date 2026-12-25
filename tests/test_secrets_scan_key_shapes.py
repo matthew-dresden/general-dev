@@ -23,7 +23,9 @@ the detector fails a case instead of shrinking the cases with it.
 from __future__ import annotations
 
 import ast
+import base64
 import importlib
+import json
 import uuid
 from pathlib import Path
 from types import ModuleType
@@ -268,6 +270,55 @@ def test_a_body_stops_at_the_first_character_that_a_token_does_not_hold(
 
     assert scan.scan_lines([(1, f"{prefix}{short}-{short}")], detectors) == ()
     assert scan.scan_lines([(1, f"{prefix}{short}_{short}")], detectors) != ()
+
+
+@pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)
+def test_a_token_that_is_followed_by_a_letter_of_a_word_is_not_a_finding(
+    prefix: str,
+) -> None:
+    """The end of a token is a word boundary as Python reads it, for which a letter
+    that is not ASCII is a letter of the word. So a token that runs into one is the
+    start of a longer word and no token, and the same token before a character that is
+    not part of a word is."""
+    scan = _scan()
+    detectors = scan.select_detectors([_GITHUB_TOKEN])
+    token = a_github_token(prefix)
+    letter = chr(0xE9)
+
+    assert scan.scan_lines([(1, f"{token}{letter}")], detectors) == ()
+    assert scan.scan_lines([(1, f"{token}{letter} after")], detectors) == ()
+    for after in (".", " ", '"', "-"):
+        assert scan.scan_lines([(1, f"{token}{after}")], detectors), after
+
+
+def _stateless_token() -> str:
+    """`ghs_`, a numeric id, an underscore and three parts joined by dots, the first two
+    of which are base64url text of generated JSON and the last a generated signature
+    that holds a hyphen, as a token of that shape reads."""
+
+    def part(document: dict[str, str]) -> str:
+        raw = json.dumps(document).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    app = str(uuid.uuid4().int)[:7]
+    header = part({"alg": "RS256", "typ": "JWT", "kid": _body(12)})
+    payload = part({"iss": app, "jti": _body(16)})
+    signature = f"{_body(24)}-{_body(24)}"
+    return f"ghs_{app}_{header}.{payload}.{signature}"
+
+
+def test_a_token_whose_body_holds_dots_and_hyphens_is_found_by_its_first_part() -> None:
+    scan = _scan()
+    token = _stateless_token()
+    first = token.split(".")[0]
+    assert len(first) - len("ghs_") >= _LEAST_BODY, "the case needs a first part"
+
+    findings = scan.scan_lines([(1, f"token = {token}")], scan.select_detectors())
+
+    assert [(f.detector_id, f.line_number) for f in findings] == [(_GITHUB_TOKEN, 1)]
+    rendered = scan.render_finding(findings[0])
+    assert first[len("ghs_") :] not in rendered
+    assert token.rsplit(".", 1)[1] not in rendered
 
 
 @pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)

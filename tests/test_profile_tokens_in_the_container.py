@@ -37,7 +37,6 @@ from profile_push_support import (
     profile_of,
     push_profile,
     said_in,
-    sentinel,
     verify_profile,
 )
 from profile_support import TEMPLATES
@@ -54,10 +53,19 @@ ITEMS = (CREDENTIALS_ITEM, HOSTS_ITEM)
 UNDECLARED = "is in the container and the profile does not declare it"
 # What a check that cannot run says, and the exit status of each way it cannot.
 NOT_A_FILE = "could not be checked: the path is not a readable file"
-NO_TOOL = "could not be checked: the container lacks awk, grep, sed or sort"
+NO_TOOL = "could not be checked: the container lacks awk, tr or cmp"
 NOT_UNDERSTOOD = "could not be checked: the container's answer was not understood"
 FILE_STATUS = 31
 TOOL_STATUS = 32
+AWK_STATUS = 33
+BYTES_STATUS = 34
+AWK_FAILED = (
+    f"could not be checked (the check exited {AWK_STATUS}): awk failed in the container"
+)
+BYTES_FAILED = (
+    f"could not be checked (the check exited {BYTES_STATUS}): the file holds a NUL "
+    "byte, or tr or cmp failed in the container"
+)
 
 PUSH = "profile-push"
 VERIFY = "profile-verify"
@@ -153,15 +161,22 @@ def pushed(
 # ---------------------------------------------------------------------------
 
 
-def test_a_container_that_was_just_pushed_passes_both_checks(
-    pushed: tuple[Profile, FakeContainer],
+@pytest.mark.parametrize("prefix", PREFIXES)
+def test_a_container_that_was_just_pushed_with_tokens_of_every_kind_passes(
+    tmp_path: Path, prefix: str
 ) -> None:
-    profile, container = pushed
+    """The tokens a push copies are token-shaped, so what passes here is what a real
+    push leaves."""
+    profile = profile_of()
+    mac, values = a_mac(token_prefix=prefix)
+    container = a_container(tmp_path, values)
+    push_profile(profile, container, mac)
+    for name in (CREDENTIALS, HOSTS):
+        assert prefix in container.read(name), f"the push wrote no {prefix} to {name}"
 
     report = verify_profile(profile, container)
 
-    assert _outcome(report, CREDENTIALS_ITEM) is None
-    assert _outcome(report, HOSTS_ITEM) is None
+    assert [_outcome(report, item) for item in ITEMS] == [None] * len(ITEMS)
     assert report.ok, report.lines()
 
 
@@ -210,6 +225,25 @@ def test_a_declared_account_is_still_declared_when_its_line_names_a_repository(
     assert _outcome(verify_profile(profile, container), CREDENTIALS_ITEM) is None
 
 
+@pytest.mark.parametrize("path", ["/{}", "/org/{}.git", "/org/repository?ref={}"])
+def test_a_token_in_the_path_of_a_declared_line_is_reported_by_prefix(
+    pushed: tuple[Profile, FakeContainer], path: str
+) -> None:
+    """Only the password of a declared account is the profile's. What follows it on the
+    line is not what a push writes."""
+    profile, container = pushed
+    container.write(
+        CREDENTIALS,
+        f"https://personal-user:{a_github_token('ghp_')}@github.com"
+        f"{path.format(a_github_token('ghr_'))}\n"
+        f"https://work-user:{a_github_token('ghp_')}@github.com\n",
+    )
+
+    report = verify_profile(profile, container)
+
+    assert _outcome(report, CREDENTIALS_ITEM) == _problem("ghr_")
+
+
 def test_blank_lines_beside_declared_accounts_are_no_finding(
     pushed: tuple[Profile, FakeContainer],
 ) -> None:
@@ -223,6 +257,53 @@ def test_blank_lines_beside_declared_accounts_are_no_finding(
     )
 
     assert _outcome(verify_profile(profile, container), CREDENTIALS_ITEM) is None
+
+
+@pytest.mark.parametrize("where", ["credentials", "hosts"])
+def test_a_declared_entry_is_declared_when_its_lines_end_with_a_carriage_return(
+    pushed: tuple[Profile, FakeContainer], where: str
+) -> None:
+    profile, container = pushed
+    if where == "credentials":
+        name, text = (
+            CREDENTIALS,
+            _credential_lines(
+                ("personal-user", a_github_token("ghs_")),
+                ("work-user", a_github_token("ghs_")),
+            ),
+        )
+    else:
+        name, text = (
+            HOSTS,
+            _hosts_yml(
+                {
+                    "personal-user": a_github_token("ghp_"),
+                    "work-user": a_github_token("ghp_"),
+                },
+                active="personal-user",
+                active_token=a_github_token("ghp_"),
+            ),
+        )
+    container.write(name, text.replace("\n", "\r\n"))
+
+    report = verify_profile(profile, container)
+
+    assert [_outcome(report, item) for item in ITEMS] == [None] * len(ITEMS)
+
+
+@pytest.mark.parametrize("where", ["credentials", "hosts"])
+def test_an_undeclared_token_is_reported_when_the_lines_end_with_a_carriage_return(
+    pushed: tuple[Profile, FakeContainer], where: str
+) -> None:
+    profile, container = pushed
+    _plant(container, where, a_github_token("ghs_"))
+    name = CREDENTIALS if where == "credentials" else HOSTS
+    container.write(name, container.read(name).replace("\n", "\r\n"))
+
+    report = verify_profile(profile, container)
+
+    item = CREDENTIALS_ITEM if where == "credentials" else HOSTS_ITEM
+    assert _outcome(report, item) == _problem("ghs_")
 
 
 # ---------------------------------------------------------------------------
@@ -552,7 +633,91 @@ def test_a_check_that_could_not_run_fails_and_says_why_for_each_file(
 
     report = _verified_through(profile, _Answering(container, returncode, ""))
 
-    assert [_outcome(report, item) for item in ITEMS] == [problem, problem]
+    assert [_outcome(report, item) for item in ITEMS] == [problem] * len(ITEMS)
+
+
+class _WithToolStandingIn:
+    """A container that runs the token check with the command `tool` replaced by the
+    script `text`, and every other command, the collector's own `awk` among them, as
+    `inner` does."""
+
+    def __init__(self, inner: FakeContainer, tool: str, text: str) -> None:
+        self.inner = inner
+        self.tool = tool
+        self.text = text
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        if tuple(argv)[3:4] == (TOKEN_SCRIPT_NAME,):
+            with self.inner.standing_in(self.tool, self.text):
+                return self.inner(argv, stdin, root=root)
+        return self.inner(argv, stdin, root=root)
+
+
+def _failing(status: int) -> str:
+    """A tool that complains and ends with `status`, as one does that cannot run its
+    program or read its input."""
+    return f"#!/bin/sh\necho 'the tool failed' >&2\nexit {status}\n"
+
+
+@pytest.mark.parametrize("status", [1, 2])
+@pytest.mark.parametrize(
+    ("tool", "problem"),
+    [("awk", AWK_FAILED), ("tr", BYTES_FAILED), ("cmp", BYTES_FAILED)],
+    ids=["awk", "tr", "cmp"],
+)
+def test_a_tool_that_fails_is_a_check_that_could_not_run_and_never_a_pass(
+    pushed: tuple[Profile, FakeContainer], tool: str, problem: str, status: int
+) -> None:
+    profile, container = pushed
+    _plant(container, "credentials", a_github_token("ghp_"))
+    _plant(container, "hosts", a_github_token("ghs_"))
+
+    report = _verified_through(
+        profile, _WithToolStandingIn(container, tool, _failing(status))
+    )
+
+    assert [_outcome(report, item) for item in ITEMS] == [problem] * len(ITEMS)
+    assert not [
+        line for line in report.lines() if line.startswith("PASS no undeclared")
+    ]
+
+
+@pytest.mark.parametrize("tool", ["grep", "sed", "sort"])
+def test_the_check_needs_no_tool_but_awk_tr_and_cmp(
+    pushed: tuple[Profile, FakeContainer], tool: str
+) -> None:
+    """A pipeline is as good as its last command, so each tool that a check pipes
+    through is one more way for it to say nothing and pass. A tool that fails here is
+    not one the check runs."""
+    profile, container = pushed
+    _plant(container, "credentials", a_github_token("ghp_"))
+    _plant(container, "hosts", a_github_token("ghs_"))
+
+    report = _verified_through(
+        profile, _WithToolStandingIn(container, tool, _failing(2))
+    )
+
+    assert _outcome(report, CREDENTIALS_ITEM) == _problem("ghp_")
+    assert _outcome(report, HOSTS_ITEM) == _problem("ghs_")
+
+
+@pytest.mark.parametrize("where", ["credentials", "hosts"])
+def test_a_file_that_holds_a_nul_byte_could_not_be_checked_whole(
+    pushed: tuple[Profile, FakeContainer], where: str
+) -> None:
+    """Some tools stop reading a line at a NUL byte and others print a note on their
+    error output and nothing on the other, so a token after one could pass."""
+    profile, container = pushed
+    _plant(container, where, a_github_token("ghp_"))
+    name = CREDENTIALS if where == "credentials" else HOSTS
+    container.write(name, container.read(name) + "\x00\n")
+
+    report = verify_profile(profile, container)
+
+    item = CREDENTIALS_ITEM if where == "credentials" else HOSTS_ITEM
+    assert _outcome(report, item) == BYTES_FAILED
 
 
 def test_an_answer_that_is_not_a_list_of_known_prefixes_is_not_repeated(
@@ -564,7 +729,7 @@ def test_an_answer_that_is_not_a_list_of_known_prefixes_is_not_repeated(
 
     report = _verified_through(profile, _Answering(container, 0, f"{value}\nghz_\n"))
 
-    assert [_outcome(report, item) for item in ITEMS] == [NOT_UNDERSTOOD] * 2
+    assert [_outcome(report, item) for item in ITEMS] == [NOT_UNDERSTOOD] * len(ITEMS)
     shown = "\n".join([*report.lines(), repr(report), caplog.text])
     assert not said_in({"the answer": value}, shown)
 
@@ -798,7 +963,7 @@ def test_the_check_puts_no_value_on_its_command_line_or_in_its_answer(
     pushed: tuple[Profile, FakeContainer],
 ) -> None:
     profile, container = pushed
-    planted = sentinel("password")
+    planted = a_github_token("ghs_")
     _append(container, CREDENTIALS, f"https://old-user:{planted}@github.com\n")
     before = len(container.calls)
 
@@ -810,5 +975,7 @@ def test_the_check_puts_no_value_on_its_command_line_or_in_its_answer(
         if call.argv[3:4] == (TOKEN_SCRIPT_NAME,)
     ]
     assert len(ran) == len(ITEMS)
+    assert "ghs_\n" in [call.stdout for call in ran], "the check did not see the token"
     for call in ran:
-        assert planted not in " ".join(call.argv) + (call.stdin or "") + call.stdout
+        said = " ".join(call.argv) + (call.stdin or "") + call.stdout
+        assert not said_in({"its body": planted[len("ghs_") :]}, said)

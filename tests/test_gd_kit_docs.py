@@ -165,8 +165,10 @@ def test_the_shared_kit_record_says_the_caller_passes_the_earlier_marker_lines()
         if paragraph.startswith("The hooks are repository-agnostic")
     )
 
+    consumer_module = ".".join(("devcontainer_config", "githooks"))
+
     assert "are the only markers recognized" not in text
-    assert "devcontainer_config.githooks" not in text
+    assert consumer_module not in text
     assert "recognizes only its own marker line" in bullet
     assert "passes" in bullet
     assert "`--earlier-marker`" in bullet

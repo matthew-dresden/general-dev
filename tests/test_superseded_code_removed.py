@@ -159,9 +159,9 @@ def test_a_module_that_moved_in_part_no_longer_defines_what_moved(
 
 
 # The one place an old address survives on purpose: the marker line an earlier release
-# wrote into every hook it installed. `gd_kit.githooks` still recognizes that exact line
-# so it can upgrade the hook, so the line quotes the old module name as text a hook file
-# holds, not as an import.
+# wrote into every hook it installed. This repository's `make hooks-install` gives that
+# exact line to `gd_kit.githooks` as an earlier marker so that it upgrades the hook, so
+# the line quotes the old module name as text a hook file holds, not as an import.
 _LEGACY_MARKER_LEAD = "# Written by "
 
 

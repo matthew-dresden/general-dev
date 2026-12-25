@@ -2539,7 +2539,7 @@ def test_resolve_transport_defaults_to_ssm_when_unset(
 
     Before the cutover this asserted the opposite: unset meant `ssh`, so a
     caller who set nothing kept the old build path. That default had to move
-    with the transport. Leaving it would have broken `make connect` outright,
+    with the transport. Leaving it would have broken `make connect-start` outright,
     because the Makefile sets its own shell variable without exporting it, so
     the module sees the variable unset and would have resolved to a transport
     whose script no longer exists.

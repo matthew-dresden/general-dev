@@ -5,7 +5,7 @@
 # `devcontainer_config.certs` owns every certificate operation; this script
 # adds no policy of its own. It resolves which instance is being acted on,
 # once, through the shared resolver, so the material is written under the same
-# directory `make connect` and `make list-instances` address, and dispatches.
+# directory `make connect-start` and `make list-instances` address, and dispatches.
 #
 # The three subcommands are deliberately separate rather than one idempotent
 # "ensure" target. Creating a CA, issuing a client certificate and publishing
@@ -23,7 +23,7 @@ usage() {
     "Got: ${1:-<none>}" \
     "" \
     "  ${RD_BOLD}make cert-ca${RD_RESET}       Create this instance's certificate authority." \
-    "  ${RD_BOLD}make cert-client${RD_RESET}   Issue the client certificate 'make connect' presents." \
+    "  ${RD_BOLD}make cert-client${RD_RESET}   Issue the client certificate 'make connect-start' presents." \
     "  ${RD_BOLD}make cert-publish${RD_RESET}  Issue server material and publish it to the engine's store." \
     "  ${RD_BOLD}make cert-install${RD_RESET}  Have the instance fetch it and start its daemon." \
     "" \
@@ -67,7 +67,7 @@ case "$command" in
     ;;
   client)
     run_certs issue-client
-    rd_ok "Client certificate issued for '${INSTANCE}'. 'make connect' can now present it."
+    rd_ok "Client certificate issued for '${INSTANCE}'. 'make connect-start' can now present it."
     ;;
   install)
     rd_require_remote_config

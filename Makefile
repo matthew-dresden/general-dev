@@ -1517,7 +1517,8 @@ ci-git-credentials:
 	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli ci-git-credentials --profile-file "$$PROFILE_FILE"
 
 # Checks each item the profile declares inside the container, through docker
-# exec against the active context, so it works identically on either engine.
+# exec against the engine the profile names, so it works identically on either
+# engine.
 verify-container:
 	@$(call CONTAINER_FOR_PROFILE,verify,$(UNSAVED_PROFILE_OK))
 

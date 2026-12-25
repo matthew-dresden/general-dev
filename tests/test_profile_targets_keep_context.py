@@ -24,10 +24,10 @@ Four cases hold that:
 
 What the stand-in does not reach: it runs a profile whose engine is the local one, so
 the branches of `rdc_up` that open a remote engine's forward are not run here. They
-are covered by the scan above and by the behavioral tests of that forward in
-`test_engine_targeting.py` and `test_engine_container_path.py`, which read the text and
-the argv of those calls. The scan reads every spelling of the command (see
-`_SWITCH_IN_SHELL` and `_SWITCH_IN_PYTHON`), but not one built at run time from pieces.
+are covered by the scan above and by the pins on `rdc_up` in
+`test_engine_container_path.py`, which read its text. The scan reads every spelling of
+the command (see `_SWITCH_IN_SHELL` and `_SWITCH_IN_PYTHON`), but not one built at run
+time from pieces.
 """
 
 from __future__ import annotations

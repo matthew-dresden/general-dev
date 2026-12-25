@@ -80,9 +80,10 @@ absent container is read as a normal, actionable state rather than as a failure:
 1. `rdc_container_ids` first. On a zero exit it lists the docker ids carrying the
    `label=devcontainer.project=general-dev` filter (the pinned project name,
    `repo.PROJECT_NAME`), narrowed to the `devcontainer.profile=<name>` label of
-   the profile `rdc_ps` selects, on the active context, and returns an empty
-   result rather than an error when none exist; that empty-on-zero-exit result is
-   `## Invocation map`'s "no container" entry. `rdc_container_ids` is not itself
+   the profile `rdc_ps` selects, on the engine that profile names, and returns an
+   empty result rather than an error when none exist; that empty-on-zero-exit
+   result is `## Invocation map`'s "no container" entry. `rdc_container_ids` is
+   not itself
    infallible: it calls `rd_docker` (`lib.sh`), which translates a non-zero
    `docker` exit through `rd_run`'s own translation step into
    `rd_docker_failed`/`rd_fail` rather than returning it silently, and

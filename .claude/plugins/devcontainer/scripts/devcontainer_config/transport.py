@@ -128,7 +128,7 @@ build against by name (AC-FUNC-003). It leaves the docker CLI's active
 context as it was: that setting is the machine's, every terminal's plain
 `docker` follows it, and only the switching targets (`make remote`,
 `make local`) change it.
-The `Makefile`'s `connect` target closes the second half: it
+The `Makefile`'s `connect-start` target closes the second half: it
 resolves the instance, reads the engine's kind, and opens the forward
 through `python3 -m devcontainer_config.forwards`, whose ssm form drives
 this module's transport -- `DEVCONTAINER_TRANSPORT` guards that dispatch;

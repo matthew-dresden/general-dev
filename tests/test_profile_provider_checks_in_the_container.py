@@ -1843,6 +1843,10 @@ HAND_EDITS: dict[str, Callable[[str], str]] = {
     "a carriage return in a value": lambda text: text.replace(
         f"{ACCESS}'", f"{ACCESS}'\r", 1
     ),
+    "a byte that is not text before the fragment": lambda text: "\x01" + text,
+    "a byte that is not text inside the fragment": lambda text: text.replace(
+        "\n", "\n\x01", 3
+    ),
 }
 
 

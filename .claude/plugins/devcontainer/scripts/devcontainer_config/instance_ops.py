@@ -132,9 +132,9 @@ AMI_SSM_PARAMETER_PATH = (
 )
 
 # The default sizing for a real engine: 4 vCPU / 8 GiB Graviton4. The
-# generated file's own comment names t4g.medium (2 vCPU / 4 GiB), the type a
-# build of a profile with the aws and node bundles completed on with no
-# out-of-memory kill. It states no price: AWS's on-demand price page does.
+# generated file's own comment names t4g.medium (2 vCPU / 4 GiB), the type on
+# which a build of a profile with the aws and node bundles completed with no
+# out-of-memory kill.
 DEFAULT_INSTANCE_TYPE = "c8g.xlarge"
 
 # The default azure VM size the azure scaffold writes when the caller names

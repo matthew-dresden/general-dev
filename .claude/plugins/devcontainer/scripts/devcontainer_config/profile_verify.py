@@ -111,14 +111,22 @@ def verify(
         declared_checks(profile, settings_text), container
     )
     observed = collect(profile, container, settings_text)
-    token_passed, token_findings = run_checks(token_checks(profile), container)
+    tokens = token_checks(profile)
+    token_passed, token_findings = run_checks(tokens, container)
+    rebuild_tokens = {check.item for check in tokens if check.rebuild}
     bundle_passed, bundle_findings = run_checks(bundle_checks(profile), container)
     passed = (*declared_passed, *token_passed, *bundle_passed)
     # What is in the image is not what a push writes, so a bundle's finding is a
-    # rebuild's.
+    # rebuild's, and so is a token in the block of a host that a push does not run `gh`
+    # for.
     findings = (
         *declared_findings,
-        *token_findings,
+        *(
+            replace(finding, rebuild=True)
+            if finding.item in rebuild_tokens
+            else finding
+            for finding in token_findings
+        ),
         *(replace(finding, rebuild=True) for finding in bundle_findings),
     )
     difference = diff(desired_state(profile), observed)

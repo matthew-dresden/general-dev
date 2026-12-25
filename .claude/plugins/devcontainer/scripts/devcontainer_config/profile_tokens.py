@@ -17,9 +17,10 @@ the entry:
 - In `hosts.yml` an entry is an account of `github.com`. It is declared when the
   profile signs `gh` in and names the account. The token and the name of the account
   `gh` uses sit at the level of the host, so that token belongs to the account the
-  `user:` line names, which is undeclared when there is no such line. A block of
-  another host is not read: a push signs `gh` in and out for `github.com` only, so it
-  could not fix what the check found there.
+  `user:` line names, which is undeclared when there is no such line. A profile
+  declares accounts for `github.com` only, so every line of the block of another host is
+  undeclared. A push runs `gh` for `github.com` only, so what is found in another
+  host's block is a check of its own, and the one that only a rebuild clears.
 
 The check runs in the container and prints the prefix of each kind of token it found and
 nothing else, so a value never leaves the container. One `awk` program reads the file,
@@ -61,7 +62,7 @@ from gd_kit.secrets_scan import (
     GITHUB_TOKEN_PREFIXES,
 )
 
-from devcontainer_config.profile_checks import Check, git_usernames
+from devcontainer_config.profile_checks import git_usernames
 from devcontainer_config.profile_state import ContainerRunner
 
 # The name the script goes by, which is `$0` of `sh -c`.
@@ -162,17 +163,21 @@ BEGIN {
 """
 )
 
-# `hosts.yml`, read by indentation as `GH_HOSTS_AWK` reads it: every line of an account
-# under `users:` of `github.com` that is not declared, and the lines at the level of
-# the host (the token of the active account among them) when the account that the
-# `user:` line names is not declared. Those lines are held until the host ends, since
-# the name may come after the token.
+# `hosts.yml`, read by indentation as `GH_HOSTS_AWK` reads it. The lines of `github.com`
+# that are looked at are every line of an account under `users:` that is not declared,
+# and the lines at the level of the host (the token of the active account among them)
+# when the account that the `user:` line names is not declared. Those lines are held
+# until the host ends, since the name may come after the token. Every line of the block
+# of any other host is looked at. A comment is looked at where it stands. `@IN_SCOPE@`
+# is `host` for the program of `github.com` and `!host` for the program of the others,
+# so that one text is read two ways and each finding has its own remedy.
 _HOSTS_AWK = (
     _FIND_TOKENS_AWK
     + r"""
 function indent(line) { match(line, /^ */); return RLENGTH }
+function emit(text) { if (@IN_SCOPE@) tokens(text) }
 function release(   i) {
-  if (!(active in known)) for (i = 1; i <= held; i++) tokens(buffer[i])
+  if (!(active in known)) for (i = 1; i <= held; i++) emit(buffer[i])
   held = 0
   active = ""
 }
@@ -186,7 +191,8 @@ BEGIN {
   account_depth = -1
 }
 { sub(/\r$/, "") }
-/^[ \t]*(#|$)/ { next }
+/^[ \t]*$/ { next }
+/^[ \t]*#/ { emit($0); next }
 {
   depth = indent($0)
   key = $0
@@ -199,9 +205,10 @@ depth == 0 {
   users = 0
   child = -1
   account_depth = -1
+  emit($0)
   next
 }
-!host { next }
+!host { emit($0); next }
 child < 0 { child = depth }
 depth == child {
   users = (key == "users")
@@ -216,13 +223,20 @@ depth == child {
 users && depth > child {
   if (account_depth < 0) account_depth = depth
   if (depth == account_depth) account = key
-  if (!(account in known)) tokens($0)
+  if (!(account in known)) emit($0)
   next
 }
 { buffer[++held] = $0 }
 END { release() }
 """
 )
+_HOSTS_GITHUB_AWK = _HOSTS_AWK.replace("@IN_SCOPE@", "host")
+_HOSTS_OTHERS_AWK = _HOSTS_AWK.replace("@IN_SCOPE@", "!host")
+
+# The items of the three checks, as `verify` names them.
+CREDENTIALS_ITEM = f"no undeclared token in ~/{CREDENTIALS_PATH}"
+HOSTS_ITEM = f"no undeclared token in ~/{GH_HOSTS_PATH}"
+OTHER_HOSTS_ITEM = f"no undeclared token in another host of ~/{GH_HOSTS_PATH}"
 
 _NOT_A_FILE = "could not be checked: the path is not a readable file"
 _NO_TOOL = (
@@ -274,16 +288,15 @@ class UndeclaredTokenCheck:
 
     `path` is from the home folder, `program` is the `awk` program that prints the
     prefix of each token in the file outside the declared entries, and `declared` is the
-    names of the accounts whose entries are the profile's.
+    names of the accounts whose entries are the profile's. `rebuild` is True when a push
+    cannot clear what the check finds, which is left to `verify` to say.
     """
 
+    item: str
     path: str
     program: str
     declared: tuple[str, ...]
-
-    @property
-    def item(self) -> str:
-        return f"no undeclared token in ~/{self.path}"
+    rebuild: bool = False
 
     def run(self, container: ContainerRunner) -> str | None:
         done = container(
@@ -310,9 +323,10 @@ class UndeclaredTokenCheck:
         return _problem(prefixes) if prefixes else None
 
 
-def token_checks(profile: Profile) -> tuple[Check, ...]:
+def token_checks(profile: Profile) -> tuple[UndeclaredTokenCheck, ...]:
     """The two files a profile owns that may hold a token, each checked for one the
-    profile does not declare."""
+    profile does not declare, and the blocks of the other hosts of `hosts.yml`, none of
+    which a profile declares."""
     signed_in = (
         tuple(account.username for account in profile.github.accounts)
         if profile.github.gh
@@ -320,7 +334,10 @@ def token_checks(profile: Profile) -> tuple[Check, ...]:
     )
     return (
         UndeclaredTokenCheck(
-            CREDENTIALS_PATH, _CREDENTIALS_AWK, git_usernames(profile)
+            CREDENTIALS_ITEM, CREDENTIALS_PATH, _CREDENTIALS_AWK, git_usernames(profile)
         ),
-        UndeclaredTokenCheck(GH_HOSTS_PATH, _HOSTS_AWK, signed_in),
+        UndeclaredTokenCheck(HOSTS_ITEM, GH_HOSTS_PATH, _HOSTS_GITHUB_AWK, signed_in),
+        UndeclaredTokenCheck(
+            OTHER_HOSTS_ITEM, GH_HOSTS_PATH, _HOSTS_OTHERS_AWK, (), rebuild=True
+        ),
     )

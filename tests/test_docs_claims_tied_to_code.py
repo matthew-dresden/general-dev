@@ -48,6 +48,7 @@ from gd_kit.profile.redaction import REDACTED
 from gd_kit.profile.render_git import GITHUB_HOST
 from gd_kit.profile.secret_entry import GITHUB_TOKEN_NAMES, RESERVED_SECRET_NAMES
 from markdown_blocks import blocks, collapse
+from sizing_text_support import prices_in, rankings_in
 from test_allow_unsaved_targets import ACCEPT_AN_UNSAVED_PROFILE
 
 _ROOT = find_root(Path(__file__).resolve().parent)
@@ -590,8 +591,6 @@ def test_each_outcome_the_devcontainer_page_lists_for_an_unfinished_volume_is_a_
 
 _SIZING_HEADING = "Sizing: the default instance type"
 _AWS_ON_DEMAND_PRICES = "https://aws.amazon.com/ec2/pricing/on-demand/"
-_A_PRICE = re.compile(r"\$\s?\d")
-_A_RANKING = re.compile(r"\bcheap\w*", re.IGNORECASE)
 _MEASURED_BUILD = "t4g.medium"
 
 
@@ -619,11 +618,11 @@ def test_the_sizing_text_quotes_no_price_and_ranks_no_instance_type(
 ) -> None:
     text = _sizing_texts()[where]
 
-    assert not _A_PRICE.search(text), (
+    assert not prices_in(text), (
         f"{where} quotes a price, which goes stale: point at {_AWS_ON_DEMAND_PRICES}"
     )
-    assert not _A_RANKING.search(text), (
-        f"{where} ranks an instance type by price, which nothing here measured"
+    assert not rankings_in(text), (
+        f"{where} ranks an instance type, which nothing here measured"
     )
 
 

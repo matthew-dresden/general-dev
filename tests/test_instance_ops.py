@@ -51,6 +51,7 @@ from refusal_support import (
     refused,
     refused_link,
 )
+from sizing_text_support import prices_in, rankings_in
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -373,8 +374,8 @@ def test_scaffold_instance_type_note_states_only_the_measured_build(
     note = re.search(r"((?:^ *#.*\n)+) *instance_type = ", text, re.MULTILINE)
     assert note is not None, "no comment sits above instance_type"
     comment = note.group(1)
-    assert "$" not in comment, comment
-    assert "cheap" not in comment.lower(), comment
+    assert not prices_in(comment), comment
+    assert not rankings_in(comment), comment
     assert "t4g.medium" in comment and "4 GiB" in comment, comment
     assert "out-of-memory" in comment, comment
 

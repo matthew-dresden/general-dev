@@ -21,6 +21,13 @@ Four cases hold that:
   a daemon, which is not a recipe, so the scan reads the Python and the shell, and the
   one place a Makefile recipe does is `disconnect`, behind `make local`, and
   `connect-start`, when `make remote` asks it to.
+
+What the stand-in does not reach: it runs a profile whose engine is the local one, so
+the branches of `rdc_up` that open a remote engine's forward are not run here. They
+are covered by the scan above and by the behavioral tests of that forward in
+`test_engine_targeting.py` and `test_engine_container_path.py`, which read the text and
+the argv of those calls. The scan reads every spelling of the command (see
+`_SWITCH_IN_SHELL` and `_SWITCH_IN_PYTHON`), but not one built at run time from pieces.
 """
 
 from __future__ import annotations
@@ -55,8 +62,16 @@ SOURCE_FOLDERS = (
     "packages",
 )
 
-_SWITCH_IN_SHELL = re.compile(r"docker\s+context\s+use\b")
-_SWITCH_IN_PYTHON = re.compile(r"\"context\",\s*\"use\"")
+# The words `context use` in shell, however docker is named before them and however the
+# words are quoted: `docker context use`, `docker 'context' use`, `"$BIN" context use`.
+_SWITCH_IN_SHELL = re.compile(
+    r"""(?<![\w-])["']?context["']?\s+["']?use["']?(?![\w-])"""
+)
+# In Python, an argv holding the words, or a string that is itself the command. A
+# message that tells a person to run it, such as a remedy, is neither.
+_SWITCH_IN_PYTHON = re.compile(
+    r"""["']docker\s+context\s+use\b|["']context["']\s*,\s*["']use["']"""
+)
 _TARGET_LINE = re.compile(r"^([A-Za-z0-9_.-]+):(?!=)")
 
 

@@ -596,8 +596,8 @@ line per check.
   rebuilt once ([the upgrade
   note](environment-setup.md#a-container-built-before-bundles-were-recorded)).
 - There is no check whose failure is silent, and a `PASS` has limits: it proves
-  files, modes, text and git's answers, not that a shell exports a secret or
-  that an AWS session is unexpired ([what each check
+  files, modes, text, git's answers and what a login shell and the clock say of
+  the provider's credential, not that the provider accepts it ([what each check
   proves](profiles.md#verifying)).
 
 Verify: every line prints PASS and the command exits 0.

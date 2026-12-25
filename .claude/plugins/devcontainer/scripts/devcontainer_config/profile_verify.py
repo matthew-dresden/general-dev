@@ -2,7 +2,10 @@
 value.
 
 `verify` runs every check of `profile_checks`, the probe of the commands of each bundle
-among them, and adds the two things only a comparison finds: what the container holds
+among them, the checks of what the provider of the profile needs (`profile_provider`: a
+key that the login shell exports, a session that has not expired) and the checks for a
+token no entry declares (`profile_tokens`), and adds the two things only a comparison
+finds: what the container holds
 that the profile does not declare, and the entries of the container's environment that
 differ from the profile, which are the bundles and the ref. A push cannot change those,
 so a finding for one says the container needs a rebuild, and a container that records no
@@ -31,6 +34,7 @@ from devcontainer_config.profile_checks import (
     declared_checks,
     run_checks,
 )
+from devcontainer_config.profile_provider import provider_checks
 from devcontainer_config.profile_push import (
     NAMELESS_GH_ACCOUNT,
     REMOVE_BY_HAND,
@@ -72,8 +76,9 @@ class VerifyReport:
 
         A push writes what the profile declares and removes what it does not, so it
         fixes those items. It cannot change the container's environment or what the
-        image holds, so the entries that record how the container was built and the
-        probes of the bundles are fixed by a rebuild and never by a push. It refuses an
+        image holds, so the entries that record how the container was built, the
+        probes of the bundles and a key that the login shell does not export are fixed
+        by a rebuild and never by a push. It refuses an
         account of `gh` that has no name, so that one is the person's to remove from
         the file or a rebuild's to clear, and the group says so. Each group says to
         check again.
@@ -111,11 +116,11 @@ def rebuild_finding(entry: Entry) -> Finding:
 
 
 def _routed(finding: Finding, rebuild_items: set[str], *, nameless: bool) -> Finding:
-    """`finding` of a token check, marked with the remedy its item has.
+    """`finding` of a token or a provider check, marked with the remedy its item has.
 
-    The item of a host a push does not run `gh` for is a rebuild's, and the item of
-    `hosts.yml`, while the container holds an account of `gh` with no name, is the
-    person's.
+    The item of a host a push does not run `gh` for is a rebuild's, as is the item of a
+    key the login shell does not export, and the item of `hosts.yml`, while the
+    container holds an account of `gh` with no name, is the person's.
     """
     if finding.item in rebuild_items:
         return replace(finding, rebuild=True)
@@ -138,6 +143,15 @@ def verify(
     declared_passed, declared_findings = run_checks(
         declared_checks(profile, settings_text), container
     )
+    # A check of what a shell or a clock makes of a file is not run for a file whose own
+    # check failed: that is one finding with the remedy of the file, and a second one
+    # about the same file would carry a remedy that does not apply.
+    failed = {finding.item for finding in declared_findings}
+    provider = tuple(
+        check for check in provider_checks(profile) if check.needs not in failed
+    )
+    provider_passed, provider_findings = run_checks(provider, container)
+    rebuild_provider = {check.item for check in provider if check.rebuild}
     observed = collect(profile, container, settings_text)
     tokens = token_checks(profile)
     token_passed, token_findings = run_checks(tokens, container)
@@ -145,13 +159,20 @@ def verify(
     bundle_passed, bundle_findings = run_checks(bundle_checks(profile), container)
     difference = diff(desired_state(profile), observed)
     nameless = NAMELESS_GH_ACCOUNT in difference.removed
-    passed = (*declared_passed, *token_passed, *bundle_passed)
+    passed = (*declared_passed, *provider_passed, *token_passed, *bundle_passed)
     # What is in the image is not what a push writes, so a bundle's finding is a
     # rebuild's, and so is a token in the block of a host that a push does not run `gh`
     # for. A push refuses a container that holds an account of `gh` with no name, so a
-    # token in `hosts.yml` is the person's to remove along with that entry.
+    # token in `hosts.yml` is the person's to remove along with that entry. A key that
+    # the login shell does not export is a rebuild's too: the fragment is in the
+    # container, and the startup block that sources it is written when it is built. An
+    # AWS session that has ended is a push's, which replaces it.
     findings = (
         *declared_findings,
+        *(
+            _routed(finding, rebuild_provider, nameless=False)
+            for finding in provider_findings
+        ),
         *(
             _routed(finding, rebuild_tokens, nameless=nameless)
             for finding in token_findings

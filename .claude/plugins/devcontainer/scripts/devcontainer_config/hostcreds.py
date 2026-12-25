@@ -840,6 +840,15 @@ def _expiry_epoch(expires_at: str, name: str, profile: str) -> int:
     return int(moment.timestamp())
 
 
+# The line of an expiring fragment that decides whether its exports run, as the text
+# before the epoch and the text after it. The epoch of a fragment is read back out of
+# this line (`profile_provider`), so the renderer and the reader name it from here and
+# cannot drift apart. Neither half holds a backslash, which `awk -v` would read as an
+# escape.
+EXPIRY_GUARD_BEFORE = 'if [ "$(date +%s)" -lt '
+EXPIRY_GUARD_AFTER = " ]; then"
+
+
 def _expiry_guarded(
     header: list[str], actions: list[str], name: str, epoch: int, profile: str
 ) -> list[str]:
@@ -861,7 +870,7 @@ def _expiry_guarded(
         "# expiry against the wall clock so an expired credential is never",
         "# silently exported. An expired fragment prints one notice line on",
         "# stderr naming the refresh command, and never aborts the shell.",
-        f'if [ "$(date +%s)" -lt {epoch} ]; then',
+        f"{EXPIRY_GUARD_BEFORE}{epoch}{EXPIRY_GUARD_AFTER}",
         *(f"  {action}" for action in actions),
         "else",
         f"  printf '%s\\n' \"notice: {name} expired; refresh with: "

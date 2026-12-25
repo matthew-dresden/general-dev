@@ -76,6 +76,7 @@ SESSION_SCRIPT = "session-expiry-check"
 NO_LOGIN_SHELL = "could not be checked: the container user has no login shell"
 NOT_UNDERSTOOD = "could not be checked: the container's answer was not understood"
 NO_KEY_TOOL = "could not be checked: the container lacks getent, id, cut or sh"
+NO_LOGIN_SHELL_STATUS = 21
 KEY_TOOL_STATUS = 41
 SHELL_STATUS = 42
 SHELL_DID_NOT_RUN = (
@@ -406,6 +407,81 @@ def test_a_key_whose_file_check_failed_is_not_a_second_finding(
     item = f"secret {_variable(provider)}"
     assert [found.item for found in report.findings] == [item]
     assert _absent(report, _key_item(_variable(provider)))
+    assert report.remedy_lines(NAME) == (
+        f"For {item}: push the profile again, then check again:",
+        f"  make push-creds PROFILE={NAME}",
+        f"  make verify-container PROFILE={NAME}",
+    )
+
+
+# What a script ends with and prints, and the sentence of it: every way a check can end
+# in a finding other than the one its question is asked for.
+KEY_COULD_NOT_BE_CHECKED = [
+    (NO_LOGIN_SHELL_STATUS, "", NO_LOGIN_SHELL),
+    (KEY_TOOL_STATUS, "", NO_KEY_TOOL),
+    (SHELL_STATUS, "", SHELL_DID_NOT_RUN),
+    (0, "soon\n", NOT_UNDERSTOOD),
+    (7, "", "could not be checked (the check exited 7)"),
+]
+SESSION_COULD_NOT_BE_CHECKED = [
+    (NO_LOGIN_SHELL_STATUS, "", "could not be checked (the check exited 21)"),
+    (SESSION_TOOL_STATUS, "", NO_SESSION_TOOL),
+    (52, "", NOT_A_FILE),
+    (53, "", NO_EXPIRY_LINE),
+    (54, "", SEVERAL_EXPIRY_LINES),
+    (55, "", BAD_EPOCH),
+    (AWK_STATUS, "", AWK_FAILED),
+    (CLOCK_STATUS, "", DATE_FAILED),
+    (0, "soon\n", NOT_UNDERSTOOD),
+    (7, "", "could not be checked (the check exited 7)"),
+]
+
+
+@pytest.mark.parametrize(
+    ("status", "answer", "sentence"),
+    KEY_COULD_NOT_BE_CHECKED,
+    ids=[sentence for _, _, sentence in KEY_COULD_NOT_BE_CHECKED],
+)
+def test_a_key_check_that_could_not_be_made_is_one_that_only_a_rebuild_applies(
+    tmp_path: Path, status: int, answer: str, sentence: str
+) -> None:
+    """Whichever way the check could not be made, the fragment is in the container and
+    a push has nothing to write for it: what is missing is in the image or in what the
+    container was built with."""
+    world = _world(tmp_path, "zai")
+
+    report = _verify(world, CheckAnswering(world.container, KEY_SCRIPT, status, answer))
+
+    item = _key_item("ZAI_API_KEY")
+    assert _outcome(report, item) == sentence
+    assert [found.rebuild for found in report.findings] == [True]
+    assert report.remedy_lines(NAME) == (
+        f"For {item}: only a rebuild applies it, then check again:",
+        f"  make rebuild PROFILE={NAME}",
+        f"  make verify-container PROFILE={NAME}",
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "answer", "sentence"),
+    SESSION_COULD_NOT_BE_CHECKED,
+    ids=[sentence for _, _, sentence in SESSION_COULD_NOT_BE_CHECKED],
+)
+def test_a_session_check_that_could_not_be_made_is_one_that_a_push_writes_again(
+    tmp_path: Path, status: int, answer: str, sentence: str
+) -> None:
+    """A push writes the fragment whole from the session this machine holds, which is
+    what most of these ways of ending are about, and its group is the one the checks of
+    the other files are in."""
+    world = _bedrock_world(tmp_path)
+
+    report = _verify(
+        world, CheckAnswering(world.container, SESSION_SCRIPT, status, answer)
+    )
+
+    item = _session_item()
+    assert _outcome(report, item) == sentence
+    assert [found.rebuild for found in report.findings] == [False]
     assert report.remedy_lines(NAME) == (
         f"For {item}: push the profile again, then check again:",
         f"  make push-creds PROFILE={NAME}",

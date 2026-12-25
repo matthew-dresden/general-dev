@@ -145,8 +145,8 @@ def test_every_text_that_names_instance_link_names_the_id_it_needs(path: str) ->
     """The guards that name the command are the ones a laptop with no id store meets, so
     a text that leaves the id out sends it to a command that exits 2.
 
-    One of them is a guard the stand-ins cannot reach (the one after `cert-install`
-    has installed), which is why the files are read as well as run.
+    The files are read as well as run, so a text no case reaches is held to the same
+    rule.
     """
     lines = (_REPO_ROOT / path).read_text(encoding="utf-8").splitlines()
     bare = [
@@ -156,6 +156,20 @@ def test_every_text_that_names_instance_link_names_the_id_it_needs(path: str) ->
     ]
 
     assert bare == [], "name INSTANCE_ID=<id> next to the command:\n" + "\n".join(bare)
+
+
+def test_make_cert_install_with_no_id_recorded_names_the_link_command_with_its_id(
+    tmp_path: Path,
+) -> None:
+    """The EC2 arm of `cert-install` asks the id store before it reaches the VM."""
+    deploy = Ec2Deploy(tmp_path)
+
+    done = deploy.make("cert-install", env=_aws_settings(deploy))
+
+    assert command_status(done) == 2, f"stderr={done.stderr[-400:]!r}"
+    assert "no EC2 instance id is recorded" in done.stderr
+    assert _LINK in done.stderr, f"the remedy is named; stderr={done.stderr!r}"
+    assert deploy.clouds.calls("aws", "ssm", "send-command") == [], "nothing was sent"
 
 
 @pytest.mark.parametrize("missing", [_REGION, _PROFILE])

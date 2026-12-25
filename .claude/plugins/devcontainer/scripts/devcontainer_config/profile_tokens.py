@@ -9,10 +9,11 @@ the entry:
 
 - In `~/.git-credentials` an entry is a line. It is declared when it is
   `https://<user>:<password>@github.com`, with a path or without one, and `<user>` is
-  an account that gets a credential (`git_usernames`). Every other line is undeclared:
-  an account that is not the profile's, a line for another host, a line that is not a
-  credential URL, and a token where the user name belongs, which is how a pasted token
-  reaches `git.accounts (unrecognized)`.
+  an account that gets a credential (`git_usernames`). The user and the password of a
+  declared line are the profile's, and what follows the password is not. Every other
+  line is undeclared: an account that is not the profile's, a line for another host, a
+  line that is not a credential URL, and a token where the user name belongs, which is
+  how a pasted token reaches `git.accounts (unrecognized)`.
 - In `hosts.yml` an entry is an account of `github.com`. It is declared when the
   profile signs `gh` in and names the account. The token and the name of the account
   `gh` uses sit at the level of the host, so that token belongs to the account the
@@ -21,18 +22,26 @@ the entry:
   could not fix what the check found there.
 
 The check runs in the container and prints the prefix of each kind of token it found and
-nothing else, so a value never leaves the container: `awk` reads the file and drops the
-declared entries, and what is left passes through `grep -o` and `sed`, which keep the
-prefix, in one pipeline. What is said of a finding is the file and the prefixes. An
-answer that is anything but a list of known prefixes is not repeated.
+nothing else, so a value never leaves the container. One `awk` program reads the file,
+leaves out the declared entries and looks for a token in the rest. Nothing is piped
+through another tool: a pipeline ends with the status of its last command, so a tool
+that failed in the middle would read as a file with no token. The tools are looked for
+first, a NUL byte in the file is refused (one tool stops reading a line at it, another
+says it matched a binary file and prints nothing), and the status of `awk` is the
+check's. Any failure is "could not be checked", with the status, and never a pass. What
+is said of a finding is the file and the prefixes. An answer that is anything but a list
+of known prefixes is not repeated.
 
-The shape of a token is the scanner's (`gd_kit.secrets_scan`): its prefixes and its
-body are what the `grep` pattern here is built from, so the two cannot drift apart. The
-one difference is the word boundary. It has no spelling in POSIX, so the boundary
-before a prefix is the start of a line or a character that is not an ASCII letter, a
-digit or an underscore. That is the scanner's boundary for every ASCII character. Next
-to a non-ASCII letter, which Python reads as part of a word, this check reports a token
-and the scanner does not.
+The shape of a token is the scanner's (`gd_kit.secrets_scan`): its prefixes, the
+characters of its body and the least length of it are what the program is given, so the
+two cannot drift apart. The program has no interval expression, which not every `awk`
+has. It looks for a prefix after a character that a token does not hold and counts the
+characters of the body that follow it. The one difference from the scanner is the word
+boundary, which has no spelling in POSIX: the boundary before a prefix is the start of a
+line or a character that is not an ASCII letter, a digit or an underscore. That is the
+scanner's boundary for every ASCII character. Next to a non-ASCII letter, which Python
+reads as part of a word, this check reports a token and the scanner does not, so a
+container is never told it is clean on account of a letter beside a token.
 
 `token_checks` is `verify`'s alone, like the comparison with the desired state and the
 probe of the bundles: a push checks what it wrote, and this checks what it did not.
@@ -40,13 +49,17 @@ probe of the bundles: a push checks what it wrote, and this checks what it did n
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from gd_kit.profile.model import Profile
 from gd_kit.profile.render_git import CREDENTIALS_PATH
 from gd_kit.profile.state import GH_HOSTS_PATH
-from gd_kit.secrets_scan import GITHUB_TOKEN_BODY, GITHUB_TOKEN_PREFIXES
+from gd_kit.secrets_scan import (
+    GITHUB_TOKEN_BODY_CHARS,
+    GITHUB_TOKEN_LEAST_BODY,
+    GITHUB_TOKEN_PREFIXES,
+)
 
 from devcontainer_config.profile_checks import Check, git_usernames
 from devcontainer_config.profile_state import ContainerRunner
@@ -58,86 +71,121 @@ SCRIPT_NAME = "token-check"
 # other failure can read as one of them.
 _NOT_READABLE = 31
 _TOOL_MISSING = 32
+_AWK_FAILED = 33
+_BYTES_FAILED = 34
 
-_TOOLS = ("awk", "grep", "sed", "sort")
+_TOOLS = ("awk", "tr", "cmp")
 
-_NOT_A_WORD = "[^A-Za-z0-9_]"
-_PREFIX_GROUP = "(" + "|".join(GITHUB_TOKEN_PREFIXES) + ")"
-# `grep -E` for a token: the start of a line or a character a word is not made of, then
-# a prefix and the body. No boundary follows, since the longest match has already taken
-# every character of the word.
-TOKEN_SHAPE = f"(^|{_NOT_A_WORD}){_PREFIX_GROUP}{GITHUB_TOKEN_BODY}"
-# `sed` for what `grep -o` printed: the prefix of it, and nothing for a line that is not
-# one, so a value is never printed whole.
-_KEEP_PREFIX = f"s/^{_NOT_A_WORD}?{_PREFIX_GROUP}.*$/\\1/p"
+# What `awk` is given for the shape of a token: where one starts (a character a word is
+# not made of, then a prefix), what ends its body (a character a word is not made of),
+# and how long the body is at least.
+_NOT_A_WORD = f"[^{GITHUB_TOKEN_BODY_CHARS}]"
+_TOKEN_START = f"{_NOT_A_WORD}({'|'.join(GITHUB_TOKEN_PREFIXES)})"
 
-# Arguments: the path from the home folder, the `awk` program, the shape, the `sed`
-# program, then the names of the accounts the profile declares. The program prints each
-# line of the file that no declared entry owns, and everything after it keeps the prefix
-# of a token and drops the rest. A pipeline is as good as its last command, so the tools
-# are looked for first, and a file that is there and cannot be read stops the check.
+# Arguments: the path from the home folder, the `awk` program, the start of a token, the
+# end of its body, its least length, then the names of the accounts the profile
+# declares. `awk` prints each prefix it found once and `-v` hands it the rest.
 _SCRIPT = (
     r"""set -u
 LC_ALL=C
 export LC_ALL
 target="$HOME/$1"
 program="$2"
-shape="$3"
-keep="$4"
-shift 4
+start="$3"
+word="$4"
+least="$5"
+shift 5
 for tool in @TOOLS@; do
   command -v "$tool" > /dev/null 2>&1 || exit @TOOL_MISSING@
 done
 [ -e "$target" ] || exit 0
 { [ -f "$target" ] && [ -r "$target" ]; } || exit @NOT_READABLE@
-awk -v declared="$*" "$program" "$target" \
-  | grep -Eo "$shape" | sed -n -E "$keep" | sort -u
+if ! tr -d '\000' < "$target" | cmp -s - "$target"; then
+  exit @BYTES_FAILED@
+fi
+awk -v declared="$*" -v shape="$start" -v word="$word" -v least="$least" \
+  "$program" "$target" || exit @AWK_FAILED@
 """.replace("@TOOLS@", " ".join(_TOOLS))
     .replace("@TOOL_MISSING@", str(_TOOL_MISSING))
     .replace("@NOT_READABLE@", str(_NOT_READABLE))
+    .replace("@BYTES_FAILED@", str(_BYTES_FAILED))
+    .replace("@AWK_FAILED@", str(_AWK_FAILED))
 )
+
+# `tokens(text)` prints the prefix of each token in `text`, once for each prefix in the
+# whole run. A space goes before the text so that a prefix at its start has a character
+# before it. No pattern in it has an interval, which `mawk` may lack.
+_FIND_TOKENS_AWK = r"""
+function tokens(text,   start, prefix, rest, size) {
+  text = " " text
+  while (match(text, shape)) {
+    start = RSTART
+    prefix = substr(text, start + 1, RLENGTH - 1)
+    rest = substr(text, start + RLENGTH)
+    size = match(rest, word) ? RSTART - 1 : length(rest)
+    if (size >= least + 0 && !(prefix in said)) {
+      said[prefix] = 1
+      print prefix
+    }
+    text = substr(text, start + 1)
+  }
+}
+"""
 
 # The credentials file: a line is declared when it is a credential URL for `github.com`
 # whose user part is a declared account. The pattern is the collector's, so the entry is
-# the same one `git.accounts` names.
-_CREDENTIALS_AWK = r"""
+# the same one `git.accounts` names. The user and the password are the account's own,
+# and what follows them is looked at like any other line.
+_CREDENTIALS_AWK = (
+    _FIND_TOKENS_AWK
+    + r"""
 BEGIN {
   split("", known)
+  split("", said)
   n = split(declared, names, " ")
   for (i = 1; i <= n; i++) known[names[i]] = 1
 }
 {
+  sub(/\r$/, "")
   rest = $0
   if (sub(/^https:\/\//, "", rest) && rest ~ /^[^:]*:[^@]*@github\.com(\/.*)?$/) {
     user = rest
     sub(/:.*$/, "", user)
-    if (user in known) next
+    if (user in known) {
+      sub(/^[^@]*@/, "", rest)
+      tokens(rest)
+      next
+    }
   }
-  print
+  tokens($0)
 }
 """
+)
 
 # `hosts.yml`, read by indentation as `GH_HOSTS_AWK` reads it: every line of an account
 # under `users:` of `github.com` that is not declared, and the lines at the level of
 # the host (the token of the active account among them) when the account that the
 # `user:` line names is not declared. Those lines are held until the host ends, since
-# the name may come after the token. No pattern in it has an interval, which `mawk` may
-# lack.
-_HOSTS_AWK = r"""
+# the name may come after the token.
+_HOSTS_AWK = (
+    _FIND_TOKENS_AWK
+    + r"""
 function indent(line) { match(line, /^ */); return RLENGTH }
 function release(   i) {
-  if (!(active in known)) for (i = 1; i <= held; i++) print buffer[i]
+  if (!(active in known)) for (i = 1; i <= held; i++) tokens(buffer[i])
   held = 0
   active = ""
 }
 BEGIN {
   split("", known)
   split("", buffer)
+  split("", said)
   n = split(declared, names, " ")
   for (i = 1; i <= n; i++) known[names[i]] = 1
   child = -1
   account_depth = -1
 }
+{ sub(/\r$/, "") }
 /^[ \t]*(#|$)/ { next }
 {
   depth = indent($0)
@@ -168,12 +216,13 @@ depth == child {
 users && depth > child {
   if (account_depth < 0) account_depth = depth
   if (depth == account_depth) account = key
-  if (!(account in known)) print
+  if (!(account in known)) tokens($0)
   next
 }
 { buffer[++held] = $0 }
 END { release() }
 """
+)
 
 _NOT_A_FILE = "could not be checked: the path is not a readable file"
 _NO_TOOL = (
@@ -181,6 +230,20 @@ _NO_TOOL = (
     f"{_TOOLS[-1]}"
 )
 _NOT_UNDERSTOOD = "could not be checked: the container's answer was not understood"
+# What the check says for each status of the script, none of which holds anything the
+# container answered.
+_COULD_NOT_RUN: Mapping[int, str] = {
+    _NOT_READABLE: _NOT_A_FILE,
+    _TOOL_MISSING: _NO_TOOL,
+    _AWK_FAILED: (
+        f"could not be checked (the check exited {_AWK_FAILED}): awk failed in the "
+        "container"
+    ),
+    _BYTES_FAILED: (
+        f"could not be checked (the check exited {_BYTES_FAILED}): the file holds a "
+        "NUL byte, or tr or cmp failed in the container"
+    ),
+}
 
 
 def _problem(prefixes: Sequence[str]) -> str:
@@ -209,9 +272,9 @@ def _prefixes_said(answer: str) -> tuple[str, ...] | None:
 class UndeclaredTokenCheck:
     """A file holds no GitHub token in an entry the profile does not declare.
 
-    `path` is from the home folder, `program` is the `awk` program that prints the lines
-    of the file that no declared entry owns, and `declared` is the names of the accounts
-    whose entries are the profile's.
+    `path` is from the home folder, `program` is the `awk` program that prints the
+    prefix of each token in the file outside the declared entries, and `declared` is the
+    names of the accounts whose entries are the profile's.
     """
 
     path: str
@@ -231,15 +294,14 @@ class UndeclaredTokenCheck:
                 SCRIPT_NAME,
                 self.path,
                 self.program,
-                TOKEN_SHAPE,
-                _KEEP_PREFIX,
+                _TOKEN_START,
+                _NOT_A_WORD,
+                str(GITHUB_TOKEN_LEAST_BODY),
                 *self.declared,
             ]
         )
-        if done.returncode == _NOT_READABLE:
-            return _NOT_A_FILE
-        if done.returncode == _TOOL_MISSING:
-            return _NO_TOOL
+        if done.returncode in _COULD_NOT_RUN:
+            return _COULD_NOT_RUN[done.returncode]
         if done.returncode != 0:
             return f"could not be checked (the check exited {done.returncode})"
         prefixes = _prefixes_said(done.stdout)

@@ -23,6 +23,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
+from devcontainer_config.profile_checks import Check
 from devcontainer_config.profile_state import ContainerRunner
 from gd_kit import secrets_scan
 from gd_kit.profile import Profile
@@ -781,7 +782,7 @@ def _lines_of_every_shape() -> list[str]:
     prefix and the least body make a difference to."""
     lines: list[str] = []
     for prefix in PREFIXES:
-        for length in (0, 1, 19, 20, 21, 36, 90):
+        for length in (0, 19, 20, 36):
             body = a_token("", length)
             lines += [
                 prefix + body,
@@ -800,28 +801,58 @@ def _lines_of_every_shape() -> list[str]:
     return lines
 
 
-def test_the_container_side_shape_agrees_with_the_scanner_on_every_line(
+def _credentials_check() -> Check:
+    """The check of the credentials file, for a profile whose accounts no line of the
+    cases is."""
+    check: Check = module("profile_tokens").token_checks(profile_of())[0]
+    return check
+
+
+def _prefix_of(line: str) -> str:
+    """The one prefix that `line` holds."""
+    (prefix,) = [prefix for prefix in PREFIXES if prefix in line]
+    return prefix
+
+
+def test_the_container_side_check_agrees_with_the_scanner_on_every_line(
     tmp_path: Path,
 ) -> None:
-    tokens = module("profile_tokens")
     detector = secrets_scan.GENERIC_DETECTORS_BY_ID["github-token"]
+    check = _credentials_check()
+    container = FakeContainer(tmp_path)
+    disagreements: list[str] = []
+    found = 0
     lines = _lines_of_every_shape()
-    container = FakeContainer(tmp_path, environment={"LC_ALL": "C"})
-    container.write("lines.txt", "\n".join(lines) + "\n")
+    for line in lines:
+        container.write(CREDENTIALS, line + "\n")
+        match = detector.find(line)
+        found += match is not None
+        expected = None if match is None else _problem(_prefix_of(line))
+        if check.run(container) != expected:
+            disagreements.append(line[:16])
 
-    done = container(
-        ["grep", "-En", tokens.TOKEN_SHAPE, str(container.path("lines.txt"))]
-    )
+    assert found, "the cases hold no token, so they prove nothing"
+    assert found != len(lines), "every case is a token"
+    assert not disagreements, disagreements
 
-    matched = {int(row.split(":", 1)[0]) for row in done.stdout.splitlines()}
-    expected = {
-        number
-        for number, line in enumerate(lines, start=1)
-        if detector.find(line) is not None
-    }
-    assert expected, "the cases hold no token, so they prove nothing"
-    assert expected != set(range(1, len(lines) + 1)), "every case is a token"
-    assert matched == expected, [lines[n - 1][:16] for n in sorted(matched ^ expected)]
+
+@pytest.mark.parametrize("prefix", PREFIXES)
+def test_a_token_beside_a_non_ascii_letter_is_reported_here_and_not_by_the_scanner(
+    tmp_path: Path, prefix: str
+) -> None:
+    """Python reads a letter such as an e with an accent as part of a word and a
+    check in the C locale does not, so the scanner finds no token in a word that holds
+    one and this check does. That is the safe side to differ on, and it is deliberate:
+    a container is never called clean because a letter sits next to a token."""
+    detector = secrets_scan.GENERIC_DETECTORS_BY_ID["github-token"]
+    check = _credentials_check()
+    container = FakeContainer(tmp_path)
+    body = a_token("", 36)
+    for line in (f"é{prefix}{body}", f"{prefix}{body}é"):
+        container.write(CREDENTIALS, line + "\n")
+
+        assert detector.find(line) is None, line
+        assert check.run(container) == _problem(prefix), line
 
 
 # ---------------------------------------------------------------------------

@@ -166,10 +166,11 @@ class Finding:
 # that holds it.
 #
 # The GitHub token prefixes, and what has to follow one, are public: a check that runs
-# in a container looks for a token with `grep`, which has no `\b`, and builds its
-# pattern from these two so that it finds what this detector finds and no prefix is
-# declared twice. `GITHUB_TOKEN_BODY` is therefore written in the part of the syntax
-# that Python's regular expressions and POSIX extended ones share.
+# in a container looks for a token with `awk`, which has no `\b`, and builds what it
+# looks for from these three so that it finds what this detector finds and nothing is
+# declared twice. The body is the characters that a token holds and the least number of
+# them that follow a prefix, and the pattern is written in the part of the syntax that
+# Python's regular expressions and POSIX extended ones share.
 _AWS_ACCESS_KEY_PREFIXES: tuple[str, ...] = ("AKIA", "ASIA")
 GITHUB_TOKEN_PREFIXES: tuple[str, ...] = (
     "ghp_",
@@ -179,7 +180,8 @@ GITHUB_TOKEN_PREFIXES: tuple[str, ...] = (
     "ghr_",
     "github_pat_",
 )
-GITHUB_TOKEN_BODY = "[A-Za-z0-9_]{20,}"
+GITHUB_TOKEN_BODY_CHARS = "A-Za-z0-9_"
+GITHUB_TOKEN_LEAST_BODY = 20
 _SLACK_TOKEN_PREFIXES: tuple[str, ...] = ("xoxb-", "xoxp-")
 _ANTHROPIC_KEY_PREFIXES: tuple[str, ...] = ("sk-ant-",)
 _OPENROUTER_KEY_PREFIXES: tuple[str, ...] = ("sk-or-",)
@@ -208,7 +210,10 @@ _AWS_SECRET_KEY_PATTERN = re.compile(
 )
 _PRIVATE_KEY_BLOCK_PATTERN = re.compile(r"-----BEGIN(?: [A-Z0-9]+)? PRIVATE KEY-----")
 _GITHUB_TOKEN_PATTERN = re.compile(
-    r"\b" + _alternation(GITHUB_TOKEN_PREFIXES) + GITHUB_TOKEN_BODY + r"\b"
+    r"\b"
+    + _alternation(GITHUB_TOKEN_PREFIXES)
+    + f"[{GITHUB_TOKEN_BODY_CHARS}]{{{GITHUB_TOKEN_LEAST_BODY},}}"
+    + r"\b"
 )
 _SLACK_TOKEN_PATTERN = re.compile(
     r"\b" + _alternation(_SLACK_TOKEN_PREFIXES) + r"[A-Za-z0-9-]{10,}\b"

@@ -20,7 +20,7 @@ import select
 import signal
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -52,15 +52,18 @@ def read_until(process: subprocess.Popen[bytes], marker: str, waiting_for: str) 
 
 @contextmanager
 def build_in_its_own_group(
-    build: Build, ahead: Path, target: str = "build"
+    build: Build,
+    ahead: Path,
+    target: str = "build",
+    env: Mapping[str, str] | None = None,
 ) -> Iterator[subprocess.Popen[bytes]]:
     """`make <target>` with the commands in `ahead` first on PATH, in a group of its
     own, killed with its whole group however the block ends.
 
-    Standard error is read through the same pipe as standard output, in the order the
-    build wrote them.
+    `env` is what the case adds to the environment. Standard error is read through the
+    same pipe as standard output, in the order the build wrote them.
     """
-    argv, environment = build.invocation(target, ahead=ahead)
+    argv, environment = build.invocation(target, ahead=ahead, env=env)
     process = subprocess.Popen(
         argv,
         env=environment,

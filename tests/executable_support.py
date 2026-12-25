@@ -12,6 +12,10 @@ path of the script, so a call that named `git` and a call that named
 `subprocess.run`, records each command and still runs it, so a test can assert that the
 first word is the absolute path of the stand-in and that the stand-in ran with the rest.
 
+`recorded_lookups` does the same for `shutil.which`, so a test can say that a tool was
+looked up once, or not at all. `only_on_path` and `empty_path` give a test the `PATH` it
+asks about.
+
 Like `tests/gitfixtures.py`, this is a sibling module under `tests/` that pytest's
 prepend import mode makes importable by name.
 """

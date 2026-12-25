@@ -24,7 +24,6 @@ from pathlib import Path
 
 import pytest
 from profile_push_support import (
-    GH_HOSTS,
     FakeContainer,
     FakeMac,
     a_container,
@@ -87,6 +86,13 @@ def _remedies(err: str) -> list[str]:
     return lines[counts[0] + 1 :]
 
 
+def _files_of(container: FakeContainer) -> dict[Path, bytes]:
+    """Every file under the container's folder and what it holds."""
+    return {
+        path: path.read_bytes() for path in container.root.rglob("*") if path.is_file()
+    }
+
+
 def _a_container_with_an_account_named(
     tmp_path: Path, name: str
 ) -> tuple[FakeContainer, FakeMac, str]:
@@ -108,7 +114,7 @@ def test_a_push_stops_before_its_first_step_when_a_gh_account_has_no_usable_name
     name = NAMES[label]()
     profile = profile_of((("github", "gh"), gh))
     container, mac, token = _a_container_with_an_account_named(tmp_path, name)
-    saved = {path: container.read(path) for path in (CREDENTIALS, GH_HOSTS)}
+    saved = _files_of(container)
     before = len(container.calls)
 
     with pytest.raises(module("profile_push").PushError) as raised:
@@ -118,11 +124,10 @@ def test_a_push_stops_before_its_first_step_when_a_gh_account_has_no_usable_name
     assert message == _refusal(profile.name)
     assert name not in message
     assert token not in message
-    assert {path: container.read(path) for path in saved} == saved, "it changed a file"
+    assert _files_of(container) == saved, "it changed a file of the container"
     ran = container.calls[before:]
     assert ran, "the push did not even read the container"
     assert not [call for call in ran if call.argv[:1] == ("gh",)], "it ran gh"
-    assert not [call for call in ran if call.stdin], "it wrote something"
 
 
 @pytest.mark.parametrize("label", ["a classic token", "a fine-grained token"])

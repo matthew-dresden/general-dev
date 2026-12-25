@@ -24,11 +24,11 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config.profile_checks import Check
-from devcontainer_config.profile_state import ContainerRunner
 from gd_kit import secrets_scan
 from gd_kit.profile import Profile
 from profile_push_support import (
     FakeContainer,
+    TokenCheckAnswering,
     VerifyReported,
     a_container,
     a_github_token,
@@ -93,14 +93,6 @@ def _outcome(report: VerifyReported, item: str) -> str | None:
     asked = len(failed) + report.passed.count(item)
     assert asked == 1, f"{item!r} is in the report {asked} times: {report.lines()}"
     return failed[0] if failed else None
-
-
-def _verified_through(profile: Profile, runner: ContainerRunner) -> VerifyReported:
-    """What `verify` finds when the commands it runs go through `runner`."""
-    report: VerifyReported = module("profile_verify").verify(
-        profile, templates_dir=TEMPLATES, container=runner
-    )
-    return report
 
 
 def _hosts_yml(
@@ -663,26 +655,6 @@ def test_each_file_has_a_finding_of_its_own(
 # ---------------------------------------------------------------------------
 
 
-class _Answering:
-    """A container that answers the token check as the case says, and every other
-    command as `inner` does."""
-
-    def __init__(self, inner: ContainerRunner, returncode: int, stdout: str) -> None:
-        self.inner = inner
-        self.returncode = returncode
-        self.stdout = stdout
-
-    def __call__(
-        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        command = tuple(argv)
-        if command[3:4] == (TOKEN_SCRIPT_NAME,):
-            return subprocess.CompletedProcess(
-                command, self.returncode, self.stdout, ""
-            )
-        return self.inner(argv, stdin, root=root)
-
-
 @pytest.mark.parametrize(
     ("returncode", "problem"),
     [
@@ -697,7 +669,7 @@ def test_a_check_that_could_not_run_fails_and_says_why_for_each_file(
 ) -> None:
     profile, container = pushed
 
-    report = _verified_through(profile, _Answering(container, returncode, ""))
+    report = verify_profile(profile, TokenCheckAnswering(container, returncode, ""))
 
     assert [_outcome(report, item) for item in ITEMS] == [problem] * len(ITEMS)
 
@@ -740,7 +712,7 @@ def test_a_tool_that_fails_is_a_check_that_could_not_run_and_never_a_pass(
     _plant(container, "credentials", a_github_token("ghp_"))
     _plant(container, "hosts", a_github_token("ghs_"))
 
-    report = _verified_through(
+    report = verify_profile(
         profile, _WithToolStandingIn(container, tool, _failing(status))
     )
 
@@ -761,9 +733,7 @@ def test_the_check_needs_no_tool_but_awk_tr_and_cmp(
     _plant(container, "credentials", a_github_token("ghp_"))
     _plant(container, "hosts", a_github_token("ghs_"))
 
-    report = _verified_through(
-        profile, _WithToolStandingIn(container, tool, _failing(2))
-    )
+    report = verify_profile(profile, _WithToolStandingIn(container, tool, _failing(2)))
 
     assert _outcome(report, CREDENTIALS_ITEM) == _problem("ghp_")
     assert _outcome(report, HOSTS_ITEM) == _problem("ghs_")
@@ -793,7 +763,9 @@ def test_an_answer_that_is_not_a_list_of_known_prefixes_is_not_repeated(
     caplog.set_level(logging.DEBUG)
     value = a_github_token("ghs_")
 
-    report = _verified_through(profile, _Answering(container, 0, f"{value}\nghz_\n"))
+    answering = TokenCheckAnswering(container, 0, f"{value}\nghz_\n")
+
+    report = verify_profile(profile, answering)
 
     assert [_outcome(report, item) for item in ITEMS] == [NOT_UNDERSTOOD] * len(ITEMS)
     shown = "\n".join([*report.lines(), repr(report), caplog.text])

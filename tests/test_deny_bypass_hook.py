@@ -38,12 +38,25 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
 from typing import cast
 
 import pytest
+from executable_support import (
+    RELATIVE_ENTRIES,
+    Answer,
+    StandInTool,
+    carried_by_working_directory,
+    child_timeout_seconds,
+    empty_path,
+    only_on_path,
+    recorded_lookups,
+    started_commands,
+)
 from gitfixtures import commit_text, generated_root, init_repo
 
 
@@ -560,15 +573,15 @@ def test_main_denies_bypass_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert "git-commit-no-verify" in captured.err
 
 
-def test_check_ignore_returns_true_for_a_gitignored_path(
+def test_git_ignore_check_returns_true_for_a_gitignored_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`_check_ignore` (the real `git check-ignore` boundary): the ignored direction.
+    """`_GitIgnoreCheck` (the real `git check-ignore` boundary): the ignored direction.
 
     Every other test in this file injects a stand-in `is_ignored`; this one
-    exercises `_check_ignore` itself against a real, disposable git
+    exercises `_GitIgnoreCheck` itself against a real, disposable git
     repository built by `tests/gitfixtures.py`, so an inversion of the
-    `returncode == 0` check this function makes is something the suite can
+    `returncode == 0` check this class makes is something the suite can
     actually catch.
     """
     deny_bypass = _import_deny_bypass()
@@ -578,23 +591,23 @@ def test_check_ignore_returns_true_for_a_gitignored_path(
     (root / "secret.env").write_text("SECRET=1\n", encoding="utf-8")
     monkeypatch.chdir(root)
 
-    assert deny_bypass._check_ignore("secret.env") is True
+    assert deny_bypass._GitIgnoreCheck()("secret.env") is True
 
 
-def test_check_ignore_returns_false_for_a_tracked_path(
+def test_git_ignore_check_returns_false_for_a_tracked_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`_check_ignore`: the not-ignored direction, against a real, tracked path."""
+    """`_GitIgnoreCheck`: the not-ignored direction, against a real, tracked path."""
     deny_bypass = _import_deny_bypass()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "seed\n", "seed")
     monkeypatch.chdir(root)
 
-    assert deny_bypass._check_ignore("README.md") is False
+    assert deny_bypass._GitIgnoreCheck()("README.md") is False
 
 
-def test_check_ignore_raises_when_directory_is_not_a_work_tree(
+def test_git_ignore_check_raises_when_directory_is_not_a_work_tree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Error Handling Contract: an ignore check outside any work tree fails closed."""
@@ -603,20 +616,170 @@ def test_check_ignore_raises_when_directory_is_not_a_work_tree(
     monkeypatch.chdir(outside)
 
     with pytest.raises(deny_bypass.DenyBypassError, match="gitignored"):
-        deny_bypass._check_ignore("shell.env")
+        deny_bypass._GitIgnoreCheck()("shell.env")
 
 
-def test_check_ignore_raises_when_git_is_not_installed(
+def test_git_ignore_check_raises_when_git_is_not_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Error Handling Contract: an ignore check with no git binary on PATH fails
     closed."""
     deny_bypass = _import_deny_bypass()
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("PATH", "")
+    empty_path(monkeypatch, tmp_path)
 
     with pytest.raises(deny_bypass.DenyBypassError, match="git is not installed"):
-        deny_bypass._check_ignore("shell.env")
+        deny_bypass._GitIgnoreCheck()("shell.env")
+
+
+def _bash_event(command: str) -> str:
+    return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+def test_main_denies_an_ignored_path_asking_the_git_found_by_its_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`git check-ignore` answers 0 for an ignored path: the forced add is denied."""
+    deny_bypass = _import_deny_bypass()
+    git = StandInTool(tmp_path, "git", Answer(exit_code=0))
+    only_on_path(monkeypatch, git.directory)
+    started = started_commands(monkeypatch)
+
+    exit_code = deny_bypass.main(stdin_text=_bash_event("git add -f secret.env"))
+
+    arguments = ["check-ignore", "-q", "--", "secret.env"]
+    assert exit_code == 2
+    assert "git-add-force-ignored" in capsys.readouterr().err
+    assert started == [[str(git.path), *arguments]]
+    assert git.calls == [arguments]
+
+
+def test_main_allows_a_forced_add_of_a_path_the_git_found_on_path_does_not_ignore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`git check-ignore` answers 1 for a path that is not ignored: the add passes."""
+    deny_bypass = _import_deny_bypass()
+    git = StandInTool(tmp_path, "git", Answer(exit_code=1))
+    only_on_path(monkeypatch, git.directory)
+    started = started_commands(monkeypatch)
+
+    exit_code = deny_bypass.main(stdin_text=_bash_event("git add -f tracked.txt"))
+
+    arguments = ["check-ignore", "-q", "--", "tracked.txt"]
+    assert exit_code == 0
+    assert capsys.readouterr().err == ""
+    assert started == [[str(git.path), *arguments]]
+
+
+def test_main_denies_a_forced_add_when_git_is_not_on_path_and_starts_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The hook cannot tell whether the path is ignored, so it refuses the call, by the
+    way it refuses every other thing it cannot judge: exit 2 and the reason on
+    stderr."""
+    deny_bypass = _import_deny_bypass()
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+
+    exit_code = deny_bypass.main(stdin_text=_bash_event("git add -f secret.env"))
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert "git-add-force-ignored" in err
+    assert "git is not installed" in err
+    assert "none was found on PATH" in err
+    assert "deny_bypass.py needs the git binary" in err
+    assert started == []
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_the_hook_started_as_a_program_does_not_run_a_git_the_checkout_carries(
+    entry: str, tmp_path: Path
+) -> None:
+    """The hook runs with the checkout as its working directory, so a `git` the
+    checkout carries is what the empty entry, `.` and a relative directory of `PATH`
+    would find. The one on an absolute entry answers that the path is ignored, and the
+    one the checkout carries answers that it is not, so the exit code says which ran."""
+    checkout = generated_root(tmp_path)
+    carried, working = carried_by_working_directory(
+        checkout, "git", Answer(exit_code=1), entry
+    )
+    trusted = StandInTool(tmp_path, "git", Answer(exit_code=0))
+    event = tmp_path / "event.json"
+    event.write_text(_bash_event("git add -f secret.env"), encoding="utf-8")
+
+    with event.open(encoding="utf-8") as stdin:
+        done = subprocess.run(
+            [sys.executable, str(_hook_module_path())],
+            stdin=stdin,
+            cwd=working,
+            env={**os.environ, "PATH": f"{entry}:{trusted.directory}"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=child_timeout_seconds(),
+        )
+
+    assert done.returncode == 2, done.stderr
+    assert "git-add-force-ignored" in done.stderr
+    assert carried.calls == []
+    assert trusted.calls == [["check-ignore", "-q", "--", "secret.env"]]
+
+
+def test_a_command_that_needs_no_git_is_allowed_when_git_is_not_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The look-up happens at the call that needs git, not for every tool call."""
+    deny_bypass = _import_deny_bypass()
+    empty_path(monkeypatch, tmp_path)
+    lookups = recorded_lookups(monkeypatch)
+    started = started_commands(monkeypatch)
+
+    assert deny_bypass.main(stdin_text=_bash_event("ls -la")) == 0
+    assert deny_bypass.main(stdin_text=_bash_event("git add notes.txt")) == 0
+    assert lookups == []
+    assert started == []
+
+
+def test_importing_the_hook_looks_nothing_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    lookups = recorded_lookups(monkeypatch)
+
+    _import_deny_bypass()
+
+    assert lookups == []
+
+
+def test_git_is_looked_up_once_for_a_command_that_checks_several_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deny_bypass = _import_deny_bypass()
+    git = StandInTool(tmp_path, "git", Answer(exit_code=1))
+    only_on_path(monkeypatch, git.directory)
+    lookups = recorded_lookups(monkeypatch)
+
+    exit_code = deny_bypass.main(
+        stdin_text=_bash_event("git add -f one.txt two.txt three.txt")
+    )
+
+    assert exit_code == 0
+    assert [call[-1] for call in git.calls] == ["one.txt", "two.txt", "three.txt"]
+    assert lookups == ["git"]
+
+
+def test_a_second_invocation_looks_git_up_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing survives an invocation: a git installed after the first call is found by
+    the second."""
+    deny_bypass = _import_deny_bypass()
+    empty = empty_path(monkeypatch, tmp_path)
+    event = _bash_event("git add -f late.txt")
+    assert deny_bypass.main(stdin_text=event) == 2
+
+    git = StandInTool(tmp_path, "git", Answer(exit_code=1))
+    only_on_path(monkeypatch, empty, git.directory)
+
+    assert deny_bypass.main(stdin_text=event) == 0
 
 
 def test_main_denies_forced_add_of_gitignored_path_with_default_is_ignored(
@@ -627,8 +790,8 @@ def test_main_denies_forced_add_of_gitignored_path_with_default_is_ignored(
 
     Every other `main` test above passes `is_ignored=_always_ignored`; this
     one calls `main` exactly as `__main__` does, so it proves the wiring
-    from `main`'s default parameter through to the real `_check_ignore`
-    subprocess, not just `_check_ignore` in isolation.
+    from `main`'s default parameter through to the real `_GitIgnoreCheck`
+    subprocess, not just `_GitIgnoreCheck` in isolation.
     """
     deny_bypass = _import_deny_bypass()
     root = generated_root(tmp_path)

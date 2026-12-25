@@ -311,6 +311,9 @@ a container on this machine's engine or on a remote instance's.
     settings file after postCreate, and it never creates that file: doing so
     stops VS Code seeding it and leaves the container with no profiles or editor
     settings at all.
+  - The device of a mount is read with the `df` found on `PATH`, started by its
+    absolute path. A container with no `df` on `PATH` is refused with exit code
+    1 and a message that names `df` and the mount it could not read.
 - The hook names that script as `$HOME/.local/bin/resmon-disks.py`, not by a
   workspace-relative path, and `configure_resmon_disks` in postCreate links it
   there.
@@ -1249,8 +1252,8 @@ Every linter runs with its rules intact.
   The one exception is bandit, which skips `tests/` ([issue
   #66](https://github.com/matthew-dresden/general-dev/issues/66)). A finding is
   fixed in the code or the document and never hidden.
-- The only skips are bandit's four, each approved by a human and each removed by
-  an open issue.
+- The only skips are bandit's three, each approved by a human and each removed
+  by an open issue.
 - Markdown is checked at `pymarkdownlnt`'s default rules, so a line is at most
   80 columns, a heading is a heading and not bold text, no heading text repeats
   within a document, and there is no inline HTML.
@@ -1378,7 +1381,12 @@ delivers:
 
 The default is deny for anything the hook cannot understand: an untokenizable
 command line, an event on stdin that is not valid JSON or carries no command, or
-a `git add -f` whose ignore check cannot run, all deny rather than allow.
+a `git add -f` whose ignore check cannot run, all deny rather than allow. The
+ignore check starts the `git` it finds on `PATH` by its absolute path, looked up
+when the first path needs checking and once for the invocation, so a command
+that checks no path looks nothing up. A `git` that is not on `PATH` is an ignore
+check that cannot run: the call is denied, with exit code 2 and a message that
+names `git` and says it was not found on `PATH`.
 
 A denial that looks wrong is not worked around with a different spelling of the
 same bypass.

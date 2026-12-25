@@ -49,6 +49,15 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from executable_support import (
+    RELATIVE_ENTRIES,
+    Answer,
+    StandInTool,
+    carried_by_working_directory,
+    empty_path,
+    only_on_path,
+    started_commands,
+)
 from gitfixtures import commit_text, generated_root, init_repo
 from refusal_support import name_too_long, raised_error
 
@@ -197,10 +206,32 @@ def test_find_root_raises_when_git_is_not_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _import_repo()
-    monkeypatch.setenv("PATH", "")
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
 
-    with pytest.raises(repo.RepoError, match="git is not installed"):
+    with pytest.raises(repo.RepoError, match="git is not installed") as raised:
         repo.find_root(tmp_path)
+
+    assert "find_root needs the git binary" in str(raised.value)
+    assert "none was found on PATH" in str(raised.value)
+    assert started == []
+
+
+def test_find_root_starts_the_git_it_found_on_path_by_its_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _import_repo()
+    start = generated_root(tmp_path)
+    top = generated_root(tmp_path)
+    git = StandInTool(tmp_path, "git", Answer(stdout=f"{top}\n"))
+    only_on_path(monkeypatch, git.directory)
+    started = started_commands(monkeypatch)
+
+    assert repo.find_root(start) == top
+
+    arguments = ["-C", str(start), "rev-parse", "--show-toplevel"]
+    assert started == [[str(git.path), *arguments]]
+    assert git.calls == [arguments]
 
 
 def test_find_root_raises_when_start_is_outside_any_repository(tmp_path: Path) -> None:
@@ -250,10 +281,89 @@ def test_repo_slug_raises_when_git_is_not_installed(
 ) -> None:
     """AC-FUNC-003 / AC-TEST-002: the git binary is not on PATH."""
     repo = _import_repo()
-    monkeypatch.setenv("PATH", "")
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
 
-    with pytest.raises(repo.RepoError, match="git is not installed"):
+    with pytest.raises(repo.RepoError, match="git is not installed") as raised:
         repo.repo_slug(tmp_path)
+
+    assert "repo_slug needs the git binary" in str(raised.value)
+    assert "none was found on PATH" in str(raised.value)
+    assert started == []
+
+
+def test_repo_slug_starts_the_git_it_found_on_path_by_its_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _import_repo()
+    root = generated_root(tmp_path)
+    git = StandInTool(
+        tmp_path, "git", Answer(stdout="https://host/org/general-dev.git\n")
+    )
+    only_on_path(monkeypatch, git.directory)
+    started = started_commands(monkeypatch)
+
+    assert repo.repo_slug(root) == "general-dev"
+
+    arguments = ["config", "--get", "remote.origin.url"]
+    assert started == [[str(git.path), *arguments]]
+    assert git.calls == [arguments]
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_repo_slug_does_not_run_a_git_the_checkout_carries(
+    entry: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The checkout is the working directory of the git it starts, and it can carry a
+    `git` of its own that the empty entry, `.` and a relative directory of `PATH` would
+    find from there."""
+    repo = _import_repo()
+    root = generated_root(tmp_path)
+    carried, working = carried_by_working_directory(
+        root, "git", Answer(stdout="https://host/org/from-the-checkout.git\n"), entry
+    )
+    trusted = StandInTool(
+        tmp_path, "git", Answer(stdout="https://host/org/from-the-path.git\n")
+    )
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{trusted.directory}")
+
+    assert repo.repo_slug(root) == "from-the-path"
+    assert carried.calls == []
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_find_root_does_not_run_a_git_the_working_directory_carries(
+    entry: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _import_repo()
+    start = generated_root(tmp_path)
+    top = generated_root(tmp_path)
+    carried, working = carried_by_working_directory(
+        tmp_path, "git", Answer(stdout="/from/the/working/directory\n"), entry
+    )
+    trusted = StandInTool(tmp_path, "git", Answer(stdout=f"{top}\n"))
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{trusted.directory}")
+
+    assert repo.find_root(start) == top
+    assert carried.calls == []
+
+
+def test_repo_slug_of_a_root_that_does_not_exist_raises_the_error_that_names_it(
+    tmp_path: Path,
+) -> None:
+    """A directory that is not there is not a missing git: the error is the system's own
+    for the directory, and it names the directory."""
+    repo = _import_repo()
+    missing = tmp_path / f"missing-{uuid.uuid4().hex}"
+
+    with pytest.raises(FileNotFoundError) as raised:
+        repo.repo_slug(missing)
+
+    assert Path(raised.value.filename) == missing
+    assert str(missing) in str(raised.value)
+    assert "git is not installed" not in str(raised.value)
 
 
 def test_repo_slug_raises_when_no_origin_is_configured(tmp_path: Path) -> None:

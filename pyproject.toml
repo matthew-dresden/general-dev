@@ -94,13 +94,12 @@ python_version = "3.11"
 strict = true
 
 # `make lint-security` runs bandit over the tracked Python outside tests/, at every
-# severity. These four rules are skipped for now, because every use of the subprocess
+# severity. These three rules are skipped for now, because every use of the subprocess
 # module and every constant that names a credential matches them. Each skip is removed
-# by the issue beside it, and `tests/test_lint_security.py` fails if a fifth skip, a
+# by the issue beside it, and `tests/test_lint_security.py` fails if a fourth skip, a
 # severity floor or an excluded path is added.
 #   B105  #58  string constants whose names contain a word such as token or secret
 #   B404  #57  `import subprocess`
 #   B603  #56  a subprocess call with an argument list and no shell
-#   B607  #55  a subprocess call by bare executable name
 [tool.bandit]
-skips = ["B105", "B404", "B603", "B607"]
+skips = ["B105", "B404", "B603"]

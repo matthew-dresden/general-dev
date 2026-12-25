@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from gd_kit import pathlook
+from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
 
 from devcontainer_config import tool_ref
@@ -78,6 +79,25 @@ def example_for(relative_path: str) -> str:
     return f"{relative_path}{EXAMPLE_SUFFIX}"
 
 
+def _git_path(caller: str, task: str) -> str:
+    """The absolute path of `git`, which `caller` starts in order to `task`.
+
+    Looked up on PATH at the call, so the program that runs is the one found, and
+    never a bare name that a working directory of its own could resolve differently.
+
+    Raises:
+        RepoError: if the `git` binary is not on PATH.
+    """
+    try:
+        return resolve_executable("git")
+    except ExecutableNotFoundError as exc:
+        raise RepoError(
+            "ERROR: git is not installed\n"
+            f"{caller} needs the git binary to {task} and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ) from exc
+
+
 def find_root(start: Path) -> Path:
     """The git repository root containing `start`.
 
@@ -89,20 +109,14 @@ def find_root(start: Path) -> Path:
         RepoError: if the `git` binary is not on PATH, or if `start` is not
             inside any git repository.
     """
+    git = _git_path("find_root", "locate the repository root")
     try:
         completed = subprocess.run(
-            ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
+            [git, "-C", str(start), "rev-parse", "--show-toplevel"],
             capture_output=True,
             text=True,
             check=True,
         )
-    except FileNotFoundError as exc:
-        raise RepoError(
-            "ERROR: git is not installed\n"
-            "find_root needs the git binary to locate the repository root "
-            "and none was found on PATH.\n"
-            "Install git and ensure it is on PATH, then retry."
-        ) from exc
     except subprocess.CalledProcessError as exc:
         raise RepoError(
             f"ERROR: {start} is not inside a git repository\n"
@@ -176,24 +190,23 @@ def repo_slug(root: Path) -> str:
             configured for `root`, if the rule for the URL of origin refuses it, if the
             configured URL has no final path segment, or if that final path segment is
             only `.git` and therefore trims down to an empty slug.
+        FileNotFoundError: if `root` is not a directory that exists. It is the error
+            the system raises for the directory, which it names, and it is not a
+            missing `git`, which is a `RepoError`. Every caller reads `root` from
+            `find_root`, which fails with a `RepoError` for a start that is not in a
+            repository, so `root` is a directory when it gets here.
     """
     timeout = _git_remote_timeout_seconds()
+    git = _git_path("repo_slug", "read remote.origin.url")
     try:
         completed = subprocess.run(
-            ["git", "config", "--get", "remote.origin.url"],
+            [git, "config", "--get", "remote.origin.url"],
             cwd=root,
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
         )
-    except FileNotFoundError as exc:
-        raise RepoError(
-            "ERROR: git is not installed\n"
-            "repo_slug needs the git binary to read remote.origin.url and "
-            "none was found on PATH.\n"
-            "Install git and ensure it is on PATH, then retry."
-        ) from exc
     except subprocess.TimeoutExpired as exc:
         raise RepoError(
             f"ERROR: git config --get remote.origin.url on {root} did not "

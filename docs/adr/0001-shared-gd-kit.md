@@ -23,8 +23,9 @@ the standard library, and the second stays in `devcontainer_config` and passes
 what it knows to the kit.
 
 - The kit holds `conventional`, `semver`, `release`, `secrets_scan`, `githooks`,
-  `github_settings`, `profile`, and the four helpers they share, `runner`,
-  `gitcmd`, `nesting` and `pathlook`. [gd-kit.md](../gd-kit.md) describes each.
+  `github_settings`, `profile`, and the five helpers they share, `runner`,
+  `gitcmd`, `nesting`, `pathlook` and `executables`. [gd-kit.md](../gd-kit.md)
+  describes each.
 - This repository reaches the kit through `PYTHONPATH`, never by installing it.
   The root stays unbuilt (`[tool.uv] package = false`, no build system, no
   workspace), so `make test` installs nothing from this repository, and the lint

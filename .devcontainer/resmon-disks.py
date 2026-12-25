@@ -26,6 +26,13 @@ Run from postAttachCommand, not postCreate: VS Code writes the settings file
 itself when the server starts, which is after postCreate, and would overwrite
 anything put there earlier.
 
+`df` is started by the absolute path found on PATH, never by its bare name, and a
+container with no `df` on PATH is refused with a message that names it. This script
+runs inside the container as a program of its own and cannot import `gd_kit`, so
+`absolute_path_on_path` is its own copy of the look-up in
+`gd_kit.executables.resolve_executable`; `tests/test_executables.py` holds the
+copies to the same answers.
+
 This never creates that file. VS Code seeds it with everything under
 customizations.vscode.settings, and only when it does not already exist, so an
 earlier version of this script creating it left a container with one key in it
@@ -43,6 +50,7 @@ Inputs (environment):
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from typing import NoReturn
@@ -128,10 +136,27 @@ def check_reportable(mount: str, device: str, table: list[tuple[str, str]]) -> N
         )
 
 
+def absolute_path_on_path(tool: str) -> str | None:
+    """The path of `tool` on the absolute entries of PATH as found, or None.
+
+    Relative entries are not searched, because one of them could find a program in the
+    working directory. This is the script's own copy of
+    `gd_kit.executables.resolve_executable` (see the module docstring and
+    `docs/gd-kit.md`); it answers None where that one raises.
+    """
+    absolute_entries = [entry for entry in os.get_exec_path() if os.path.isabs(entry)]
+    return shutil.which(tool, path=os.pathsep.join(absolute_entries))
+
+
 def device_for(mount: str) -> str:
     """The device backing a mount point, as df reports it and resmon matches it."""
+    df = absolute_path_on_path("df")
+    if df is None:
+        fail(
+            f"df was not found on PATH, so the device behind {mount} could not be read"
+        )
     result = subprocess.run(
-        ["df", "--output=source", mount],
+        [df, "--output=source", mount],
         capture_output=True,
         text=True,
     )

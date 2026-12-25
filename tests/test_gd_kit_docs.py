@@ -41,6 +41,7 @@ _MODULES = (
     "github_settings",
     "nesting",
     "pathlook",
+    "executables",
     "profile",
 )
 
@@ -108,6 +109,45 @@ def test_the_page_says_what_the_look_ups_of_pathlook_are_and_why_they_exist() ->
     assert "raises the `OSError` for any other refusal" in text
     assert "before 3.14" in text
     assert 'answer "no" for it from 3.14' in text
+
+
+def test_the_page_says_what_executables_resolves_and_what_it_raises() -> None:
+    entries = [
+        item for item in blocks(_text(_PAGE)) if item.startswith("- `executables`:")
+    ]
+    assert len(entries) == 1, "the page has no one entry for `executables`"
+    text = collapse(entries[0])
+
+    assert "`resolve_executable`" in text
+    assert "`ExecutableNotFoundError`" in text
+    assert "absolute path" in text
+    assert "`PATH`" in text
+
+
+def test_the_page_says_which_entries_of_path_are_searched_and_how_it_is_kept() -> None:
+    entries = [
+        item for item in blocks(_text(_PAGE)) if item.startswith("- `executables`:")
+    ]
+    assert len(entries) == 1, "the page has no one entry for `executables`"
+    text = collapse(entries[0])
+
+    assert "Only the absolute entries of `PATH` are searched" in text
+    assert "the empty entry, `.` and any other relative entry" in text
+    assert "returned as found" in text
+
+
+def test_the_page_names_the_two_scripts_that_keep_their_own_copy_of_the_look_up() -> (
+    None
+):
+    entries = [
+        item for item in blocks(_text(_PAGE)) if item.startswith("- `executables`:")
+    ]
+    assert len(entries) == 1, "the page has no one entry for `executables`"
+    text = collapse(entries[0])
+
+    assert "`.claude/hooks/deny_bypass.py`" in text
+    assert "`.devcontainer/resmon-disks.py`" in text
+    assert "`tests/test_executables.py`" in text
 
 
 def test_the_page_tells_another_repository_how_to_pin_the_kit() -> None:
@@ -394,7 +434,7 @@ def test_the_quality_skill_calls_the_workflow_review_advisory() -> None:
 def test_the_shared_kit_record_names_every_helper_the_kit_shares() -> None:
     text = collapse(_text(_ADR_SHARED))
 
-    for helper in ("runner", "gitcmd", "nesting", "pathlook"):
+    for helper in ("runner", "gitcmd", "nesting", "pathlook", "executables"):
         assert f"`{helper}`" in text, helper
 
 
@@ -412,6 +452,7 @@ def test_package_docstring_lists_every_module_group_including_profile_package() 
     assert "- `profile`:" in gd_kit.__doc__
     assert "- `nesting`:" in gd_kit.__doc__
     assert "- `pathlook`:" in gd_kit.__doc__
+    assert "- `executables`:" in gd_kit.__doc__
 
 
 def test_merge_record_says_the_backup_holds_repository_settings_and_rulesets() -> None:

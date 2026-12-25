@@ -1615,7 +1615,11 @@ machine. The decision record says why those keys are not refused.
   same way, so a user-info written after a `?` or a `#` is part of the query,
   and the host is the one before it. The password is the text after the first
   `:` of the user-info, so `https://<user>:@<host>/...` has none, and an
-  scp-like address has no password syntax. Every character of the URL is a
+  scp-like address has no password syntax. A URL that starts with `-` is
+  refused before anything else of it is read, since git reads it as an option
+  and not as an address, and `--upload-pack=<command>` is an option that runs a
+  command; the message says to write a URL or a path that does not start with
+  `-`. Every character of the URL is a
   printable ASCII one, `!` to `~`, so white space, a control character and a
   character outside ASCII, an accented letter included, are refused anywhere in
   it, whatever the locale: git keeps what it is given as written, a line break

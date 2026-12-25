@@ -222,6 +222,15 @@ _UNUSABLE_REFUSAL = _message(
     f"{_ASCII_ADVICE}, on one line with no white space:  {_SET_ORIGIN}",
 )
 
+# What a URL of origin that starts with `-` is told: git reads it as an option and not
+# as an address, and `--upload-pack=<command>` is an option that runs a command. Nothing
+# of the URL is shown, since its user name can be a token.
+_OPTION_REFUSAL = _message(
+    "the URL of origin is not usable: it starts with '-', which git would read as an "
+    "option",
+    f"Write it as a URL or a path that does not start with '-':  {_SET_ORIGIN}",
+)
+
 # What a URL of origin whose port is not a number is told. A password that holds an
 # unencoded '/', '?' or '#' ends the authority there, and what follows the ':' of what
 # is left reads as the port.
@@ -343,12 +352,7 @@ def parse_origin(text: str) -> Remote:
             )
         )
     if url.startswith("-"):
-        raise ToolRefError(
-            _message(
-                "the URL of origin is not usable: "
-                "it starts with '-', which git would read as an option"
-            )
-        )
+        raise ToolRefError(_OPTION_REFUSAL)
     if _NOT_PRINTABLE_ASCII.search(url):
         raise ToolRefError(_UNUSABLE_REFUSAL)
     try:

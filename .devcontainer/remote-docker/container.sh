@@ -944,6 +944,23 @@ rdc_git_credentials() {
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
 
+# A URL of origin that starts with '-' is refused: git reads it as an option and not as an address, and
+# `--upload-pack=<command>` is an option that runs a command. It is the first thing of the URL that is
+# read, so whatever else the URL holds, it is refused for this. The message names the problem and the
+# fix and shows no part of the URL, since its user name can be a token.
+rdc_refuse_option_in_origin() {
+  case "$1" in
+    -*) ;;
+    *) return 0 ;;
+  esac
+  rd_fail "The URL of origin is not usable: it starts with '-', which git would read as an option" \
+    "A value that starts with '-' is an option to git and never an address, so none of it is used, and" \
+    "no part of the URL is printed here, since its user name can be a token." \
+    "" \
+    "Write it as a URL or a path that does not start with '-':" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
 # Every byte of a URL of origin is a printable ASCII character, 0x21 to 0x7E, and anything else is
 # refused: white space, a control character and every character outside ASCII. git keeps what it is
 # given, so a leading space hides a scheme from the rest of the rule, and a line feed starts a second
@@ -1030,10 +1047,11 @@ rdc_refuse_port_in_origin() {
 }
 
 # The one rule for the URL of origin, the same as `tool_ref.parse_origin` is for the resolver, and
-# `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for a
-# character that is not printable ASCII, for a password, and for a port that is not a number, in that
-# order.
+# `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for a leading
+# '-', for a character that is not printable ASCII, for a password, and for a port that is not a
+# number, in that order, so a URL that is refused for two reasons is told the first.
 rdc_refuse_origin() {
+  rdc_refuse_option_in_origin "$1"
   rdc_refuse_unusable_origin "$1"
   rdc_refuse_password_in_origin "$1"
   rdc_refuse_port_in_origin "$1"

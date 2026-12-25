@@ -18,9 +18,12 @@ generated tokens where the real ones would be. Each case reads the report of
 from __future__ import annotations
 
 import logging
+import shlex
+import shutil
 import subprocess
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 from devcontainer_config.profile_checks import Check
@@ -1077,3 +1080,242 @@ def test_the_check_puts_no_value_on_its_command_line_or_in_its_answer(
     for call in ran:
         said = " ".join(call.argv) + (call.stdin or "") + call.stdout
         assert not said_in({"its body": planted[len("ghs_") :]}, said)
+
+
+# ---------------------------------------------------------------------------
+# the check proves the awk of the container on known samples before it reads a file
+# ---------------------------------------------------------------------------
+
+# An awk that ends well and prints nothing is no different from one that read a clean
+# file, so before it reads the file the check runs the same program over a few lines
+# whose answer is known and compares what it says with that answer, exactly.
+CANARY_STATUS = 35
+MOST_SAMPLES = 6
+
+
+def _wrong_sample(number: int | None) -> str:
+    """What the check says when the awk of the container got a known sample wrong, and
+    the number of the sample when there is one to say."""
+    which = (
+        "one of its known samples" if number is None else f"its known sample {number}"
+    )
+    return (
+        f"could not be checked (the check exited {CANARY_STATUS}): awk gave a wrong "
+        f"answer for {which}"
+    )
+
+
+def _the_checks() -> tuple[Any, ...]:
+    checks: tuple[Any, ...] = module("profile_tokens").token_checks(profile_of())
+    assert [check.item for check in checks] == list(ITEMS)
+    return checks
+
+
+def _known_samples(check: Any) -> Sequence[Any]:
+    """The known samples of `check`, each with the `text` it is run over and the
+    `prefix` it has to print (empty for none)."""
+    samples: Sequence[Any] = getattr(check, "canary", ())
+    assert samples, f"the check of {check.item!r} has no known sample"
+    return samples
+
+
+def _real_awk() -> str:
+    real = shutil.which("awk")
+    assert real is not None
+    return real
+
+
+def _awk_that_answers(drops: Sequence[tuple[str, str]]) -> str:
+    """An awk that is the real one, except that for each known sample text in `drops`
+    it ends well and prints the answer given with it, and nothing at all for an empty
+    answer."""
+    lines = [
+        "#!/bin/sh",
+        f"real={shlex.quote(_real_awk())}",
+        "for last; do :; done",
+        '[ -f "$last" ] && exec "$real" "$@"',
+        "input=$(cat)",
+    ]
+    for text, answer in drops:
+        lines += [
+            f'if [ "$input" = {shlex.quote(text.rstrip(chr(10)))} ]; then',
+            f"  [ -z {shlex.quote(answer)} ] || printf '%s\\n' {shlex.quote(answer)}",
+            "  exit 0",
+            "fi",
+        ]
+    lines.append('printf \'%s\\n\' "$input" | "$real" "$@"')
+    return "\n".join(lines) + "\n"
+
+
+def _wrong_answer_for(
+    samples: Sequence[Any], number: int, answer: str
+) -> tuple[str, str] | None:
+    """The known sample `number` of a check and a wrong answer for it: nothing at all,
+    which is wrong only for a sample that has a token to find, or a prefix that is not
+    its own. None when the check has no such sample or `answer` is not wrong for it."""
+    if number > len(samples):
+        return None
+    sample = samples[number - 1]
+    if answer == "another prefix":
+        return sample.text, next(p for p in PREFIXES if p != sample.prefix)
+    return (sample.text, "") if sample.prefix else None
+
+
+@pytest.mark.parametrize(
+    "awk",
+    [
+        "#!/bin/sh\nexit 0\n",
+        "#!/bin/sh\necho 'it never ran the program' >&2\nexit 0\n",
+    ],
+    ids=["says nothing", "says it on standard error"],
+)
+def test_an_awk_that_ends_well_and_answers_nothing_is_a_check_that_could_not_run(
+    pushed: tuple[Profile, FakeContainer], awk: str
+) -> None:
+    profile, container = pushed
+    _plant(container, "credentials", a_github_token("ghp_"))
+    _plant(container, "hosts", a_github_token("ghs_"))
+    _append(
+        container,
+        HOSTS,
+        _block_of("ghe.example.invalid", account="someone", prefix="ghr_"),
+    )
+
+    report = verify_profile(profile, _WithToolStandingIn(container, "awk", awk))
+
+    assert [_outcome(report, item) for item in ITEMS] == [_wrong_sample(1)] * len(ITEMS)
+    assert not [
+        line for line in report.lines() if line.startswith("PASS no undeclared")
+    ]
+
+
+@pytest.mark.parametrize("answer", ["nothing", "another prefix"])
+@pytest.mark.parametrize("number", range(1, MOST_SAMPLES + 1))
+def test_an_awk_that_gets_a_known_sample_wrong_is_named_by_the_number_of_the_sample(
+    pushed: tuple[Profile, FakeContainer], number: int, answer: str
+) -> None:
+    """An awk that never matches one kind of line is the failure a clean file hides.
+    The check names the sample, which says which kind, and never what it read."""
+    profile, container = pushed
+    drops: list[tuple[str, str]] = []
+    expected: list[str | None] = []
+    for check in _the_checks():
+        drop = _wrong_answer_for(_known_samples(check), number, answer)
+        if drop is not None:
+            drops.append(drop)
+        expected.append(None if drop is None else _wrong_sample(number))
+    assert answer == "nothing" or drops, f"no check has {number} known samples"
+
+    report = verify_profile(
+        profile, _WithToolStandingIn(container, "awk", _awk_that_answers(drops))
+    )
+
+    assert [_outcome(report, item) for item in ITEMS] == expected
+
+
+def test_no_check_has_more_known_samples_than_the_cases_above_try() -> None:
+    sizes = [len(_known_samples(check)) for check in _the_checks()]
+
+    assert max(sizes) == MOST_SAMPLES, sizes
+
+
+def test_each_check_has_known_samples_of_several_kinds_and_a_clean_one() -> None:
+    for check in _the_checks():
+        prefixes = [sample.prefix for sample in _known_samples(check)]
+
+        assert any(prefixes), f"{check.item}: no sample has a token to find"
+        assert not all(prefixes), f"{check.item}: no sample is a clean one"
+        assert set(prefixes) - {""} <= set(PREFIXES), prefixes
+        assert len(set(prefixes) - {""}) > 1, f"{check.item}: one kind of token only"
+
+
+@pytest.mark.parametrize(
+    ("said", "number"),
+    [
+        ("2\n", 2),
+        ("1", 1),
+        ("5\n", 5),
+        ("0\n", None),
+        ("99\n", None),
+        ("ghp_\n", None),
+        ("2\n3\n", None),
+        ("", None),
+    ],
+)
+def test_the_number_of_a_wrong_sample_is_said_only_when_the_check_has_that_sample(
+    pushed: tuple[Profile, FakeContainer], said: str, number: int | None
+) -> None:
+    profile, container = pushed
+    sizes = [len(_known_samples(check)) for check in _the_checks()]
+
+    report = verify_profile(
+        profile, TokenCheckAnswering(container, CANARY_STATUS, said)
+    )
+
+    assert [_outcome(report, item) for item in ITEMS] == [
+        _wrong_sample(number if number is not None and number <= size else None)
+        for size in sizes
+    ]
+    assert "ghp_" not in "\n".join(report.lines())
+
+
+@pytest.mark.parametrize("tool", ["awk", "tr", "cmp"])
+def test_a_container_that_lacks_a_tool_of_the_check_says_which_it_needs(
+    pushed: tuple[Profile, FakeContainer], tmp_path: Path, tool: str
+) -> None:
+    """The check looks for its tools before it uses one. Without that look a missing
+    `cmp` would read as a file that holds a NUL byte, and a missing `awk` as a failed
+    one, and the person would be told the wrong thing."""
+    profile, container = pushed
+    folder = tmp_path / f"path-without-{tool}"
+    folder.mkdir()
+    for name in ("sh", "awk", "tr", "cmp"):
+        found = shutil.which(name)
+        assert found is not None, name
+        if name != tool:
+            (folder / name).symlink_to(found)
+
+    report = verify_profile(profile, _WithPath(container, folder))
+
+    assert [_outcome(report, item) for item in ITEMS] == [NO_TOOL] * len(ITEMS)
+
+
+class _WithPath:
+    """A container that runs the token check with the PATH `folder`, and every other
+    command as `inner` does."""
+
+    def __init__(self, inner: FakeContainer, folder: Path) -> None:
+        self.inner = inner
+        self.folder = folder
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        if tuple(argv)[3:4] != (TOKEN_SCRIPT_NAME,):
+            return self.inner(argv, stdin, root=root)
+        kept = self.inner.environment
+        self.inner.environment = {**kept, "PATH": str(self.folder)}
+        try:
+            return self.inner(argv, stdin, root=root)
+        finally:
+            self.inner.environment = kept
+
+
+def test_the_known_samples_are_run_once_for_each_file_and_before_the_file(
+    pushed: tuple[Profile, FakeContainer],
+) -> None:
+    """The proof costs a few lines of input: one run of the program for each known
+    sample, and then the file's own."""
+    profile, container = pushed
+    log = "awk-calls"
+    counting = (
+        f'#!/bin/sh\necho "$#" >> "$HOME/{log}"\nexec {shlex.quote(_real_awk())} "$@"\n'
+    )
+    expected = sum(len(_known_samples(check)) + 1 for check in _the_checks())
+
+    report = verify_profile(profile, _WithToolStandingIn(container, "awk", counting))
+
+    calls = container.read(log).splitlines()
+    container.path(log).unlink()
+    assert len(calls) == expected
+    assert [_outcome(report, item) for item in ITEMS] == [None] * len(ITEMS)

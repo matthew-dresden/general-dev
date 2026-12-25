@@ -40,7 +40,9 @@ from token_samples_support import a_github_token
 PUSH = "profile-push"
 VERIFY = "profile-verify"
 CREDENTIALS = ".git-credentials"
+GH_HOSTS_FILE = ".config/gh/hosts.yml"
 HOSTS_ITEM = "no undeclared token in ~/.config/gh/hosts.yml"
+OTHER_HOSTS_ITEM = "no undeclared token in another host of ~/.config/gh/hosts.yml"
 CREDENTIALS_ITEM = "no undeclared token in ~/.git-credentials"
 NAMELESS = "gh.accounts (unrecognized)"
 NAMELESS_GIT = "git.accounts (unrecognized)"
@@ -204,6 +206,49 @@ def test_the_verification_keeps_a_push_for_what_a_push_fixes_beside_the_by_hand_
         "  make push-creds PROFILE=demo",
         "  make verify-container PROFILE=demo",
         *_by_hand(NAMELESS, "demo"),
+    ]
+
+
+def test_a_container_with_every_kind_of_finding_has_each_in_the_group_that_clears_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A push refuses while the nameless account is there, so the finding it shares
+    `hosts.yml` with goes with it to the person. An undeclared account of `github.com`
+    and a line of the credentials file are still a push's, once the entry is gone, and a
+    token in another host's block is a rebuild's."""
+    world = machines(tmp_path)
+    profile = profile_on_disk(tmp_path)
+    run_profile_command(monkeypatch, capsys, world.wire, PUSH, profile_file=profile)
+    container = world.container
+    with_gh_account(container, a_github_token("ghr_"))
+    with_gh_account(container, "stranger")
+    container.write(
+        GH_HOSTS_FILE,
+        container.read(GH_HOSTS_FILE)
+        + f"ghe.example.invalid:\n    oauth_token: {a_github_token('gho_')}\n",
+    )
+    container.write(
+        CREDENTIALS,
+        container.read(CREDENTIALS)
+        + f"https://old-user:{a_github_token('ghs_')}@github.com\n",
+    )
+
+    code, _, err = run_profile_command(
+        monkeypatch, capsys, world.wire, VERIFY, profile_file=profile
+    )
+
+    assert code == 1
+    assert _remedies(err) == [
+        f"For {CREDENTIALS_ITEM}, gh.accounts stranger, git.accounts old-user: "
+        "push the profile again, then check again:",
+        "  make push-creds PROFILE=demo",
+        "  make verify-container PROFILE=demo",
+        f"For {OTHER_HOSTS_ITEM}: only a rebuild applies it, then check again:",
+        "  make rebuild PROFILE=demo",
+        "  make verify-container PROFILE=demo",
+        *_by_hand(f"{HOSTS_ITEM}, {NAMELESS}", "demo"),
     ]
 
 

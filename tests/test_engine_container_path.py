@@ -1455,6 +1455,57 @@ def test_push_secrets_ssh_delivery_honors_a_pinned_user(tmp_path: Path) -> None:
     )
 
 
+def test_push_secrets_ssh_delivery_addresses_the_resolved_engine_on_every_call(
+    tmp_path: Path,
+) -> None:
+    """Every docker call of the ssh delivery names the engine this run resolved.
+
+    `make connect-start` leaves the machine's active docker context alone and
+    `make push-secrets` selects no profile, so nothing else pins an engine for
+    the delivery: a plain `docker ps` or `docker exec` would reach whatever
+    context is active, and a local container that carries the project label
+    would be given the engine's shell.env while the run reported success. The
+    stub answers every call and records its whole argv, so the assertion reads
+    what each call addressed.
+    """
+    bin_dir = _delivery_setup(tmp_path)
+    result, calls, _capture = _run_push_secrets(
+        tmp_path, bin_dir, extra_env={"FAKE_DOCKER_CONTEXT": "the-active-context"}
+    )
+
+    assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
+    assert calls, "the delivery must have reached docker for this to prove anything"
+    for call in calls:
+        assert call.startswith(f"--context {_RESOLVER_CONTEXT} "), (
+            "the call must name the engine the resolver printed, ahead of the "
+            f"machine's active context; got {call!r}"
+        )
+    verbs = {call.split()[2] for call in calls}
+    assert {"ps", "exec"} <= verbs, f"the ps and both execs are pinned; got {calls}"
+
+
+def test_push_secrets_ssh_delivery_refuses_to_run_without_an_engine_context(
+    tmp_path: Path,
+) -> None:
+    """A resolver block that names no docker context ends the run before any call.
+
+    The delivery addresses its engine by the context the resolver printed, so
+    without one it must stop and say so, never fall back to the active context.
+    """
+    _write_fixture_source(tmp_path)
+    block = "".join(
+        line
+        for line in _resolver_block(tmp_path, kind="ssh").splitlines(keepends=True)
+        if not line.startswith("DOCKER_CONTEXT=")
+    )
+    bin_dir = Path(_fake_resolver_bin(tmp_path, block))
+    result, calls, _capture = _run_push_secrets(tmp_path, bin_dir)
+
+    assert result.returncode != 0, "the delivery must not run without a context"
+    assert calls == [], f"no docker call may be made without one; got {calls}"
+    assert "names no docker context" in result.stderr, result.stderr[-600:]
+
+
 def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) -> None:
     """`clean` against an ssh engine holding no project container removes nothing.
 

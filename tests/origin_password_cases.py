@@ -2,10 +2,11 @@
 to.
 
 A URL of origin is refused when it starts with `-`, which git would read as an option,
-holds a character that is not printable ASCII, holds a password, or has a port that is
-not a number (`docs/devcontainer.md`, A pinned `tool_ref`), checked in that order, so a
-URL that is refused for two reasons is told the first. The rule is written once for each
-language: `tool_ref.parse_origin`, which the resolver calls, and `rdc_refuse_origin` of
+holds a character that is not printable ASCII, holds a password, has a port that is not
+a number, or has no scheme and a `:` before its `@` (`docs/devcontainer.md`, A pinned
+`tool_ref`), checked in that order, so a URL that is refused for two reasons is told
+the first. The rule is written once for each language: `tool_ref.parse_origin`, which
+the resolver calls, and `rdc_refuse_origin` of
 `.devcontainer/remote-docker/container.sh`, which every command that reads origin
 calls. A rule that is written twice can drift, so each case here is the answer of both,
 and `tests/test_origin_password.py` runs the same table through each.
@@ -26,6 +27,24 @@ whatever the locale says about them. The shell cannot decide what Unicode calls 
 space or non-printable in a way that does not depend on the locale, and a rule that
 differs by locale is the defect, so both copies refuse the same set, a printable letter
 with an accent included.
+
+A login before the host of an address with no scheme: git reads an address with no
+scheme as scp-like when a `:` comes before any `/` of it. The text before that first `:`
+is the host, and what follows is the path of a repository on that host. So
+`<user>:<secret>@<host>:<path>` makes git start ssh for a host named `<user>`, with
+`<secret>@<host>:<path>` as the path of the repository, and the secret goes to a host
+that was never meant to have it. Probed with git 2.50.1 and a stand-in ssh, which
+`tests/test_origin_scp_like_git.py` keeps:
+`<user>:<secret>@example.invalid:team/repo.git` reached ssh as host `<user>`, with the
+remote command `git-upload-pack '<secret>@example.invalid:team/repo.git'`, while
+`git@example.invalid:team/repo.git` reached host `git@example.invalid`, and an address
+with a `/` before its first `:` (`/srv/<user>:<secret>@host/repo.git`) is a path on this
+machine and started no ssh at all. So an address with no scheme is refused when a `:`
+comes before its first `@` and before any `/`, and its message says to write the URL
+with a scheme and no password. `git@<host>:<path>` and an address with no `@` are not
+refused. One address that is not a login has the same shape, `<host>:<dir>/a@b`, a path
+that holds an `@`: it is refused too, which is the one false positive of the rule, and
+writing the address with a scheme (`ssh://<host>/<dir>/a@b`) avoids it.
 
 What a message shows: a token can be written in the user-info, the query string or the
 fragment of a URL, so a message that names origin shows its scheme, its host and port,
@@ -83,14 +102,16 @@ class Refusal(enum.Enum):
     )
     PORT = "is not usable: the port of its authority is not a number"
     OPTION = "is not usable: it starts with '-', which git would read as an option"
+    LOGIN = "is not usable: it has no scheme and a ':' before its '@'"
 
 
-ACCEPTED, PASSWORD, UNUSABLE, PORT, OPTION = (
+ACCEPTED, PASSWORD, UNUSABLE, PORT, OPTION, LOGIN = (
     Refusal.NONE,
     Refusal.PASSWORD,
     Refusal.UNUSABLE,
     Refusal.PORT,
     Refusal.OPTION,
+    Refusal.LOGIN,
 )
 
 # The problem of the password refusal, which the paths of a build assert on their own.
@@ -119,11 +140,18 @@ OPTION_REFUSAL = (
     f"ERROR: the URL of origin {Refusal.OPTION.value}\n"
     f"Write it as a URL or a path that does not start with '-':  {FIX}"
 )
+LOGIN_REFUSAL = (
+    f"ERROR: the URL of origin {Refusal.LOGIN.value}\n"
+    "git reads an address with no scheme as a host and a path split at its first ':', "
+    "so what stands before that ':' is taken for the host and the rest, a password "
+    f"included, for a path on it. Write it with a scheme and no password:  {FIX}"
+)
 MESSAGES: dict[Refusal, str] = {
     PASSWORD: PASSWORD_REFUSAL,
     UNUSABLE: UNUSABLE_REFUSAL,
     PORT: PORT_REFUSAL,
     OPTION: OPTION_REFUSAL,
+    LOGIN: LOGIN_REFUSAL,
 }
 
 
@@ -255,9 +283,49 @@ CASES: tuple[Case, ...] = (
     ),
     Case("a git url", "git://github.com/owner/repo.git", ACCEPTED),
     Case("an scp-like address", "git@github.com:owner/repo.git", ACCEPTED),
+    # A `:` before the first `@` of an address with no scheme, and before any `/`, is
+    # read by git as the end of a host, so what stands before it is a host and what
+    # follows is a path, secret included.
     Case(
         "an scp-like address with a colon in the user",
         "{user}:{secret}@github.com:o/r.git",
+        LOGIN,
+    ),
+    Case(
+        "an scp-like address with a password and no user name",
+        ":{secret}@github.com:o/r.git",
+        LOGIN,
+    ),
+    Case(
+        "an scp-like address with a user name and an empty password",
+        "{user}:@github.com:o/r.git",
+        LOGIN,
+    ),
+    Case(
+        "an scp-like address with a colon in the user and an ipv6 host",
+        "{user}:{secret}@[::1]:o/r.git",
+        LOGIN,
+    ),
+    Case(
+        "an scp-like address with an at sign in its path and no user name",
+        "github.com:owner/a@b",
+        LOGIN,
+    ),
+    Case(
+        "an scp-like address with an at sign in its path",
+        "git@github.com:owner/a@b",
+        ACCEPTED,
+    ),
+    Case("an scp-like address with no at sign", "github.com:owner/repo.git", ACCEPTED),
+    Case("an scp-like address with an ipv6 host", "git@[::1]:owner/repo.git", ACCEPTED),
+    Case(
+        "a relative path with a colon and an at sign after a slash",
+        "dir/{user}:{secret}@host:o/r.git",
+        ACCEPTED,
+    ),
+    Case(
+        "a dot path with a colon and an at sign",
+        "./{user}:{secret}@host/repo",
         ACCEPTED,
     ),
     Case("a local path", "/srv/git/repo.git", ACCEPTED),

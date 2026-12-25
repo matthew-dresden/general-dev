@@ -3,8 +3,8 @@ made.
 
 A password in the URL of origin is refused (`docs/devcontainer.md`, A pinned
 `tool_ref`), and so are a URL that starts with `-`, a character that is not printable
-ASCII anywhere in it and a port that is not a number, by the rule that
-`tests/test_origin_password.py` holds to a table.
+ASCII anywhere in it, a port that is not a number and an address with no scheme and a
+`:` before its `@`, by the rule that `tests/test_origin_password.py` holds to a table.
 These cases run the real `make` and `container.sh` over a disposable checkout with
 stand-ins for `docker`, `devcontainer` and `code` (`tests/build_support.py`), once for
 each path that reads origin: a build and a rebuild, pinned and not, on the local engine
@@ -35,6 +35,7 @@ from origin_password_cases import (
     FIX,
     INSTEAD_OF,
     INSTEAD_OF_LINE,
+    LOGIN,
     NO_CREDENTIALS_LINE,
     OPTION,
     PORT,
@@ -289,8 +290,8 @@ def test_a_remote_build_refuses_a_password_in_origin_before_anything_is_made(
 
 
 # ---------------------------------------------------------------------------
-# a leading dash, a character that is not printable ASCII, and a port that is not a
-# number
+# a leading dash, a character that is not printable ASCII, a port that is not a number,
+# and a login before the host of an address with no scheme
 # ---------------------------------------------------------------------------
 
 # The rows of the table that are refused for those, as a build meets them. A line feed
@@ -299,7 +300,8 @@ def test_a_remote_build_refuses_a_password_in_origin_before_anything_is_made(
 _UNSAFE_ROWS = [
     case
     for case in CASES
-    if case.refusal in (OPTION, UNUSABLE, PORT) and not case.template.endswith("\n")
+    if case.refusal in (LOGIN, OPTION, UNUSABLE, PORT)
+    and not case.template.endswith("\n")
 ]
 _UNSAFE_HTTPS_ROWS = [
     case for case in _UNSAFE_ROWS if case.template.lstrip().startswith("https://")

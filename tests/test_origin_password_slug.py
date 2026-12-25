@@ -4,8 +4,9 @@ reader of it.
 `repo_slug` reads `remote.origin.url` and names every docker context of an instance
 after the last segment of its path (`docs/devcontainer.md`, A pinned `tool_ref`). It is
 a reader of origin like a build is, so a URL that starts with `-`, holds a password, a
-character that is not printable ASCII, or a port that is not a number, is refused by it
-with the message of the rule (`tool_ref.parse_origin`), which names no part of the URL.
+character that is not printable ASCII, a port that is not a number, or a login before
+the host of an address with no scheme, is refused by it with the message of the rule
+(`tool_ref.parse_origin`), which names no part of the URL.
 The segment is the last of the path of the URL, so an authority is never one: an origin
 with no path is refused, where it used to give the user-info and the host as the name.
 """

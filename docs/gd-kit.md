@@ -68,12 +68,16 @@ Each module has one job. The import name is `gd_kit`.
 - `executables`: `resolve_executable` looks a tool up on `PATH` with
   `shutil.which` and returns its absolute path, which is what the caller starts,
   so the program that runs is the one that was found and no process is started by
-  a bare name. A relative `PATH` entry is returned as an absolute path, because a
-  process started with a working directory of its own would look a relative path
-  up from there. A tool that is not on `PATH` is `ExecutableNotFoundError`, whose
-  message names the tool, and the caller words the failure for the command that
-  could not run. The look-up reads `PATH` at every call and keeps nothing, so a
-  tool installed after the process started is found. `run_git` starts git by the
+  a bare name. Only the absolute entries of `PATH` are searched: the empty entry,
+  `.` and any other relative entry mean a directory of the working directory,
+  where a checkout could carry a program of its own, so they are skipped and a
+  tool that only one of them holds is not found. An unset `PATH` is the platform
+  default, as it is for a bare name. The path is returned as found, so a `..`
+  after a symlinked directory in an entry means what the kernel makes of it. A
+  tool that is not on `PATH` is `ExecutableNotFoundError`, whose message names
+  the tool, and the caller words the failure for the command that could not run.
+  The look-up reads `PATH` at every call and keeps nothing, so a tool installed
+  after the process started is found. `run_git` starts git by the
   path it finds. Two scripts cannot import the kit, the hook
   `.claude/hooks/deny_bypass.py` (a bare `python3` with no `PYTHONPATH`) and
   `.devcontainer/resmon-disks.py` (a program of its own inside the container),

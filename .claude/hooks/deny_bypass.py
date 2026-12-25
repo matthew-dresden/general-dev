@@ -819,15 +819,16 @@ def _command_from_event(event: Mapping[str, object]) -> str:
 
 
 def _absolute_path_on_path(tool: str) -> str | None:
-    """The absolute path `shutil.which` finds `tool` at on `PATH`, or None.
+    """The path of `tool` on the absolute entries of `PATH` as found, or None.
 
-    A relative `PATH` entry is made absolute, so a process started with a working
-    directory of its own cannot resolve it somewhere else. This is the module's own
-    copy of `gd_kit.executables.resolve_executable` (see the module docstring); it
-    answers None where that one raises.
+    Relative entries are not searched, because the hook runs with the checkout as its
+    working directory and one of them could find a program the checkout carries. The
+    path is returned as found. This is the module's own copy of
+    `gd_kit.executables.resolve_executable` (see the module docstring and
+    `docs/gd-kit.md`); it answers None where that one raises.
     """
-    found = shutil.which(tool)
-    return None if found is None else os.path.abspath(found)
+    absolute_entries = [entry for entry in os.get_exec_path() if os.path.isabs(entry)]
+    return shutil.which(tool, path=os.pathsep.join(absolute_entries))
 
 
 class _GitIgnoreCheck:

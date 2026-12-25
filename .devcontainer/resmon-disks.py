@@ -137,15 +137,15 @@ def check_reportable(mount: str, device: str, table: list[tuple[str, str]]) -> N
 
 
 def absolute_path_on_path(tool: str) -> str | None:
-    """The absolute path `shutil.which` finds `tool` at on PATH, or None.
+    """The path of `tool` on the absolute entries of PATH as found, or None.
 
-    A relative PATH entry is made absolute, so a process started with a working
-    directory of its own cannot resolve it somewhere else. This is the script's own
-    copy of `gd_kit.executables.resolve_executable` (see the module docstring); it
-    answers None where that one raises.
+    Relative entries are not searched, because one of them could find a program in the
+    working directory. This is the script's own copy of
+    `gd_kit.executables.resolve_executable` (see the module docstring and
+    `docs/gd-kit.md`); it answers None where that one raises.
     """
-    found = shutil.which(tool)
-    return None if found is None else os.path.abspath(found)
+    absolute_entries = [entry for entry in os.get_exec_path() if os.path.isabs(entry)]
+    return shutil.which(tool, path=os.pathsep.join(absolute_entries))
 
 
 def device_for(mount: str) -> str:

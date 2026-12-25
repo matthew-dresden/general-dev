@@ -889,9 +889,10 @@ def test_the_open_forward_remedy_names_both_targets_for_the_instance() -> None:
 
     assert result.returncode == 0, result.stderr[:400]
     text = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
-    start = text.index("make connect-start INSTANCE=fake-inst")
-    refresh = text.index("make connect-refresh INSTANCE=fake-inst")
-    assert start < refresh, text
+    start = "make connect-start INSTANCE=fake-inst"
+    refresh = "make connect-refresh INSTANCE=fake-inst"
+    assert start in text and refresh in text, text
+    assert text.index(start) < text.index(refresh), text
     assert "re-runs the recorded command of a forward that was open before" in text
     assert "make remote" not in text
 

@@ -103,7 +103,7 @@ def test_the_page_says_what_the_look_ups_of_pathlook_are_and_why_they_exist() ->
     )
     text = collapse(entry)
 
-    for look_up in ("mode_of", "is_file", "is_dir", "exists"):
+    for look_up in ("mode_of", "is_file", "is_dir", "exists", "remedy_for"):
         assert f"`{look_up}`" in text, look_up
     assert "raises the `OSError` for any other refusal" in text
     assert "before 3.14" in text
@@ -366,6 +366,13 @@ def test_the_quality_skill_calls_the_workflow_review_advisory() -> None:
     assert "flag the change for human review" not in entry
     assert "advisory" in entry
     assert "pull request body" in entry
+
+
+def test_the_shared_kit_record_names_every_helper_the_kit_shares() -> None:
+    text = collapse(_text(_ADR_SHARED))
+
+    for helper in ("runner", "gitcmd", "nesting", "pathlook"):
+        assert f"`{helper}`" in text, helper
 
 
 def test_the_shared_kit_record_states_the_name_grammar_without_a_caveat() -> None:

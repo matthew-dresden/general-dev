@@ -690,9 +690,9 @@ def test_write_all_refuses_without_overwrite_naming_existing_paths(
 def test_write_all_names_a_folder_it_cannot_search_and_writes_nothing_in_it(
     tmp_path: Path, overwrite: bool
 ) -> None:
-    """The look-up that decides whether a file stands in the way is not what reports a
-    refusal here: the write that follows it, in the same folder, raises the same
-    `PermissionError` on every Python, and the files that were there are untouched."""
+    """A folder that cannot be searched ends the look-up of what stands in the way with
+    the `PermissionError`, the same on every Python, and the files that were there are
+    untouched."""
     render = _import_render()
     root = _generated_dir(tmp_path, "root")
     kept = root / repo.SHELL_ENV

@@ -220,7 +220,7 @@ def _read_hook_text(path: Path, *, then: str) -> str | None:
         raise GitHooksError(
             f"ERROR: cannot look up {path}\n"
             f"The OS reported: {exc}\n"
-            f"Confirm {path.parent} can be searched by this user, then {then}."
+            f"{pathlook.remedy_for(exc, path.parent)}, then {then}."
         ) from exc
     if not present:
         return None

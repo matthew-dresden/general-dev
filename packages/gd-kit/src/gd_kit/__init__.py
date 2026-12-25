@@ -20,7 +20,8 @@ another:
   document they did not build;
 - `pathlook`: the look-ups of a path (`mode_of`, `is_file`, `is_dir`, `exists`) that
   answer "no" only when nothing is there and raise the refusal of the disk otherwise,
-  the same on every Python, for code that has to report a path it cannot read;
+  the same on every Python, for code that has to report a path it cannot read, and
+  `remedy_for`, the first step that mends a refusal by its reason;
 - `profile`: container profiles, a package: the `profile.json` schema and its validator,
   the pure renderers from a profile to the text of the files a container is built with,
   and the comparison of a profile with a container by name;

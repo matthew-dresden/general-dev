@@ -73,7 +73,12 @@ from typing import BinaryIO
 import pytest
 from conftest import FakeRunner, _repo_root, _synthetic_instance_id
 from devcontainer_config import certs
-from refusal_support import name_too_long, raised_error
+from refusal_support import (
+    NEEDS_A_PERMISSION_REFUSAL,
+    name_too_long,
+    raised_error,
+    refused,
+)
 from repo_origin_support import CONTEXT_PREFIX, context_name, enter_origin_repo
 
 # A single, runtime-generated, production-shaped (`i-` plus 17 lowercase hex)
@@ -1818,6 +1823,39 @@ def test_ensure_context_names_a_certificate_folder_the_disk_refuses_to_look_up(
     assert os.strerror(errno.ENAMETOOLONG) in str(error)
     assert "no client certificate exists" not in str(error)
     assert "searchable" not in str(error), "a name that is too long is not a mode"
+    assert "Shorten the names in the path, then retry." in str(error)
+    assert runner.calls == []
+
+
+@NEEDS_A_PERMISSION_REFUSAL
+def test_ensure_context_asks_for_a_folder_this_user_can_search_when_the_disk_refuses_it(
+    tmp_path: Path, origin_root: Path
+) -> None:
+    """The remedy for a refusal that is a permission is the permission. It needs a real
+    mode, since no permission is refused to root."""
+    transport = _import_transport()
+    paths = _issue_client_material(tmp_path, "sandbox")
+    runner = FakeRunner({})
+
+    with refused(paths.client_cert.parent):
+        error = raised_error(
+            lambda: transport.ensure_context(
+                runner,
+                instance="sandbox",
+                root=origin_root,
+                port=54321,
+                certs_root=paths.root,
+                reference_time=datetime.datetime.now(datetime.UTC),
+            ),
+            transport.CertificateNotReadyError,
+        )
+
+    assert str(paths.client_cert) in str(error)
+    assert os.strerror(errno.EACCES) in str(error)
+    assert (
+        f"Make {paths.client_cert.parent} searchable by this user, then retry."
+        in str(error)
+    )
     assert runner.calls == []
 
 

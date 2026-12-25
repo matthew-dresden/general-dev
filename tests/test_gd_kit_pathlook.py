@@ -9,6 +9,7 @@ suite runs on 3.12 and on 3.14, where `Path.is_file` answers a refusal different
 from __future__ import annotations
 
 import errno
+import os
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -17,10 +18,10 @@ import pytest
 from gd_kit import pathlook
 from refusal_support import (
     NEEDS_A_PERMISSION_REFUSAL,
-    NO_ACCESS,
-    NO_SEARCH,
+    NO_SEARCH_MODES,
     name_too_long,
     refused,
+    refused_link,
 )
 
 _Look = Callable[[Path], bool]
@@ -126,6 +127,22 @@ def test_a_name_that_is_too_long_below_a_folder_is_refused_for_the_path_below_it
 
 
 @pytest.mark.parametrize("look", _LOOK_UPS)
+def test_a_link_into_a_name_that_is_too_long_is_refused_in_a_folder_that_can_be_read(
+    tmp_path: Path, look: _Look
+) -> None:
+    """The folder can be listed and searched, so no read of it reports the refusal: it
+    is the link's own, and `Path.is_file` answers "no" for it from Python 3.14."""
+    link = refused_link(tmp_path / "link")
+
+    with pytest.raises(OSError) as raised:
+        look(link)
+
+    assert raised.value.errno == errno.ENAMETOOLONG
+    assert str(link) in str(raised.value)
+    assert [entry.name for entry in tmp_path.iterdir()] == ["link"]
+
+
+@pytest.mark.parametrize("look", _LOOK_UPS)
 def test_a_loop_of_links_is_a_refusal_not_an_absent_path(
     tmp_path: Path, look: _Look
 ) -> None:
@@ -140,7 +157,7 @@ def test_a_loop_of_links_is_a_refusal_not_an_absent_path(
 
 @NEEDS_A_PERMISSION_REFUSAL
 @pytest.mark.parametrize("look", _LOOK_UPS)
-@pytest.mark.parametrize("mode", [NO_ACCESS, NO_SEARCH], ids=["mode-000", "mode-600"])
+@pytest.mark.parametrize("mode", NO_SEARCH_MODES)
 def test_a_path_below_a_folder_that_cannot_be_searched_is_a_refusal(
     tmp_path: Path, look: _Look, mode: int
 ) -> None:
@@ -168,3 +185,50 @@ def test_a_path_that_is_not_there_below_a_folder_that_cannot_be_searched_is_refu
 
     with refused(folder), pytest.raises(PermissionError):
         pathlook.exists(folder / "never-made")
+
+
+def _refusal(code: int, folder: Path) -> OSError:
+    return OSError(code, os.strerror(code), str(folder / "profile.json"))
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.EPERM])
+def test_a_permission_refusal_is_mended_by_making_the_folder_searchable(
+    tmp_path: Path, code: int
+) -> None:
+    remedy = pathlook.remedy_for(_refusal(code, tmp_path), tmp_path)
+
+    assert remedy == f"Make {tmp_path} searchable by this user"
+
+
+@pytest.mark.parametrize(
+    ("code", "step"),
+    [
+        (errno.ENAMETOOLONG, "Shorten the names in the path"),
+        (errno.ELOOP, "Break the loop of links in the path"),
+        (errno.EIO, "Fix what the OS reported"),
+    ],
+    ids=["name-too-long", "loop-of-links", "any-other"],
+)
+def test_no_other_refusal_is_mended_by_a_mode(
+    tmp_path: Path, code: int, step: str
+) -> None:
+    """Asking for a search permission when the name is too long sends a person to change
+    what is not wrong."""
+    remedy = pathlook.remedy_for(_refusal(code, tmp_path), tmp_path)
+
+    assert remedy == step
+    assert "searchable" not in remedy
+    assert str(tmp_path) not in remedy
+
+
+def test_the_remedy_a_real_refusal_gets_is_the_one_for_its_reason(
+    tmp_path: Path,
+) -> None:
+    link = refused_link(tmp_path / "link")
+
+    with pytest.raises(OSError) as raised:
+        pathlook.exists(link)
+
+    assert (
+        pathlook.remedy_for(raised.value, tmp_path) == "Shorten the names in the path"
+    )

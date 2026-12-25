@@ -312,7 +312,7 @@ def test_hooks_status_names_a_hook_the_disk_refuses_to_look_up_instead_of_drift(
     assert str(root / ".git" / "hooks" / "pre-commit") in message
     assert os.strerror(errno.ENAMETOOLONG) in message
     assert "searched" not in message, "a name that is too long is not a mode"
-    assert "check again" in message
+    assert "Shorten the names in the path, then check again." in message
 
 
 @NEEDS_A_PERMISSION_REFUSAL
@@ -336,7 +336,10 @@ def test_install_hooks_names_a_hook_folder_the_disk_refuses_before_writing_anyth
     assert str(hooks_dir / "pre-commit") in message
     assert os.strerror(errno.EACCES) in message
     assert message.startswith("ERROR: cannot look up ")
-    assert f"re-run 'make {_INSTALL_TARGET}'" in message
+    assert (
+        f"Make {hooks_dir} searchable by this user, then re-run "
+        f"'make {_INSTALL_TARGET}'."
+    ) in message
 
 
 # ---------------------------------------------------------------------------

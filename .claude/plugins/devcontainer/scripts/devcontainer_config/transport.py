@@ -958,7 +958,7 @@ def _ensure_client_certificate_ready(
             f"ERROR: cannot look up the client certificate for instance "
             f"{paths.instance!r}\n"
             f"{paths.client_cert}: {exc.strerror or type(exc).__name__}\n"
-            f"Make {paths.client_cert.parent} searchable by this user, then retry."
+            f"{pathlook.remedy_for(exc, paths.client_cert.parent)}, then retry."
         ) from exc
     if not issued:
         raise CertificateNotReadyError(

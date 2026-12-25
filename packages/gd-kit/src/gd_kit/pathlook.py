@@ -15,7 +15,8 @@ folder is not one (`NotADirectoryError`). Every other `OSError` is raised as it 
 since it says nothing of whether the path exists: a permission error, a name that is too
 long, a loop of links. A caller that reports a refusal uses these, and it words the
 refusal itself, with the path and the reason (`OSError.strerror`) in the words of its
-own error type.
+own error type. What mends the refusal depends on the reason, so `remedy_for` gives the
+first step for it.
 
 A caller that treats "cannot tell" as "not there" by design, a probe for an optional
 file, keeps `Path.is_file` and says so where it calls it. `os.path.isfile`,
@@ -25,6 +26,7 @@ they are not what this module replaces.
 
 from __future__ import annotations
 
+import errno
 import stat
 from pathlib import Path
 
@@ -75,3 +77,20 @@ def exists(path: Path) -> bool:
             known (see the module docstring).
     """
     return mode_of(path) is not None
+
+
+def remedy_for(error: OSError, folder: Path) -> str:
+    """The first step that mends the refusal `error`, a clause with no full stop for a
+    caller to follow with its own ", then retry".
+
+    A folder that cannot be searched is mended by its mode, and a name that is too long
+    or a loop of links is not, so a person is not asked to change a mode for those.
+    `folder` is the folder the refused path is in, which a permission refusal names.
+    """
+    if error.errno in (errno.EACCES, errno.EPERM):
+        return f"Make {folder} searchable by this user"
+    if error.errno == errno.ENAMETOOLONG:
+        return "Shorten the names in the path"
+    if error.errno == errno.ELOOP:
+        return "Break the loop of links in the path"
+    return "Fix what the OS reported"

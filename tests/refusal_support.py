@@ -36,9 +36,17 @@ NEEDS_A_PERMISSION_REFUSAL = pytest.mark.skipif(
 )
 
 # No permission at all, and read and write without search: the folder can be listed and
-# nothing in it can be looked up.
+# nothing in it can be looked up. Search without read is the other way round: what is in
+# the folder can be looked up by name and the folder cannot be listed.
 NO_ACCESS = 0
 NO_SEARCH = stat.S_IRUSR | stat.S_IWUSR
+NO_LIST = stat.S_IXUSR
+
+# The two modes that keep a path below a folder out of reach, one case for each.
+NO_SEARCH_MODES = [
+    pytest.param(NO_ACCESS, id="mode-000"),
+    pytest.param(NO_SEARCH, id="mode-600"),
+]
 
 
 def name_too_long(folder: Path) -> str:

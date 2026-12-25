@@ -923,7 +923,9 @@ class _Cache:
             self.root.mkdir(mode=_PRIVATE_FOLDER_MODE, parents=True, exist_ok=True)
             self._exports.mkdir(mode=_PRIVATE_FOLDER_MODE, exist_ok=True)
             for folder in (self.root, self._exports, self.repository):
-                if folder.exists():
+                # The repository is not made above, and a link into a refused name is
+                # not one that is absent: the refusal is the cache's, named here.
+                if pathlook.exists(folder):
                     _require_private(folder)
             descriptor = os.open(
                 self.root / LOCK_FILE,
@@ -974,7 +976,7 @@ class _Cache:
         entry's name."""
         partial = self._exports / f"{PARTIAL_PREFIX}{commit}"
         with _using(self.root):
-            if partial.exists():
+            if pathlook.exists(partial):
                 shutil.rmtree(partial)
             partial.mkdir()
             try:

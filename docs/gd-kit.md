@@ -60,9 +60,11 @@ Each module has one job. The import name is `gd_kit`.
   `Path.is_file`, `Path.is_dir` and `Path.exists` raise it before 3.14 and answer
   "no" for it from 3.14, which reads a path the disk refused as one that is not
   there. A caller that reports a path it cannot read calls these and words the
-  refusal in its own error type, with the path and the reason; a probe for an
-  optional file that treats "cannot tell" as "not there" keeps the `Path`
-  methods.
+  refusal in its own error type, with the path and the reason, and takes the
+  first step of the remedy from `remedy_for`, which asks for a search permission
+  only when the reason is a permission and not for a name that is too long or a
+  loop of links; a probe for an optional file that treats "cannot tell" as "not
+  there" keeps the `Path` methods.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

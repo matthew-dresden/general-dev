@@ -466,7 +466,7 @@ def _already_there(directory: Path) -> bool:
             f"ERROR: cannot look up {directory}\n"
             f"{exc.strerror or type(exc).__name__}\n"
             "A scaffold writes nothing until it can tell whether the directory "
-            f"exists. Make {directory.parent} searchable by this user, then retry."
+            f"exists. {pathlook.remedy_for(exc, directory.parent)}, then retry."
         ) from exc
 
 
@@ -1637,10 +1637,10 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
     Raises:
         StateError: `name` fails `instances.validate_name` -- a malformed
             name is a usage error, not a probe outcome.
-        OSError: the disk refuses to look up the instance's directory or to read
-            its recorded id or kind, which are local reads and not probes of a
-            surface that can be down, so a refusal ends the row the way
-            `recorded_id` documents; the same on every Python.
+        OSError: the disk refuses to look up the instance's directory or its client
+            certificate, or to read its recorded id or kind, which are local reads
+            and not probes of a surface that can be down, so a refusal ends the row
+            the way `recorded_id` documents; the same on every Python.
     """
     try:
         instances.validate_name(name)
@@ -1749,7 +1749,7 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
             record(exc)
 
     client_cert_path = instances.certs_dir(name) / certs.CLIENT_CERT_FILENAME
-    certs_present = client_cert_path.is_file()
+    certs_present = pathlook.is_file(client_cert_path)
     client_cert_days_left: int | None = None
     if certs_present:
         try:

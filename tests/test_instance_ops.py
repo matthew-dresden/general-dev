@@ -3270,6 +3270,7 @@ def test_scaffold_names_a_directory_the_disk_refuses_and_writes_nothing(
 
     assert str(folder / name) in str(error)
     assert os.strerror(errno.EACCES) in str(error)
+    assert f"Make {folder} searchable by this user, then retry." in str(error)
     assert (root / ".gitignore").read_text(encoding="utf-8") == ignore_before
 
 
@@ -3296,6 +3297,7 @@ def test_scaffold_does_not_ask_for_a_mode_when_the_name_it_looks_up_is_too_long(
     assert str(directory) in str(error)
     assert os.strerror(errno.ENAMETOOLONG) in str(error)
     assert "searchable" not in str(error)
+    assert "Shorten the names in the path, then retry." in str(error)
     assert (root / ".gitignore").read_text(encoding="utf-8") == ignore_before
 
 

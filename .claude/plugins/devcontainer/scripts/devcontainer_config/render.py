@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from gd_kit import pathlook
 from gd_kit.nesting import TooDeepError, parse_json
 
 from . import answers as answers_module
@@ -308,8 +309,19 @@ def write_all(rendered: dict[str, str], root: Path, overwrite: bool) -> list[str
     silently replacing a hand-edited file would discard that edit with no
     warning. The refusal names every existing path so the caller knows
     exactly what stood in the way, and leaves every file on disk untouched.
+
+    Every target is looked up before the first one is written, so a target the disk
+    refuses to look up, a link into a name that is too long or into a folder this user
+    cannot search, ends the call with nothing written (see `gd_kit.pathlook`).
+
+    Raises:
+        RenderError: a target exists and `overwrite` is false.
+        OSError: the disk refuses to look up a target, so whether it stands in the way
+            is not known, or refuses a write; the same on every Python.
     """
-    existing = sorted(relative for relative in rendered if (root / relative).exists())
+    existing = sorted(
+        relative for relative in rendered if pathlook.exists(root / relative)
+    )
     if existing and not overwrite:
         raise RenderError(
             "these files already exist and would be overwritten: "

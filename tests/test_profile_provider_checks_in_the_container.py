@@ -422,6 +422,8 @@ KEY_COULD_NOT_BE_CHECKED = [
     (SHELL_STATUS, "", SHELL_DID_NOT_RUN),
     (0, "soon\n", NOT_UNDERSTOOD),
     (7, "", "could not be checked (the check exited 7)"),
+    # A program that says what a pass says and then ends badly is not a pass.
+    (7, "set\n", "could not be checked (the check exited 7)"),
 ]
 SESSION_COULD_NOT_BE_CHECKED = [
     (NO_LOGIN_SHELL_STATUS, "", "could not be checked (the check exited 21)"),
@@ -434,6 +436,7 @@ SESSION_COULD_NOT_BE_CHECKED = [
     (CLOCK_STATUS, "", DATE_FAILED),
     (0, "soon\n", NOT_UNDERSTOOD),
     (7, "", "could not be checked (the check exited 7)"),
+    (7, "epoch 100\nnow 50\n", "could not be checked (the check exited 7)"),
 ]
 
 

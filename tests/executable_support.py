@@ -14,9 +14,12 @@ For a script that starts with a `#!` line the kernel replaces it with the path o
 script, so a call that named `git` and a call that named `/usr/bin/git` look the same
 from inside.
 
+`started_timeouts` does the same for the deadline each command was given, and
+`never_answering_tool` is the stand-in of a command that outlives it.
 `recorded_lookups` does the same for `shutil.which`, so a test can say that a tool was
 looked up once, or not at all. `child_timeout_seconds` bounds a wait for a program a
-test started.
+test started. `MISSING_TOOL_ERRORS` are the two errors a runner raises for a program
+that is not there.
 
 Like `tests/gitfixtures.py`, this is a sibling module under `tests/` that pytest's
 prepend import mode makes importable by name.
@@ -29,13 +32,14 @@ import shutil
 import subprocess
 import sys
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import ExecutableNotFoundError
 
 # What a stand-in answers a call it has no entry for, so a test that asked for a mount
 # or a path it did not plan for fails loudly and does not read a made-up answer.
@@ -49,6 +53,17 @@ _CHILD_TIMEOUT_DEFAULT_SECONDS = 60.0
 # means a directory of the working directory: the empty entry, `.` and a name.
 RELATIVE_DIRECTORY = "relative-bin"
 RELATIVE_ENTRIES = {"empty": "", "dot": ".", "named": RELATIVE_DIRECTORY}
+
+# What a runner raises, given the program it was asked to start, when that program is
+# not there: the kit's error for a name that is on no absolute entry of `PATH`, and the
+# operating system's for a path that is gone. A case about how a caller words a missing
+# tool is parametrized over both: `MISSING_TOOL_ERRORS.values()`, with the keys as ids.
+MISSING_TOOL_ERRORS: dict[str, Callable[[str], Exception]] = {
+    "not-on-path": lambda tool: ExecutableNotFoundError(
+        f"{tool} was not found on PATH"
+    ),
+    "file-not-found": FileNotFoundError,
+}
 
 _SOURCE = '''#!__INTERPRETER__
 """Stand-in for an executable: record the arguments, answer from a table."""
@@ -137,6 +152,25 @@ class StandInTool:
         ]
 
 
+def never_answering_tool(root: Path, name: str, lifetime_seconds: float) -> Path:
+    """A directory that holds an executable `name` which waits `lifetime_seconds` and
+    then ends, for a case about a command that gives no answer in time; the directory.
+
+    The wait ends by itself, so a caller that gave the command no deadline gets its
+    answer when the stand-in ends, and the case fails on its assertion in place of never
+    ending. The directory is the one to put on `PATH`.
+    """
+    directory = root / f"{name}-bin-{uuid.uuid4().hex}"
+    directory.mkdir()
+    program = directory / name
+    program.write_text(
+        f"#!{sys.executable}\nimport time\ntime.sleep({lifetime_seconds!r})\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    return directory
+
+
 def only_on_path(monkeypatch: pytest.MonkeyPatch, *directories: Path) -> None:
     """Make `directories` the whole of `PATH`, in order."""
     monkeypatch.setenv("PATH", ":".join(str(directory) for directory in directories))
@@ -187,6 +221,20 @@ def recorded_lookups(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return names
 
 
+def _recording_run(
+    monkeypatch: pytest.MonkeyPatch,
+    record: Callable[[Sequence[str], Mapping[str, Any]], None],
+) -> None:
+    """Hand every call of `subprocess.run` from now on to `record`, then run it."""
+    real_run = subprocess.run
+
+    def recording_run(command: Sequence[str], *args: Any, **kwargs: Any) -> Any:
+        record(command, kwargs)
+        return real_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+
+
 def started_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """Every command handed to `subprocess.run` from now on, first word included.
 
@@ -195,11 +243,18 @@ def started_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     empty.
     """
     started: list[list[str]] = []
-    real_run = subprocess.run
-
-    def recording_run(command: Sequence[str], *args: Any, **kwargs: Any) -> Any:
-        started.append(list(command))
-        return real_run(command, *args, **kwargs)
-
-    monkeypatch.setattr(subprocess, "run", recording_run)
+    _recording_run(monkeypatch, lambda command, options: started.append(list(command)))
     return started
+
+
+def started_timeouts(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
+    """The `timeout` of every command handed to `subprocess.run` from now on.
+
+    `None` is a command given no deadline. The command still runs, so a test reads what
+    deadline the code under test gave a real program.
+    """
+    timeouts: list[float | None] = []
+    _recording_run(
+        monkeypatch, lambda command, options: timeouts.append(options.get("timeout"))
+    )
+    return timeouts

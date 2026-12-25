@@ -49,14 +49,17 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from command_wait_support import deadline_seconds, stand_in_lifetime_seconds
 from executable_support import (
     RELATIVE_ENTRIES,
     Answer,
     StandInTool,
     carried_by_working_directory,
     empty_path,
+    never_answering_tool,
     only_on_path,
     started_commands,
+    started_timeouts,
 )
 from gitfixtures import commit_text, generated_root, init_repo
 from refusal_support import name_too_long, raised_error
@@ -406,32 +409,19 @@ def test_repo_slug_raises_when_remote_url_final_segment_is_only_dot_git(
 def test_repo_slug_honors_git_remote_timeout_env_var(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC-FUNC-004: `REPO_SLUG_GIT_TIMEOUT_SECONDS` reaches `subprocess.run`'s `timeout`
-    kwarg."""
+    """AC-FUNC-004: `REPO_SLUG_GIT_TIMEOUT_SECONDS` is the deadline of the git it
+    starts."""
     repo = _import_repo()
     root = generated_root(tmp_path)
-    init_repo(root)
+    git = StandInTool(
+        tmp_path, "git", Answer(stdout="https://host/org/general-dev.git\n")
+    )
+    only_on_path(monkeypatch, git.directory)
     monkeypatch.setenv(repo.GIT_REMOTE_TIMEOUT_ENV_VAR, "2.5")
-    recorded_timeouts: list[float] = []
-
-    def _recording_run(
-        cmd: list[str],
-        *,
-        cwd: Path,
-        capture_output: bool,
-        text: bool,
-        timeout: float,
-        check: bool,
-    ) -> subprocess.CompletedProcess[str]:
-        recorded_timeouts.append(timeout)
-        return subprocess.CompletedProcess(
-            cmd, returncode=0, stdout="https://host/org/general-dev.git\n", stderr=""
-        )
-
-    monkeypatch.setattr(repo.subprocess, "run", _recording_run)
+    timeouts = started_timeouts(monkeypatch)
 
     assert repo.repo_slug(root) == "general-dev"
-    assert recorded_timeouts == [2.5]
+    assert timeouts == [2.5]
 
 
 def test_repo_slug_raises_when_git_remote_timeout_env_var_is_invalid(
@@ -452,27 +442,21 @@ def test_repo_slug_raises_when_git_remote_timeout_env_var_is_invalid(
 def test_repo_slug_raises_when_git_config_read_times_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AC-FUNC-003 / AC-TEST-002: `subprocess.TimeoutExpired` is converted to a
-    `RepoError`."""
+    """AC-FUNC-003 / AC-TEST-002: a git that gives no answer in time is a `RepoError`
+    that names the deadline and the variable that sets it."""
     repo = _import_repo()
     root = generated_root(tmp_path)
-    init_repo(root)
+    only_on_path(
+        monkeypatch,
+        never_answering_tool(tmp_path, "git", stand_in_lifetime_seconds()),
+    )
+    monkeypatch.setenv(repo.GIT_REMOTE_TIMEOUT_ENV_VAR, str(deadline_seconds()))
 
-    def _timed_out_run(
-        cmd: list[str],
-        *,
-        cwd: Path,
-        capture_output: bool,
-        text: bool,
-        timeout: float,
-        check: bool,
-    ) -> subprocess.CompletedProcess[str]:
-        raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
-
-    monkeypatch.setattr(repo.subprocess, "run", _timed_out_run)
-
-    with pytest.raises(repo.RepoError, match="did not answer within"):
+    with pytest.raises(repo.RepoError, match="did not answer within") as raised:
         repo.repo_slug(root)
+
+    assert f"{deadline_seconds():g}s" in str(raised.value)
+    assert repo.GIT_REMOTE_TIMEOUT_ENV_VAR in str(raised.value)
 
 
 _WORK_UNIT_ID_PATTERN = re.compile(r"E\d+-F\d+-S\d+(-T\d+)?")

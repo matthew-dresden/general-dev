@@ -27,12 +27,23 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import subprocess
+import sys
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from executable_support import (
+    Answer,
+    StandInTool,
+    empty_path,
+    only_on_path,
+    started_commands,
+)
+from gd_kit.executables import ExecutableNotFoundError
 from gitfixtures import generated_root, init_repo, run_cli
 
 
@@ -385,3 +396,52 @@ def test_instance_contexts_come_from_the_single_derivation(
         f"the alpha probe must target the derived context {expected!r}; got "
         f"{runner.calls!r}"
     )
+
+
+# The production runner, over a stand-in `docker` on a `PATH` of the test's own: no
+# docker is started, only a program that records what it was given.
+
+
+def test_the_production_runner_starts_the_docker_it_found_by_its_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    containers = _import_containers()
+    docker = StandInTool(tmp_path, "docker", Answer(stdout="listed\n"))
+    only_on_path(monkeypatch, docker.directory)
+    started = started_commands(monkeypatch)
+
+    done = containers.subprocess_runner(("docker", "--context", "engine", "ps"), None)
+
+    assert started == [[str(docker.path), "--context", "engine", "ps"]]
+    assert docker.calls == [["--context", "engine", "ps"]]
+    assert (done.returncode, done.stdout) == (0, "listed\n")
+
+
+def test_the_production_runner_hands_the_environment_it_is_given_to_the_child(
+    tmp_path: Path,
+) -> None:
+    containers = _import_containers()
+    name = f"CONTAINERS_RUNNER_{uuid.uuid4().hex}"
+    script = tmp_path / "prints_the_variable.py"
+    script.write_text(f"import os\nprint(os.environ.get({name!r}))\n", encoding="utf-8")
+
+    with_it = containers.subprocess_runner(
+        (sys.executable, str(script)), None, env={**os.environ, name: "given"}
+    )
+    without_it = containers.subprocess_runner((sys.executable, str(script)), None)
+
+    assert with_it.stdout == "given\n"
+    assert without_it.stdout == "None\n"
+
+
+def test_the_production_runner_with_no_docker_on_path_raises_the_error_naming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    containers = _import_containers()
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+
+    with pytest.raises(ExecutableNotFoundError, match="docker"):
+        containers.subprocess_runner(("docker", "ps"), None)
+
+    assert started == []

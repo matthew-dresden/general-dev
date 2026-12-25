@@ -12,9 +12,10 @@ never a value. The `~/.config/git/config` text is `render_credential_config`, an
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import pytest
+from executable_support import MISSING_TOOL_ERRORS
 from profile_push_support import FakeMac, module, sentinel
 
 _HOST = "github.com"
@@ -163,14 +164,17 @@ def test_an_account_gh_has_no_token_for_is_named_with_the_remedy() -> None:
     assert "one-user" in str(raised.value) and "gh auth login" in str(raised.value)
 
 
-def test_a_missing_gh_binary_is_named() -> None:
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_a_missing_gh_binary_is_named(missing: Callable[[str], Exception]) -> None:
     gitcreds = module("gitcreds")
     assert hasattr(gitcreds, "resolve_gh_token"), "resolve_gh_token does not exist"
 
     def absent(
         argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        raise FileNotFoundError(argv[0])
+        raise missing(argv[0])
 
     with pytest.raises(gitcreds.GitCredsError, match="gh"):
         gitcreds.resolve_gh_token(_HOST, "one-user", absent)

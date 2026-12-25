@@ -441,7 +441,7 @@ help:
 	printf '\n\033[1mLIFECYCLE\033[0m\n'; \
 	row "make status"           "both"   "Backend, and every container this project owns with its profile, image and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other."; \
 	row "make reopen"           "both"   "Open the container in VS Code, attached by its name and engine on every engine. PROFILE=<name>"; \
-	row "make exec"             "both"   "Interactive shell inside the container. CONTAINER_SHELL picks which one. PROFILE=<name>"; \
+	row "make exec"             "both"   "A shell inside the container, or one command line with CMD='<command>', which needs no terminal. CONTAINER_SHELL picks the shell. PROFILE=<name>"; \
 	row "make vscode-server"    "both"   "Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>"; \
 	row "make start / stop"     "both"   "Start or stop the container. The checkout survives either way. PROFILE=<name> | ALL=1 for every engine."; \
 	row "make restart"          "both"   "Restart in place. Fixes a wedged container without rebuilding anything. PROFILE=<name> | ALL=1 for every engine."; \
@@ -487,6 +487,7 @@ help:
 	printf '\n\033[1mOPTIONS\033[0m\n'; \
 	row "ENGINE=local|<name>"   ""       "Address one engine explicitly (ENGINE=x make <target>): drive local and remote engines in parallel. A profile names its engine, so a target needs none and a different one fails."; \
 	row "PROFILE=<name>"        ""       "The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none."; \
+	row "CMD='<command>'"       ""       "With make exec, the command line to run in the container, read by CONTAINER_SHELL. Only a CMD on the make command line counts; one in the environment is ignored."; \
 	row "GD_PROFILES_DIR=<dir>" ""       "Root of your clone of the profiles repository. Set in the environment; there is no default."; \
 	row "FORCE=1"               ""       "Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes."; \
 	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
@@ -1021,6 +1022,20 @@ remote:
 
 reopen:
 	@$(call CONTAINER_FOR_PROFILE,reopen,$(UNSAVED_PROFILE_OK))
+
+# exec opens a shell in the profile's container, or, when CMD is given on the make command
+# line, runs that one command line there with no terminal. CMD is a name a CI job or a
+# shell profile can export for its own reasons, so only a command-line definition counts
+# (an exported MAKEFLAGS that carries one is a command-line definition too) and one that
+# is only in the environment leaves the target a shell. The text is handed over in the
+# environment of the recipe as $(value CMD), what was typed, because the value of CMD
+# itself has had every `$` read as a make reference, and never written into the recipe,
+# where the shell make starts would read it again before the container's shell does.
+ifeq ($(origin CMD),command line)
+exec: export RDC_EXEC_COMMAND := $(value CMD)
+else
+unexport RDC_EXEC_COMMAND
+endif
 
 exec:
 	@$(call CONTAINER_FOR_PROFILE,exec,$(UNSAVED_PROFILE_OK))

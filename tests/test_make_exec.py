@@ -29,6 +29,7 @@ from __future__ import annotations
 import os
 import pty
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -109,18 +110,22 @@ def test_exec_target_delegates_to_container_sh() -> None:
 
 
 def test_container_sh_dispatches_exec_to_a_distinct_helper() -> None:
-    """`exec` dispatches to rdc_exec_shell, not the non-interactive rdc_exec_probe
-    helper.
+    """`exec` dispatches to rdc_exec_in_container, which opens a shell with
+    rdc_exec_shell or runs a command line with rdc_exec_command, and never to the
+    non-interactive rdc_exec_probe helper.
 
     rdc_exec_probe is what the verify and seed steps use to run one command and
     capture its output. Reusing that name would have silently replaced it, so the
     interactive shell has its own.
     """
     text = _CONTAINER_SH.read_text(encoding="utf-8")
-    assert "rdc_exec_shell()" in text
+    for function in ("rdc_exec_in_container", "rdc_exec_shell", "rdc_exec_command"):
+        assert f"{function}()" in text
     assert re.search(
-        r"^\s*exec\)\s+rdc_require_docker && rdc_exec_shell ;;", text, re.MULTILINE
-    ), "the exec case must dispatch to rdc_exec_shell"
+        r"^\s*exec\)\s+rdc_require_docker && rdc_exec_in_container ;;",
+        text,
+        re.MULTILINE,
+    ), "the exec case must dispatch to rdc_exec_in_container"
     assert re.search(r"^rdc_exec_probe\(\) \{", text, re.MULTILINE), (
         "the non-interactive helper must survive; the verify and seed steps depend on "
         "it"
@@ -138,14 +143,15 @@ def test_the_shell_is_an_input_not_a_literal() -> None:
         "CONTAINER_SHELL must be declared in config.env's overridable form"
     )
     text = _CONTAINER_SH.read_text(encoding="utf-8")
-    body = re.search(r"rdc_exec_shell\(\) \{(.*?)\n\}", text, re.DOTALL)
-    assert body is not None
-    assert "$CONTAINER_SHELL" in body.group(1), (
-        "rdc_exec_shell must honour CONTAINER_SHELL"
-    )
-    assert "/bin/zsh" not in body.group(1), (
-        "the shell must not be hardcoded in the function body"
-    )
+    for function in ("rdc_exec_shell", "rdc_exec_command"):
+        body = re.search(rf"{function}\(\) \{{(.*?)\n\}}", text, re.DOTALL)
+        assert body is not None
+        assert "$CONTAINER_SHELL" in body.group(1), (
+            f"{function} must honour CONTAINER_SHELL"
+        )
+        assert "/bin/zsh" not in body.group(1), (
+            "the shell must not be hardcoded in the function body"
+        )
 
 
 def test_exec_is_advertised_and_shell_is_declared_unadvertised() -> None:
@@ -418,6 +424,7 @@ def test_cmd_is_one_argument_to_the_container_shell_as_the_container_user(
         CONTAINER,
         "/usr/bin/the-shell",
         "-lc",
+        "--",
         "echo one  two",
     )
 
@@ -461,8 +468,13 @@ _AS_TYPED = [
 def test_cmd_reaches_the_container_shell_byte_for_byte(
     tmp_path: Path, command: str, printed: str
 ) -> None:
-    """The recorded argument is the string as typed, so no layer split or read it, and a
-    real shell given that argument prints what the string says."""
+    """The recorded argument is the string as typed, so no layer split or read it, and
+    the recorded arguments, run by a real shell, print what the string says.
+
+    The shell is run without its `l`, so that no startup file of this machine takes
+    part: what is read is the `-c` and what follows it, which holds the `--` that keeps
+    a string that starts with a dash from being read as an option.
+    """
     build = _a_running_container(tmp_path)
     here = tmp_path / "files"
     here.mkdir()
@@ -473,17 +485,20 @@ def test_cmd_reaches_the_container_shell_byte_for_byte(
 
     assert done.returncode == 0, done.stderr[-600:]
     given = _exec_call(build).argv
-    assert given[-2:] == ("-lc", command)
-    shell = subprocess.run(
-        ["/bin/sh", "-c", given[-1]],
-        capture_output=True,
-        text=True,
-        cwd=here,
-        env={"PATH": os.environ["PATH"], "GD_EXEC_PROBE": "from-the-inner-shell"},
-        check=False,
-        timeout=command_timeout(),
-    )
-    assert shell.stdout == printed, shell.stderr
+    assert given[-3:] == ("-lc", "--", command)
+    for name in ("sh", "zsh"):
+        shell = shutil.which(name)
+        assert shell is not None, f"{name} must be installed to run this suite"
+        ran = subprocess.run(
+            [shell, "-c", *given[-2:]],
+            capture_output=True,
+            text=True,
+            cwd=here,
+            env={"PATH": os.environ["PATH"], "GD_EXEC_PROBE": "from-the-inner-shell"},
+            check=False,
+            timeout=command_timeout(),
+        )
+        assert ran.stdout == printed, f"{name}: {ran.stderr}"
 
 
 def test_cmd_allocates_no_terminal_and_keeps_standard_input_open(
@@ -577,7 +592,7 @@ def test_the_output_of_the_command_comes_through_as_it_was_written(
 
 
 @pytest.mark.parametrize("blank", ["", "   ", "\n"])
-def test_an_empty_cmd_is_refused_before_the_engine_is_asked(
+def test_an_empty_cmd_is_refused_before_a_container_is_looked_for(
     tmp_path: Path, blank: str
 ) -> None:
     build = _a_running_container(tmp_path)
@@ -588,7 +603,11 @@ def test_an_empty_cmd_is_refused_before_the_engine_is_asked(
     (message,) = _message_lines(done.stderr)
     assert "CMD is empty" in message
     assert f"make exec PROFILE={PROFILE} CMD='" in message
-    assert build.kit.docker.calls() == []
+    # The engine's reachability probe is the one call every container target makes
+    # first.
+    assert [
+        call.argv for call in build.kit.docker.calls() if call.argv != ("info",)
+    ] == []
 
 
 def test_cmd_without_a_profile_is_refused_by_the_profile_selection(

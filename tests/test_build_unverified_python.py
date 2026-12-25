@@ -1007,6 +1007,19 @@ def test_the_step_that_runs_the_cli_points_to_the_refusal() -> None:
     )
 
 
+def test_the_checks_before_a_build_name_the_tools_of_the_relay() -> None:
+    checks = _item_starting(
+        _DOCUMENT, "1. The checks, which come before anything is made or removed"
+    )
+    tools = checks.split("The tools must be installed", 1)[1].split(" - ", 1)[0]
+
+    assert [name for name in RELAY_PACKAGES if f"`{name}`" not in tools] == []
+
+
+def test_the_readme_of_the_scripts_says_when_the_relay_tools_are_checked() -> None:
+    assert "before a rebuild removes anything" in collapse(_text(_REMOTE_DOCKER_README))
+
+
 def test_the_readme_of_the_scripts_says_the_streams_are_not_kept_in_order() -> None:
     assert "the order between the two streams is not kept" in collapse(
         _text(_REMOTE_DOCKER_README)

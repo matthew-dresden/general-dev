@@ -1473,10 +1473,10 @@ PROFILE=<name>` followed by it. It runs, in this order:
      travel](environment-files.md#how-shellenv-and-the-git-credential-travel)
      gives the default), under the `timeout` command, and the helper is told
      never to prompt (`GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=false`). A
-     helper that does not answer in time ends the run with exit code 1 and a
-     message that names the host and the variable, says to store a credential
-     for the host (`gh auth login` does) or to allow the helper longer, and
-     names the command that ran. It prints no part of the URL. A call that ends
+     helper that does not answer in time fails the run with a message that
+     names the host and the variable, says to store a credential for the host
+     (`gh auth login` does) or to allow the helper longer, and names the command
+     that ran. It prints no part of the URL. A call that ends
      with a status above 124 other than 128, which is the `timeout` command
      failing or a signal ending the call, is refused as no answer too, and a
      helper that exits with any other failure holds nothing, which is the

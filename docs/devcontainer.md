@@ -1262,7 +1262,11 @@ Every linter runs with its rules intact.
 
 Installing is idempotent: a second `make hooks-install` leaves the hooks
 byte-identical, and it refuses to overwrite a hook it did not write, in case a
-developer already has their own pre-commit or pre-push hook.
+developer already has their own pre-commit or pre-push hook. A hook counts as
+written by it when it carries the kit's marker line, or the earlier marker line
+`make hooks-install` passes to the kit (see [the kit
+page](gd-kit.md#how-this-repository-consumes-it)); a hook with the earlier line
+is upgraded.
 
 To check for drift, whether an installed hook still matches what
 `make hooks-install` would write, without rewriting it, run:
@@ -1276,6 +1280,13 @@ It runs the one implementation of the check, with the install target
 The module command, `python3 -m gd_kit.githooks check`, exits 1 when any hook
 has drifted or is not installed, and [the commands section of the kit
 page](gd-kit.md#commands) says what a make target does with that code.
+
+Git runs the hooks of `core.hooksPath` instead of `.git/hooks` when that setting
+is set, and the hooks installed in `.git/hooks` then run only if the hooks of
+that directory run them. `make hooks-install` and `make hooks-check` print one
+note naming that directory when git runs a directory other than `.git/hooks`,
+and change no exit status; [the commands section of the kit
+page](gd-kit.md#commands) has what the note says.
 
 - `make hooks-uninstall` removes both hooks.
 - Running that command (or any of the other patterns the Bypass denial section

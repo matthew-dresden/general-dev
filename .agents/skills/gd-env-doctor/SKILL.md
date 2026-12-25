@@ -318,7 +318,10 @@ by side:
     drift. This is exactly the gap AC-4.7 (Section 4.6) exists to prevent:
     "Hooks are installed on the host by `make hooks-install` and inside the
     container by postCreate, so a commit made from a container terminal is
-    guarded identically."
+    guarded identically." Compare the `<hook>: match` or `<hook>: drift` line
+    of each hook between the two runs, not the whole output: when git runs a
+    directory other than `.git/hooks`, `make hooks-check` ends with one note
+    that the run on the other side may not print.
   - Remedy: Re-run `make hooks-install` on whichever side (host or container,
     named by which `hooks-check` failed) reports drift, then re-run
     `gd-env-doctor`.

@@ -37,13 +37,17 @@ already there, which is what makes a second install idempotent instead of an
 unconditional rewrite. It refuses to overwrite a hook that does not carry a known
 authorship marker: a developer's own pre-commit hook is their work, and clobbering it to
 install a security control is the kind of surprise that gets the control uninstalled.
-Only two marker lines are known, each a whole line and exactly as written: the one this
-module writes, and the one the release before the move wrote under the module's earlier
-name, so a hook that release left behind is upgraded rather than refused. A marker is
-not recognized by its shape: another tool's `# Written by <module>; do not hand-edit.`
-line, an indented copy of ours, or a line with anything added is not ours, and the hook
-that holds it stays untouched. `hooks_status` answers the same "does this match"
-question without ever writing, so a drift check cannot itself introduce drift. A hook
+The marker lines known to one call are a closed set, each a whole line and exactly as
+written: the one this module writes, and the earlier marker lines the caller gives
+(`earlier_markers`, `--earlier-marker`), so that a hook an earlier writer left behind is
+upgraded rather than refused. The kit knows no earlier writer of its own and names no
+consumer: which names earlier releases of a repository used is that repository's to say.
+A marker the caller gives is one non-blank line with no line break, or it is refused
+before anything is written, since an empty one would match the blank lines of any hook.
+A marker is not recognized by its shape: another tool's `# Written by <module>; do not
+hand-edit.` line, an indented copy of ours, or a line with anything added is not ours,
+and the hook that holds it stays untouched. `hooks_status` answers the same "does this
+match" question without writing, so a drift check cannot itself introduce drift. A hook
 already on disk is not guaranteed to be valid UTF-8, it is a developer's own file until
 the marker says otherwise, so both functions read it through `_read_hook_text`, which
 turns an undecodable file into a `GitHooksError` instead of letting a bare
@@ -63,11 +67,29 @@ every generic detector the kit ships. `--root` names the repository and defaults
 one the working directory is in. An exit of 0 is clean, 1 is a finding or a drifted
 hook, and 2 is a command that could not run, with `ERROR:` and a remedy on standard
 error.
+
+The hooks are written under `.git/hooks`, but git runs the hooks of `core.hooksPath`
+when that is set, wherever it is set: the repository's configuration, the user's or the
+system's, or `GIT_CONFIG_COUNT` and its keys and values in the environment of the
+process. Then the installed hooks run only if the hooks of that directory run them, and
+no file can say whether they do: a commit guard's launchers run the repository's own
+hooks from their own code, so reading a script for a path would call a working
+arrangement broken. `install` and `check` therefore ask git, with `git rev-parse
+--git-path hooks`, which directory it runs, and when that is not `.git/hooks` they print
+one note, after their usual output, naming the directory, where `core.hooksPath` is set
+(`git config --show-origin`) and what to do about it. The note names where `install`
+writes, and offers to point `core.hooksPath` there, only where `.git` is a directory. In
+a linked worktree or a submodule `.git` is a file, `core.hooksPath` may be unset, and
+git runs the hooks of the repository that holds it, so the note names that directory
+alone. The note is information: `install` writes where it always did, the exit status is
+the one the command would have had, and a git that cannot answer is an error that names
+what git said, raised before anything is written.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from collections.abc import Sequence
@@ -98,20 +120,58 @@ _MODULE_NAME = "gd_kit.githooks"
 # text.
 _AUTHOR_MARKER = f"# Written by {_MODULE_NAME}; do not hand-edit."
 
-# The marker the release before the move wrote, under the module's earlier name. A hook
-# that release left behind carries exactly this line, so it is recognized and upgraded.
-_EARLIER_AUTHOR_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
 
-# Every marker line that makes a hook ours to rewrite: a closed set, compared against
-# whole lines exactly. Nothing else qualifies, however much it resembles one, because a
-# foreign tool's hook is not ours to overwrite.
-_KNOWN_AUTHOR_MARKERS = frozenset({_AUTHOR_MARKER, _EARLIER_AUTHOR_MARKER})
+def _require_marker_lines(earlier_markers: tuple[str, ...]) -> None:
+    """Refuse an `earlier_markers` that is not a tuple of one-line, non-blank markers.
+
+    A marker is compared against whole lines of a hook, so one that is empty or only
+    whitespace would match the blank lines of any hook, and one that holds a line break
+    could match no line at all. Only a tuple is accepted: a string is a sequence of
+    one-character markers, and a sequence that can be read only once, a generator for
+    one, would be used up here before the hooks are compared.
+
+    Raises:
+        GitHooksError: if `earlier_markers` is not a tuple, or a marker in it is not a
+            string, or not a single line (by `str.splitlines`, which is how a hook is
+            split into lines) with something other than whitespace in it.
+    """
+    if not isinstance(earlier_markers, tuple):
+        raise GitHooksError(
+            "ERROR: earlier markers must be a tuple of lines, not "
+            f"{type(earlier_markers).__name__}\n"
+            "A string would be read as one marker for each character, and a "
+            "generator would be used up by this check before the hooks are compared.\n"
+            "Pass a tuple as `earlier_markers`, one whole marker line for each "
+            "earlier writer."
+        )
+    for marker in earlier_markers:
+        if not isinstance(marker, str):
+            raise GitHooksError(
+                f"ERROR: earlier marker {marker!r} is not a string\n"
+                "A marker is the text of one line of a hook.\n"
+                "Pass each earlier marker in `earlier_markers` as a string."
+            )
+        if marker.splitlines() != [marker] or not marker.strip():
+            raise GitHooksError(
+                f"ERROR: earlier marker {marker!r} is not one non-blank line\n"
+                "A marker is recognized as a whole line of a hook, so one that is "
+                "empty or only whitespace would match the blank lines of any hook, "
+                "and one with a line break could match no line.\n"
+                "Pass each earlier marker as the exact text of one line, without a "
+                "line break, in `earlier_markers` or after `--earlier-marker`."
+            )
 
 
-def _carries_a_known_marker(text: str) -> bool:
-    """Whether some whole line of `text` is one of the marker lines this module
-    recognizes."""
-    return any(line in _KNOWN_AUTHOR_MARKERS for line in text.splitlines())
+def _carries_a_known_marker(text: str, earlier_markers: tuple[str, ...]) -> bool:
+    """Whether some whole line of `text` is the marker this module writes or one of
+    `earlier_markers`.
+
+    The known markers are a closed set, compared against whole lines exactly. Nothing
+    else qualifies, however much it resembles one, because a foreign tool's hook is not
+    ours to overwrite.
+    """
+    known = {_AUTHOR_MARKER, *earlier_markers}
+    return any(line in known for line in text.splitlines())
 
 
 _HOOK_TEMPLATE = (
@@ -127,6 +187,17 @@ _HOOK_TEMPLATE = (
 # from reading as an option, and holds only characters that can neither end the comment
 # nor change the line's meaning.
 _TARGET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+# The setting that moves the directory git runs hooks from, and the two ways `git
+# config --show-origin` names where a value was set: `file:<path>` for a configuration
+# file, and `command line:` for `-c` and for GIT_CONFIG_COUNT with its keys and values.
+_HOOKS_PATH_SETTING = "core.hooksPath"
+_FILE_ORIGIN_PREFIX = "file:"
+_COMMAND_LINE_ORIGIN = "command line:"
+
+# `git config --get` exits with this when the setting is not set at all: an answer, not
+# a failure.
+_CONFIG_NOT_SET_EXIT_CODE = 1
 
 # git pads an unset object id with zeros to the hash algorithm's length (40
 # for SHA-1, 64 for SHA-256); matching on "one or more zero digits" instead
@@ -234,28 +305,35 @@ def _read_hook_text(path: Path, *, then: str) -> str | None:
         ) from exc
 
 
-def install_hooks(root: Path, *, install_target: str) -> tuple[Path, ...]:
+def install_hooks(
+    root: Path, *, install_target: str, earlier_markers: tuple[str, ...] = ()
+) -> tuple[Path, ...]:
     """Write both hooks under `root`'s `.git/hooks`, executable; the paths written.
 
     `install_target` is the repository's make target that runs this install:
     the hooks name it, and the remedies below tell the operator to re-run it.
+    `earlier_markers` are the marker lines an earlier writer of these hooks put in
+    them, each a whole line, so that a hook that writer left behind is upgraded; the kit
+    knows none of its own.
 
     Idempotent: a hook already holding exactly the content
     `hook_body` would render is left untouched rather than rewritten, so a
     second install leaves byte-identical content and a byte-identical
     mtime.
 
-    Refuses to overwrite a hook that does not carry this module's
-    authorship marker (see the module docstring): a hook this module never
+    Refuses to overwrite a hook that carries neither this module's authorship marker
+    nor one of `earlier_markers` (see the module docstring): a hook this module never
     wrote is a developer's own work, not this control's to replace.
 
     Raises:
         GitHooksError: if `install_target` is not a plain make target name; if
+            `earlier_markers` is not a tuple of one-line, non-blank markers; if
             `.git/hooks` cannot be created or written to; if a hook's path is one
             the disk refuses to look up; if an existing hook's content cannot be
-            decoded as UTF-8; or if an existing hook's content lacks the authorship
-            marker.
+            decoded as UTF-8; or if an existing hook's content carries no known
+            authorship marker.
     """
+    _require_marker_lines(earlier_markers)
     bodies = {
         name: hook_body(name, install_target=install_target) for name in HOOK_NAMES
     }
@@ -280,12 +358,15 @@ def install_hooks(root: Path, *, install_target: str) -> tuple[Path, ...]:
             if existing == expected:
                 written.append(path)
                 continue
-            if not _carries_a_known_marker(existing):
+            if not _carries_a_known_marker(existing, earlier_markers):
                 raise GitHooksError(
                     f"ERROR: {path} was not written by {_MODULE_NAME}\n"
                     "install_hooks refuses to overwrite a hook it did not author, "
                     "in case it is a developer's own hook.\n"
-                    f"Move {path} aside or remove it yourself, then re-run "
+                    "A hook an earlier writer left behind is upgraded when that "
+                    "writer's marker line is given: `earlier_markers`, or after "
+                    "`--earlier-marker` on the command line.\n"
+                    f"Otherwise move {path} aside or remove it yourself, then re-run "
                     f"'make {install_target}'."
                 )
         try:
@@ -311,7 +392,9 @@ def hooks_status(root: Path, *, install_target: str) -> dict[str, bool]:
 
     Read-only: this never writes, so running it to look for
     drift cannot itself introduce drift. A missing hook counts as not
-    matching, the same as one whose content has been edited.
+    matching, the same as one whose content has been edited. It takes no earlier
+    markers, because a hook that carries one is not what `install_hooks` would write
+    and so reads as drift.
 
     Raises:
         GitHooksError: if `install_target` is not a plain make target name, if a
@@ -325,6 +408,149 @@ def hooks_status(root: Path, *, install_target: str) -> dict[str, bool]:
         existing = _read_hook_text(hooks_dir / hook_name, then="check again")
         status[hook_name] = existing is not None and existing == expected
     return status
+
+
+def _directory_git_runs_hooks_from(root: Path) -> Path:
+    """The directory git runs the hooks of `root` from, resolved.
+
+    Asked of git, never read out of a configuration file: `git rev-parse --git-path
+    hooks` applies `core.hooksPath` from every place it can be set and prints a relative
+    path relative to its working directory, which `run_git` makes `root`, so the same
+    base git itself resolves it against.
+
+    Raises:
+        GitHooksError: if the `git` binary is not on PATH, or if git cannot answer, for
+            example because the configuration it reads is malformed.
+    """
+    stdout = run_git(
+        ["rev-parse", "--git-path", "hooks"],
+        root=root,
+        error_type=GitHooksError,
+        not_installed_message=lambda: (
+            "ERROR: git is not installed\n"
+            f"The hooks check needs the git binary to ask which directory runs the "
+            f"hooks of {root} and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ),
+        failure_message=lambda stderr: (
+            f"ERROR: cannot find the directory git runs the hooks of {root} from\n"
+            f"'git rev-parse --git-path hooks' reported: {stderr}\n"
+            f"Fix the git configuration it names ({_HOOKS_PATH_SETTING} is the "
+            "setting that moves the hooks directory), then retry. Nothing was written."
+        ),
+    )
+    return (root / os.fsdecode(stdout).removesuffix("\n")).resolve()
+
+
+def _hooks_path_origin(root: Path) -> str | None:
+    """Where `git config --show-origin` says `core.hooksPath` is set, as git prints it;
+    `None` when the setting is not set.
+
+    The setting can be unset while git still runs another directory, in a linked
+    worktree for one, so an unset setting is an answer and not an error.
+
+    Raises:
+        GitHooksError: if the `git` binary is not on PATH, or if git cannot read the
+            configuration.
+    """
+    stdout = run_git(
+        ["config", "-z", "--show-origin", "--get", _HOOKS_PATH_SETTING],
+        root=root,
+        error_type=GitHooksError,
+        tolerated_exit_code=_CONFIG_NOT_SET_EXIT_CODE,
+        not_installed_message=lambda: (
+            "ERROR: git is not installed\n"
+            f"The hooks check needs the git binary to ask where {_HOOKS_PATH_SETTING} "
+            f"is set for {root} and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ),
+        failure_message=lambda stderr: (
+            f"ERROR: cannot find where {_HOOKS_PATH_SETTING} is set for {root}\n"
+            f"'git config --show-origin --get {_HOOKS_PATH_SETTING}' reported: "
+            f"{stderr}\n"
+            "Fix the git configuration it names, then retry. Nothing was written."
+        ),
+    )
+    if stdout is None:
+        return None
+    return os.fsdecode(stdout.split(b"\0", 1)[0])
+
+
+def _describe_origin(origin: str, root: Path) -> str:
+    """A `--show-origin` origin as words: a file named by its absolute path, the
+    environment of this process, or what git printed for a source this module does not
+    know."""
+    if origin == _COMMAND_LINE_ORIGIN:
+        return "set through the environment of this process"
+    if origin.startswith(_FILE_ORIGIN_PREFIX):
+        return f"set in {root / origin.removeprefix(_FILE_ORIGIN_PREFIX)}"
+    return f"set in {origin}"
+
+
+def _installs_under_dot_git(root: Path) -> bool:
+    """Whether `install_hooks` writes to `.git/hooks` of `root`: `.git` is a directory.
+
+    In a linked worktree or a submodule `.git` is a file, so there is no such directory
+    and `install_hooks` cannot write to it. A `.git` the disk refuses to look up counts
+    as no directory, by design and the same on every Python (`os.path.isdir` answers no
+    for any refusal): the note then leaves out where install writes, which drops a
+    claim and adds none.
+    """
+    return os.path.isdir(root / ".git")
+
+
+def _alternatives(options: Sequence[str]) -> str:
+    """`options` as one phrase: `a`, `a or b`, or `a, b, or c`."""
+    *others, last = options
+    if not others:
+        return last
+    if len(others) == 1:
+        return f"{others[0]} or {last}"
+    return f"{', '.join(others)}, or {last}"
+
+
+def _hooks_path_note(root: Path) -> str | None:
+    """One note saying which hooks directory git runs, or `None` when it is the one
+    `install_hooks` writes to.
+
+    The two are compared resolved, so a `core.hooksPath` that spells `.git/hooks`
+    another way (relative, or through a symlink) is the same directory and earns no
+    note. The note says what is so and what follows from it: that git runs another
+    directory, where the setting comes from when it is set, that the hooks installed
+    elsewhere run only if the hooks of that directory run them, and what to do about it.
+    It says where `install_hooks` writes, and offers to point the setting there, only
+    where `.git` is a directory, and offers to unset the setting only when it is set. It
+    never reads the hooks of that directory, so it says neither that they are broken nor
+    that they work.
+
+    Raises:
+        GitHooksError: if git cannot say which directory it runs, or where the setting
+            is set.
+    """
+    git_runs = _directory_git_runs_hooks_from(root)
+    written = _hooks_dir(root)
+    if git_runs == written.resolve():
+        return None
+    origin = _hooks_path_origin(root)
+    writes = _installs_under_dot_git(root)
+    first = f"note: git runs the hooks of {git_runs}"
+    lines = [f"{first}, not those of {written}." if writes else f"{first}."]
+    if origin is not None:
+        lines.append(f"{_HOOKS_PATH_SETTING} is {_describe_origin(origin, root)}.")
+    installed = (
+        f"The hooks that install writes to {written}"
+        if writes
+        else "Hooks installed in any other directory"
+    )
+    lines.append(f"{installed} run only if the hooks of {git_runs} run them.")
+    remedies: list[str] = []
+    if origin is not None:
+        if writes:
+            remedies.append(f"point {_HOOKS_PATH_SETTING} at .git/hooks")
+        remedies.append("unset it")
+    remedies.append(f"make the hooks of {git_runs} run the installed ones")
+    lines.append(f"To change that, {_alternatives(remedies)}.")
+    return "\n".join(lines)
 
 
 def _remote_tracking_object_ids(root: Path) -> tuple[str, ...]:
@@ -495,13 +721,15 @@ def _parser() -> argparse.ArgumentParser:
         help="write both hooks under .git/hooks",
         description="Write both hooks, executable. A second run leaves them "
         "byte-identical, and a hook this module did not write is refused rather than "
-        "overwritten.",
+        "overwritten. When git runs the hooks of another directory (core.hooksPath), "
+        "one note after the output names it.",
     )
     check = commands.add_parser(
         _COMMAND_CHECK,
         help="report whether each hook matches what install would write",
         description="Print `<hook>: match` or `<hook>: drift` for each hook and write "
-        "nothing.",
+        "nothing. When git runs the hooks of another directory (core.hooksPath), one "
+        "note after the output names it.",
     )
     pre_push = commands.add_parser(
         _COMMAND_PRE_PUSH,
@@ -517,6 +745,16 @@ def _parser() -> argparse.ArgumentParser:
             help="the make target of this repository that runs the install; the hooks "
             "name it",
         )
+    install.add_argument(
+        "--earlier-marker",
+        action="append",
+        default=[],
+        dest="earlier_markers",
+        metavar="LINE",
+        help="a marker line an earlier writer put in its hooks, exactly as that line "
+        "reads, so a hook that carries it is upgraded and not refused; give it once "
+        "for each such line",
+    )
     for command in (install, check, pre_push):
         command.add_argument(
             "--root",
@@ -527,16 +765,26 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _install(root: Path, install_target: str) -> int:
-    for path in install_hooks(root, install_target=install_target):
+def _install(root: Path, install_target: str, earlier_markers: tuple[str, ...]) -> int:
+    # Asked first, so a git that cannot answer stops the command before a hook is
+    # written.
+    note = _hooks_path_note(root)
+    for path in install_hooks(
+        root, install_target=install_target, earlier_markers=earlier_markers
+    ):
         print(f"installed {path.relative_to(root)}")
+    if note is not None:
+        print(note)
     return _EXIT_CLEAN
 
 
 def _check(root: Path, install_target: str) -> int:
+    note = _hooks_path_note(root)
     status = hooks_status(root, install_target=install_target)
     for hook_name in HOOK_NAMES:
         print(f"{hook_name}: {'match' if status[hook_name] else 'drift'}")
+    if note is not None:
+        print(note)
     return _EXIT_CLEAN if all(status.values()) else _EXIT_FINDING
 
 
@@ -556,7 +804,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         root = repository_root(arguments.root or Path.cwd(), error_type=GitHooksError)
         if arguments.command == _COMMAND_INSTALL:
-            return _install(root, arguments.install_target)
+            return _install(
+                root, arguments.install_target, tuple(arguments.earlier_markers)
+            )
         if arguments.command == _COMMAND_CHECK:
             return _check(root, arguments.install_target)
         return _pre_push(root)

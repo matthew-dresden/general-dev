@@ -87,10 +87,11 @@ section that goes deeper.
 
 - Containers keep running (`shutdownAction: "none"`); only your laptop's route
   to the engine is gone.
-- `make connect-status INSTANCE=<name>` names the daemon's state,
-  `make connect-refresh INSTANCE=<name>` reopens it from the recorded command,
-  and `make remote INSTANCE=<name>` is the one-step version that also points
-  docker at it.
+- An SSM session ends after its idle timeout, so a forward nothing uses does not
+  stay open.
+- `make connect-status INSTANCE=<name>` names the daemon's state, and
+  `make connect-refresh INSTANCE=<name>` reopens it from the recorded command
+  without changing the active docker context.
 - If the SSO session expired, the refresh says so:
   `aws sso login --profile <profile>`, then refresh again.
 - See the "Daily workflow, connect & disconnect" section below.
@@ -727,14 +728,15 @@ Two rules keep it honest, and both matter when editing these scripts:
   --no-pager"`, then take the action its output names.
 - **Every azure probe dashes / the VM is deallocated:**
   `make instance-start INSTANCE=<name>` starts the VM and waits until its agent
-  reports ready, then `make remote INSTANCE=<name>` re-opens the forward.
+  reports ready, then `make connect-refresh INSTANCE=<name>` re-opens the
+  forward.
 - **A gcp connect fails with an authorization error and the daemon gone:** the
   tunnel child authenticates with the ambient gcloud session, which expired. Run
   `gcloud auth login`, then `make connect-refresh INSTANCE=<name>`.
 - **Every gcp probe dashes / the VM is TERMINATED:**
   `make instance-start INSTANCE=<name>` starts the VM and waits for the startup
-  script's `general-dev/provisioned` marker, then `make remote INSTANCE=<name>`
-  re-opens the tunnel.
+  script's `general-dev/provisioned` marker, then
+  `make connect-refresh INSTANCE=<name>` re-opens the tunnel.
 - **A gcp cert-install or instance-start times out naming `general-dev/error`:**
   the VM's startup script recorded its own diagnostic; resolve the failing step
   it names in the project (a missing secret, a denied binding), then re-run. The

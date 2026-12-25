@@ -1831,8 +1831,9 @@ environment or `shell.env` (the region and the profile, which have no default).
   or docker at all unless it is `ssm`.
 - This path establishes the SSM forward exactly as `start` does, then ties in
   the two calls `start` alone never makes, `transport.ensure_context` and
-  `transport.handshake`, and activates the resulting context with
-  `docker context use` before confirming the handshake.
+  `transport.handshake`. It never runs `docker context use`: the machine's
+  active docker context stays as it was, and `make remote` is the target that
+  makes the engine's context the active one.
 - The daemon is managed by `devcontainer_config.forwards`, not run in the
   foreground: the connect recipe spawns the command above as a detached process
   (unbuffered stdout streaming into a per-instance log), polls for its

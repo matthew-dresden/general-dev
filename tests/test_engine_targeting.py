@@ -60,8 +60,8 @@ the caller never chose and refuses a coherent run.
 docker context -- the exact state ENGINE exists to leave untouched -- so
 under ENGINE they refuse with the reason and exit 2.
 
-And `make connect-start` (the forwarding remedy `make remote INSTANCE=<name>`
-stands on) resolves the instance it was asked for -- INSTANCE, or ENGINE
+And `make connect-start` (which `make remote INSTANCE=<name>` calls) resolves
+the instance it was asked for -- INSTANCE, or ENGINE
 when it names one -- through the same lib.sh resolver every remote entry
 point uses, instead of ignoring the variable and forwarding for the
 resolver's default.
@@ -821,9 +821,10 @@ def test_every_context_switching_target_carries_the_refusal_in_its_recipe() -> N
 def test_connect_start_resolves_the_instance_it_is_asked_for() -> None:
     """connect honors INSTANCE (else ENGINE): resolution, then that id/context.
 
-    The remedy `make remote INSTANCE=<name>` stands on connect-start, so the
-    variable must reach a real resolution through lib.sh -- not be accepted
-    and ignored while the parse-time config defaults are forwarded.
+    The remedies `make connect-start INSTANCE=<name>` and `make remote
+    INSTANCE=<name>` stand on this recipe, so the variable must reach a real
+    resolution through lib.sh -- not be accepted and ignored while the
+    parse-time config defaults are forwarded.
     """
     recipe = _make_target_recipe("connect-start")
     instance_at = recipe.index('if [ -n "$(INSTANCE)" ]')
@@ -857,7 +858,7 @@ def test_connect_start_refuses_an_unknown_instance_before_opening_anything() -> 
 
 
 def test_remote_passes_the_instance_through_to_connect_start() -> None:
-    """The remedy is real: `make remote INSTANCE=<name>` reaches the resolver.
+    """`make remote INSTANCE=<name>` reaches the resolver.
 
     Before the delegation this failed with the resolver's default instead of
     the named instance, which is what made the remedy hollow. The sub-make

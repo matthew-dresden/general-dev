@@ -97,7 +97,9 @@ assumes the login succeeded.
     `transport.start_forward`, `transport.wait_ready`, then the
     `<repo-slug>-<name>` docker context
   - Notes: `make connect-start` and `make remote` are the standing
-    operator-invocable forms after setup.
+    operator-invocable forms after setup: the first opens the forward and leaves
+    the active docker context alone, the second also makes the instance's
+    context the active one.
 - Handshake and handoff
   - What this skill runs: The docker version handshake, then name
     `gd-profile-create` for a profile whose `engine` names `<name>`, then

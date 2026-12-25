@@ -53,7 +53,8 @@ engine the profile names, and refused otherwise.
 - Open the forward
   - What this skill runs: `make connect-start INSTANCE=<name>`
   - Notes: Opens the forward as a background daemon and returns once docker
-    answers through it; idempotent; an already-open forward reports and exits 0.
+    answers through it, leaving the active docker context as it was; idempotent;
+    an already-open forward reports and exits 0.
     The engine's kind selects the transport: on an azure engine the same target
     starts the VM-side relay listener first, so a cold start there can take tens
     of seconds by design.

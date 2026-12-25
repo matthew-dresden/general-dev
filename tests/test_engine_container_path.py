@@ -571,6 +571,25 @@ def test_a_dropped_forward_is_never_sent_to_make_remote(
     assert "make connect-refresh INSTANCE=fake-inst" in out, out
 
 
+@pytest.mark.parametrize(
+    ("engine", "open_remedy"),
+    [
+        ("", "make connect-start"),
+        ("fake-inst", "make connect-start INSTANCE=fake-inst"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["ec2", "ssh", "azure", "gcp"])
+def test_a_dropped_forward_also_names_the_target_that_opens_one_from_nothing(
+    tmp_path: Path, kind: str, engine: str, open_remedy: str
+) -> None:
+    """`connect-refresh` re-runs a recorded command, so it fails when no forward was
+    ever opened; the diagnosis names `connect-start` beside it for that case."""
+    out = _dropped_forward_diagnosis(tmp_path, kind, engine)
+
+    refresh = "make connect-refresh INSTANCE=fake-inst"
+    assert f"{refresh} reopens it, or {open_remedy} if none was ever opened" in out, out
+
+
 def test_a_dropped_ssm_forward_says_its_idle_timeout_ends_an_unused_forward(
     tmp_path: Path,
 ) -> None:
@@ -793,22 +812,41 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
     assert "aws sso login" in ssm_branch, (
         "the sso remedy belongs to the ssm branch alone"
     )
-    stopped_remedy = next(
-        line for line in ssm_branch.splitlines() if "If the instance is stopped" in line
-    )
-    assert "make connect-refresh INSTANCE=${INSTANCE}" in stopped_remedy, (
-        "a stopped instance is sent to the target that reopens the forward, "
-        "naming the instance this run addresses"
-    )
-    assert "make remote" not in ssm_branch, (
-        "make remote also makes the engine the machine's active docker context, "
-        "which reopening a forward does not need"
-    )
 
     # The Windows guidance is keyed on a unix-path docker_addr inside rdc_up.
     assert 'case "${ENGINE_DOCKER_ADDR:-}" in' in body
     assert "tcp://localhost:2375" in body, (
         "the guidance names the tcp destination a Windows endpoint needs"
+    )
+
+
+def test_the_ssm_up_remedy_names_connect_start_and_refresh_not_remote() -> None:
+    """The stopped-instance remedy of `rdc_up`'s ssm branch is a pair of targets.
+
+    The branch has just failed to open the forward, which writes no record, so
+    `connect-start` is the target that works from nothing and `connect-refresh`
+    the one for a forward that was open before. `make remote` is neither: it also
+    makes the engine the machine's active docker context, which opening a forward
+    does not need.
+    """
+    body = _sh_function_body("rdc_up", _container_text())
+    ssm_at = body.index('elif [ "$backend" = "remote" ]')
+    ssm_branch = body[ssm_at : body.index("\n    else\n", ssm_at)]
+    stopped_remedy = next(
+        line for line in ssm_branch.splitlines() if "If the instance is stopped" in line
+    )
+
+    assert "make connect-start INSTANCE=${INSTANCE}" in stopped_remedy, (
+        "the forward this run just failed to open is opened by connect-start, "
+        "which needs no record of an earlier forward"
+    )
+    assert "make connect-refresh INSTANCE=${INSTANCE}" in stopped_remedy, (
+        "a forward that was open before is reopened by connect-refresh, naming "
+        "the instance this run addresses"
+    )
+    assert "make remote" not in ssm_branch, (
+        "make remote also makes the engine the machine's active docker context, "
+        "which opening a forward does not need"
     )
 
 

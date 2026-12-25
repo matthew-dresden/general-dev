@@ -32,6 +32,7 @@ _EXPECTED_MODULES = (
     "gitcmd",
     "github_settings",
     "githooks",
+    "launch",
     "nesting",
     "release",
     "runner",
@@ -210,14 +211,17 @@ def _calls_to(module: Path, dotted: str) -> list[int]:
     ]
 
 
-def test_every_subprocess_call_in_the_kit_is_in_one_of_its_two_wrappers() -> None:
-    """`gitcmd` wraps git, `runner` wraps everything the injected runner runs; no third
-    path."""
-    callers = {
-        module.name for module in _modules() if _calls_to(module, "subprocess.run")
+def test_the_kit_starts_a_process_in_one_call_of_one_module() -> None:
+    """`launch` starts every process the kit starts, `gitcmd` and `runner` through it;
+    no other path."""
+    calls = {
+        module.name: _calls_to(module, "subprocess.run")
+        for module in _modules()
+        if _calls_to(module, "subprocess.run")
     }
 
-    assert callers == {"gitcmd.py", "runner.py"}
+    assert list(calls) == ["launch.py"]
+    assert len(calls["launch.py"]) == 1
 
 
 def test_the_repository_environment_variable_name_is_defined_once() -> None:

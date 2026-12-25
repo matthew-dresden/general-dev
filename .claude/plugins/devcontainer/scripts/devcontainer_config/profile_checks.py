@@ -134,12 +134,15 @@ class Finding:
     """One thing that is wrong: the item and a sentence that names it, never a value.
 
     `rebuild` is True for an item that a push cannot fix and only a rebuild does: the
-    person is told which command to run from it.
+    person is told which command to run from it. `by_hand` is True for an item that a
+    push refuses to touch and only the person's own edit or a rebuild clears, which
+    the person is told as such.
     """
 
     item: str
     problem: str
     rebuild: bool = False
+    by_hand: bool = False
 
 
 class Check(Protocol):

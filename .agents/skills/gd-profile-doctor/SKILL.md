@@ -49,9 +49,12 @@ Pushing a profile sections.
   - Notes: Names each item the profile declares that the container lacks, never
     a value. It also probes the commands of every bundle in the container
     user's login shell, and fails a selected bundle whose commands are missing
-    and a bundle the profile leaves out whose commands are there. A `PASS`
-    proves files, modes, text and git's answers, not that a shell exports a
-    secret or that an AWS session is unexpired (`docs/profiles.md`, Verifying).
+    and a bundle the profile leaves out whose commands are there. It reads
+    `~/.git-credentials` and `hosts.yml` for a GitHub token in an entry the
+    profile does not declare and names the file and the prefix, never the value.
+    A `PASS` proves files, modes, text and git's answers, not that a shell
+    exports a secret or that an AWS session is unexpired (`docs/profiles.md`,
+    Verifying).
 - What a push would change
   - What this skill runs: `make profile-diff PROFILE=<name>`
   - Notes: Prints one line for each entry a push would add (`+`), change (`~`)
@@ -94,6 +97,35 @@ Pushing a profile sections.
     credential that expired, name `gd-creds-doctor`. An item the verify groups
     under `only a rebuild applies it` is not this check's: it is the next
     check's, and a push does not clear it.
+- the container holds no GitHub token the profile does not declare
+  - Prevents: a credential of an account the profile never named sitting in the
+    container's git files while every declared item passes
+  - Failure message: `make verify-container PROFILE=<name>` prints
+    `FAIL no undeclared token in ~/.git-credentials: holds a github token,
+    prefix ghs_, in an entry the profile does not declare`, or the same line for
+    `~/.config/gh/hosts.yml` or for `another host of ~/.config/gh/hosts.yml`,
+    and never the value
+  - Remedy: For the first two, name `gd-profile-apply`, which pushes and
+    verifies; the push writes the credential file from the profile's accounts
+    and signs `gh` out of an account the profile does not declare. For a token
+    in another host, which the verify groups under `only a rebuild applies it`,
+    name the finding and `gd-container-lifecycle`, since a push does not clear
+    it. If the account should be declared, the operator changes the profile
+    through a pull request. The skill never reads or prints the token.
+- the container holds no account of `gh` that no command can name
+  - Prevents: a push that cannot sign an account out, since the account of
+    `hosts.yml` is named by something that is not a GitHub user name, such as a
+    pasted token
+  - Failure message: `make verify-container PROFILE=<name>` prints
+    `FAIL gh.accounts (unrecognized): is in the container and the profile does
+    not declare it`, after which it prints `For <items>: remove that entry from
+    ~/.config/gh/hosts.yml in the container by hand, or rebuild, then check
+    again:`, and a push stops before its first step with the same advice
+  - Remedy: Name the finding and the two ways out: the operator removes that
+    entry from `~/.config/gh/hosts.yml` in the container by hand, or
+    `gd-container-lifecycle` rebuilds the container, which recreates it, keeps
+    the volumes that outlive a rebuild and pushes the profile again. The skill
+    never edits the file, and it never reads or prints the name or the token.
 - the container was built with the bundles and the ref the profile selects
   - Prevents: a container that lacks a tool the profile selects, or holds one
     it leaves out, which no push can fix because only a build installs a tool

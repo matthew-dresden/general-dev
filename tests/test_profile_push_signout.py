@@ -114,6 +114,27 @@ def test_the_stand_in_models_both_effects_of_a_sign_out(
     )
 
 
+def test_the_stand_in_refuses_an_account_that_is_not_signed_in(tmp_path: Path) -> None:
+    """`gh auth logout --user <name>` for an account that is not logged in is an error
+    and changes nothing. That is `gh`'s behavior as recalled, with nothing here that
+    could run `gh auth` to confirm it, so no case depends on the wording, only on the
+    refusal."""
+    mac, values = a_mac()
+    container = a_container(tmp_path, values)
+    push_profile(profile_of(), container, mac)
+    saved = container.read(".git-credentials")
+
+    done = container(
+        ("gh", "auth", "logout", "--hostname", _HOST, "--user", "nobody-user")
+    )
+
+    assert done.returncode != 0
+    assert "not logged in" in done.stderr
+    assert container.read(".git-credentials") == saved, "a refused sign-out changed it"
+    assert mac.token_is_valid(_WORK, container.github)
+    assert mac.token_is_valid(_PERSONAL, container.github)
+
+
 def test_the_stand_in_refuses_a_token_that_a_sign_out_revoked(tmp_path: Path) -> None:
     mac, values = a_mac()
     container = a_container(tmp_path, values)

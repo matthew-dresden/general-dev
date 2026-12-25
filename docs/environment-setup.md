@@ -579,14 +579,19 @@ line per check.
   answers for every account with no VS Code window attached; `gh` is signed in
   as each account; the commands of each bundle the profile selects are found in
   the container user's login shell, and none of a bundle it leaves out
-  (`PASS bundle <name>` and `PASS no bundle <name>`); and nothing is in the
-  container that the profile does not declare, nor any bundle or ref that
-  differs from what the container was built with
+  (`PASS bundle <name>` and `PASS no bundle <name>`); `~/.git-credentials` and
+  `hosts.yml` hold no GitHub token in an entry the profile does not declare;
+  and nothing is in the container that the profile does not declare, nor any
+  bundle or ref that differs from what the container was built with
   ([Verifying](profiles.md#verifying)).
 - Any FAIL names its item and the problem, never a value, and the exit code is
   non-zero. After the count of failures it prints the command that fixes each
   group, `make push-creds PROFILE=<name>` for what a push writes and
-  `make rebuild PROFILE=<name>` for a bundle or the ref. A container
+  `make rebuild PROFILE=<name>` for a bundle, the ref or a token in the block
+  of another host of `hosts.yml`. An account of `gh` that is named by something
+  that is not a GitHub user name is one a push refuses, and the person removes
+  its entry from `hosts.yml` in the container by hand or rebuilds
+  ([Signing an account out](profiles.md#signing-an-account-out)). A container
   built before bundles were recorded fails `bundles (not recorded)` until it is
   rebuilt once ([the upgrade
   note](environment-setup.md#a-container-built-before-bundles-were-recorded)).

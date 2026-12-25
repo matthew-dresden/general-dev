@@ -17,7 +17,7 @@ documents that quote it, and a document that stops quoting it fails here.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import devcontainer_config.profile_push as profile_push
@@ -36,11 +36,16 @@ from gd_kit.profile.state import (
 from markdown_blocks import collapse
 from profile_push_support import (
     FakeContainer,
+    FakeMac,
+    TokenCheckAnswering,
     a_container,
     a_mac,
     profile_of,
+    push_profile,
     verify_profile,
+    with_gh_account,
 )
+from token_samples_support import a_token
 
 _ROOT = find_root(Path(__file__).resolve().parent)
 
@@ -49,8 +54,10 @@ APPLY = ".agents/skills/gd-profile-apply/SKILL.md"
 PAGE = "docs/profiles.md"
 SETUP = "docs/environment-setup.md"
 
-# The placeholder every document writes for a profile name.
+# The placeholders every document writes for a profile name and for the items of a group
+# of findings.
 NAME = "<name>"
+ITEMS = "<items>"
 ADDED_NAME = "EXAMPLE_API_TOKEN"
 REMOVED_NAME = "RETIRED_TOKEN"
 ADDED_BUNDLE = "terraform"
@@ -189,15 +196,159 @@ def _ref_differs(tmp_path: Path) -> str:
     )
 
 
+CREDENTIALS_FILE = ".git-credentials"
+HOSTS_FILE = ".config/gh/hosts.yml"
+
+
+def _the_line(lines: Sequence[str], start: str) -> str:
+    """The one of `lines` that starts with `start`."""
+    found = [line for line in lines if line.startswith(start)]
+    assert len(found) == 1, f"the verification printed {len(found)} lines for {start}"
+    return found[0]
+
+
+def _undeclared_token(
+    tmp_path: Path, name: str, text: str, item: str | None = None
+) -> str:
+    """The one line `verify` prints for the file `name` when it holds `text`, a token of
+    an account the profile does not declare, from the check named `item`."""
+    _, values = a_mac()
+    container: FakeContainer = a_container(tmp_path, values)
+    container.write(name, text)
+    lines = verify_profile(profile_of(), container).lines()
+    return _the_line(lines, f"FAIL {item or f'no undeclared token in ~/{name}'}:")
+
+
+def _token_in_the_credentials(tmp_path: Path) -> str:
+    token = a_token("ghs_", 36)
+    return _undeclared_token(
+        tmp_path, CREDENTIALS_FILE, f"https://old-user:{token}@github.com\n"
+    )
+
+
+def _token_in_hosts_yml(tmp_path: Path) -> str:
+    """`gh` signed in as an account the profile does not declare."""
+    account = "        old-user:\n            oauth_token: "
+    return _undeclared_token(
+        tmp_path,
+        HOSTS_FILE,
+        f"github.com:\n    users:\n{account}{a_token('ghp_', 36)}\n",
+    )
+
+
+def _token_in_another_host(tmp_path: Path) -> str:
+    other = "ghe.example.invalid:\n    oauth_token: "
+    return _undeclared_token(
+        tmp_path,
+        HOSTS_FILE,
+        f"github.com:\n    git_protocol: https\n{other}{a_token('gho_', 36)}\n",
+        item=f"no undeclared token in another host of ~/{HOSTS_FILE}",
+    )
+
+
+def _problem(line: str) -> str:
+    """What a `FAIL` line says after its item."""
+    return line.partition(": ")[2]
+
+
+def _tokens_of_two_kinds(tmp_path: Path) -> str:
+    lines = "".join(
+        f"https://{user}:{a_token(prefix, 36)}@github.com\n"
+        for user, prefix in (("old-user", "ghp_"), ("other-user", "ghs_"))
+    )
+    return _problem(_undeclared_token(tmp_path, CREDENTIALS_FILE, lines))
+
+
+def _could_not_be_checked(tmp_path: Path, status: int, answer: str = "") -> str:
+    """What the check of the credentials file says when its script ends with
+    `status` and prints `answer`."""
+    _, values = a_mac()
+    container = TokenCheckAnswering(a_container(tmp_path, values), status, answer)
+    lines = verify_profile(profile_of(), container).lines()
+    return _problem(
+        _the_line(lines, f"FAIL no undeclared token in ~/{CREDENTIALS_FILE}:")
+    )
+
+
+def _not_a_readable_file(tmp_path: Path) -> str:
+    return _could_not_be_checked(tmp_path, 31)
+
+
+def _a_tool_is_missing(tmp_path: Path) -> str:
+    return _could_not_be_checked(tmp_path, 32)
+
+
+def _awk_failed(tmp_path: Path) -> str:
+    return _could_not_be_checked(tmp_path, 33)
+
+
+def _a_nul_byte_or_a_tool_failed(tmp_path: Path) -> str:
+    return _could_not_be_checked(tmp_path, 34)
+
+
+def _awk_gave_a_wrong_answer(tmp_path: Path) -> str:
+    return _could_not_be_checked(tmp_path, 35, "3\n")
+
+
+def _pushed_container_with_a_gh_account_named(
+    tmp_path: Path, name: str
+) -> tuple[FakeContainer, FakeMac]:
+    """A container the fixture profile was pushed into and then given a `gh` account
+    named `name`, and the Mac that pushed it."""
+    mac, values = a_mac()
+    container = a_container(tmp_path, values)
+    push_profile(profile_of(), container, mac)
+    with_gh_account(container, name)
+    return container, mac
+
+
+def _gh_account_without_a_name(tmp_path: Path) -> str:
+    container, _ = _pushed_container_with_a_gh_account_named(tmp_path, "has space")
+    return _the_line(
+        verify_profile(profile_of(), container).lines(),
+        "FAIL gh.accounts (unrecognized):",
+    )
+
+
+def _group_for_a_gh_account_without_a_name(tmp_path: Path) -> str:
+    """The line that opens the group of `gh.accounts (unrecognized)`, with `<items>` for
+    the items it names."""
+    container, _ = _pushed_container_with_a_gh_account_named(tmp_path, "has space")
+    report = verify_profile(profile_of(), container)
+    line = _the_line(report.remedy_lines(profile_of().name), "For gh.accounts")
+    return line.replace("gh.accounts (unrecognized)", ITEMS, 1)
+
+
+def _the_refusal_of_a_push(tmp_path: Path) -> str:
+    container, mac = _pushed_container_with_a_gh_account_named(tmp_path, "has space")
+    with pytest.raises(profile_push.PushError) as raised:
+        push_profile(profile_of(), container, mac)
+    return str(raised.value).replace(f"PROFILE={profile_of().name}", f"PROFILE={NAME}")
+
+
 # (the document, the producer of the line it quotes)
 VERIFY_QUOTES: list[tuple[str, _Maker]] = [
     (DOCTOR, _not_recorded),
     (DOCTOR, _unselected_and_present),
+    (DOCTOR, _token_in_the_credentials),
     (PAGE, _selected_and_missing),
     (PAGE, _unselected_and_present),
     (PAGE, _bundle_differs),
     (PAGE, _not_recorded),
     (PAGE, _ref_differs),
+    (PAGE, _token_in_the_credentials),
+    (PAGE, _token_in_hosts_yml),
+    (PAGE, _token_in_another_host),
+    (PAGE, _tokens_of_two_kinds),
+    (PAGE, _not_a_readable_file),
+    (PAGE, _a_tool_is_missing),
+    (PAGE, _awk_failed),
+    (PAGE, _a_nul_byte_or_a_tool_failed),
+    (PAGE, _awk_gave_a_wrong_answer),
+    (PAGE, _group_for_a_gh_account_without_a_name),
+    (PAGE, _the_refusal_of_a_push),
+    (DOCTOR, _gh_account_without_a_name),
+    (DOCTOR, _group_for_a_gh_account_without_a_name),
     (SETUP, _not_recorded),
 ]
 

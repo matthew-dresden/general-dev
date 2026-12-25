@@ -9,11 +9,18 @@ real process, with a home folder, a `/etc` and a `PATH` inside the folder, so th
 scripts the push writes are the ones that run: a mode, an umask or a glob that a
 recorder would not notice is checked by the file system. Only `gh` is a stand-in, since
 signing in needs GitHub: it takes the token on stdin, learns whose it is from a table,
-and keeps `hosts.yml` in the shape `gh` does. It signs out as `gh auth logout` does:
-unless `--no-revoke` is given the token is revoked on GitHub, which `FakeGitHub` records
-and `FakeMac.token_is_valid` reads, and either way the host's saved credentials leave
-`~/.git-credentials`. Every call is recorded with its argv, its stdin, its stdout and
-its exit status.
+and keeps `hosts.yml` in the shape `gh` does, which is also the only state it has, so
+an account written into that file by hand is one it knows. It signs out as `gh auth
+logout` does: unless `--no-revoke` is given the token is revoked on GitHub, which
+`FakeGitHub` records and `FakeMac.token_is_valid` reads, and either way the host's saved
+credentials leave `~/.git-credentials`. A sign-out of an account that is not signed in
+fails and changes nothing, which is `gh`'s behavior as recalled: nothing here can run
+`gh auth` to confirm it, so a case may rely on the refusal and not on its wording. Every
+call is recorded with its argv, its stdin, its stdout and its exit status. `standing_in`
+puts a stand-in for one more command ahead of the real one for the length of a block,
+for a case that needs a tool of the container to fail. `TokenCheckAnswering` wraps a
+container and answers the token check of `verify` with a status the case chooses, for a
+case that needs an end no tool of the container can be made to give.
 
 The commands of the bundles are stand-ins too, and they are kept apart on purpose.
 `login_commands` are installed where a login shell finds them: the folder `login-bin`,
@@ -50,7 +57,8 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -58,6 +66,7 @@ from typing import Protocol
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
+from devcontainer_config.profile_state import ContainerRunner
 from gd_kit.profile import Profile
 from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
@@ -66,12 +75,14 @@ from gd_kit.profile.bundles import (
     TOOL_REF_ENV,
 )
 from profile_support import TEMPLATES, changed, fixture_document, profile_module
+from token_samples_support import a_github_token
 
 _TIMEOUT_ENV_VAR = "PROFILE_PUSH_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 PROJECT = "demo-project"
 GITHUB_HOST = "github.com"
+GH_HOSTS = ".config/gh/hosts.yml"
 EXPIRY = "2099-01-01T00:00:00+00:00"
 
 # One change to the fixture profile: the path to a key, and what it is set to.
@@ -106,7 +117,6 @@ os.umask(0o022)
 home = os.environ["HOME"]
 config = os.path.join(home, ".config", "gh")
 hosts = os.path.join(config, "hosts.yml")
-state = os.path.join(config, "stub-state.json")
 credentials = os.path.join(home, ".git-credentials")
 github = os.environ["GH_STUB_GITHUB"]
 with open(os.environ["GH_STUB_TOKENS"], encoding="utf-8") as handle:
@@ -137,16 +147,36 @@ if urlsplit(line).hostname != host))
 
 
 def load():
-    if os.path.exists(state):
-        with open(state, encoding="utf-8") as handle:
-            return json.load(handle)
-    return {"users": {}, "active": None}
+    """The accounts of github.com in hosts.yml, which is where gh keeps them, so an
+    account written into the file by hand is one gh knows."""
+    data = {"users": {}, "active": None}
+    if not os.path.exists(hosts):
+        return data
+    with open(hosts, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    in_host = in_users = False
+    account = None
+    for line in lines:
+        text = line.strip()
+        depth = len(line) - len(line.lstrip())
+        if not text or text.startswith("#"):
+            continue
+        if depth == 0:
+            in_host, in_users = text == "github.com:", False
+        elif in_host and depth == 4:
+            in_users = text == "users:"
+            if text.startswith("user:"):
+                data["active"] = text.split(":", 1)[1].strip()
+        elif in_host and in_users and depth == 8:
+            account = text.rstrip(":")
+            data["users"][account] = None
+        elif in_host and in_users and depth == 12 and text.startswith("oauth_token:"):
+            data["users"][account] = text.split(":", 1)[1].strip()
+    return data
 
 
 def save(data):
     os.makedirs(config, exist_ok=True)
-    with open(state, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
     if not data["users"]:
         if os.path.exists(hosts):
             os.remove(hosts)
@@ -183,7 +213,10 @@ if args[:2] == ["auth", "login"]:
 elif args[:2] == ["auth", "logout"]:
     user = args[args.index("--user") + 1]
     data = load()
-    token = data["users"].pop(user, None)
+    if user not in data["users"]:
+        sys.exit("not logged in to " + args[args.index("--hostname") + 1] + \
+" account " + user)
+    token = data["users"].pop(user)
     if token is not None and "--no-revoke" not in args:
         revoke(token)
     data["active"] = next(reversed(list(data["users"])), None)
@@ -253,6 +286,8 @@ class VerifyReported(Protocol):
     def findings(self) -> tuple[Finding, ...]: ...
 
     def lines(self) -> tuple[str, ...]: ...
+
+    def remedy_lines(self, profile_name: str) -> tuple[str, ...]: ...
 
 
 def module(name: str) -> ModuleType:
@@ -494,6 +529,7 @@ class FakeContainer:
         self.home.mkdir(parents=True, exist_ok=True)
         self.github = FakeGitHub(self.root / "github-revoked.json")
         (self.root / "bin").mkdir(exist_ok=True)
+        self.stand_ins.mkdir(exist_ok=True)
         stub = self.root / "bin" / "gh"
         stub.write_text(_GH_STUB.replace("@PYTHON@", sys.executable), encoding="utf-8")
         stub.chmod(stat.S_IRWXU)
@@ -524,6 +560,24 @@ class FakeContainer:
         return self.root / "login-bin"
 
     @property
+    def stand_ins(self) -> Path:
+        """The folder first on the PATH of a plain exec, empty unless a case is inside
+        `standing_in`."""
+        return self.root / "stand-ins"
+
+    @contextmanager
+    def standing_in(self, name: str, text: str) -> Iterator[None]:
+        """Inside the block the command `name` is the script `text`, ahead of the real
+        one, and it is gone again after it."""
+        target = self.stand_ins / name
+        target.write_text(text, encoding="utf-8")
+        target.chmod(stat.S_IRWXU)
+        try:
+            yield
+        finally:
+            target.unlink()
+
+    @property
     def home(self) -> Path:
         return self.root / "home"
 
@@ -543,7 +597,9 @@ class FakeContainer:
         directories = ["/usr/bin", "/bin"] + ([str(Path(git).parent)] if git else [])
         return {
             "HOME": str(self.home),
-            "PATH": os.pathsep.join([str(self.root / "bin"), *directories]),
+            "PATH": os.pathsep.join(
+                [str(self.stand_ins), str(self.root / "bin"), *directories]
+            ),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GH_STUB_TOKENS": str(self.root / "gh-tokens.json"),
             "GH_STUB_GITHUB": str(self.github.path),
@@ -610,22 +666,44 @@ class FakeContainer:
         return "\n".join(call.stdout for call in self.calls)
 
 
+def with_gh_account(container: FakeContainer, name: str) -> str:
+    """The container's `hosts.yml` signed in as one more account, named `name`, and the
+    token of that account.
+
+    The account is written into the file and not signed in by `gh`, as a person who
+    edits the file or another tool would leave it, so `gh` has no record of it.
+    """
+    token = sentinel("gh-account-token")
+    block = f"    users:\n        {name}:\n            oauth_token: {token}\n"
+    container.write(
+        GH_HOSTS, container.read(GH_HOSTS).replace("    users:\n", block, 1)
+    )
+    return token
+
+
 def a_mac(
     *,
     keychain_project: str = PROJECT,
     with_any_service: str | None = None,
     accounts: Sequence[str] = (),
+    token_prefix: str | None = None,
 ) -> tuple[FakeMac, Mapping[str, str]]:
     """A Mac that answers for the fixture profile, and the sentinels it answers with.
 
     `accounts` names GitHub accounts beyond the fixture's two, each answered for by git
-    and by `gh` under the keys `git-<account>` and `gh-<account>`.
+    and by `gh` under the keys `git-<account>` and `gh-<account>`. The answers of git
+    and of `gh` are sentinels, or tokens of the kind `token_prefix` names when that is
+    given, which is what a push copies into a container.
     """
+
+    def account_value(label: str) -> str:
+        return sentinel(label) if token_prefix is None else a_github_token(token_prefix)
+
     values = {
-        "git-personal-user": sentinel("git-personal"),
-        "git-work-user": sentinel("git-work"),
-        "gh-personal-user": sentinel("gh-personal"),
-        "gh-work-user": sentinel("gh-work"),
+        "git-personal-user": account_value("git-personal"),
+        "git-work-user": account_value("git-work"),
+        "gh-personal-user": account_value("gh-personal"),
+        "gh-work-user": account_value("gh-work"),
         "keychain-token": sentinel("keychain-token"),
         "keychain-zai": sentinel("keychain-zai"),
         "aws-key": sentinel("aws-key"),
@@ -633,8 +711,8 @@ def a_mac(
         "aws-session": sentinel("aws-session"),
     }
     for account in accounts:
-        values[f"git-{account}"] = sentinel(f"git-{account}")
-        values[f"gh-{account}"] = sentinel(f"gh-{account}")
+        values[f"git-{account}"] = account_value(f"git-{account}")
+        values[f"gh-{account}"] = account_value(f"gh-{account}")
     users = ["personal-user", "work-user", *accounts]
     mac = FakeMac(
         git={user: values[f"git-{user}"] for user in users},
@@ -736,10 +814,35 @@ def push_profile(
     return report
 
 
+class TokenCheckAnswering:
+    """A container that answers the token check of `verify` with the status and the
+    output a case gives, and every other command as `inner` does.
+
+    It is for a check that ends in a way no tool of the container can be made to end
+    in, such as with the status a missing tool leaves.
+    """
+
+    def __init__(self, inner: ContainerRunner, returncode: int, stdout: str) -> None:
+        self.inner = inner
+        self.returncode = returncode
+        self.stdout = stdout
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        command = tuple(argv)
+        if command[3:4] == (module("profile_tokens").SCRIPT_NAME,):
+            return subprocess.CompletedProcess(
+                command, self.returncode, self.stdout, ""
+            )
+        return self.inner(argv, stdin, root=root)
+
+
 def verify_profile(
-    profile: Profile, container: FakeContainer, *, templates_dir: Path = TEMPLATES
+    profile: Profile, container: ContainerRunner, *, templates_dir: Path = TEMPLATES
 ) -> VerifyReported:
-    """What `verify` finds in `container` for `profile`."""
+    """What `verify` finds in `container` for `profile`, which is a `FakeContainer` or
+    a runner that stands in for one."""
     report: VerifyReported = module("profile_verify").verify(
         profile, templates_dir=templates_dir, container=container
     )

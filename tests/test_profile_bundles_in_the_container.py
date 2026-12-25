@@ -63,9 +63,15 @@ UNRECORDED = (
 NO_LOGIN_SHELL = "could not be checked: the container user has no login shell"
 MATCHES = f"the container matches the profile {NAME}"
 
-# The first word of an item that is about the bundles or the ref, which is what these
-# cases read.
-_ABOUT = {"bundle", "bundles", "no", "tool"}
+# What an item that is about the bundles or the ref begins with, which is what these
+# cases read: `bundle <name>`, `no bundle <name>`, `bundles ...` and `tool ref`. The
+# first word alone does not tell, since `no undeclared token in <file>` begins as
+# `no bundle` does.
+_ABOUT = ("bundle ", "bundles ", "no bundle ", "tool ")
+
+
+def _is_about_the_bundles(item: str) -> bool:
+    return item.startswith(_ABOUT)
 
 
 def _world(
@@ -103,7 +109,7 @@ def _diff_lines(profile: Profile, container: FakeContainer) -> tuple[str, ...]:
 
 def _about_the_bundles(lines: Sequence[str]) -> list[str]:
     """The lines of a diff that name the bundles or the ref."""
-    return [line for line in lines if line[2:].split(" ", 1)[0] in _ABOUT]
+    return [line for line in lines if _is_about_the_bundles(line[2:])]
 
 
 def _findings(profile: Profile, container: FakeContainer) -> list[tuple[str, str]]:
@@ -112,7 +118,7 @@ def _findings(profile: Profile, container: FakeContainer) -> list[tuple[str, str
     return [
         (finding.item, finding.problem)
         for finding in report.findings
-        if finding.item.split(" ", 1)[0] in _ABOUT
+        if _is_about_the_bundles(finding.item)
     ]
 
 
@@ -120,7 +126,7 @@ def _passes(profile: Profile, container: FakeContainer) -> list[str]:
     return [
         item
         for item in verify_profile(profile, container).passed
-        if item.split(" ", 1)[0] in _ABOUT
+        if _is_about_the_bundles(item)
     ]
 
 
@@ -510,7 +516,7 @@ def test_every_bundle_is_probed_and_a_container_built_as_the_profile_says_passes
     report = verify_profile(profile, container)
 
     assert report.ok, report.lines()
-    assert [item for item in report.passed if item.split(" ", 1)[0] in _ABOUT] == [
+    assert [item for item in report.passed if _is_about_the_bundles(item)] == [
         "bundle aws",
         "bundle azure",
         "no bundle gcp",

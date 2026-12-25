@@ -66,6 +66,7 @@ from gd_kit.profile.render_git import (
 from gd_kit.profile.state import (
     GH_HOSTS_PATH,
     REBUILD_SECTIONS,
+    SECTION_GH_ACCOUNTS,
     Diff,
     Entry,
     State,
@@ -94,6 +95,7 @@ from devcontainer_config.profile_checks import (
 )
 from devcontainer_config.profile_state import (
     TARGET_PRELUDE,
+    UNRECOGNIZED,
     CollectError,
     ContainerRunner,
     collect,
@@ -457,6 +459,15 @@ class GhLogout:
         return Step(self.item, (*_GH_LOGOUT, self.host, "--user", self.username))
 
 
+# The entry of a `gh` account that is named by something that is no GitHub user name,
+# which a pasted token can be. The state holds `UNRECOGNIZED` in the place of every such
+# name, so this is the one entry for all of them, and no sign-out can be given its name.
+# A push refuses it, and the verification sends the person to the same two remedies: the
+# first of them is this sentence, and the other is a rebuild, which is a new container.
+NAMELESS_GH_ACCOUNT = Entry(SECTION_GH_ACCOUNTS, UNRECOGNIZED)
+REMOVE_BY_HAND = f"remove that entry from ~/{GH_HOSTS_PATH} in the container by hand"
+
+
 @dataclass(frozen=True)
 class Plan:
     """What a push does: the operations in order, and the entries that need a
@@ -492,9 +503,16 @@ def plan(
     credentials for the host, which is the `~/.git-credentials` this plan writes, so
     nothing may be written ahead of the last one that it would take away.
 
+    An account of `hosts.yml` that `observed` names `UNRECOGNIZED` is one that no
+    sign-out can name, since `gh auth logout` takes a user name and the entry has none.
+    The plan refuses it, whether or not the profile has the push run `gh`, so the
+    person is told at the push to remove the entry or rebuild, and no command is given
+    a name that is not one.
+
     Raises:
-        PushError: a name in the profile cannot be written, or the profile cannot be
-            rendered.
+        PushError: a name in the profile cannot be written, the profile cannot be
+            rendered, or an account of `gh` in the container has no name that a
+            command could be given.
     """
     try:
         specs = hostcreds.specs_from_profile(profile, keychain_project)
@@ -505,6 +523,15 @@ def plan(
         ]
     except (hostcreds.HostCredsError, RenderError) as error:
         raise PushError(str(error)) from error
+    if NAMELESS_GH_ACCOUNT.name in observed.gh_accounts:
+        raise PushError(
+            "an account of the container's gh hosts.yml is named by something that is "
+            "not a GitHub user name, such as a token, so no gh command can name it, "
+            f"and nothing was changed: {REMOVE_BY_HAND}, or run "
+            f"`{hostcreds.make_command('rebuild', profile.name)}`, which recreates "
+            "the container, keeps the volumes that outlive a rebuild and pushes the "
+            "profile again"
+        )
     desired = desired_state(profile)
     operations: list[Operation] = []
     if profile.github.gh:

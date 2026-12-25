@@ -1,32 +1,50 @@
-"""The scanner knows the shape of an Anthropic API key and of an OpenRouter API key.
+"""The scanner knows the shape of an Anthropic API key, of an OpenRouter API key and of
+every kind of GitHub token.
 
-Both are credentials a profile names and never holds, and both are what a person pastes
-into the wrong field, so `gd_kit.secrets_scan` has a detector for each, and the profile
-validator, which runs every detector that finds a credential, refuses and redacts them
-with no change of its own.
+All three are credentials a profile names and never holds, and all three are what a
+person pastes into the wrong field, so `gd_kit.secrets_scan` has a detector for each,
+and the profile validator, which runs every detector that finds a credential, refuses
+and redacts them with no change of its own.
 
 The prefix of each shape is declared once, in `SAMPLE_PREFIXES`, which the compiled
 pattern is built from. A sample is built here from that prefix and a generated body, in
 memory, because a key-shaped literal in a test would be a finding of this repository's
 own scan. The module is imported inside the cases, not at the top, for the reason
 `tests/test_secrets_scan.py` gives.
+
+GitHub issues six kinds of token, each with a prefix of its own: a personal access token
+(`ghp_`), an OAuth access token (`gho_`), a user-to-server token (`ghu_`), a
+server-to-server token (`ghs_`, which is what `GITHUB_TOKEN` is on an Actions runner), a
+refresh token (`ghr_`) and a fine-grained personal access token (`github_pat_`). The six
+are spelled out here, apart from the declaration, so a prefix that goes missing from
+the detector fails a case instead of shrinking the cases with it.
 """
 
 from __future__ import annotations
 
 import ast
+import base64
 import importlib
+import json
 import uuid
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+from token_samples_support import a_github_token
 
 _SHAPES = {
     "anthropic-key": "Anthropic API key",
     "openrouter-key": "OpenRouter API key",
 }
+
+_GITHUB_TOKEN = "github-token"
+_GITHUB_PREFIXES = ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_")
+# The length of what follows a prefix, below which a string is not a token, and the
+# length GitHub gives a token of the five classic kinds.
+_LEAST_BODY = 20
+_CLASSIC_BODY = 36
 
 
 def _scan() -> ModuleType:
@@ -189,3 +207,152 @@ def test_the_other_detectors_still_find_what_they_found() -> None:
     assert [
         f.detector_id for f in scan.scan_lines([(1, github)], scan.select_detectors())
     ] == ["github-token"]
+
+
+# ---------------------------------------------------------------------------
+# GitHub tokens: one detector, six prefixes
+# ---------------------------------------------------------------------------
+
+
+def test_the_detector_declares_the_six_prefixes_github_documents() -> None:
+    declared = _prefixes(_GITHUB_TOKEN)
+
+    assert sorted(declared) == sorted(_GITHUB_PREFIXES)
+    assert len(set(declared)) == len(declared)
+
+
+@pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)
+def test_a_github_token_is_reported_by_kind_and_line_and_never_as_itself(
+    prefix: str,
+) -> None:
+    scan = _scan()
+    sample = a_github_token(prefix)
+    lines = [(1, "first"), (2, "second"), (3, f"token = {sample}"), (4, "fourth")]
+
+    findings = scan.scan_lines(lines, scan.select_detectors())
+
+    assert [(f.detector_id, f.line_number) for f in findings] == [(_GITHUB_TOKEN, 3)]
+    (finding,) = findings
+    assert finding.description == "GitHub token"
+    rendered = scan.render_finding(finding)
+    assert sample not in rendered
+    assert sample[len(prefix) :] not in rendered
+    report = scan.render_staged_report(
+        scan.StagedScan(1, (scan.StagedFinding("notes.txt", finding),))
+    )
+    assert "notes.txt:3: GitHub token: " in report
+    assert sample not in report
+    assert sample[len(prefix) :] not in report
+
+
+@pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)
+@pytest.mark.parametrize("length", range(0, _LEAST_BODY + 3))
+def test_every_prefix_needs_the_same_least_body_to_be_a_token(
+    prefix: str, length: int
+) -> None:
+    scan = _scan()
+    line = f"{prefix}{_body(length)}" if length else prefix
+
+    found = scan.scan_lines([(1, line)], scan.select_detectors([_GITHUB_TOKEN]))
+
+    assert bool(found) is (length >= _LEAST_BODY), line
+
+
+@pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)
+def test_a_body_stops_at_the_first_character_that_a_token_does_not_hold(
+    prefix: str,
+) -> None:
+    scan = _scan()
+    detectors = scan.select_detectors([_GITHUB_TOKEN])
+    # Each half is one short of the least body, so the hyphen leaves two strings that
+    # are too short and the underscore leaves one string that is long enough.
+    short = _body(_LEAST_BODY - 1)
+
+    assert scan.scan_lines([(1, f"{prefix}{short}-{short}")], detectors) == ()
+    assert scan.scan_lines([(1, f"{prefix}{short}_{short}")], detectors) != ()
+
+
+@pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)
+def test_a_token_that_is_followed_by_a_letter_of_a_word_is_not_a_finding(
+    prefix: str,
+) -> None:
+    """The end of a token is a word boundary as Python reads it, for which a letter
+    that is not ASCII is a letter of the word. So a token that runs into one is the
+    start of a longer word and no token, and the same token before a character that is
+    not part of a word is."""
+    scan = _scan()
+    detectors = scan.select_detectors([_GITHUB_TOKEN])
+    token = a_github_token(prefix)
+    letter = chr(0xE9)
+
+    assert scan.scan_lines([(1, f"{token}{letter}")], detectors) == ()
+    assert scan.scan_lines([(1, f"{token}{letter} after")], detectors) == ()
+    for after in (".", " ", '"', "-"):
+        assert scan.scan_lines([(1, f"{token}{after}")], detectors), after
+
+
+def _stateless_token() -> str:
+    """`ghs_`, a numeric id, an underscore and three parts joined by dots, the first two
+    of which are base64url text of generated JSON and the last a generated signature
+    that holds a hyphen, as a token of that shape reads."""
+
+    def part(document: dict[str, str]) -> str:
+        raw = json.dumps(document).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    app = str(uuid.uuid4().int)[:7]
+    header = part({"alg": "RS256", "typ": "JWT", "kid": _body(12)})
+    payload = part({"iss": app, "jti": _body(16)})
+    signature = f"{_body(24)}-{_body(24)}"
+    return f"ghs_{app}_{header}.{payload}.{signature}"
+
+
+def test_a_token_whose_body_holds_dots_and_hyphens_is_found_by_its_first_part() -> None:
+    scan = _scan()
+    token = _stateless_token()
+    first = token.split(".")[0]
+    assert len(first) - len("ghs_") >= _LEAST_BODY, "the case needs a first part"
+
+    findings = scan.scan_lines([(1, f"token = {token}")], scan.select_detectors())
+
+    assert [(f.detector_id, f.line_number) for f in findings] == [(_GITHUB_TOKEN, 1)]
+    rendered = scan.render_finding(findings[0])
+    assert first[len("ghs_") :] not in rendered
+    assert token.rsplit(".", 1)[1] not in rendered
+
+
+@pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)
+def test_a_github_prefix_that_ends_a_longer_word_is_not_a_finding(prefix: str) -> None:
+    scan = _scan()
+    detectors = scan.select_detectors([_GITHUB_TOKEN])
+    body = _body(_CLASSIC_BODY)
+
+    for before in _WORD_CHARACTERS:
+        assert scan.scan_lines([(1, f"{before}{prefix}{body}")], detectors) == (), (
+            before
+        )
+    for before in (" ", "=", '"', ":", "-"):
+        assert scan.scan_lines([(1, f"{before}{prefix}{body}")], detectors), before
+
+
+@pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)
+def test_every_declared_prefix_is_written_once_in_the_module(prefix: str) -> None:
+    scan = _scan()
+    assert scan.__file__ is not None
+    tree = ast.parse(Path(scan.__file__).read_text(encoding="utf-8"))
+    declarations = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and node.value == prefix
+    ]
+
+    assert len(declarations) == 1
+    assert prefix in _prefixes(_GITHUB_TOKEN)
+
+
+def test_the_module_says_which_prefixes_the_github_detector_knows() -> None:
+    scan = _scan()
+    documented = scan.__doc__ or ""
+
+    for prefix in _GITHUB_PREFIXES:
+        assert f"`{prefix}`" in documented, prefix

@@ -4,9 +4,10 @@ range.
 A detector is anything with an identifier, a description, a rendering policy and a
 `find(line)` method. The kit ships eleven pattern detectors: AWS access key identifiers
 (`AKIA` and `ASIA` prefixes), AWS secret access key assignments, private key blocks,
-GitHub tokens (`ghp_`, `gho_`, `github_pat_`), Slack tokens (`xoxb-`, `xoxp-`),
-Anthropic API keys (`sk-ant-`), OpenRouter API keys (`sk-or-`), bearer tokens, SSO
-portal URLs, twelve-digit account identifiers and EC2 instance identifiers.
+GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`), Slack tokens
+(`xoxb-`, `xoxp-`), Anthropic API keys (`sk-ant-`), OpenRouter API keys (`sk-or-`),
+bearer tokens, SSO portal URLs, twelve-digit account identifiers and EC2 instance
+identifiers.
 `select_detectors` picks among them by name and appends detectors the caller supplies,
 so a repository adds the detectors only it can build, such as one that compares a line
 against a value read from its own keychain, without a change here.
@@ -163,8 +164,24 @@ class Finding:
 # exactly once. A test fixture that instead stored an assembled credential-shaped
 # literal would be detected by this very scanner the next time it ran over a repository
 # that holds it.
+#
+# The GitHub token prefixes, and what has to follow one, are public: a check that runs
+# in a container looks for a token with `awk`, which has no `\b`, and builds what it
+# looks for from these three so that it finds what this detector finds and nothing is
+# declared twice. The body is the characters that a token holds and the least number of
+# them that follow a prefix, and the pattern is written in the part of the syntax that
+# Python's regular expressions and POSIX extended ones share.
 _AWS_ACCESS_KEY_PREFIXES: tuple[str, ...] = ("AKIA", "ASIA")
-_GITHUB_TOKEN_PREFIXES: tuple[str, ...] = ("ghp_", "gho_", "github_pat_")
+GITHUB_TOKEN_PREFIXES: tuple[str, ...] = (
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+)
+GITHUB_TOKEN_BODY_CHARS = "A-Za-z0-9_"
+GITHUB_TOKEN_LEAST_BODY = 20
 _SLACK_TOKEN_PREFIXES: tuple[str, ...] = ("xoxb-", "xoxp-")
 _ANTHROPIC_KEY_PREFIXES: tuple[str, ...] = ("sk-ant-",)
 _OPENROUTER_KEY_PREFIXES: tuple[str, ...] = ("sk-or-",)
@@ -172,7 +189,7 @@ _OPENROUTER_KEY_PREFIXES: tuple[str, ...] = ("sk-or-",)
 SAMPLE_PREFIXES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "aws-access-key-id": _AWS_ACCESS_KEY_PREFIXES,
-        "github-token": _GITHUB_TOKEN_PREFIXES,
+        "github-token": GITHUB_TOKEN_PREFIXES,
         "slack-token": _SLACK_TOKEN_PREFIXES,
         "anthropic-key": _ANTHROPIC_KEY_PREFIXES,
         "openrouter-key": _OPENROUTER_KEY_PREFIXES,
@@ -193,7 +210,10 @@ _AWS_SECRET_KEY_PATTERN = re.compile(
 )
 _PRIVATE_KEY_BLOCK_PATTERN = re.compile(r"-----BEGIN(?: [A-Z0-9]+)? PRIVATE KEY-----")
 _GITHUB_TOKEN_PATTERN = re.compile(
-    r"\b" + _alternation(_GITHUB_TOKEN_PREFIXES) + r"[A-Za-z0-9_]{20,}\b"
+    r"\b"
+    + _alternation(GITHUB_TOKEN_PREFIXES)
+    + f"[{GITHUB_TOKEN_BODY_CHARS}]{{{GITHUB_TOKEN_LEAST_BODY},}}"
+    + r"\b"
 )
 _SLACK_TOKEN_PATTERN = re.compile(
     r"\b" + _alternation(_SLACK_TOKEN_PREFIXES) + r"[A-Za-z0-9-]{10,}\b"

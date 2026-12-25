@@ -20,9 +20,10 @@ out of the container like every name. The ref is held as text and compared, and 
 report prints it; an unset variable and an empty one both mean no ref.
 
 A user part is not always a name: a credential line a person or another tool wrote can
-hold a token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a
-user part only when it is a GitHub user name and holds `UNRECOGNIZED` in the place of
-any other, before a diff, a verify report or a message can print it. A token in that
+hold a token there (`https://<token>:x-oauth-basic@github.com`), and so can a key of
+`hosts.yml`, where the account's name is. So `collect` keeps the name of an account, in
+either file, only when it is a GitHub user name and holds `UNRECOGNIZED` in the place
+of any other, before a diff, a verify report or a message can print it. A token in that
 place is read into this process, as any answer of the container is, and goes no further.
 
 A line for any other host is not read at all. The profile's accounts are GitHub
@@ -85,9 +86,9 @@ ROOT_USER = "root"
 # or an account name.
 DIFFERS = "(differs)"
 
-# What a state holds in place of a git account's user part that is not a GitHub user
-# name, which may be a token. It is the name of no account, and every such part is the
-# one entry.
+# What a state holds in place of the name of a git or `gh` account that is not a GitHub
+# user name, which may be a token. It is the name of no account, and every such name is
+# the one entry.
 UNRECOGNIZED = "(unrecognized)"
 
 # The start of a path of the container: an absolute path is that path and any other is
@@ -207,7 +208,9 @@ _READ_IF_PRESENT_SCRIPT = (
 # that report the environment's record are apart from the names, since each may be empty
 # and means something then: `bundles <comma list>` and `tool <ref text>`.
 _GIT_ACCOUNT = "git-account"
-_NAME_KINDS = ("file", "secret", "aws-export", _GIT_ACCOUNT, "gh-account")
+_GH_ACCOUNT = "gh-account"
+_ACCOUNT_KINDS = (_GIT_ACCOUNT, _GH_ACCOUNT)
+_NAME_KINDS = ("file", "secret", "aws-export", *_ACCOUNT_KINDS)
 _BUNDLES = "bundles"
 _TOOL = "tool"
 
@@ -342,8 +345,8 @@ def collect(
     return State(
         secrets=frozenset(names["secret"]),
         aws_export=frozenset(names["aws-export"]),
-        gh_accounts=frozenset(names["gh-account"]),
-        git_accounts=frozenset(names["git-account"]),
+        gh_accounts=frozenset(names[_GH_ACCOUNT]),
+        git_accounts=frozenset(names[_GIT_ACCOUNT]),
         identity=MappingProxyType(identity),
         provider=(
             _provider(profile, container, expected_settings)
@@ -395,7 +398,7 @@ def _parse(output: str) -> _Answer:
         elif kind == "gh-active" and separator:
             # which account is active is a check's to make, and a state has no place
             continue
-        elif kind == _GIT_ACCOUNT and separator:
+        elif kind in _ACCOUNT_KINDS and separator:
             found[kind].append(_account_name(name))
         elif kind == _BUNDLES and name.isprintable():
             bundles = _bundle_names(name)
@@ -419,10 +422,10 @@ def _bundle_names(record: str) -> frozenset[str]:
     )
 
 
-def _account_name(user: str) -> str:
-    """The user part of a credential line when it is a GitHub user name, else
-    `UNRECOGNIZED`."""
-    return user if github_username_problem(user) is None else UNRECOGNIZED
+def _account_name(name: str) -> str:
+    """The name of an account, the user part of a credential line or a key of
+    `hosts.yml`, when it is a GitHub user name, else `UNRECOGNIZED`."""
+    return name if github_username_problem(name) is None else UNRECOGNIZED
 
 
 def _provider(

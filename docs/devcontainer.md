@@ -1492,8 +1492,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
      volume is for a build, and after the teardown for the last two asks of a
      rebuild. The `timeout` command ends the call with `TERM` and sends no
      `KILL`. git ends on `TERM` whatever its helper does, so a helper that
-     ignores `TERM` does not hold the build, which was checked with git 2.50.1
-     and GNU timeout 9.12 on macOS.
+     ignores `TERM` does not hold the build, but it keeps running as an orphan
+     until its own wait ends. That was checked with git 2.50.1 and GNU timeout
+     9.12 on macOS.
    - The bound starts at those asks and at the resolver's call, and not before
      them. A remote build of a profile that pins nothing first runs
      `git fetch origin <branch>` to check that the branch is on origin, and that

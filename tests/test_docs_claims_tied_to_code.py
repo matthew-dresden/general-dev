@@ -641,7 +641,7 @@ def test_the_sizing_section_states_the_measured_build_and_no_size_that_fails() -
 
     assert re.search(
         rf"`{re.escape(_MEASURED_BUILD)}`[^.]*4 GiB[^.]*out-of-memory", section
-    ), f"the Sizing section no longer states the build on a 4 GiB {_MEASURED_BUILD}"
+    ), f"the Sizing section does not state the build on a 4 GiB {_MEASURED_BUILD}"
     assert not re.search(r"\bOOM\b", section), (
         "the Sizing section says a size runs out of memory, which no record measures"
     )

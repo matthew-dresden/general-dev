@@ -12,8 +12,13 @@ from __future__ import annotations
 
 import re
 
-_A_PRICE = re.compile(r"\$\s?\d")
-_A_RANKING = re.compile(r"\bcheap\w*", re.IGNORECASE)
+_A_PRICE = re.compile(
+    r"\$\s?\d|\b(?:USD|EUR|GBP)\b|\bper hour\b|\ban hour\b|/hr\b", re.IGNORECASE
+)
+_A_RANKING = re.compile(
+    r"\b(?:cheap|(?:in)?expensive|economical)\w*|\b(?:proven|least|best)\b",
+    re.IGNORECASE,
+)
 
 
 def prices_in(text: str) -> list[str]:

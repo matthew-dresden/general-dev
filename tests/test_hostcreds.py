@@ -831,6 +831,63 @@ def test_fragment_expiry_guard_carries_the_exact_epoch() -> None:
     assert "echo " not in fragment
 
 
+def test_fragment_guard_block_is_the_lines_the_module_names() -> None:
+    """The block of an expiring fragment is its guard line, the exports indented,
+    `else`, the notice and `fi`, each as the module names it, because a check of a
+    fragment in a container reads the block back from those names."""
+    hc = _import_hostcreds()
+    document = json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": "SK"})
+    credential = _resolved(
+        hc,
+        "AWS_SESSION",
+        hc.SOURCE_AWS_EXPORT,
+        {"profile": "default"},
+        document,
+        expires_at="2030-06-01T12:00:00+00:00",
+    )
+
+    lines = hc.render_env_fragment(credential, _PROFILE).splitlines()
+
+    guard = lines.index(f"{hc.EXPIRY_GUARD_BEFORE}1906545600{hc.EXPIRY_GUARD_AFTER}")
+    indent = hc.EXPIRY_GUARD_INDENT
+    assert lines[guard + 1 :] == [
+        f"{indent}export AWS_ACCESS_KEY_ID='AKI'",
+        f"{indent}export AWS_SECRET_ACCESS_KEY='SK'",
+        f"{indent}export AWS_SESSION='{document}'",
+        hc.EXPIRY_GUARD_ELSE,
+        hc.expiry_notice_line("AWS_SESSION", _PROFILE),
+        hc.EXPIRY_GUARD_END,
+    ]
+
+
+def test_expiry_notice_line_names_the_credential_and_the_refresh_command() -> None:
+    hc = _import_hostcreds()
+
+    line = hc.expiry_notice_line("AWS_EXPORT_EXAMPLE_DEV", _PROFILE)
+
+    refresh = hc.make_command("push-creds", _PROFILE)
+    assert line == (
+        f"{hc.EXPIRY_GUARD_INDENT}printf '%s\\n' \"notice: AWS_EXPORT_EXAMPLE_DEV "
+        f'expired; refresh with: {refresh}" >&2'
+    )
+
+
+@pytest.mark.parametrize(
+    ("aws_profile", "name"),
+    [
+        ("example-dev", "AWS_EXPORT_EXAMPLE_DEV"),
+        ("a.b c", "AWS_EXPORT_A_B_C"),
+        ("Prod_1", "AWS_EXPORT_PROD_1"),
+    ],
+)
+def test_an_exported_session_is_named_after_its_aws_profile(
+    aws_profile: str, name: str
+) -> None:
+    hc = _import_hostcreds()
+
+    assert hc.aws_export_name(aws_profile) == name
+
+
 @pytest.mark.parametrize(
     "profile",
     ["", "Upper", "two words", 'quote"', "semi;colon", "$(command)", "a/b", "-lead"],

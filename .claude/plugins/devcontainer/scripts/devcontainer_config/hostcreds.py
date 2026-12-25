@@ -848,6 +848,27 @@ def _expiry_epoch(expires_at: str, name: str, profile: str) -> int:
 EXPIRY_GUARD_BEFORE = 'if [ "$(date +%s)" -lt '
 EXPIRY_GUARD_AFTER = " ]; then"
 
+# The rest of the block the guard opens, named here for the same reason: the lines that
+# end it, and the indent of the lines inside it. Of the lines of the block, the notice
+# alone holds a name, so it is made by `expiry_notice_line` for a credential and a
+# profile.
+EXPIRY_GUARD_ELSE = "else"
+EXPIRY_GUARD_END = "fi"
+EXPIRY_GUARD_INDENT = "  "
+
+
+def expiry_notice_line(name: str, profile: str) -> str:
+    """The line of the expiry guard's `else` branch: it prints on stderr that the
+    credential `name` has expired and the command that refreshes it for `profile`.
+
+    The renderer writes it into the fragment and the check of a session in a container
+    reads the fragment against it, so the two cannot differ in a word.
+    """
+    return (
+        f"{EXPIRY_GUARD_INDENT}printf '%s\\n' \"notice: {name} expired; refresh with: "
+        f'{make_command("push-creds", profile)}" >&2'
+    )
+
 
 def _expiry_guarded(
     header: list[str], actions: list[str], name: str, epoch: int, profile: str
@@ -871,11 +892,10 @@ def _expiry_guarded(
         "# silently exported. An expired fragment prints one notice line on",
         "# stderr naming the refresh command, and never aborts the shell.",
         f"{EXPIRY_GUARD_BEFORE}{epoch}{EXPIRY_GUARD_AFTER}",
-        *(f"  {action}" for action in actions),
-        "else",
-        f"  printf '%s\\n' \"notice: {name} expired; refresh with: "
-        f'{make_command("push-creds", profile)}" >&2',
-        "fi",
+        *(f"{EXPIRY_GUARD_INDENT}{action}" for action in actions),
+        EXPIRY_GUARD_ELSE,
+        expiry_notice_line(name, profile),
+        EXPIRY_GUARD_END,
     ]
 
 
@@ -1075,6 +1095,14 @@ AWS_EXPORT_NAME_PREFIX = "AWS_EXPORT_"
 _NOT_IN_A_VARIABLE_NAME: Pattern[str] = re.compile(r"[^A-Za-z0-9]")
 
 
+def aws_export_name(aws_profile: str) -> str:
+    """The name the exported session of `aws_profile` is given: `AWS_EXPORT_<PROFILE>`,
+    which is the variable of its raw document and the name its expiry notice carries."""
+    return (
+        AWS_EXPORT_NAME_PREFIX + _NOT_IN_A_VARIABLE_NAME.sub("_", aws_profile).upper()
+    )
+
+
 def secret_fragment_filename(name: str) -> str:
     """The file in the store directory that holds the secret `name`: `<NAME>.env`.
 
@@ -1158,9 +1186,7 @@ def specs_from_profile(profile: Profile, project: str) -> tuple[CredentialSpec, 
         )
         taken[secret.name] = f"the secret {secret.name}"
     for exported in profile.aws.export:
-        name = (
-            AWS_EXPORT_NAME_PREFIX + _NOT_IN_A_VARIABLE_NAME.sub("_", exported).upper()
-        )
+        name = aws_export_name(exported)
         if name in taken:
             raise HostCredsError(
                 f"ERROR: the AWS session {exported!r} would be exported as {name}\n"

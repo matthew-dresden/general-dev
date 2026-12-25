@@ -944,19 +944,45 @@ sentences, with the status the check ended with when it has one:
   `could not be checked (the check exited 56): awk failed in the container` and
   `could not be checked (the check exited 57): date failed in the container`
 
-A fragment with no expiry line passes only when it is the fragment of a
-long-lived access key, which has no end to compare with the clock. That is a
-fragment with `export AWS_ACCESS_KEY_ID=` and `export AWS_SECRET_ACCESS_KEY=` at
-the start of a line, every `export` line closed by its quote, no `export
-AWS_SESSION_TOKEN=` line, and no `if`, `else` or `fi` line. The pass says
-nothing of whether the key is valid. Any other fragment with no expiry line,
-such as one with a session token, one without its secret line, one cut short or
-one that lost its guard, fails as `has no expiry line`: nothing in the container
-says that it has not ended. One `awk` reads the epoch from the fragment and
-prints nothing of the fragment but the digits of the one expiry line, and ends
-with a status of its own for a long-lived key. An epoch of more digits than the
-year 9999 has, such as a count of milliseconds, is not read, and the comparison
-with the clock is made by the check and not by `awk`.
+The session check reads the fragment whole, with one `awk`, and draws a verdict
+only from a fragment it understands. A fragment is understood only when all of
+it parses to the end:
+
+- Every line is blank, a comment that starts with `#`, an `export NAME='...'`
+  at the start of a line, or a line of the one block the renderer writes around
+  the exports of a session: the expiry line, the exports indented by two spaces,
+  `else`, the notice that names the credential and the refresh command of the
+  profile, and `fi`. The lines of the block are the ones
+  `devcontainer_config.hostcreds` names and renders, so the renderer and the
+  check cannot differ.
+- A value in single quotes goes on over the lines it holds, as the document the
+  CLI prints does, and the escape of a quote, which is the quote closed, a
+  quote and the quote opened again, is one character of the value.
+- No quote is left open, the block is closed by its `fi`, the last line ends
+  with a newline, and no line holds a carriage return.
+
+Any other line makes the fragment not understood: an assignment that is not
+exported, `unset`, `exit`, `return`, `echo`, the start of the word `export` and
+nothing more, a line with leading spaces. So does a fragment that was cut short
+anywhere. A fragment that is not understood is reported as `has no expiry
+line`, because the check has no expiry it can trust in it. An understood
+fragment with one guard block passes when the clock of the container is before
+its epoch. An understood fragment with no guard block passes only when it is
+the fragment of a long-lived access key, which has no end to compare with the
+clock: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` exported with a value
+each, and no `AWS_SESSION_TOKEN` export. A fragment with a session token and no
+guard, or without both exports of a key, is reported as `has no expiry line`
+too. Several lines that read as the expiry line, and an expiry line whose epoch
+is not digits, are reported with their own sentences, whatever else the file
+holds.
+
+The `awk` prints one word, `static`, `guarded` and an epoch, `several`,
+`bad-epoch` or `not-understood`, and nothing of the fragment but the digits of
+the one expiry line. The word decides: no status of the program stands for a
+verdict, a program that fails is a failure whatever it printed, and any other
+output is not understood. An epoch of more digits than the year 9999 has, such
+as a count of milliseconds, is not read, and the comparison with the clock is
+made by the check and not by `awk`.
 
 Neither check runs for a file whose own check failed. A fragment that is
 missing, empty or of the wrong mode is one finding, with the remedy of the file,
@@ -979,15 +1005,19 @@ proof ends:
   `~/.git-credentials` or `hosts.yml` holds the right or a current value, who
   owns the file, or that a shell sources a fragment other than the one the
   provider checks read.
-- The provider checks prove that the login shell exports the variable the
-  provider reads, set and not empty, or that the clock of the container is
-  before the expiry of the exported session, or that the fragment has the shape
-  of a long-lived key, which is not compared with any clock. They do not prove
-  that the value is a valid key or that the session is accepted, that a shell
-  opened another way, such as a plain `docker exec`, exports the variable, or,
-  for a session, that the clock of the container is right. A clock behind real
-  time reads an ended session as unexpired, and the guard of the fragment reads
-  it the same way.
+- The key check proves that the login shell exports the variable the provider
+  reads, set and not empty. The session check proves that the fragment is, to
+  its last byte, only comments, closed exports and the one block the renderer
+  writes, and that the clock of the container is before the epoch of the block,
+  or that the exports of a long-lived key are there, which is compared with no
+  clock. Neither proves that the value is a valid key or that the session is
+  accepted, or that a shell opened another way, such as a plain `docker exec`,
+  exports the variable. The session check does not prove that the clock of the
+  container is right: a clock behind real time reads an ended session as
+  unexpired, and the guard of the fragment reads it the same way. It reads an
+  `export` of any name, so it does not prove that no other variable is
+  exported, and it reads the file as the `awk` of the container does, which is
+  not the same for a byte the `awk` cannot hold, such as a NUL.
 - The include check proves the identity include is in `~/.gitconfig` and is the
   last thing in it. It does not prove that git applies it in a given
   repository, or that nothing overrides it.

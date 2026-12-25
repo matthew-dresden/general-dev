@@ -8,11 +8,17 @@ absolute path, which is what the caller then starts. A name that is not on `PATH
 command that could not run and no caller sees a bare `FileNotFoundError` from deep
 inside a call.
 
-The look-up reads `PATH` as it is when it is called and keeps nothing, so a tool
-installed after the process started and a `PATH` a test changed are both seen.
+The path is absolute even when `PATH` holds a relative directory, because a process
+started with a working directory of its own would otherwise look a relative path up from
+there and run a different program than the one found. The look-up reads `PATH` as it is
+when it is called and keeps nothing, so a tool installed after the process started and a
+`PATH` a test changed are both seen.
 """
 
 from __future__ import annotations
+
+import os
+import shutil
 
 
 class ExecutableNotFoundError(RuntimeError):
@@ -25,4 +31,7 @@ def resolve_executable(tool: str) -> str:
     Raises:
         ExecutableNotFoundError: `tool` is not on `PATH`.
     """
-    return tool
+    found = shutil.which(tool)
+    if found is None:
+        raise ExecutableNotFoundError(f"{tool} was not found on PATH")
+    return os.path.abspath(found)

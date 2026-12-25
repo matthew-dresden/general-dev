@@ -65,6 +65,16 @@ Each module has one job. The import name is `gd_kit`.
   only when the reason is a permission and not for a name that is too long or a
   loop of links; a probe for an optional file that treats "cannot tell" as "not
   there" keeps the `Path` methods.
+- `executables`: `resolve_executable` looks a tool up on `PATH` with
+  `shutil.which` and returns its absolute path, which is what the caller starts,
+  so the program that runs is the one that was found and no process is started by
+  a bare name. A relative `PATH` entry is returned as an absolute path, because a
+  process started with a working directory of its own would look a relative path
+  up from there. A tool that is not on `PATH` is `ExecutableNotFoundError`, whose
+  message names the tool, and the caller words the failure for the command that
+  could not run. The look-up reads `PATH` at every call and keeps nothing, so a
+  tool installed after the process started is found. `run_git` starts git by the
+  path it finds.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

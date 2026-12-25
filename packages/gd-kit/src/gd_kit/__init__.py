@@ -22,6 +22,9 @@ another:
   answer "no" only when nothing is there and raise the refusal of the disk otherwise,
   the same on every Python, for code that has to report a path it cannot read, and
   `remedy_for`, the first step that mends a refusal by its reason;
+- `executables`: the absolute path of an executable, looked up on `PATH` when it is
+  needed, and the error that names a tool that is not there, so a process is started by
+  the path that was found and never by a bare name;
 - `profile`: container profiles, a package: the `profile.json` schema and its validator,
   the pure renderers from a profile to the text of the files a container is built with,
   and the comparison of a profile with a container by name;

@@ -33,6 +33,17 @@ check's. Any failure is "could not be checked", with the status, and never a pas
 is said of a finding is the file and the prefixes. An answer that is anything but a list
 of known prefixes is not repeated.
 
+An `awk` that ends well and prints nothing says the same of a file with a token as of a
+clean one, and so does one whose pattern is accepted and never matches, which no status
+shows. So before it reads the file the script runs the same program over a few lines
+whose answer is known, one text for each kind of line the program tells apart (a token
+in an entry that is not declared, one where a user name belongs, one after a declared
+line, the line endings of another system, a text with none), and the answer has to be
+the known one, exactly. A wrong answer ends the check with a status of its own, and
+what is said is the number of the sample and nothing of what it held. The tokens of the
+samples are made from the scanner's prefixes and generated characters when the module is
+loaded, so no file holds one. The proof is a few lines of input for each file.
+
 The shape of a token is the scanner's (`gd_kit.secrets_scan`): its prefixes, the
 characters of its body and the least length of it are what the program is given, so the
 two cannot drift apart. The program has no interval expression, which not every `awk`
@@ -74,6 +85,7 @@ _NOT_READABLE = 31
 _TOOL_MISSING = 32
 _AWK_FAILED = 33
 _BYTES_FAILED = 34
+_CANARY_FAILED = 35
 
 _TOOLS = ("awk", "tr", "cmp")
 
@@ -84,8 +96,16 @@ _NOT_A_WORD = f"[^{GITHUB_TOKEN_BODY_CHARS}]"
 _TOKEN_START = f"{_NOT_A_WORD}({'|'.join(GITHUB_TOKEN_PREFIXES)})"
 
 # Arguments: the path from the home folder, the `awk` program, the start of a token, the
-# end of its body, its least length, then the names of the accounts the profile
-# declares. `awk` prints each prefix it found once and `-v` hands it the rest.
+# end of its body, its least length, the names of the accounts the profile declares as
+# one text, the name of the account its known samples declare, and then each known
+# sample as two arguments: the prefix the program has to print for it, or nothing, and
+# its text. `awk` prints each prefix it found once and `-v` hands it the rest.
+#
+# Before the file, the same program runs over each sample, and what it prints has to be
+# what is known, exactly. An `awk` that ends well and prints nothing, as one does that
+# never ran the program, or one whose pattern is accepted and never matches, would say
+# the same for a file with a token as for one with none; here it says nothing for a
+# sample that has a token in it, and the script ends with the number of the sample.
 _SCRIPT = (
     r"""set -u
 LC_ALL=C
@@ -95,7 +115,9 @@ program="$2"
 start="$3"
 word="$4"
 least="$5"
-shift 5
+declared="$6"
+known="$7"
+shift 7
 for tool in @TOOLS@; do
   command -v "$tool" > /dev/null 2>&1 || exit @TOOL_MISSING@
 done
@@ -104,13 +126,28 @@ done
 if ! tr -d '\000' < "$target" | cmp -s - "$target"; then
   exit @BYTES_FAILED@
 fi
-awk -v declared="$*" -v shape="$start" -v word="$word" -v least="$least" \
+number=0
+while [ "$#" -gt 0 ]; do
+  number=$((number + 1))
+  want="$1"
+  sample="$2"
+  shift 2
+  said=$(printf '%s\n' "$sample" |
+    awk -v declared="$known" -v shape="$start" -v word="$word" -v least="$least" \
+      "$program") || exit @AWK_FAILED@
+  if [ "$said" != "$want" ]; then
+    echo "$number"
+    exit @CANARY_FAILED@
+  fi
+done
+awk -v declared="$declared" -v shape="$start" -v word="$word" -v least="$least" \
   "$program" "$target" || exit @AWK_FAILED@
 """.replace("@TOOLS@", " ".join(_TOOLS))
     .replace("@TOOL_MISSING@", str(_TOOL_MISSING))
     .replace("@NOT_READABLE@", str(_NOT_READABLE))
     .replace("@BYTES_FAILED@", str(_BYTES_FAILED))
     .replace("@AWK_FAILED@", str(_AWK_FAILED))
+    .replace("@CANARY_FAILED@", str(_CANARY_FAILED))
 )
 
 # `tokens(text)` prints the prefix of each token in `text`, once for each prefix in the
@@ -238,6 +275,161 @@ CREDENTIALS_ITEM = f"no undeclared token in ~/{CREDENTIALS_PATH}"
 HOSTS_ITEM = f"no undeclared token in ~/{GH_HOSTS_PATH}"
 OTHER_HOSTS_ITEM = f"no undeclared token in another host of ~/{GH_HOSTS_PATH}"
 
+
+@dataclass(frozen=True)
+class KnownAnswer:
+    """A text that a program is run over before it reads a file, and the one prefix it
+    has to print for that text, or none for a text it has to say nothing of."""
+
+    prefix: str
+    text: str
+
+
+# The tokens of the known samples are made here from a prefix of the scanner's, taken by
+# its place in the list so that none is written in this file, and generated characters,
+# so that no file holds a token. The body is longer than the least one.
+_SAMPLE_BODY = "".join(
+    chr(ord("a") + n % 26) for n in range(GITHUB_TOKEN_LEAST_BODY + 4)
+)
+# The accounts the samples name: one a sample declares and one it does not, which are
+# the program's `declared` of the sample whatever the profile declares.
+_SAMPLE_ACCOUNT = "canary-account"
+_SAMPLE_STRANGER = "canary-stranger"
+_SAMPLE_HOST = "ghe.example.invalid"
+
+
+def _kind(place: int) -> str:
+    """The prefix of the kind of token at `place` in the scanner's list."""
+    return GITHUB_TOKEN_PREFIXES[place % len(GITHUB_TOKEN_PREFIXES)]
+
+
+def _token(place: int) -> str:
+    return _kind(place) + _SAMPLE_BODY
+
+
+# One character short of a token.
+_SHORT_TOKEN = _kind(5) + _SAMPLE_BODY[: GITHUB_TOKEN_LEAST_BODY - 1]
+
+
+def _lines(*lines: str) -> str:
+    return "\n".join(lines)
+
+
+# The known samples of each program, one for each kind of line it tells apart: a token
+# it has to find, one it has to leave alone because the entry is declared, a text with
+# the line ending of another system, and a text with no token. Each finds a kind of
+# token of its own, so a program that never matches one pattern is named by the number
+# of the sample.
+_CREDENTIALS_SAMPLES = (
+    # the password of an account that is not declared
+    KnownAnswer(_kind(0), f"https://{_SAMPLE_STRANGER}:{_token(0)}@github.com"),
+    # a token where the user name belongs
+    KnownAnswer(_kind(1), f"https://{_token(1)}:x-oauth-basic@github.com"),
+    # a declared line is the profile's, but for what follows its password
+    KnownAnswer(
+        _kind(3), f"https://{_SAMPLE_ACCOUNT}:{_token(2)}@github.com/{_token(3)}"
+    ),
+    # a declared line that ends in CR and LF is still a declared line
+    KnownAnswer("", f"https://{_SAMPLE_ACCOUNT}:{_token(4)}@github.com\r"),
+    # a body that is too short, and a line that is no credential
+    KnownAnswer(
+        "",
+        _lines(
+            f"https://{_SAMPLE_STRANGER}:{_SHORT_TOKEN}@github.com",
+            "not a credential line",
+        ),
+    ),
+)
+_HOSTS_GITHUB_SAMPLES = (
+    # an account of `github.com` that is not declared
+    KnownAnswer(
+        _kind(0),
+        _lines(
+            "github.com:",
+            "    users:",
+            f"        {_SAMPLE_STRANGER}:",
+            f"            oauth_token: {_token(0)}",
+        ),
+    ),
+    # the token of the host, which belongs to the account the `user:` line names
+    KnownAnswer(
+        _kind(1),
+        _lines(
+            "github.com:",
+            f"    oauth_token: {_token(1)}",
+            f"    user: {_SAMPLE_STRANGER}",
+        ),
+    ),
+    # an account that is declared, at both levels
+    KnownAnswer(
+        "",
+        _lines(
+            "github.com:",
+            "    users:",
+            f"        {_SAMPLE_ACCOUNT}:",
+            f"            oauth_token: {_token(2)}",
+            f"    oauth_token: {_token(2)}",
+            f"    user: {_SAMPLE_ACCOUNT}",
+        ),
+    ),
+    # a token of another host is not this program's
+    KnownAnswer("", _lines(f"{_SAMPLE_HOST}:", f"    oauth_token: {_token(3)}")),
+    # CR and LF line endings, and blank lines inside the block
+    KnownAnswer(
+        _kind(4),
+        "\r\n".join(
+            [
+                "github.com:",
+                "",
+                "    users:",
+                f"        {_SAMPLE_STRANGER}:",
+                "",
+                f"            oauth_token: {_token(4)}",
+                "",
+            ]
+        ),
+    ),
+    # nothing to find
+    KnownAnswer(
+        "",
+        _lines(
+            "github.com:", "    git_protocol: https", f"    user: {_SAMPLE_ACCOUNT}"
+        ),
+    ),
+)
+_HOSTS_OTHERS_SAMPLES = (
+    # another host
+    KnownAnswer(_kind(0), _lines(f"{_SAMPLE_HOST}:", f"    oauth_token: {_token(0)}")),
+    # `github.com` is not this program's
+    KnownAnswer(
+        "",
+        _lines(
+            "github.com:",
+            "    users:",
+            f"        {_SAMPLE_STRANGER}:",
+            f"            oauth_token: {_token(1)}",
+        ),
+    ),
+    # CR and LF line endings, a comment and blank lines
+    KnownAnswer(
+        _kind(2),
+        "\r\n".join(
+            [
+                "# a comment",
+                "",
+                f"{_SAMPLE_HOST}:",
+                "",
+                "    users:",
+                "        someone:",
+                f"            oauth_token: {_token(2)}",
+                "",
+            ]
+        ),
+    ),
+    # nothing to find
+    KnownAnswer("", _lines(f"{_SAMPLE_HOST}:", "    git_protocol: https")),
+)
+
 _NOT_A_FILE = "could not be checked: the path is not a readable file"
 _NO_TOOL = (
     f"could not be checked: the container lacks {', '.join(_TOOLS[:-1])} or "
@@ -287,14 +479,16 @@ class UndeclaredTokenCheck:
     """A file holds no GitHub token in an entry the profile does not declare.
 
     `path` is from the home folder, `program` is the `awk` program that prints the
-    prefix of each token in the file outside the declared entries, and `declared` is the
-    names of the accounts whose entries are the profile's. `rebuild` is True when a push
-    cannot clear what the check finds, which is left to `verify` to say.
+    prefix of each token in the file outside the declared entries, `canary` is the known
+    samples the same program is run over first, and `declared` is the names of the
+    accounts whose entries are the profile's. `rebuild` is True when a push cannot clear
+    what the check finds, which is left to `verify` to say.
     """
 
     item: str
     path: str
     program: str
+    canary: tuple[KnownAnswer, ...]
     declared: tuple[str, ...]
     rebuild: bool = False
 
@@ -310,9 +504,13 @@ class UndeclaredTokenCheck:
                 _TOKEN_START,
                 _NOT_A_WORD,
                 str(GITHUB_TOKEN_LEAST_BODY),
-                *self.declared,
+                " ".join(self.declared),
+                _SAMPLE_ACCOUNT,
+                *(part for known in self.canary for part in (known.prefix, known.text)),
             ]
         )
+        if done.returncode == _CANARY_FAILED:
+            return self._wrong_sample(done.stdout)
         if done.returncode in _COULD_NOT_RUN:
             return _COULD_NOT_RUN[done.returncode]
         if done.returncode != 0:
@@ -321,6 +519,22 @@ class UndeclaredTokenCheck:
         if prefixes is None:
             return _NOT_UNDERSTOOD
         return _problem(prefixes) if prefixes else None
+
+    def _wrong_sample(self, answer: str) -> str:
+        """What is said when the program got a known sample wrong: the number the script
+        printed, when that is a number of one of the samples, and no other word of the
+        answer."""
+        said = answer.strip()
+        number = int(said) if said.isascii() and said.isdigit() and len(said) < 4 else 0
+        which = (
+            f"its known sample {number}"
+            if 1 <= number <= len(self.canary)
+            else "one of its known samples"
+        )
+        return (
+            f"could not be checked (the check exited {_CANARY_FAILED}): "
+            f"awk gave a wrong answer for {which}"
+        )
 
 
 def token_checks(profile: Profile) -> tuple[UndeclaredTokenCheck, ...]:
@@ -334,10 +548,25 @@ def token_checks(profile: Profile) -> tuple[UndeclaredTokenCheck, ...]:
     )
     return (
         UndeclaredTokenCheck(
-            CREDENTIALS_ITEM, CREDENTIALS_PATH, _CREDENTIALS_AWK, git_usernames(profile)
+            CREDENTIALS_ITEM,
+            CREDENTIALS_PATH,
+            _CREDENTIALS_AWK,
+            _CREDENTIALS_SAMPLES,
+            git_usernames(profile),
         ),
-        UndeclaredTokenCheck(HOSTS_ITEM, GH_HOSTS_PATH, _HOSTS_GITHUB_AWK, signed_in),
         UndeclaredTokenCheck(
-            OTHER_HOSTS_ITEM, GH_HOSTS_PATH, _HOSTS_OTHERS_AWK, (), rebuild=True
+            HOSTS_ITEM,
+            GH_HOSTS_PATH,
+            _HOSTS_GITHUB_AWK,
+            _HOSTS_GITHUB_SAMPLES,
+            signed_in,
+        ),
+        UndeclaredTokenCheck(
+            OTHER_HOSTS_ITEM,
+            GH_HOSTS_PATH,
+            _HOSTS_OTHERS_AWK,
+            _HOSTS_OTHERS_SAMPLES,
+            (),
+            rebuild=True,
         ),
     )

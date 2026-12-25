@@ -1915,8 +1915,8 @@ rdc_exec_in_container() {
   # points at: open a shell, or, when the Makefile handed over a command line, run that one
   # command line. The Makefile sets RDC_EXEC_COMMAND only for a CMD given on its command line, so
   # a variable of that name that is unset is the shell, and one that is set and blank is refused
-  # before the engine is asked. Both forms find the container, and name the container user, the
-  # same way.
+  # before a container is looked for. Both forms find the container, and name the container user,
+  # the same way.
   local id
   if [ -n "${RDC_EXEC_COMMAND+set}" ] && [ -z "${RDC_EXEC_COMMAND//[[:space:]]/}" ]; then
     rd_die "CMD is empty; name the command line to run, for example:  ${RD_BOLD}$(rdc_make exec) CMD='id -un'${RD_RESET}"
@@ -1935,15 +1935,17 @@ rdc_exec_command() {
   # that started make, nor docker, ever reads the string, so quotes, a `$`, a glob, a backtick or a
   # newline in it mean to that shell what they meant to the person. The -- ends the options of
   # the shell, which would otherwise read a command line that starts with a dash as options (bash
-  # and zsh both do). -l makes it a login shell,
-  # as the verify probe of a bundle's commands runs them: the node feature sets the PATH of the
-  # global npm tools for a login, and a plain exec does not have it. zsh reads ~/.zshenv, where
-  # the startup block sources the profile's credentials, in every invocation, login or not.
+  # and zsh both do).
+  #
+  # -l makes it a login shell, as the verify probe of a bundle's commands runs them: the node
+  # feature sets the PATH of the global npm tools for a login, and a plain exec does not have it.
+  # zsh reads ~/.zshenv, where the startup block sources the profile's credentials, in every
+  # invocation, login or not.
   #
   # No terminal is allocated (no -t), so the command's standard output and error stay two streams
-  # and reach this process's own unchanged, and standard input is passed through (-i). The status
-  # is the command's own, nothing is printed after it, and a failure is never turned into another
-  # one: the make target fails with whatever status this script exits with.
+  # and reach this process's own streams unchanged, and standard input is passed through (-i). The
+  # status is the command's own, nothing is printed after it, and a failure is never turned into
+  # another one: the make target fails with whatever status this script exits with.
   local id="$1" status=0
   docker exec -i -u "$CONTAINER_USER" "$id" "$CONTAINER_SHELL" -lc -- "$RDC_EXEC_COMMAND" || status=$?
   exit "$status"

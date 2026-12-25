@@ -10,7 +10,11 @@ Two things follow, and this module pins both.
 `make exec` is the replacement people actually need -- a shell inside the
 container, on whichever engine the active context points at. The shell itself
 is an input (`CONTAINER_SHELL`), not a literal, so an image shipping something
-other than zsh needs no edit.
+other than zsh needs no edit. A shell needs a terminal, so without one the target
+says so in one line instead of blaming the shell, and `CMD='<command line>'` on
+the make command line runs one command with no terminal instead: the string reaches
+the container's shell as one argument, standard input is passed through, and the
+status the command exits with is the one make prints as `Error N`.
 
 `make shell` is kept as a notice that exits non-zero rather than deleted
 outright. An operator with the old command in muscle memory, or a script still
@@ -19,9 +23,11 @@ make's bare "No rule to make target", which says nothing about why. It is
 declared in `tests/data/help-unadvertised.txt` so `make help` does not offer a
 capability that no longer exists.
 
-The notice is asserted by running it in a real subprocess, bounded by a
-configurable timeout per the no-hardcoded-timeouts rule, because its whole value
-is the behaviour a caller observes. Everything else is asserted against source.
+The notice and both forms of `make exec` are asserted by running them in real
+subprocesses, bounded by a configurable timeout per the no-hardcoded-timeouts
+rule, with the stand-in `docker` of `tests/docker_stub.py` recording what it was
+asked, because their whole value is the behaviour a caller observes. The rest is
+asserted against source.
 """
 
 from __future__ import annotations

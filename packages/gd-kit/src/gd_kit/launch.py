@@ -34,13 +34,19 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from gd_kit.executables import resolve_executable
+from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 
 # What a finished process is, and what a command that outlives its deadline raises: the
 # standard library's own, so a caller reads a result and catches a timeout as it always
 # has, and no caller imports `subprocess` for either.
 CompletedProcess = subprocess.CompletedProcess
 TimeoutExpired = subprocess.TimeoutExpired
+
+# What a runner raises when the program it was asked to start is not there: the error
+# for a bare name that is on no absolute entry of `PATH`, and the operating system's for
+# an absolute path that is gone. A caller that words a missing program for its own
+# command catches these.
+PROGRAM_NOT_FOUND = (ExecutableNotFoundError, FileNotFoundError)
 
 # How `launch` decodes what a program prints. It does not depend on the locale, so
 # output decodes the same on every host.

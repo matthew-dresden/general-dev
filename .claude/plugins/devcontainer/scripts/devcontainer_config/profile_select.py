@@ -63,13 +63,13 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from gd_kit import pathlook
 from gd_kit.gitcmd import PLAIN_LOG_OPTIONS
+from gd_kit.launch import CompletedProcess
 from gd_kit.profile import Profile, load_profile
 from gd_kit.profile.model import ENGINE_LOCAL
 from gd_kit.profile.redaction import credential_kind, quoted
@@ -470,7 +470,7 @@ def shown_name(name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _git(runner: Runner, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _git(runner: Runner, root: Path, *args: str) -> CompletedProcess[str]:
     """`git -C <root> <args>`; a git that cannot start is a named failure, any exit is
     returned."""
     try:

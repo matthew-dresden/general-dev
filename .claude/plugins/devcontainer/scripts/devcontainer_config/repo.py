@@ -14,12 +14,12 @@ module's only intra-package dependencies.
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from gd_kit import pathlook
-from gd_kit.executables import ExecutableNotFoundError, resolve_executable
+from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.launch import TimeoutExpired, launch
 from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
 
 from devcontainer_config import tool_ref
@@ -79,23 +79,19 @@ def example_for(relative_path: str) -> str:
     return f"{relative_path}{EXAMPLE_SUFFIX}"
 
 
-def _git_path(caller: str, task: str) -> str:
-    """The absolute path of `git`, which `caller` starts in order to `task`.
+def _git_missing(caller: str, task: str) -> RepoError:
+    """The error for a `git` that `caller` needed in order to `task` and did not find on
+    PATH.
 
-    Looked up on PATH at the call, so the program that runs is the one found, and
-    never a bare name that a working directory of its own could resolve differently.
-
-    Raises:
-        RepoError: if the `git` binary is not on PATH.
+    `gd_kit.launch` looks `git` up on PATH at the call and starts the path it found, so
+    the program that runs is the one found, and never a bare name that a working
+    directory of its own could resolve differently.
     """
-    try:
-        return resolve_executable("git")
-    except ExecutableNotFoundError as exc:
-        raise RepoError(
-            "ERROR: git is not installed\n"
-            f"{caller} needs the git binary to {task} and none was found on PATH.\n"
-            "Install git and ensure it is on PATH, then retry."
-        ) from exc
+    return RepoError(
+        "ERROR: git is not installed\n"
+        f"{caller} needs the git binary to {task} and none was found on PATH.\n"
+        "Install git and ensure it is on PATH, then retry."
+    )
 
 
 def find_root(start: Path) -> Path:
@@ -109,22 +105,18 @@ def find_root(start: Path) -> Path:
         RepoError: if the `git` binary is not on PATH, or if `start` is not
             inside any git repository.
     """
-    git = _git_path("find_root", "locate the repository root")
     try:
-        completed = subprocess.run(
-            [git, "-C", str(start), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except subprocess.CalledProcessError as exc:
+        completed = launch(["git", "-C", str(start), "rev-parse", "--show-toplevel"])
+    except ExecutableNotFoundError as exc:
+        raise _git_missing("find_root", "locate the repository root") from exc
+    if completed.returncode != 0:
         raise RepoError(
             f"ERROR: {start} is not inside a git repository\n"
             f"find_root probed {start} with 'git rev-parse --show-toplevel' "
             "and git reported no repository there.\n"
             "Run this from inside a git checkout, or pass the checkout root "
             "explicitly instead of relying on discovery."
-        ) from exc
+        )
     return Path(completed.stdout.strip())
 
 
@@ -199,17 +191,13 @@ def repo_slug(root: Path) -> str:
             repository, so `root` is a directory when it gets here.
     """
     timeout = _git_remote_timeout_seconds()
-    git = _git_path("repo_slug", "read remote.origin.url")
     try:
-        completed = subprocess.run(
-            [git, "config", "--get", "remote.origin.url"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
+        completed = launch(
+            ["git", "config", "--get", "remote.origin.url"], cwd=root, timeout=timeout
         )
-    except subprocess.TimeoutExpired as exc:
+    except ExecutableNotFoundError as exc:
+        raise _git_missing("repo_slug", "read remote.origin.url") from exc
+    except TimeoutExpired as exc:
         raise RepoError(
             f"ERROR: git config --get remote.origin.url on {root} did not "
             f"answer within {timeout:g}s\n"

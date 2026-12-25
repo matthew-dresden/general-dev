@@ -2,9 +2,9 @@
 made.
 
 A password in the URL of origin is refused (`docs/devcontainer.md`, A pinned
-`tool_ref`), and so are a character that is not printable ASCII anywhere in it and a
-port that is not a number, by the rule that `tests/test_origin_password.py` holds to a
-table.
+`tool_ref`), and so are a URL that starts with `-`, a character that is not printable
+ASCII anywhere in it and a port that is not a number, by the rule that
+`tests/test_origin_password.py` holds to a table.
 These cases run the real `make` and `container.sh` over a disposable checkout with
 stand-ins for `docker`, `devcontainer` and `code` (`tests/build_support.py`), once for
 each path that reads origin: a build and a rebuild, pinned and not, on the local engine
@@ -36,6 +36,7 @@ from origin_password_cases import (
     INSTEAD_OF,
     INSTEAD_OF_LINE,
     NO_CREDENTIALS_LINE,
+    OPTION,
     PORT,
     PROBLEM,
     UNUSABLE,
@@ -288,7 +289,8 @@ def test_a_remote_build_refuses_a_password_in_origin_before_anything_is_made(
 
 
 # ---------------------------------------------------------------------------
-# a character that is not printable ASCII, and a port that is not a number
+# a leading dash, a character that is not printable ASCII, and a port that is not a
+# number
 # ---------------------------------------------------------------------------
 
 # The rows of the table that are refused for those, as a build meets them. A line feed
@@ -297,7 +299,7 @@ def test_a_remote_build_refuses_a_password_in_origin_before_anything_is_made(
 _UNSAFE_ROWS = [
     case
     for case in CASES
-    if case.refusal in (UNUSABLE, PORT) and not case.template.endswith("\n")
+    if case.refusal in (OPTION, UNUSABLE, PORT) and not case.template.endswith("\n")
 ]
 _UNSAFE_HTTPS_ROWS = [
     case for case in _UNSAFE_ROWS if case.template.lstrip().startswith("https://")
@@ -320,7 +322,7 @@ def test_a_local_build_refuses_an_unusable_origin_before_anything_is_made(
     reader."""
     user, secret = made_for_the_run()
     build = Build(tmp_path, tool_ref=tool_ref)
-    git(build.root, "config", "remote.origin.url", case.url(user, secret))
+    git(build.root, "config", "--", "remote.origin.url", case.url(user, secret))
 
     done = build.make("build")
 

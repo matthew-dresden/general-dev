@@ -1,13 +1,14 @@
 """The one table of origin URLs that the Python rule and the shell rule are both held
 to.
 
-A URL of origin is refused when it holds a password, a character that is not printable
-ASCII, or a port that is not a number (`docs/devcontainer.md`, A pinned `tool_ref`). The
-rule is written once for each language: `tool_ref.parse_origin`, which the resolver
-calls, and `rdc_refuse_origin` of `.devcontainer/remote-docker/container.sh`, which
-every command that reads origin calls. A rule that is written twice can drift, so each
-case here is the answer of both, and `tests/test_origin_password.py` runs the same table
-through each.
+A URL of origin is refused when it starts with `-`, which git would read as an option,
+holds a character that is not printable ASCII, holds a password, or has a port that is
+not a number (`docs/devcontainer.md`, A pinned `tool_ref`), checked in that order, so a
+URL that is refused for two reasons is told the first. The rule is written once for each
+language: `tool_ref.parse_origin`, which the resolver calls, and `rdc_refuse_origin` of
+`.devcontainer/remote-docker/container.sh`, which every command that reads origin
+calls. A rule that is written twice can drift, so each case here is the answer of both,
+and `tests/test_origin_password.py` runs the same table through each.
 
 The rule: the authority of a URL with a scheme (`scheme://`) is what stands between the
 `://` and the first `/`, `?` or `#`. The user-info is what comes before the last `@` of
@@ -74,13 +75,15 @@ class Refusal(enum.Enum):
         "is not printable ASCII"
     )
     PORT = "is not usable: the port of its authority is not a number"
+    OPTION = "is not usable: it starts with '-', which git would read as an option"
 
 
-ACCEPTED, PASSWORD, UNUSABLE, PORT = (
+ACCEPTED, PASSWORD, UNUSABLE, PORT, OPTION = (
     Refusal.NONE,
     Refusal.PASSWORD,
     Refusal.UNUSABLE,
     Refusal.PORT,
+    Refusal.OPTION,
 )
 
 # The problem of the password refusal, which the paths of a build assert on their own.
@@ -105,10 +108,15 @@ PORT_REFUSAL = (
     "follows its ':' reads as the port. Take any password out of the URL, and write "
     f"those characters of a user name percent-encoded:  {FIX}"
 )
+OPTION_REFUSAL = (
+    f"ERROR: the URL of origin {Refusal.OPTION.value}\n"
+    f"Write it as a URL or a path that does not start with '-':  {FIX}"
+)
 MESSAGES: dict[Refusal, str] = {
     PASSWORD: PASSWORD_REFUSAL,
     UNUSABLE: UNUSABLE_REFUSAL,
     PORT: PORT_REFUSAL,
+    OPTION: OPTION_REFUSAL,
 }
 
 
@@ -318,6 +326,27 @@ CASES: tuple[Case, ...] = (
         "https://{user}:{secret}@github.com#a@evil.example.invalid",
         PASSWORD,
     ),
+    # A value that starts with '-' is read by git as an option and not as an address, so
+    # it is refused before anything else of it is read, whatever else it holds.
+    Case("a leading dash", "-owner/repo.git", OPTION),
+    Case("a leading dash in a url", "-https://github.com/owner/repo.git", OPTION),
+    Case(
+        "an option that runs a command",
+        "--upload-pack=touch /srv/{user}",
+        OPTION,
+    ),
+    Case(
+        "a leading dash before a password",
+        "-https://{user}:{secret}@github.com/owner/repo.git",
+        OPTION,
+    ),
+    Case(
+        "a leading dash before an unusable character",
+        "-https://github.com/owner/my repo.git",
+        OPTION,
+    ),
+    Case("a dash after the first character", "owner-repo/x.git", ACCEPTED),
+    Case("a relative path with a dash", "../my-repo", ACCEPTED),
     # White space and control characters are refused anywhere in the URL, before the
     # rest of the rule reads it, so a password behind one is refused for that and shown
     # no part of.

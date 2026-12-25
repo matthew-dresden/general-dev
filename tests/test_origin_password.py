@@ -58,6 +58,8 @@ _NAMED_CLASSES = (
     "a second host in the query after an at sign",
     "a second host in the fragment after an at sign",
     "a leading space before a password",
+    "a leading dash",
+    "an option that runs a command",
     "a line feed that starts a second key",
     "a password that holds a slash",
     "a password that holds a question mark",

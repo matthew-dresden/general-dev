@@ -367,14 +367,14 @@ sandbox   stopped  -                no      no     -        absent
 ## Sizing: the default instance type
 
 - `make instance-init` scaffolds `instance_type = "c8g.xlarge"`: 4 vCPU and 8
-  GiB on Graviton4, the cheapest 4 vCPU / 8 GiB ARM instance in us-east-1,
-  priced at roughly $0.12 per hour.
-- That is the default for a real engine, the size a project's day-to-day
-  container, image builds and test runs fit in without tuning.
-- For a throwaway engine that only proves a pipeline works, the scaffold's
-  comment names `t4g.medium` as the proven cheapest size.
-- Sizes below it (2 GiB, `t4g.small`) OOM during devcontainer image builds,
-  which is why the floor sits where it does.
+  GiB on Graviton4.
+- A build of a profile with the `aws` and `node` bundles completed on a
+  `t4g.medium` engine (2 vCPU, 4 GiB) with no out-of-memory kill, and the
+  scaffold's comment names that type.
+- A type with less memory, such as `t4g.small` (2 GiB), is not covered by that
+  build.
+- Prices are AWS's to state, and a price written here goes stale: see
+  [Amazon EC2 On-Demand Pricing](https://aws.amazon.com/ec2/pricing/on-demand/).
 - The input is an ordinary `inputs` entry: edit it in the instance's own
   `terragrunt.hcl` and apply the edit with
   `make instance-deploy INSTANCE=<name>`.

@@ -71,13 +71,19 @@ class StandInTool:
 
     With one `Answer` every call gets it. With a mapping, a call is answered by the
     entry for its last argument, which is how a `df` gives each mount point its own
-    source.
+    source. `directory_name` names the directory when a test needs the same name under
+    two roots, as a relative `PATH` entry does.
     """
 
     def __init__(
-        self, root: Path, name: str, answers: Answer | Mapping[str, Answer]
+        self,
+        root: Path,
+        name: str,
+        answers: Answer | Mapping[str, Answer],
+        *,
+        directory_name: str | None = None,
     ) -> None:
-        self.directory = root / f"{name}-bin-{uuid.uuid4().hex}"
+        self.directory = root / (directory_name or f"{name}-bin-{uuid.uuid4().hex}")
         self.directory.mkdir()
         self.path = self.directory / name
         self._log = self.directory.with_name(f"{self.directory.name}.calls")

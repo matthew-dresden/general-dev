@@ -182,9 +182,14 @@ combination of container present or absent and running or stopped:
     engine. For a profile that sets `tool_ref` it first resolves the ref against
     origin, so it asks of this machine what a pinned build asks
     (`docs/devcontainer.md`, A pinned `tool_ref`): git, python3, `timeout` and
-    an origin that answers. It refuses a password in the URL of origin, and
-    every refusal comes before a window opens and names
-    `make reopen PROFILE=<name>`.
+    an origin that answers. It refuses a password in the URL of origin, and a
+    URL of origin that is not usable, before a window opens, and says to run
+    `git remote set-url origin ...`, with no `make` command: the resolver's own
+    messages say what is wrong with the ref or the URL. The refusals of the call
+    around it come before a window opens too and name
+    `make reopen PROFILE=<name>`. They are a `TOOL_RESOLVE_TIMEOUT` that is not
+    a whole number of seconds, a machine with neither `timeout` nor `gtimeout`,
+    and a call that does not finish in time or does not answer.
 - A container exists, is running, but does not answer the stage 2 probe
   - Target: `make restart PROFILE=<name>`
   - Reason: The docker-reported state and the container's own responsiveness

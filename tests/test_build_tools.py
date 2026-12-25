@@ -182,7 +182,7 @@ def test_the_table_of_requirements_says_what_a_reopen_of_a_pinned_profile_needs(
 ):
     makefile = _MAKEFILE.read_text(encoding="utf-8")
     window_row = _prerequisites_row(makefile, "up and reopen")
-    pinned_row = _prerequisites_row(makefile, "a pinned tool_ref")
+    clone_row = _prerequisites_row(makefile, "a clone of origin")
 
     for command in PINNED_REOPEN_NEEDS:
         assert re.search(rf"\b{command}\b", window_row), (
@@ -190,7 +190,20 @@ def test_the_table_of_requirements_says_what_a_reopen_of_a_pinned_profile_needs(
             "say: "
             f"{window_row}"
         )
-    for said in ("timeout", "gtimeout", "origin", "reopen"):
-        assert said in pinned_row, (
-            f"the pinned tool_ref row does not say {said!r}: {pinned_row}"
+    for said in ("timeout", "gtimeout", "origin", "reopen", "pinned tool_ref"):
+        assert said in clone_row, (
+            f"the row of a clone of origin does not say {said!r}: {clone_row}"
         )
+
+
+def test_the_table_of_requirements_says_a_remote_build_needs_a_timer() -> None:
+    """A build and a rebuild on a remote engine clone origin, and the credential for it
+    is asked under the timer, so the row a person reads first says so, and not only for
+    a profile that pins a tool_ref."""
+    makefile = _MAKEFILE.read_text(encoding="utf-8")
+
+    clone_row = _prerequisites_row(makefile, "a clone of origin")
+
+    assert "a build and a rebuild on a remote engine clone origin" in clone_row, (
+        clone_row
+    )

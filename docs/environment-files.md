@@ -232,9 +232,9 @@ workspace folder with it:
   - macOS: `brew install jq`
   - Linux / WSL: `sudo apt-get install jq`
 
-A profile that sets `tool_ref` also needs the coreutils `timeout` ([A pinned
-`tool_ref`](devcontainer.md#a-pinned-tool_ref) says which runs and why), and so
-do `make test` and `make coverage`:
+A build on a remote engine and a profile that sets `tool_ref` also need the
+coreutils `timeout` ([A pinned `tool_ref`](devcontainer.md#a-pinned-tool_ref)
+says which runs and why), and so do `make test` and `make coverage`:
 
 - coreutils, for `timeout`
   - macOS: `brew install coreutils`, which installs it as `gtimeout`; either
@@ -1112,3 +1112,9 @@ the project id, the region, the secrets prefix and the state bucket.
   copied from the credential helper already working on your machine by
   `make push-creds PROFILE=<name>`, which a build runs as its last step: one
   credential for each account the profile names.
+- `CREDENTIAL_HELPER_TIMEOUT`: `120` seconds, set in
+  `.devcontainer/remote-docker/config.env` and overridden by exporting it before
+  the build. It bounds each ask of the credential helper of this machine for the
+  credential of origin, and [Creating the
+  container](devcontainer.md#creating-the-container) says which builds ask and
+  what a build does at the limit.

@@ -479,15 +479,26 @@ def _help_row(raw_help_output: str, target: str) -> str:
     return rows[0]
 
 
-@pytest.mark.parametrize("target", ["make connect-start", "make connect-refresh"])
-def test_the_rows_that_open_a_forward_say_they_leave_the_active_context_alone(
-    raw_help_output: str, target: str
+@pytest.mark.parametrize(
+    ("target", "sentence"),
+    [
+        (
+            "make connect-start",
+            "Leaves the active docker context alone; make remote asks for the "
+            "switch with ACTIVATE_CONTEXT=1.",
+        ),
+        ("make connect-refresh", "Never changes the active docker context."),
+    ],
+)
+def test_the_rows_that_open_a_forward_say_what_they_do_to_the_active_context(
+    raw_help_output: str, target: str, sentence: str
 ) -> None:
-    """Opening or reopening a forward changes nothing about the machine's docker
-    context, and the row says so."""
+    """Opening or reopening a forward leaves the machine's docker context alone, and
+    the row says so. `connect-start` has one exception, the switch `make remote`
+    asks it for with `ACTIVATE_CONTEXT=1`, and its row names that hand-off."""
     row = _help_row(raw_help_output, target)
 
-    assert "Never changes the active docker context" in row, row
+    assert sentence in row, row
 
 
 def test_the_remote_row_says_it_makes_the_engine_the_active_context(

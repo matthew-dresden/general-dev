@@ -53,7 +53,8 @@ engine the profile names, and refused otherwise.
 - Open the forward
   - What this skill runs: `make connect-start INSTANCE=<name>`
   - Notes: Opens the forward as a background daemon and returns once docker
-    answers through it; idempotent; an already-open forward reports and exits 0.
+    answers through it, leaving the active docker context as it was; idempotent;
+    an already-open forward reports and exits 0.
     The engine's kind selects the transport: on an azure engine the same target
     starts the VM-side relay listener first, so a cold start there can take tens
     of seconds by design.
@@ -99,8 +100,10 @@ engine the profile names, and refused otherwise.
     `az login` before the refresh, gcp adds `gcloud auth login`), then re-probe
     before continuing; a forward that still does not answer is reported, never
     retried silently. On azure, a 404 naming the hybrid connection means the
-    VM-side listener is not running: `make connect-start INSTANCE=<name>` starts
-    it, so run that instead. On gcp, an idle IAP drop reestablishes on its own;
+    VM-side listener is not running: `make connect-refresh INSTANCE=<name>`
+    starts it, since it re-runs the recorded command that starts the listener
+    first (`make connect-start INSTANCE=<name>` does the same only when no
+    forward is open). On gcp, an idle IAP drop reestablishes on its own;
     a call that died exactly at a drop boundary is retried by re-running it.
 - this checkout's branch is on origin with no commit missing there
   - Prevents: a remote container cloned from origin that lacks the branch or the

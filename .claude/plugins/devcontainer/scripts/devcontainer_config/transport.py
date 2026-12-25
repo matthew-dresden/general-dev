@@ -122,10 +122,13 @@ anything a developer or CI ran. `connect` is the entry point that closes
 the first half of that gap: it establishes the forward exactly as `start`
 does (both now share `_establish_forward`, extracted rather than
 duplicated, DRY), then creates or updates the docker context at the port
-just allocated, activates it (`_use_context`), and confirms it with a
-version handshake, so a caller of `connect` alone ends with a working,
-mTLS-secured `tcp://` context, already active, ready to build against
-(AC-FUNC-003). The `Makefile`'s `connect` target closes the second half: it
+just allocated and confirms it with a version handshake, so a caller of
+`connect` alone ends with a working, mTLS-secured `tcp://` context, ready to
+build against by name (AC-FUNC-003). It leaves the docker CLI's active
+context as it was: that setting is the machine's, every terminal's plain
+`docker` follows it, and only the switching targets (`make remote`,
+`make local`, `make disconnect`) change it.
+The `Makefile`'s `connect-start` target closes the second half: it
 resolves the instance, reads the engine's kind, and opens the forward
 through `python3 -m devcontainer_config.forwards`, whose ssm form drives
 this module's transport -- `DEVCONTAINER_TRANSPORT` guards that dispatch;
@@ -1040,37 +1043,6 @@ def ensure_context(
     return name
 
 
-def _use_context(runner: CommandRunner, context_name: str) -> None:
-    """Activate `context_name` as the docker CLI's active context (AC-FUNC-003).
-
-    `ensure_context` only creates or updates the context; the daemon a
-    subsequent `docker` command targets is whichever context is *active*.
-    The removed SSH transport set that with its own `docker context use` call once
-    it finishes creating or updating the legacy `ssh://` context, so
-    `connect` issues the identical call for the `tcp://` context it just
-    ensured, rather than leaving activation to a caller who might not know
-    it is required.
-
-    Raises:
-        TransportError: docker is not on PATH, or the `context use` command
-            itself failed. The context was already created or updated
-            successfully at this point; only activating it failed.
-    """
-    result = runner(("docker", "context", "use", context_name), None)
-    if result.binary_missing:
-        raise TransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
-            "then retry."
-        )
-    if result.exit_code != 0:
-        raise TransportError(
-            f"ERROR: docker context use {context_name!r} failed\n"
-            f"{result.stderr.strip()}\n"
-            "The context was created or updated successfully; only activating it "
-            f"failed. Run 'docker context use {context_name}' by hand, then retry."
-        )
-
-
 # ---------------------------------------------------------------------------
 # Readiness (spec Section 7.2, 7.3): a real event, then a connection;
 # never time.
@@ -1902,8 +1874,8 @@ def _teardown_forward_on_error(process: subprocess.Popen[bytes]) -> Iterator[Non
     """Stop `process` via `stop_forward` if the wrapped block raises anything, then
     re-raise.
 
-    `connect`'s post-forward setup (`ensure_context`, `_use_context`,
-    `handshake`) can fail for reasons `_establish_forward` never
+    `connect`'s post-forward setup (`ensure_context`, `handshake`) can fail
+    for reasons `_establish_forward` never
     anticipates: a client certificate that went missing or expired between
     processes, a pre-existing `ssh://` context, a SAN-mismatch handshake
     failure, `docker` missing from `PATH`, even a `KeyboardInterrupt`. Every
@@ -1947,11 +1919,13 @@ def _run_connect(args: argparse.Namespace) -> int:
 
     Establishes the forward exactly as `start` does, then creates or
     updates the docker context carrying the TLS material at the port just
-    allocated (`ensure_context`), activates it (`_use_context`) so a
-    subsequent `docker` command targets it rather than whichever context was
-    active before, and confirms it answers with a version handshake
-    (`handshake`) -- the calls `start` alone never makes, which is the gap
-    this task closes (AC-FUNC-003). Refuses before doing anything at all --
+    allocated (`ensure_context`), and confirms it answers with a version
+    handshake (`handshake`) -- the calls `start` alone never makes, which is
+    the gap this task closes (AC-FUNC-003). The docker CLI's active context
+    is left as it was: the handshake names the context it probes, and the
+    active context is the machine's, which only the switching targets
+    (`make remote`, `make local`, `make disconnect`) change.
+    Refuses before doing anything at all --
     before even checking whether the SSM agent is online -- unless the
     caller opted into `DEVCONTAINER_TRANSPORT=ssm`
     (`_require_ssm_transport_selected`, AC-FUNC-001, AC-FUNC-002): an unset
@@ -2008,7 +1982,6 @@ def _run_connect(args: argparse.Namespace) -> int:
             reference_time=reference_time,
             certs_root=args.certs_root,
         )
-        _use_context(subprocess_command_runner, context_name)
         result = handshake(
             subprocess_command_runner,
             instance=instance,

@@ -957,11 +957,12 @@ The lifecycle is five targets:
   `DOCKER_ADDR=tcp://localhost:2375`)
 - Prove reachability: `make engine-verify INSTANCE=<name>`: opens the forward,
   handshakes docker through its context, closes the forward, prints the versions
-- Open the forward: `make remote INSTANCE=<name>` (or
-  `make connect-start INSTANCE=<name>`, which leaves the machine-wide context
-  alone); the engine's own kind selects the transport, so an ssh engine needs no
-  variable. An explicit `DEVCONTAINER_TRANSPORT` that contradicts the kind is
-  refused naming the conflict
+- Open the forward: `make connect-start INSTANCE=<name>`, which leaves the
+  machine-wide docker context alone (`make remote INSTANCE=<name>` opens it and
+  also makes the engine's context the active one); the engine's own kind selects
+  the transport, so an ssh engine needs no variable. An explicit
+  `DEVCONTAINER_TRANSPORT` that contradicts the kind is refused naming the
+  conflict
 - Build: `make build PROFILE=<name>`, for a profile whose `engine` names the
   instance
 - Retire: `make engine-remove INSTANCE=<name> CONFIRM=remove`, refused while a
@@ -1008,10 +1009,10 @@ at scaffold time:
   apply; provisions the platform unit and VM, carries your two object-id grants
   in as role assignments on the namespace and the vault, records the relay
   address record, pushes secrets
-- Open the forward: `make remote INSTANCE=<name>` (or
-  `make connect-start INSTANCE=<name>`, which leaves the machine-wide context
-  alone); the engine's own kind selects the relay transport, so an azure engine
-  needs no variable
+- Open the forward: `make connect-start INSTANCE=<name>`, which leaves the
+  machine-wide docker context alone (`make remote INSTANCE=<name>` opens it and
+  also makes the engine's context the active one); the engine's own kind selects
+  the relay transport, so an azure engine needs no variable
 - Build and open: `make build PROFILE=<name>`, then
   `make reopen PROFILE=<name>`, for a profile whose `engine` names the instance
 - Pause to save cost: `make instance-stop INSTANCE=<name>`, later
@@ -1085,10 +1086,10 @@ The lifecycle is the same targets the other provisioned kinds use, selected by
   apply; ensures the state bucket, provisions the network with its one rule and
   the NAT, the platform unit and the VM, writes the engine address record,
   pushes secrets
-- Open the tunnel: `make remote INSTANCE=<name>` (or
-  `make connect-start INSTANCE=<name>`, which leaves the machine-wide context
-  alone); the engine's own kind selects the IAP transport, so a gcp engine needs
-  no variable
+- Open the tunnel: `make connect-start INSTANCE=<name>`, which leaves the
+  machine-wide docker context alone (`make remote INSTANCE=<name>` opens it and
+  also makes the engine's context the active one); the engine's own kind selects
+  the IAP transport, so a gcp engine needs no variable
 - Build and open: `make build PROFILE=<name>`, then
   `make reopen PROFILE=<name>`, for a profile whose `engine` names the instance
 - Pause to save cost: `make instance-stop INSTANCE=<name>`, later
@@ -1131,7 +1132,7 @@ Troubleshooting entries specific to this kind:
     by a project idle policy.
   - Fix: `make instance-start INSTANCE=<name>` starts the VM and waits for the
     startup script's `general-dev/provisioned` marker, then
-    `make remote INSTANCE=<name>` re-opens the tunnel.
+    `make connect-refresh INSTANCE=<name>` re-opens the tunnel.
 - **An attribute wait times out naming `general-dev/error` content.**
   - Symptom: `make cert-install INSTANCE=<name>` or
     `make instance-start INSTANCE=<name>` fails after its bounded wait, carrying
@@ -1241,7 +1242,8 @@ Troubleshooting entries specific to this kind:
 - Everything on the instance survives the cycle: containers, images, volumes,
   the cloned checkouts.
 - The port forward does not survive it; open the forward again after a start
-  with `make remote INSTANCE=<name>`.
+  with `make connect-refresh INSTANCE=<name>`, which reopens the tunnel and
+  leaves the active docker context alone.
 - If connecting then still fails, reinstall the daemon's TLS material with
   `make cert-install INSTANCE=<name>`.
 
@@ -1307,12 +1309,15 @@ ENGINE=acme make status
 - Set, every docker call the target makes is aimed at the engine it names, so one
   terminal can run `make status ENGINE=local` while another runs
   `make status ENGINE=acme`.
-- Each remote engine needs its forward open first: `make remote INSTANCE=<name>`
-  opens it as a background daemon and returns once docker answers through it
-  (the engine's own kind picks the transport, per the ssh engine path above, so
-  an ssh engine needs no variable).
-- Later, `make connect-start ENGINE=<name>` re-opens a single forward without
-  touching what other terminals see.
+- Each remote engine needs its forward open first:
+  `make connect-start INSTANCE=<name>` opens it as a background daemon and
+  returns once docker answers through it (the engine's own kind picks the
+  transport, per the ssh engine path above, so an ssh engine needs no variable).
+- `make connect-start` leaves the active docker context alone unless
+  `make remote` asks for the switch, and `make connect-refresh` never changes it,
+  so what other terminals see stays as it was;
+  `make connect-start ENGINE=<name>` opens the same forward for a terminal that
+  names its engine with `ENGINE`.
 - The forward daemon's lifecycle has its own targets:
   `make connect-status INSTANCE=<name>` (or `ALL=1`) reports pid, port and
   whether the tunnel answers; `make connect-stop` closes one or every forward;
@@ -1454,12 +1459,13 @@ that means.
 - **A remote target reports the engine unreachable, or no recorded id.**
   - Symptom: `make connect-start` or any docker call against the remote context
     fails with a connection diagnosis, or names a missing recorded id.
-  - Cause: the SSM port forward is not open. It lives in the terminal that ran
-    `make remote INSTANCE=<name>` and dies when that terminal is interrupted,
-    when the laptop sleeps, or when the SSO session lapses.
-  - Fix: open or refresh the forward for that instance
-    (`make remote INSTANCE=<name>`, after `aws sso login --profile <profile>` if
-    the session expired), then retry.
+  - Cause: the SSM port forward is not open. An SSM session ends after its idle
+    timeout, so a forward nothing uses does not stay open; it also ends when the
+    laptop sleeps or when the SSO session lapses.
+  - Fix: reopen the forward for that instance with
+    `make connect-refresh INSTANCE=<name>` (after
+    `aws sso login --profile <profile>` if the session expired), which leaves
+    the active docker context alone, then retry.
   - If the failure instead names a missing recorded id, record it with
     `make instance-link INSTANCE=<name> INSTANCE_ID=<id>`, or re-run
     `make instance-deploy INSTANCE=<name>`, which records the id automatically.
@@ -1480,11 +1486,13 @@ that means.
   - Cause: the VM-side listener is not running. It stops itself after an idle
     stretch, because azure bills listener-hours while a connected listener
     exists.
-  - Fix: `make connect-start INSTANCE=<name>` starts the listener first (through
-    one `az vm run-command invoke`), so run that rather than retrying whatever
-    call surfaced the 404.
-  - `make connect-refresh INSTANCE=<name>` alone re-runs a recorded command and
-    does not start the unit.
+  - Fix: `make connect-refresh INSTANCE=<name>` re-runs the recorded daemon
+    command, and that command starts the listener first (through one
+    `az vm run-command invoke`), so run it rather than retrying whatever call
+    surfaced the 404.
+  - `make connect-start INSTANCE=<name>` starts the unit the same way when no
+    forward is open, and leaves a forward that is already open alone, which is
+    the usual state when a 404 surfaces in the middle of a session.
 
 - **The azure listener refuses to start.**
   - Symptom: the run-command that `make connect-start` issues returns and the
@@ -1502,8 +1510,8 @@ that means.
   - Cause: the instance was deallocated, deliberately with `make instance-stop`
     or by an idle policy on the subscription.
   - Fix: `make instance-start INSTANCE=<name>` starts the VM and waits until its
-    agent reports ready, then `make remote INSTANCE=<name>` re-opens the
-    forward.
+    agent reports ready, then `make connect-refresh INSTANCE=<name>` re-opens
+    the forward.
 
 - **The deploy dies in `SubscriptionNotFound` on a storage create.**
   - Symptom: `instance-deploy` fails while bootstrapping the state store, and

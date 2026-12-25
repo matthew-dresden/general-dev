@@ -62,11 +62,13 @@ decided by labels alone, and is pinned in tests/test_push_secrets_selection.py.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import uuid
 from pathlib import Path
 
+import pytest
 from conftest import _function_body, _synthetic_instance_id
 from devcontainer_config import repo
 from devcontainer_config.hostprobe import read_positive_seconds
@@ -516,6 +518,103 @@ def test_engine_diagnosis_ec2_path_still_names_the_sso_remedy(tmp_path: Path) ->
     assert "ssh forward" not in out
 
 
+def _dropped_forward_diagnosis(
+    tmp_path: Path, kind: str, engine: str, *, aws_exit: int | None = None
+) -> str:
+    """What `rd_engine_diagnosis` says for a forward of `kind` that has dropped.
+
+    `engine` is the ENGINE a profile target pins, empty for none. With `aws_exit`
+    the machine has an `aws` that exits with it, which the EC2 branch reads as a
+    live or an expired SSO session; without it there is no `aws`, so the EC2
+    branch reaches the dropped-forward text itself.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    stand_ins = {"docker": 0}
+    if aws_exit is not None:
+        stand_ins["aws"] = aws_exit
+    for name, status in stand_ins.items():
+        tool = bin_dir / name
+        tool.write_text(f"#!/bin/sh\nexit {status}\n", encoding="utf-8")
+        tool.chmod(0o755)
+    result = _run_snippet(
+        f"ENGINE={engine}\n"
+        f"KIND={kind}\n"
+        "INSTANCE=fake-inst\n"
+        "REMOTE_INSTANCE_ID=i-fake\n"
+        "REMOTE_AWS_PROFILE=dev\n"
+        "REMOTE_AWS_REGION=us-east-1\n"
+        "REMOTE_DOCKER_CONTEXT=general-dev-fake-inst\n"
+        "rd_engine_diagnosis general-dev-fake-inst\n",
+        path_only=str(bin_dir),
+    )
+    assert result.returncode == 0, (
+        f"diagnosis must answer; stderr={result.stderr[:400]!r}"
+    )
+    return result.stdout
+
+
+@pytest.mark.parametrize("engine", ["", "fake-inst"])
+@pytest.mark.parametrize("kind", ["ec2", "ssh", "azure", "gcp"])
+def test_a_dropped_forward_is_never_sent_to_make_remote(
+    tmp_path: Path, kind: str, engine: str
+) -> None:
+    """A dropped forward is reopened by the target that reopens the tunnel.
+
+    `make remote` also makes the engine the machine's active docker context, which
+    reopening a forward does not need and a profile's run, aimed at its engine by
+    name, must not do.
+    """
+    out = _dropped_forward_diagnosis(tmp_path, kind, engine)
+
+    assert "make remote" not in out, out
+    assert "make connect-refresh INSTANCE=fake-inst" in out, out
+
+
+@pytest.mark.parametrize(
+    ("engine", "open_remedy"),
+    [
+        ("", "make connect-start"),
+        ("fake-inst", "make connect-start INSTANCE=fake-inst"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["ec2", "ssh", "azure", "gcp"])
+def test_a_dropped_forward_also_names_the_target_that_opens_one_from_nothing(
+    tmp_path: Path, kind: str, engine: str, open_remedy: str
+) -> None:
+    """`connect-refresh` re-runs a recorded command, so it fails when no forward was
+    ever opened; the diagnosis names `connect-start` beside it for that case."""
+    out = _dropped_forward_diagnosis(tmp_path, kind, engine)
+
+    refresh = "make connect-refresh INSTANCE=fake-inst"
+    assert f"{refresh} reopens it, or {open_remedy} if none was ever opened" in out, out
+
+
+def test_a_dropped_ssm_forward_says_its_idle_timeout_ends_an_unused_forward(
+    tmp_path: Path,
+) -> None:
+    out = _dropped_forward_diagnosis(tmp_path, "ec2", "")
+
+    assert "SSM port forward" in out and "dropped" in out, out
+    assert "idle timeout" in out, out
+
+
+@pytest.mark.parametrize(
+    ("engine", "remedy"),
+    [
+        ("", "make connect-start"),
+        ("fake-inst", "make connect-start INSTANCE=fake-inst"),
+    ],
+)
+def test_an_expired_sso_session_is_sent_to_connect_start_never_to_make_remote(
+    tmp_path: Path, engine: str, remedy: str
+) -> None:
+    out = _dropped_forward_diagnosis(tmp_path, "ec2", engine, aws_exit=1)
+
+    assert "aws sso login --profile dev, then " + remedy in out, out
+    assert "make remote" not in out, out
+
+
 def test_engine_diagnosis_ssh_branch_text_is_forward_only() -> None:
     """Static: the ssh branch itself names ENGINE_ENDPOINT and no EC2 value.
 
@@ -527,8 +626,8 @@ def test_engine_diagnosis_ssh_branch_text_is_forward_only() -> None:
     branch_at = body.index('if [ "$(rd_engine_kind)" = "ssh" ]; then')
     branch = body[branch_at : body.index("return 0", branch_at)]
     assert "ENGINE_ENDPOINT" in branch, "the ssh diagnosis names the resolved endpoint"
-    assert "refresh_remedy" in branch or "make connect-refresh" in branch, (
-        "the ssh diagnosis names a forward-opening remedy"
+    assert "$reopen_remedy" in branch, (
+        "the ssh diagnosis names the refresh and the open"
     )
     assert "REMOTE_INSTANCE_ID" not in branch, (
         "the ssh diagnosis never names the EC2 id"
@@ -548,8 +647,8 @@ def test_engine_diagnosis_azure_branch_text_is_relay_only() -> None:
         "the azure diagnosis names the resolved context the relay serves"
     )
     assert "relay forward" in branch, "the azure diagnosis names the relay forward"
-    assert "refresh_remedy" in branch or "make connect-refresh" in branch, (
-        "the azure diagnosis names a forward-opening remedy"
+    assert "$reopen_remedy" in branch, (
+        "the azure diagnosis names the refresh and the open"
     )
     assert "REMOTE_INSTANCE_ID" not in branch, (
         "the azure diagnosis never names the EC2 id"
@@ -561,13 +660,14 @@ def test_engine_diagnosis_azure_branch_text_is_relay_only() -> None:
     assert "SSM" not in branch, "the azure diagnosis never speaks of the SSM session"
 
 
-def test_engine_diagnosis_ec2_branch_is_unchanged() -> None:
-    """The SSM tail keeps its exact shape, after the ssh branch has returned."""
+def test_engine_diagnosis_ec2_tail_names_the_instance_and_the_reopen_remedy() -> None:
+    """The SSM tail, after the other kinds have returned, names the EC2 id and
+    the refresh and the open that bring the forward back."""
     body = _sh_function_body("rd_engine_diagnosis", _lib_text())
     tail_at = body.index("the SSM port forward to %s has dropped")
     tail = body[tail_at:]
     assert "$REMOTE_INSTANCE_ID" in tail
-    assert "$forward_remedy" in tail
+    assert "$reopen_remedy" in tail
 
 
 # ---------------------------------------------------------------------------
@@ -690,9 +790,6 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
     assert "aws sso login" not in ssh_branch, (
         "no aws sso login remedy in the ssh branch"
     )
-    assert "make connect-refresh INSTANCE=" in ssh_branch, (
-        "the failure remedy names the refresh"
-    )
 
     ssm_branch = body[ssm_at : body.index("\n    else\n", ssm_at)]
     assert "devcontainer_config.forwards open" in ssm_branch, (
@@ -718,6 +815,86 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
     assert "tcp://localhost:2375" in body, (
         "the guidance names the tcp destination a Windows endpoint needs"
     )
+
+
+# The branches of `rdc_up` that open a remote engine's forward, by kind: the line that
+# opens each, and how many lines of its failure message send a person to a target (an
+# authentication failure and the plain reopen each have one; the ssm branch has the
+# stopped-instance line).
+_UP_BRANCHES = {
+    "ssh": ('if [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "ssh" ]', 1),
+    "azure": ('elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "azure" ]', 2),
+    "gcp": ('elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "gcp" ]', 2),
+    "ssm": ('elif [ "$backend" = "remote" ]; then', 1),
+}
+
+
+def _up_branch_code(kind: str) -> list[str]:
+    """The lines of `rdc_up`'s branch for `kind` that are not comments."""
+    body = _sh_function_body("rdc_up", _container_text())
+    starts = [body.index(marker) for marker, _count in _UP_BRANCHES.values()]
+    start = body.index(_UP_BRANCHES[kind][0])
+    later = [at for at in starts if at > start]
+    end = min(later) if later else body.index("\n    else\n", start)
+    lines = body[start:end].splitlines()
+    return [line for line in lines if not line.lstrip().startswith("#")]
+
+
+@pytest.mark.parametrize("kind", list(_UP_BRANCHES))
+def test_every_up_failure_remedy_opens_a_forward_from_nothing_or_reopens_one(
+    kind: str,
+) -> None:
+    """A failed `forwards open` is followed by one remedy that works on a first open.
+
+    The branch has just failed to open the forward, which writes no record, and
+    `connect-refresh` re-runs a recorded command, so on a first-ever open it answers
+    that there is nothing to refresh. Each line of the failure message that names the
+    refresh, or says it reopens from a recorded command, names `connect-start` beside
+    it, either through `rdc_open_forward_remedy` or in the line itself, and none names
+    `make remote`, which also makes the engine the machine's active docker context.
+    """
+    code = _up_branch_code(kind)
+
+    def names_the_pair(line: str) -> bool:
+        return "$(rdc_open_forward_remedy)" in line or (
+            "make connect-start" in line and "make connect-refresh" in line
+        )
+
+    alone = [
+        line
+        for line in code
+        if ("make connect-refresh" in line or "recorded command" in line)
+        and not names_the_pair(line)
+    ]
+    assert alone == [], f"lines that send a first-ever open to a refresh: {alone}"
+    pair = [line for line in code if names_the_pair(line)]
+    assert len(pair) == _UP_BRANCHES[kind][1], (
+        f"the {kind} failure message names the target pair on "
+        f"{_UP_BRANCHES[kind][1]} line(s); got {pair}"
+    )
+    assert not [line for line in code if "make remote" in line]
+
+
+def test_the_open_forward_remedy_names_both_targets_for_the_instance() -> None:
+    """`connect-start` opens a forward from nothing, `connect-refresh` re-runs the
+    recorded command of one that was open before, and the first comes first because a
+    failed open writes no record to refresh."""
+    function = _sh_function_body("rdc_open_forward_remedy", _container_text())
+
+    result = _run_snippet(
+        f"rdc_open_forward_remedy() {{{function}}}\n"
+        "INSTANCE=fake-inst\n"
+        "rdc_open_forward_remedy\n"
+    )
+
+    assert result.returncode == 0, result.stderr[:400]
+    text = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+    start = "make connect-start INSTANCE=fake-inst"
+    refresh = "make connect-refresh INSTANCE=fake-inst"
+    assert start in text and refresh in text, text
+    assert text.index(start) < text.index(refresh), text
+    assert "re-runs the recorded command of a forward that was open before" in text
+    assert "make remote" not in text
 
 
 def test_status_backend_line_is_kind_aware_and_never_reads_the_ec2_id_for_ssh() -> None:
@@ -1077,9 +1254,16 @@ def test_push_secrets_ssh_branch_resolves_first_and_delivers_over_stdin() -> Non
         "the containers are found by the project label, the same way container.sh "
         "finds them"
     )
-    assert 'docker ps -aq "${filters[@]}"' in selection
-    assert "docker exec -i" in delivery and "cat >" in delivery, (
+    assert 'rd_engine_docker ps -aq "${filters[@]}"' in selection
+    assert "rd_engine_docker exec -i" in delivery and "cat >" in delivery, (
         "values ride stdin, never a docker exec's argv"
+    )
+    helper = _sh_function_body("rd_engine_docker", text)
+    assert 'docker --context "$REMOTE_DOCKER_CONTEXT" "$@"' in helper, (
+        "the delivery's docker calls name the engine the resolver printed"
+    )
+    assert not re.search(r"(?<!\w)docker\s+(ps|exec)\b", selection + delivery), (
+        "no delivery call may bypass the pinned helper"
     )
     assert '< "${RD_PAYLOAD_DIR}/shell.env"' in delivery, (
         "shell.env is redirected from the rendered payload"
@@ -1177,8 +1361,9 @@ def _delivery_container_id() -> str:
 def _fake_docker_bin(bin_dir: Path) -> None:
     """The docker stub the delivery runs answer to.
 
-    Appends one line of joined argv per call to $FAKE_DOCKER_LOG, captures
-    the stdin of each `exec -i` call into
+    Appends one line of joined argv per call to $FAKE_DOCKER_LOG (the whole
+    argv, a leading `--context <name>` included, which it then drops to find
+    the verb), captures the stdin of each `exec -i` call into
     $FAKE_DOCKER_CAPTURE_DIR/stdin-exec-<n> (n counts exec calls), answers
     `ps` with $FAKE_DOCKER_CONTAINER_ID, and succeeds at everything,
     refusing nothing.
@@ -1189,12 +1374,13 @@ def _fake_docker_bin(bin_dir: Path) -> None:
         "# Test stub: record argv, capture exec stdin, refuse nothing.\n"
         "set -u\n"
         'printf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"\n'
+        '[ "$1" != --context ] || shift 2\n'
         'if [ "$1" = context ]; then\n'
         "  printf '%s\\n' \"${FAKE_DOCKER_CONTEXT:-stub-context}\"\n"
         "  exit 0\n"
         "fi\n"
         'if [ "$1" = exec ]; then\n'
-        '  n="$(grep -c \'^exec \' "$FAKE_DOCKER_LOG")"\n'
+        '  n="$(grep -c -E \'^(--context [^ ]+ )?exec \' "$FAKE_DOCKER_LOG")"\n'
         '  for arg in "$@"; do\n'
         '    if [ "$arg" = -i ]; then\n'
         '      cat > "${FAKE_DOCKER_CAPTURE_DIR}/stdin-exec-${n}"\n'
@@ -1310,7 +1496,7 @@ def test_push_secrets_ssh_delivery_reaches_the_running_container(
         f"the run must reach its own success line; stdout={result.stdout[-400:]!r}"
     )
 
-    exec_calls = [call for call in calls if call.startswith("exec ")]
+    exec_calls = [call for call in calls if " exec " in call]
     assert len(exec_calls) == 2, f"one stdin write and one verify expected; got {calls}"
     for call in exec_calls:
         assert "-u vscode" in call, (
@@ -1350,7 +1536,7 @@ def test_push_secrets_ssh_delivery_honors_a_pinned_user(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
-    exec_calls = [call for call in calls if call.startswith("exec ")]
+    exec_calls = [call for call in calls if " exec " in call]
     assert len(exec_calls) == 2, f"one stdin write and one verify expected; got {calls}"
     for call in exec_calls:
         assert "-u deployer" in call, (
@@ -1362,6 +1548,35 @@ def test_push_secrets_ssh_delivery_honors_a_pinned_user(tmp_path: Path) -> None:
         .read_text(encoding="utf-8")
         .startswith("export HOST_PROXY='false'")
     )
+
+
+def test_push_secrets_ssh_delivery_addresses_the_resolved_engine_on_every_call(
+    tmp_path: Path,
+) -> None:
+    """Every docker call of the ssh delivery names the engine this run resolved.
+
+    `make connect-start` leaves the machine's active docker context alone and
+    `make push-secrets` selects no profile, so nothing else pins an engine for
+    the delivery: a plain `docker ps` or `docker exec` would reach whatever
+    context is active, and a local container that carries the project label
+    would be given the engine's shell.env while the run reported success. The
+    stub answers every call and records its whole argv, so the assertion reads
+    what each call addressed.
+    """
+    bin_dir = _delivery_setup(tmp_path)
+    result, calls, _capture = _run_push_secrets(
+        tmp_path, bin_dir, extra_env={"FAKE_DOCKER_CONTEXT": "the-active-context"}
+    )
+
+    assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
+    assert calls, "the delivery must have reached docker for this to prove anything"
+    for call in calls:
+        assert call.startswith(f"--context {_RESOLVER_CONTEXT} "), (
+            "the call must name the engine the resolver printed, ahead of the "
+            f"machine's active context; got {call!r}"
+        )
+    verbs = {call.split()[2] for call in calls}
+    assert {"ps", "exec"} <= verbs, f"the ps and both execs are pinned; got {calls}"
 
 
 def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) -> None:

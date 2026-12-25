@@ -1843,15 +1843,16 @@ environment or `shell.env` (the region and the profile, which have no default).
 
 - The id store is the `instance-id` file under `<certs-root>/<instance>/`,
   written by `make instance-link` and recorded automatically by
-  `make instance-deploy` at apply time, and the `Makefile`'s own `connect`
+  `make instance-deploy` at apply time, and the `Makefile`'s own `connect-start`
   target issues the command behind its ssm route.
 - `transport.resolve_transport` reads the identical `DEVCONTAINER_TRANSPORT`
   inside the transport's own connect handler too, refusing before touching AWS
   or docker at all unless it is `ssm`.
 - This path establishes the SSM forward exactly as `start` does, then ties in
   the two calls `start` alone never makes, `transport.ensure_context` and
-  `transport.handshake`, and activates the resulting context with
-  `docker context use` before confirming the handshake.
+  `transport.handshake`. It never runs `docker context use`: the machine's
+  active docker context stays as it was, and `make remote` is the target that
+  makes the engine's context the active one.
 - The daemon is managed by `devcontainer_config.forwards`, not run in the
   foreground: the connect recipe spawns the command above as a detached process
   (unbuffered stdout streaming into a per-instance log), polls for its
@@ -1925,7 +1926,8 @@ Azure Relay hybrid connection in place of the tunnel.
   waits behind it deliberately rather than letting the first docker call die on
   a 404 no-listener answer.
 - The one-shot `verify` never starts the listener: a 404 there is diagnosed with
-  the `make connect-start` remedy, which is the command that starts it.
+  the `make connect-refresh` remedy, which re-runs the daemon's recorded command,
+  listener start included.
 - Everything past the relay pipe is the shared machinery: the context is created
   or updated by the same `transport.ensure_context`, carries the same client
   certificate, dials `tcp://127.0.0.1:<port>` with the same SAN requirement, and
@@ -2018,7 +2020,8 @@ Two halves, deliberately separate.
   bootstrap itself.
 - Credentials never touch Parameter Store at all: each one is resolved on the
   developer's machine, from a source only that machine holds, and pushed over
-  the active docker context straight into the container.
+  the docker context of the engine the profile names straight into the
+  container.
 
 ```mermaid
 flowchart LR
@@ -2149,9 +2152,10 @@ every fragment
     with the modes [What a push writes](profiles.md#what-a-push-writes) lists.
   - Any value that cannot be resolved aborts the push before it writes anything,
     so a container never ships a subset of the profile.
-- The push rides the active docker context, so it is identical on either engine:
-  local and remote differ only in which context is active, and the fragments,
-  the mode checks and the git seeding are byte-for-byte the same either way.
+- The push rides the docker context of the engine the profile names, so it is
+  identical on either engine: local and remote differ only in which context
+  that is, and the fragments, the mode checks and the git seeding are
+  byte-for-byte the same either way.
   - The remote engine needs no extra credential path of its own.
 - postCreate appends the hostcreds startup block to `~/.bashrc` and `~/.zshenv`
   (rendered by `devcontainer_config.cli shell-block`, marker-guarded, required;

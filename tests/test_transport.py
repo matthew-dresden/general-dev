@@ -1941,68 +1941,6 @@ def test_ensure_context_expiry_precondition_calls_certs_classify(
 
 
 # ---------------------------------------------------------------------------
-# `_use_context` (E6-F2-S1-T3, AC-FUNC-003): activating the context
-# `ensure_context` just created or updated, the step `_run_connect` needs so
-# a subsequent `make build` targets it rather than whatever was active
-# before.
-# ---------------------------------------------------------------------------
-
-
-def test_use_context_issues_the_docker_context_use_command() -> None:
-    transport = _import_transport()
-    runner = FakeRunner(
-        {
-            (
-                "docker",
-                "context",
-                "use",
-                _SANDBOX_CONTEXT,
-            ): transport.CommandResult(exit_code=0)
-        }
-    )
-
-    transport._use_context(runner, _SANDBOX_CONTEXT)
-
-    assert runner.calls == [(("docker", "context", "use", _SANDBOX_CONTEXT), None)]
-
-
-def test_use_context_raises_naming_the_context_when_the_command_fails() -> None:
-    transport = _import_transport()
-    runner = FakeRunner(
-        {
-            (
-                "docker",
-                "context",
-                "use",
-                _SANDBOX_CONTEXT,
-            ): transport.CommandResult(exit_code=1, stderr="context not found")
-        }
-    )
-
-    with pytest.raises(transport.TransportError, match=_SANDBOX_CONTEXT) as excinfo:
-        transport._use_context(runner, _SANDBOX_CONTEXT)
-
-    assert "context not found" in str(excinfo.value)
-
-
-def test_use_context_raises_when_docker_is_not_on_path() -> None:
-    transport = _import_transport()
-    runner = FakeRunner(
-        {
-            (
-                "docker",
-                "context",
-                "use",
-                _SANDBOX_CONTEXT,
-            ): transport.CommandResult(exit_code=127, binary_missing=True)
-        }
-    )
-
-    with pytest.raises(transport.TransportError, match="docker is not on PATH"):
-        transport._use_context(runner, _SANDBOX_CONTEXT)
-
-
-# ---------------------------------------------------------------------------
 # Handshake failure translation (E6-F2-S1-T2; AC-FUNC-004, AC-FUNC-005,
 # AC-TEST-002). Every stderr string below is copied verbatim from a real
 # `docker`/`docker --context ... version` invocation this task's author ran
@@ -2601,7 +2539,7 @@ def test_resolve_transport_defaults_to_ssm_when_unset(
 
     Before the cutover this asserted the opposite: unset meant `ssh`, so a
     caller who set nothing kept the old build path. That default had to move
-    with the transport. Leaving it would have broken `make connect` outright,
+    with the transport. Leaving it would have broken `make connect-start` outright,
     because the Makefile sets its own shell variable without exporting it, so
     the module sees the variable unset and would have resolved to a transport
     whose script no longer exists.
@@ -2751,7 +2689,8 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
     same mechanical style `build_start_session_argv`'s own test already
     applies to that one function, now applied to the composed `connect`
     flow this task adds. Also confirms the positive half of AC-FUNC-003: the
-    docker context actually gets created, at the allocated `tcp://` port.
+    docker context actually gets created, at the allocated `tcp://` port, and
+    that it is never made the machine's active context.
     """
     transport = _import_transport()
     monkeypatch.setenv(
@@ -2791,9 +2730,6 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
                 create_argv: transport.CommandResult(
                     exit_code=0, stdout=f"{context_name}\n"
                 ),
-                ("docker", "context", "use", context_name): transport.CommandResult(
-                    exit_code=0, stdout=f"{context_name}\n"
-                ),
                 _version_command(context_name): transport.CommandResult(
                     exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
                 ),
@@ -2827,14 +2763,12 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
 
     assert exit_code == 0
     assert create_argv in [command for command, _ in runner.calls]
-    use_argv = ("docker", "context", "use", context_name)
-    assert use_argv in [command for command, _ in runner.calls], (
-        "connect created the context but never activated it; a subsequent 'make build' "
-        "would still target whatever context was active before"
+    assert not any(
+        command[:3] == ("docker", "context", "use") for command, _ in runner.calls
+    ), (
+        "connect created the context and must leave it inactive: `docker context use` "
+        "changes the machine-wide setting every other terminal shares"
     )
-    assert [command for command, _ in runner.calls].index(use_argv) > [
-        command for command, _ in runner.calls
-    ].index(create_argv), "the context must be created before it is activated"
     for command, _ in runner.calls:
         assert not any("ssh" in element.lower() for element in command)
         assert "AWS-StartSSHSession" not in command
@@ -2946,11 +2880,8 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
     monkeypatch.setattr(transport, "ensure_context", _raise_legacy_context_error)
 
     def _fail_if_called(*args: object, **kwargs: object) -> None:
-        raise AssertionError(
-            "_use_context/handshake must not run once ensure_context raised"
-        )
+        raise AssertionError("handshake must not run once ensure_context raised")
 
-    monkeypatch.setattr(transport, "_use_context", _fail_if_called)
     monkeypatch.setattr(transport, "handshake", _fail_if_called)
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -2989,8 +2920,8 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
 def test_connect_stops_the_forward_when_handshake_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The same no-leak guarantee as above, for a failure after the context is created
-    and active.
+    """The same no-leak guarantee as above, for a failure after the context is
+    created.
 
     A SAN-mismatch handshake failure is one of this task's own named error
     paths (Error Handling Contract): TLS validates the name the client
@@ -3019,7 +2950,6 @@ def test_connect_stops_the_forward_when_handshake_raises(
     monkeypatch.setattr(
         transport, "ensure_context", lambda *args, **kwargs: context_name
     )
-    monkeypatch.setattr(transport, "_use_context", lambda *args, **kwargs: None)
 
     def _raise_handshake_failure(*args: object, **kwargs: object) -> None:
         raise transport.DockerHandshakeTimeoutError(

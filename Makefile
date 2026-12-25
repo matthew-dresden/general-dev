@@ -85,8 +85,9 @@ if [ -n "$${ENGINE:-}" ] && [ "$(ALL)" = "1" ]; then \
 fi
 endef
 
-# Refusal for the three targets that switch the machine-wide docker context
-# (local, remote, disconnect). ENGINE, when set, exists so a run never has
+# Refusal for every target that switches the machine-wide docker context: local,
+# remote and disconnect, and connect-start when it is asked to switch (see
+# CONNECT_ACTIVATES_CONTEXT). ENGINE, when set, exists so a run never has
 # to: every docker call it makes is aimed at the engine it names without
 # touching the context other terminals share. Running a context switcher
 # under ENGINE is therefore a contradiction -- silently performing the
@@ -99,6 +100,17 @@ if [ -n "$${ENGINE:-}" ]; then \
 	exit 2; \
 fi
 endef
+
+# Opening a forward leaves the active docker context alone: it is the one the
+# whole machine's plain docker follows, and a forward opened for a profile, a
+# refresh or a dropped tunnel has no business moving it. `make remote`, whose
+# purpose is to point the machine at an engine, hands connect-start
+# ACTIVATE_CONTEXT=1 on the command line of its sub-make; that hand-off is the
+# one request that makes connect-start switch. The value counts only as a
+# command-line definition (an exported MAKEFLAGS that carries one is a
+# command-line definition too) and is ignored when it is only in the
+# environment.
+CONNECT_ACTIVATES_CONTEXT := $(if $(filter command line,$(origin ACTIVATE_CONTEXT)),$(filter 1,$(ACTIVATE_CONTEXT)))
 
 # The kind refusals. rd_engine_kind/rd_require_engine_kind (lib.sh) are the
 # one predicate and the one refusal; these constants are the per-family
@@ -412,14 +424,14 @@ help:
 	row "make cert-install"     "remote" "Have the instance fetch the published material and start its daemon. Run after cert-publish."; \
 	row "make cert-status"      "host"   "Client and CA expiry per instance. Remote engines only (EC2, azure and gcp); ssh engines carry no TLS material."; \
 	row "make push-secrets"     "remote" "Publish shell.env to the engine's store (Parameter Store, Key Vault, Secret Manager) and remove its old profile map, or into an ssh engine's containers. PROFILE=<name> picks one."; \
-	row "make connect-start"    "remote" "Open an engine's forward as a background daemon (SSM for EC2, ssh for engine.json, relay for azure, iap for gcp); returns once docker answers. INSTANCE=<name> (or ENGINE=<name>)."; \
+	row "make connect-start"    "remote" "Open an engine's forward as a daemon. Leaves the active docker context alone; make remote asks for the switch with ACTIVATE_CONTEXT=1. INSTANCE=<name> (or ENGINE=<name>)."; \
 	row "make connect-status"   "host"   "Forward daemon state per instance: pid, port, listening. INSTANCE=<name> | ALL=1"; \
 	row "make connect-stop"     "host"   "Close one forward daemon, or every one with ALL=1. INSTANCE=<name> | ALL=1"; \
-	row "make connect-refresh"  "host"   "Stop and reopen from the recorded command -- for an expired SSO session or a dropped tunnel. INSTANCE=<name> | ALL=1"; \
+	row "make connect-refresh"  "host"   "Stop and reopen from the recorded command -- for an expired SSO session or a dropped tunnel. Never changes the active docker context. INSTANCE=<name> | ALL=1"; \
 	row "make connect-list"     "host"   "Every instance's forward: pid, port, listening or not."; \
 	row "make bucket-list"      "host"   "Every state store this fleet's naming template matches (EC2 azure gcp): name, configured or orphaned. Per kind; mixed fleet refused. EC2 needs REMOTE_AWS_REGION."; \
 	row "make bucket-delete"    "host"   "Purge + delete state stores: INSTANCE=<name> (EC2 azure or gcp), or ALL=1 CONFIRM=delete for every one. Per kind; mixed fleet refused. EC2 needs REMOTE_AWS_REGION."; \
-	row "make remote"           "host"   "Point them at the remote engine ($(REMOTE_CONTEXT)): ensures its forward in the background, then switches docker. INSTANCE=<name> picks it. Optional: a profile names its engine."; \
+	row "make remote"           "host"   "Point them at the remote engine ($(REMOTE_CONTEXT)): ensures its forward, then makes it the active docker context. INSTANCE=<name> picks it. Optional: a profile names its engine."; \
 	note "BUILD" "every target blocks until the container is up and exits non-zero if anything fails"; \
 	row "make build"            "both"   "Create the profile's container on the profile's engine. Refuses if that profile already has one. PROFILE=<name>"; \
 	row "make rebuild"          "both"   "clean, then build, keeping the Claude state volume. Prerequisites are checked before anything is destroyed. PROFILE=<name>"; \
@@ -504,8 +516,8 @@ help:
 # A named target is resolved here through the same lib.sh resolver every
 # remote entry point uses (which reads the per-instance id store and derives
 # the context the way the rest of the repo does), because the forwarding
-# remedy this target backs -- `make remote INSTANCE=<name>` -- was hollow
-# otherwise: the variable was accepted and ignored, and the forward for
+# remedy this target backs -- `make connect-start INSTANCE=<name>` -- was
+# hollow otherwise: the variable was accepted and ignored, and the forward for
 # whatever instance the resolver defaulted to opened regardless of what was
 # asked for. INSTANCE and ENGINE naming different engines is refused by the
 # resolver's own guard before anything opens. The transport is then chosen
@@ -536,8 +548,14 @@ help:
 # name and the context (iap adds --zone, read through the cli's gcp-zone
 # reader -- the one distinguishing flag the forwards opener needs): the
 # transports read their own address records the deploy wrote, so neither
-# branch needs env guards at all -- engine-address.json is the config.
+# branch needs env guards at all -- engine-address.json is the config. The
+# forward is opened and the active docker context is left as it was; the one
+# caller that wants the switch is `make remote`, which passes ACTIVATE_CONTEXT=1
+# (see CONNECT_ACTIVATES_CONTEXT), and the switch is made here, after the
+# forward answered, so a forward that was already open is switched to as well.
+# It refuses under ENGINE first, as the other switching targets do.
 connect-start:
+	@$(if $(CONNECT_ACTIVATES_CONTEXT),$(call ENGINE_CONTEXT_SWITCH_REFUSAL,connect-start ACTIVATE_CONTEXT=1),:)
 	@set -euo pipefail; \
 	$(PROXY_ENV) \
 	. $(RD_DIR)/lib.sh; \
@@ -682,7 +700,15 @@ connect-start:
 			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards open \
 				--instance-id "$$REMOTE_INSTANCE_ID" --context "$$ctx" \
 				--profile "$$REMOTE_AWS_PROFILE" --region "$$REMOTE_AWS_REGION" ;; \
-	esac
+	esac; \
+	if [ -n "$(CONNECT_ACTIVATES_CONTEXT)" ]; then \
+		rd_require_cmd docker "Install the docker CLI: https://docs.docker.com/engine/install/"; \
+		docker context use "$$ctx" > /dev/null || { \
+			printf '\033[0;31m[ERROR]\033[0m the forward is open, but docker context %s could not be made the active one\n' "$$ctx" >&2; \
+			printf '        docker context use %s\n' "$$ctx" >&2; \
+			exit 1; \
+		}; \
+	fi
 
 # The forward daemon's lifecycle, one instance at a time or every configured
 # one with ALL=1, each a thin loop over the devcontainer_config.forwards
@@ -985,10 +1011,11 @@ local: disconnect
 # sub-makes inside MAKEFLAGS, and the environment spelling travels in the
 # recipe's own environment -- both spellings reach connect's recipe either
 # way. connect opens the forward as a background daemon and returns once the
-# docker context answers through it; remote then switches the context.
+# docker context answers through it; the ACTIVATE_CONTEXT=1 remote hands it is
+# the request that connect then makes the context the active one.
 remote:
 	@$(call ENGINE_CONTEXT_SWITCH_REFUSAL,remote)
-	@$(MAKE) --no-print-directory connect-start
+	@$(MAKE) --no-print-directory connect-start ACTIVATE_CONTEXT=1
 	@printf '\033[0;32m[DONE]\033[0m targeting the remote engine, the forward runs in the background, "make build PROFILE=<name>" clones into a volume\n'
 
 reopen:
@@ -1490,7 +1517,8 @@ ci-git-credentials:
 	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli ci-git-credentials --profile-file "$$PROFILE_FILE"
 
 # Checks each item the profile declares inside the container, through docker
-# exec against the active context, so it works identically on either engine.
+# exec against the engine the profile names, so it works identically on either
+# engine.
 verify-container:
 	@$(call CONTAINER_FOR_PROFILE,verify,$(UNSAVED_PROFILE_OK))
 

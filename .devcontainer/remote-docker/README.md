@@ -87,10 +87,11 @@ section that goes deeper.
 
 - Containers keep running (`shutdownAction: "none"`); only your laptop's route
   to the engine is gone.
-- `make connect-status INSTANCE=<name>` names the daemon's state,
-  `make connect-refresh INSTANCE=<name>` reopens it from the recorded command,
-  and `make remote INSTANCE=<name>` is the one-step version that also points
-  docker at it.
+- An SSM session ends after its idle timeout, so a forward nothing uses does not
+  stay open.
+- `make connect-status INSTANCE=<name>` names the daemon's state, and
+  `make connect-refresh INSTANCE=<name>` reopens it from the recorded command
+  without changing the active docker context.
 - If the SSO session expired, the refresh says so:
   `aws sso login --profile <profile>`, then refresh again.
 - See the "Daily workflow, connect & disconnect" section below.
@@ -718,23 +719,26 @@ Two rules keep it honest, and both matter when editing these scripts:
   `make connect-refresh INSTANCE=<name>`.
 - **The azure relay answers 404, no listener:** the VM-side listener stops
   itself when idle, because azure bills listener-hours while a connected
-  listener exists. `make connect-start INSTANCE=<name>` starts it first (through
-  one `az vm run-command invoke`) and then opens the forward; run that rather
-  than retrying the call that surfaced the 404.
+  listener exists. `make connect-refresh INSTANCE=<name>` re-runs the recorded
+  command, which starts the listener first (through one `az vm run-command
+  invoke`); run that rather than retrying the call that surfaced the 404.
+  `make connect-start INSTANCE=<name>` does the same only when no forward is
+  open, and leaves one that is already open alone.
 - **The azure listener refuses to start:** read why with the same channel the
   start used: `az vm run-command invoke -g <resource-group> --vm-name <vm-name>
   --command-id RunShellScript --scripts "journalctl -u gd-relay -n 50
   --no-pager"`, then take the action its output names.
 - **Every azure probe dashes / the VM is deallocated:**
   `make instance-start INSTANCE=<name>` starts the VM and waits until its agent
-  reports ready, then `make remote INSTANCE=<name>` re-opens the forward.
+  reports ready, then `make connect-refresh INSTANCE=<name>` re-opens the
+  forward.
 - **A gcp connect fails with an authorization error and the daemon gone:** the
   tunnel child authenticates with the ambient gcloud session, which expired. Run
   `gcloud auth login`, then `make connect-refresh INSTANCE=<name>`.
 - **Every gcp probe dashes / the VM is TERMINATED:**
   `make instance-start INSTANCE=<name>` starts the VM and waits for the startup
-  script's `general-dev/provisioned` marker, then `make remote INSTANCE=<name>`
-  re-opens the tunnel.
+  script's `general-dev/provisioned` marker, then
+  `make connect-refresh INSTANCE=<name>` re-opens the tunnel.
 - **A gcp cert-install or instance-start times out naming `general-dev/error`:**
   the VM's startup script recorded its own diagnostic; resolve the failing step
   it names in the project (a missing secret, a denied binding), then re-run. The

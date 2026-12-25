@@ -258,6 +258,17 @@ rdc_make() {
   printf 'make %s PROFILE=%s' "$1" "${PROFILE:-<name>}"
 }
 
+# The targets that open the engine's forward again once `forwards open` has failed, for a remedy to
+# quote. A failed open writes no record and connect-refresh re-runs a recorded command, so
+# connect-start is the one that works on a first-ever open and connect-refresh the one for a forward
+# that was open before. Neither is make remote, which also makes the engine the machine's active
+# docker context.
+rdc_open_forward_remedy() {
+  printf '%s' "${RD_BOLD}make connect-start INSTANCE=${INSTANCE}${RD_RESET}" \
+    " (${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}" \
+    " re-runs the recorded command of a forward that was open before)"
+}
+
 rdc_require_container() {
   local ids count context
   context="$(docker context show 2> /dev/null || printf 'unknown')"
@@ -1733,8 +1744,8 @@ rdc_up() {
         || rd_fail "The ssh forward could not be opened, so the remote engine stays unreachable" \
           "The reason is in the output above." \
           "" \
-          "Reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
+          "Open it again:" \
+          "  $(rdc_open_forward_remedy), then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
           ${ssh_addr_guidance[@]+"${ssh_addr_guidance[@]}"}
       rd_ok "ssh forward open"
     elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "azure" ]; then
@@ -1743,7 +1754,8 @@ rdc_up() {
       # else -- the transport reads the relay address record itself, so
       # no env guard exists on this route. The refusal names the same
       # authentication remedy the relay transport's own 401 diagnosis
-      # names, then the recorded-command refresh both tunnels share.
+      # names, then the pair of targets that open a forward again
+      # (rdc_open_forward_remedy).
       rd_log "remote engine is not answering, opening the azure relay forward"
       PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.forwards open \
@@ -1752,10 +1764,10 @@ rdc_up() {
           "The reason is in the output above." \
           "" \
           "If it is an authentication failure:" \
-          "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}" \
+          "  ${RD_BOLD}az login${RD_RESET}, then $(rdc_open_forward_remedy)" \
           "" \
-          "Otherwise reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
+          "Otherwise open it again:" \
+          "  $(rdc_open_forward_remedy), then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
       rd_ok "azure relay forward open"
     elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "gcp" ]; then
       # The gcp engine's route, mirroring the azure branch's shape: the
@@ -1765,8 +1777,8 @@ rdc_up() {
       # one source of the zone, never a second read of its JSON here. The
       # transport reads the rest of the record itself. The refusal names
       # the same authentication remedy the IAP transport's own child-death
-      # diagnosis names, then the recorded-command refresh both tunnels
-      # share.
+      # diagnosis names, then the pair of targets that open a forward again
+      # (rdc_open_forward_remedy).
       rd_log "remote engine is not answering, opening the gcp IAP tunnel forward"
       gcp_zone="$(PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.cli gcp-zone "$INSTANCE")" \
@@ -1781,10 +1793,10 @@ rdc_up() {
           "The reason is in the output above." \
           "" \
           "If it is an authentication failure:" \
-          "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}" \
+          "  ${RD_BOLD}gcloud auth login${RD_RESET}, then $(rdc_open_forward_remedy)" \
           "" \
-          "Otherwise reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
+          "Otherwise open it again:" \
+          "  $(rdc_open_forward_remedy), then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
       rd_ok "gcp IAP tunnel forward open"
     elif [ "$backend" = "remote" ]; then
       # The daemonized opener, not a foreground `transport connect`: connect
@@ -1803,7 +1815,7 @@ rdc_up() {
           "If it is an authentication failure:" \
           "  ${RD_BOLD}aws sso login --profile ${REMOTE_AWS_PROFILE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
           "" \
-          "If the instance is stopped, start it, then ${RD_BOLD}make connect${RD_RESET}."
+          "If the instance is stopped, start it, then $(rdc_open_forward_remedy)."
       rd_ok "ssm port forward open"
     else
       local diagnosis

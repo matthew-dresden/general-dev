@@ -63,12 +63,12 @@ from __future__ import annotations
 
 import os
 import re
-import stat
 import subprocess
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit import pathlook
 from gd_kit.gitcmd import PLAIN_LOG_OPTIONS
 from gd_kit.profile import Profile, load_profile
 from gd_kit.profile.model import ENGINE_LOCAL
@@ -279,58 +279,20 @@ def _unreadable(folder: Path, error: OSError) -> ProfileSelectError:
     )
 
 
-def _mode_of(path: Path) -> int | None:
-    """The mode the disk reports for `path`, or None when nothing is there.
-
-    Nothing is there when the name is not (`FileNotFoundError`) or a part of the path
-    that should be a folder is not one (`NotADirectoryError`). Any other refusal is
-    raised as the `OSError` it is, because it says nothing of whether the path exists.
-
-    `Path.is_file`, `Path.is_dir` and `Path.exists` are not used for a path whose
-    refusal has to be reported, because what they do with one depends on the Python
-    version: a permission error is raised before Python 3.14, so an `except OSError`
-    around them reports it, and from 3.14 any `OSError` is read as "not there", so the
-    same code goes on as if the path were absent. A folder with no search permission
-    holds a file that cannot be looked up, which is not the same as a file that is not
-    there.
-    """
-    try:
-        return path.stat().st_mode
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-
-
-def is_file(path: Path) -> bool:
-    """Whether `path` is a regular file: no when nothing is there, an error when the
-    disk refuses.
-
-    This is the one look-up of a file that every check of a path a person controls
-    shares, so each reports a refusal the same way on every Python version (see
-    `_mode_of`).
-
-    Raises:
-        OSError: the disk refuses to look `path` up (a permission error, a loop of
-            links, a name that is too long), so whether it is a file is not known.
-    """
-    mode = _mode_of(path)
-    return mode is not None and stat.S_ISREG(mode)
-
-
 def _is_directory(folder: Path) -> bool:
     """Whether `folder` is a directory: no when nothing is there, a failure when the
     disk refuses.
 
     A root with no search permission has a `profiles` folder that cannot be looked up,
-    which is not the same as one that is not there (see `_mode_of`).
+    which is not the same as one that is not there (see `gd_kit.pathlook`).
 
     Raises:
         ProfileSelectError: the disk refuses to look `folder` up.
     """
     try:
-        mode = _mode_of(folder)
+        return pathlook.is_dir(folder)
     except OSError as error:
         raise _unreadable(folder, error) from error
-    return mode is not None and stat.S_ISDIR(mode)
 
 
 def _require_directory(root: Path) -> None:
@@ -373,7 +335,7 @@ def _folders_holding_a_profile_file(
     names: list[str] = []
     for entry in entries:
         try:
-            holds_a_profile = is_file(entry / PROFILE_FILENAME)
+            holds_a_profile = pathlook.is_file(entry / PROFILE_FILENAME)
         except OSError as error:
             raise _unreadable(folder / shown_name(entry.name), error) from error
         if holds_a_profile:

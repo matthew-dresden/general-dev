@@ -90,6 +90,13 @@ MOUNTS_FORMAT = (
     r'{{.Destination}}{{"\n"}}{{end}}{{end}}'
 )
 
+# The deadline of the guard that a case gives the target: any positive whole number
+# does.
+GUARD_DEADLINE = "45"
+
+# The most lines of its report that the guard prints, as a case gives it to the target.
+GUARD_REPORT_LIMIT = "25"
+
 # What the guard prints when it finds nothing, and when it finds work.
 CLEAN_REPORT = f"every repository under {WORKSPACE} is clean and pushed (1 checked):\n"
 FOUND_REPORT = (
@@ -156,6 +163,16 @@ def guard_calls(build: Build) -> list[Call]:
         call
         for call in build.kit.docker.calls()
         if "exec" in call.argv and "python3" in call.argv and "-" in call.argv
+    ]
+
+
+def given_to_the_container(call: Call) -> list[str]:
+    """Each `-e` of a `docker exec` before the container: the `NAME=value` it sets."""
+    before_the_container = call.argv[: call.argv.index(CONTAINER)]
+    return [
+        before_the_container[at + 1]
+        for at, word in enumerate(before_the_container)
+        if word == "-e"
     ]
 
 
@@ -237,6 +254,45 @@ def test_check_runs_on_the_local_engine(tmp_path: Path) -> None:
         "the program is this checkout's guard module, on standard input"
     )
     assert "clean and pushed" in done.stdout
+
+
+def test_check_hands_the_guard_the_deadline_the_environment_holds(
+    tmp_path: Path,
+) -> None:
+    """`docker exec` carries nothing of this machine's environment into the container
+    unless it is given each variable with `-e`, so the target that the person runs
+    with a variable set is what puts it in the guard's environment."""
+    build = Build(tmp_path)
+    a_container(build)
+
+    done = build.make("check", WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS=GUARD_DEADLINE)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    (call,) = guard_calls(build)
+    assert given_to_the_container(call) == [
+        f"WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS={GUARD_DEADLINE}"
+    ]
+    assert call.argv[call.argv.index(CONTAINER) :] == (
+        CONTAINER,
+        "python3",
+        "-",
+        WORKSPACE,
+    )
+
+
+def test_check_hands_the_guard_the_report_limit_the_environment_holds(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+
+    done = build.make("check", WORKSPACE_GUARD_REPORT_LIMIT=GUARD_REPORT_LIMIT)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    (call,) = guard_calls(build)
+    assert given_to_the_container(call) == [
+        f"WORKSPACE_GUARD_REPORT_LIMIT={GUARD_REPORT_LIMIT}"
+    ]
 
 
 def test_check_names_what_the_guard_found_and_fails(tmp_path: Path) -> None:

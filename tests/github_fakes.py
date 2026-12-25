@@ -1,10 +1,13 @@
-"""The declarations and the `gh api` stand-in the GitHub settings tests share.
+"""The declarations, the `gh api` stand-in and the words of `apply` the GitHub settings
+tests share.
 
 A declaration holds the repository settings and a list of rulesets: one that protects
 the default branch and, when a case asks for it, one that protects the release tags.
 `FakeGitHub` keeps a repository and its rulesets the way the API would, records every
-call, and touches no network. Like `tests/release_fakes.py`, this is a sibling module
-under `tests/` that pytest's prepend import mode makes importable by name.
+call, and touches no network. The two constants and two functions after it are what
+`apply` says about the response to a write, so the cases that read its output say each
+sentence once. Like `tests/release_fakes.py`, this is a sibling module under `tests/`
+that pytest's prepend import mode makes importable by name.
 """
 
 from __future__ import annotations
@@ -95,6 +98,30 @@ def declared(*, tag: bool = False) -> dict[str, Any]:
     }
 
 
+# What `apply` says when every write it made has been compared with the response to it.
+APPLY_DONE = (
+    "done: the response to every write matches the declaration "
+    "(make github-verify reads the live settings)"
+)
+
+# What `apply` prints when something differs in the response to a write, and what it
+# tells the person to run: both are the words of the error, so a case can say them once.
+SEE_LIVE = "run make github-verify to see what GitHub holds now"
+
+
+def checked(subject: str) -> str:
+    """The step `apply` reports once the response to the write of `subject` matched."""
+    return f"checked the response to the write of {subject}: it matches the declaration"
+
+
+def differs(subject: str) -> str:
+    """How the error opens when the response to the write of `subject` did not match."""
+    return (
+        f"the response to the write of {subject} differs from the declaration, so "
+        "apply stopped there:"
+    )
+
+
 def write_config(root: Path, declaration: dict[str, Any] | None = None) -> Path:
     path = root / "github-settings.json"
     path.write_text(
@@ -138,6 +165,19 @@ class FakeGitHub:
     Each ruleset of the declaration exists live, with what the API adds to it, unless
     the case says otherwise: `ruleset_present=False` leaves every one out, and `absent`
     names those to leave out.
+
+    A write answers with what it wrote, the repository or the ruleset as it now stands,
+    as the API does. Three options make GitHub misbehave in the ways a run can meet:
+
+    - `ignore_writes` (every write) and `ignore_repository_writes` (the repository
+      only): the write is acknowledged and changes nothing, so the answer shows the
+      state from before it. A create that changes nothing answers an object that holds
+      only an id, since there is no earlier state to show.
+    - `stale_reads`: a read made after the first write still shows the state from
+      before it, while the writes land, as a read right after a write has been seen to
+      do. A `verify` run later would match.
+    - `write_answer`: every write lands and is acknowledged, but what it prints is this
+      text, however far it is from JSON.
     """
 
     def __init__(
@@ -150,6 +190,8 @@ class FakeGitHub:
         missing: bool = False,
         ignore_writes: bool = False,
         ignore_repository_writes: bool = False,
+        stale_reads: bool = False,
+        write_answer: str | None = None,
         backup: Path | None = None,
     ) -> None:
         declaration = copy.deepcopy(declared() if declaration is None else declaration)
@@ -168,10 +210,15 @@ class FakeGitHub:
         self.missing = missing
         self.ignore_writes = ignore_writes
         self.ignore_repository_writes = ignore_repository_writes
+        self.stale_reads = stale_reads
+        self.write_answer = write_answer
         self.backup = backup
         self.backup_existed_at_first_write: bool | None = None
         self.calls: list[list[str]] = []
         self.bodies: list[Any] = []
+        # What a read shows once `stale_reads` is set and a write has been made: the
+        # repository and the rulesets as they were before that first write.
+        self._stale: tuple[dict[str, Any], dict[int, dict[str, Any]]] | None = None
 
     def __call__(
         self, argv: Sequence[str], stdin: str | None = None
@@ -190,9 +237,24 @@ class FakeGitHub:
             self.bodies.append(json.loads(stdin))
             if self.backup_existed_at_first_write is None and self.backup is not None:
                 self.backup_existed_at_first_write = self.backup.is_file()
+            if self.stale_reads and self._stale is None:
+                self._stale = (
+                    copy.deepcopy(self.repository),
+                    copy.deepcopy(self.rulesets),
+                )
         if self.fail is not None and self.fail in f"{method} {path}":
             return completed(command, 4, err=f"{method} {path} refused")
-        return completed(command, out=json.dumps(self._answer(method, path, stdin)))
+        answer = self._answer(method, path, stdin)
+        if write and self.write_answer is not None:
+            return completed(command, out=self.write_answer)
+        return completed(command, out=json.dumps(answer))
+
+    def _seen(self) -> tuple[dict[str, Any], dict[int, dict[str, Any]]]:
+        """What a read shows: the settings now, or, when the reads are stale and a write
+        has been made, the settings as they were before the first write."""
+        if self._stale is not None:
+            return self._stale
+        return self.repository, self.rulesets
 
     def _answer(self, method: str, path: str, stdin: str | None) -> Any:
         base = (
@@ -201,8 +263,9 @@ class FakeGitHub:
             else "repos/{owner}/{repo}"
         )
         relative = path.removeprefix(base)
+        repository_seen, rulesets_seen = self._seen()
         if relative == "" and method == "GET":
-            return self.repository
+            return repository_seen
         if relative == "" and method == "PATCH":
             if not (self.ignore_writes or self.ignore_repository_writes):
                 self.repository.update(json.loads(str(stdin)))
@@ -210,20 +273,17 @@ class FakeGitHub:
         if relative == LISTING:
             return [
                 {"id": key, "name": value["name"], "source_type": value["source_type"]}
-                for key, value in self.rulesets.items()
+                for key, value in rulesets_seen.items()
             ]
         if relative == "/rulesets" and method == "POST":
             new_id = max([0, *self.rulesets]) + 1
-            if not self.ignore_writes:
-                self.rulesets[new_id] = {
-                    **json.loads(str(stdin)),
-                    "id": new_id,
-                    "source_type": "Repository",
-                }
-            return {"id": new_id}
+            if self.ignore_writes:
+                return {"id": new_id}
+            self.rulesets[new_id] = _as_listed_live(json.loads(str(stdin)), new_id)
+            return self.rulesets[new_id]
         ruleset_id = int(relative.removeprefix("/rulesets/"))
         if method == "GET":
-            return self.rulesets[ruleset_id]
+            return rulesets_seen[ruleset_id]
         assert method == "PUT", (method, path)
         if not self.ignore_writes:
             self.rulesets[ruleset_id] = {
@@ -232,6 +292,22 @@ class FakeGitHub:
             }
         return self.rulesets[ruleset_id]
 
+    def read_answers(self, base: str = "repos/{owner}/{repo}") -> dict[str, str]:
+        """The text each read `apply` makes would print, by the path read: the
+        repository, the listing and each ruleset, for a stand-in `gh` that keeps no
+        state."""
+        paths = [
+            base,
+            f"{base}{LISTING}",
+            *[f"{base}/rulesets/{identifier}" for identifier in self.rulesets],
+        ]
+        return {path: self(["gh", "api", path]).stdout for path in paths}
+
+    def settle(self) -> None:
+        """Let a read show the state as it is now: the lag of `stale_reads` is over."""
+        self._stale = None
+        self.stale_reads = False
+
     def writes(self) -> list[str]:
         """`METHOD path` of every write, in order."""
         return [
@@ -239,6 +315,16 @@ class FakeGitHub:
             for call in self.calls
             if "--method" in call
         ]
+
+    def reads_after_the_last_write(self) -> list[str]:
+        """The path of every read made after the last write, in order.
+
+        A case that expects a run to have stopped at a write asserts this is empty. It
+        raises, and so fails the case, when no write was made, because a run that wrote
+        nothing has no last write to stop at.
+        """
+        last_write = max(at for at, call in enumerate(self.calls) if "--method" in call)
+        return [call[-1] for call in self.calls[last_write + 1 :]]
 
     def live_ruleset(self, name: str = BRANCH_RULESET) -> dict[str, Any]:
         """The live ruleset called `name`, which must exist exactly once."""

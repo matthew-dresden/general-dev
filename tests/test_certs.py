@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import ast
 import datetime
+import errno
 import hashlib
 import importlib
 import json
@@ -51,6 +52,14 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from refusal_support import (
+    NEEDS_A_PERMISSION_REFUSAL,
+    NO_LIST,
+    name_too_long,
+    raised_error,
+    refused,
+    refused_link,
+)
 
 if TYPE_CHECKING:
     from devcontainer_config.certs import (
@@ -3281,3 +3290,211 @@ def test_publish_reports_a_missing_gcp_record_with_its_deploy_remedy(
     captured = capsys.readouterr()
     assert "no engine address record" in captured.err
     assert "make instance-deploy" in captured.err
+
+
+# ---------------------------------------------------------------------------
+# a path the disk refuses is named, not read as one that is not there
+# ---------------------------------------------------------------------------
+
+
+def _paths_the_disk_refuses(tmp_path: Path) -> CertPaths:
+    """The paths of an instance under a root whose own name is one byte too long, so
+    the disk refuses every look-up below it."""
+    certs = _import_certs()
+    paths: CertPaths = certs.CertPaths(
+        instance=f"refused-{uuid.uuid4().hex[:8]}",
+        root=tmp_path / name_too_long(tmp_path),
+    )
+    return paths
+
+
+def _names_the_refusal(error: Exception, path: Path, code: int) -> None:
+    assert f"cannot look up {path}" in str(error)
+    assert os.strerror(code) in str(error)
+
+
+# A mode that `create_ca` would change to 0700 if it went on, so a test can tell whether
+# it did.
+_LEFT_AS_IT_WAS = 0o750
+
+
+def test_publish_names_a_certificate_authority_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """A refused look-up read as "no certificate authority", whose remedy is to create
+    one."""
+    certs = _import_certs()
+    paths = _paths_the_disk_refuses(tmp_path)
+    runner = _RecordingRunner()
+
+    error = raised_error(
+        lambda: certs.publish(paths, _publish_client(runner)), certs.CertsError
+    )
+
+    _names_the_refusal(error, paths.ca_key, errno.ENAMETOOLONG)
+    assert "create-ca" not in str(error)
+    assert runner.calls == []
+
+
+def test_issue_server_names_a_certificate_authority_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    certs = _import_certs()
+    paths = _paths_the_disk_refuses(tmp_path)
+
+    error = raised_error(lambda: certs.issue_server(paths), certs.CertsError)
+
+    _names_the_refusal(error, paths.ca_key, errno.ENAMETOOLONG)
+    assert "no certificate authority" not in str(error)
+
+
+def test_create_ca_names_a_key_the_disk_refuses_before_changing_anything(
+    tmp_path: Path,
+) -> None:
+    """The check runs before any mutation, and a key it cannot look up, a link into a
+    name that is too long, is not one that is absent: Python 3.14 went on and set the
+    mode of the instance folder."""
+    certs = _import_certs()
+    paths = certs.CertPaths(instance=f"linked-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths.ca_dir.mkdir(parents=True)
+    paths.instance_dir.chmod(_LEFT_AS_IT_WAS)
+    refused_link(paths.ca_key)
+
+    error = raised_error(lambda: certs.create_ca(paths), certs.CertsError)
+
+    _names_the_refusal(error, paths.ca_key, errno.ENAMETOOLONG)
+    assert "already exists" not in str(error)
+    assert stat.S_IMODE(paths.instance_dir.stat().st_mode) == _LEFT_AS_IT_WAS, (
+        "the folder was left as it was"
+    )
+    assert not paths.ca_cert.exists(), "nothing was written"
+
+
+def test_status_rows_names_a_root_the_disk_refuses_to_look_up(tmp_path: Path) -> None:
+    """A root that cannot be looked up is not one with nothing configured, which is
+    what an empty report says."""
+    certs = _import_certs()
+    root = tmp_path / name_too_long(tmp_path)
+
+    error = raised_error(
+        lambda: certs.status_rows(root, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT),
+        certs.CertsError,
+    )
+
+    _names_the_refusal(error, root, errno.ENAMETOOLONG)
+
+
+def test_status_rows_names_an_instance_folder_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """The root can be listed and searched, and an entry in it is a link the disk
+    refuses: leaving it out of the report dropped an instance without a word."""
+    certs = _import_certs()
+    entry = refused_link(tmp_path / f"linked-{uuid.uuid4().hex[:8]}")
+
+    error = raised_error(
+        lambda: certs.status_rows(
+            tmp_path, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT
+        ),
+        certs.CertsError,
+    )
+
+    _names_the_refusal(error, entry, errno.ENAMETOOLONG)
+
+
+def test_status_rows_names_a_certificate_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """A certificate that is a link into a name that is too long, in an instance folder
+    that can be searched, is not one with no material yet, which the report leaves out
+    without a word."""
+    certs = _import_certs()
+    paths = certs.CertPaths(instance=f"linked-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths.instance_dir.mkdir()
+    refused_link(paths.client_cert)
+
+    error = raised_error(
+        lambda: certs.status_rows(
+            tmp_path, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT
+        ),
+        certs.CertsError,
+    )
+
+    _names_the_refusal(error, paths.client_cert, errno.ENAMETOOLONG)
+
+
+@NEEDS_A_PERMISSION_REFUSAL
+def test_status_rows_names_a_root_it_can_search_and_cannot_list(
+    tmp_path: Path,
+) -> None:
+    """A root that can be looked up and not listed is not one with nothing configured:
+    the listing is what fails, after the look-up of the root passed, and a refusal
+    there was a bare `PermissionError`. A folder can be made unlistable only by its
+    mode, so this one needs a permission refusal."""
+    certs = _import_certs()
+    (tmp_path / f"listed-{uuid.uuid4().hex[:8]}").mkdir()
+
+    with refused(tmp_path, NO_LIST):
+        error = raised_error(
+            lambda: certs.status_rows(
+                tmp_path, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT
+            ),
+            certs.CertsError,
+        )
+
+    assert f"cannot list {tmp_path}" in str(error)
+    assert os.strerror(errno.EACCES) in str(error)
+
+
+def test_issue_client_names_a_key_that_is_a_link_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """The replacement is installed over a key the look-up could not see, and a rename
+    replaces a link without looking through it, so Python 3.14 installed it and
+    never said the old key could not be looked at."""
+    certs = _import_certs()
+    paths = certs.CertPaths(instance=f"linked-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    certs.create_ca(paths)
+    refused_link(paths.client_key)
+
+    error = raised_error(lambda: certs.issue_client(paths), certs.CertsError)
+
+    assert str(paths.client_key) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+    assert paths.client_key.is_symlink(), "the link was not replaced"
+    assert not paths.client_cert.exists(), "no certificate was installed"
+
+
+def test_issue_client_names_a_certificate_that_is_a_link_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """The key is absent, so only the look-up of the certificate can be refused, and a
+    rename would replace that link as well."""
+    certs = _import_certs()
+    paths = certs.CertPaths(instance=f"linked-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    certs.create_ca(paths)
+    refused_link(paths.client_cert)
+
+    error = raised_error(lambda: certs.issue_client(paths), certs.CertsError)
+
+    assert str(paths.client_cert) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+    assert paths.client_cert.is_symlink(), "the link was not replaced"
+    assert not paths.client_key.exists(), "no key was installed"
+
+
+def test_issue_server_names_the_certificate_of_an_authority_that_is_a_refused_link(
+    tmp_path: Path,
+) -> None:
+    """Both files of the authority are looked up, and the first being there does not
+    excuse the second: a certificate the disk refuses is not one that is missing."""
+    certs = _import_certs()
+    paths = certs.CertPaths(instance=f"linked-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths.ca_dir.mkdir(parents=True)
+    paths.ca_key.write_text("a key\n", encoding="utf-8")
+    refused_link(paths.ca_cert)
+
+    error = raised_error(lambda: certs.issue_server(paths), certs.CertsError)
+
+    _names_the_refusal(error, paths.ca_cert, errno.ENAMETOOLONG)
+    assert "no certificate authority" not in str(error)

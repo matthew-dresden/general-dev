@@ -32,6 +32,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from gd_kit import pathlook
+
 from devcontainer_config import instances, repo
 from devcontainer_config.instance_ops import Runner, subprocess_runner
 
@@ -276,16 +278,19 @@ def bucket_name_pattern(root: Path) -> re.Pattern[str]:
     each `${local.NAME}` token replaced by the character class of the
     component root.hcl resolves it from -- so the pattern can never drift
     from the name the module composes: one template declares both.
+
+    Raises:
+        StateBucketError: root.hcl is absent or empty, or the disk refuses to look it
+            up or read it, which the message says with the reason the OS gave.
     """
-    text = (
-        root_hcl_path(root).read_text(encoding="utf-8")
-        if root_hcl_path(root).is_file()
-        else ""
-    )
+    path = root_hcl_path(root)
+    try:
+        text = path.read_text(encoding="utf-8") if pathlook.is_file(path) else ""
+    except OSError as error:
+        raise StateBucketError(f"could not read {path}: {error.strerror}") from error
     if not text:
         raise StateBucketError(
-            f"could not read {root_hcl_path(root)}: the fleet pattern is composed from "
-            "the "
+            f"could not read {path}: the fleet pattern is composed from the "
             "template and suffix that file declares"
         )
     template = declared_template(text)

@@ -635,8 +635,8 @@ change to the profile through a pull request.
 - Pause and resume a container: `make stop PROFILE=<name>`,
   `make start PROFILE=<name>` (the checkout survives either)
 - Work that exists nowhere else: `make check PROFILE=<name>` lists each
-  uncommitted change, branch with no upstream and unpushed commit in the
-  container's workspace ([Guarding unpushed
+  uncommitted change, branch with no upstream, unpushed commit, stash and
+  unpushed tag in the container's workspace ([Guarding unpushed
   work](devcontainer.md#guarding-unpushed-work))
 - Refresh pushed credentials after an SSO re-login, or once the keychain holds a
   rotated value ([Rotating a
@@ -774,8 +774,9 @@ which a build of release 2.0.0 or a later one sets in every container.
   mean.
 - What ends it: one rebuild, after a check of what it would remove.
   - Run `make check PROFILE=<name>` first. It lists, in the container's
-    workspace, each change that is not committed, each branch with no upstream
-    and each commit that no remote holds.
+    workspace, each change that is not committed, each branch with no upstream,
+    each commit that no remote holds, each stash and each tag whose commit no
+    remote ref contains.
   - Then run `make rebuild PROFILE=<name>`. It removes the container and its
     workspace volume, which holds the only copy of what the check listed, so it
     refuses while the check finds work that is not pushed, and `FORCE=1` goes

@@ -39,6 +39,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit import pathlook
 from gd_kit.nesting import TooDeepError, parse_json
 from gd_kit.profile.bundles import BUNDLES
 
@@ -80,9 +81,20 @@ class Bundle:
 
 
 def folder_of(config_dir: Path) -> Path | None:
-    """The folder of bundle files in `config_dir`, or None when it has none."""
+    """The folder of bundle files in `config_dir`, or None when it has none.
+
+    Raises:
+        BundleError: the path of the folder is one the disk refuses to look up (a
+            folder this user may not search, a name too long). A config that cannot be
+            looked up is not a config that has no folder of bundles.
+    """
     folder = config_dir / FOLDER_NAME
-    return folder if folder.is_dir() else None
+    try:
+        return folder if pathlook.is_dir(folder) else None
+    except OSError as error:
+        raise BundleError(
+            f"the bundles folder {folder} cannot be looked up: {error.strerror}"
+        ) from error
 
 
 def read_bundles(folder: Path, names: Sequence[str]) -> list[Bundle]:

@@ -433,7 +433,7 @@ help:
 	row "make vscode-server"    "both"   "Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>"; \
 	row "make start / stop"     "both"   "Start or stop the container. The checkout survives either way. PROFILE=<name> | ALL=1 for every engine."; \
 	row "make restart"          "both"   "Restart in place. Fixes a wedged container without rebuilding anything. PROFILE=<name> | ALL=1 for every engine."; \
-	row "make check"            "both"   "Report uncommitted changes, branches with no upstream and unpushed commits in every repository of the workspace, non-zero if any. PROFILE=<name> | ALL=1 for every engine."; \
+	row "make check"            "both"   "Report uncommitted changes, branches with no upstream, unpushed commits, stashes and unpushed tags in every repository, non-zero if any. PROFILE=<name> | ALL=1 for every engine."; \
 	printf '\n\033[1mSECRETS AND CERTIFICATES\033[0m\n'; \
 	row "make push-creds"       "both"   "Push what the profile declares into the container from this machine: secrets, AWS sessions, git and gh accounts, AWS config, Claude settings. PROFILE=<name>"; \
 	row "make creds-init"       "host"   "Prompt once per missing keychain item the profile's secrets name and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>"; \
@@ -1656,16 +1656,18 @@ github-verify:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings verify --config $(GITHUB_SETTINGS_FILE)
 
 # Write the declared settings to GitHub, the rulesets before auto-merge is enabled. The live
-# repository settings and rulesets are saved to RULESET_BACKUP first, so the target refuses to
-# run without a place to put them. It changes the real repository: run it only when that is
-# meant.
+# repository settings and rulesets are saved to RULESET_BACKUP first. The path is read from the
+# environment variable RULESET_BACKUP by the command itself (`--backup-env`), the way
+# profile-check reads PROFILE_FILE: it is never written into the recipe, so a path that holds
+# shell syntax, such as a quote or a semicolon, is one path and runs nothing, and the command,
+# not a guard here, refuses a path that is not set or is empty. Give it as an argument
+# (`make github-apply RULESET_BACKUP=<path>`) or in the environment; make expands a `$` in an
+# argument before the recipe runs and passes an environment value as it is. A path that holds a
+# function call, such as `$(shell ...)`, is evaluated by `make` when it is given as an argument,
+# so give such a path in the environment. It changes the real repository: run it only when that
+# is meant.
 github-apply:
-	@if [ -z "$(RULESET_BACKUP)" ]; then \
-		printf '\033[0;31m[ERROR]\033[0m RULESET_BACKUP is required, e.g.: make github-apply RULESET_BACKUP=<path>\n' >&2; \
-		printf '        The live repository settings and rulesets are saved there before anything is written.\n' >&2; \
-		exit 2; \
-	fi
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config $(GITHUB_SETTINGS_FILE) --backup "$(RULESET_BACKUP)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config $(GITHUB_SETTINGS_FILE) --backup-env RULESET_BACKUP
 
 # Validate one profile.json (docs/profiles.md). The module command,
 # `python3 -m gd_kit.profile validate`, prints `approved: <name>` and exits 0, or prints every

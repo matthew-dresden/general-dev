@@ -4,10 +4,12 @@
 holds work which exists nowhere else. The decision is
 `devcontainer_config.workspace_guard`: it walks every directory that holds a `.git` (a
 directory or a gitfile, so worktrees and submodules count), and reports an uncommitted
-change, a branch with no upstream and a commit that no remote ref contains, on a branch
-or on a detached HEAD. It runs inside the container, from its source on the standard
-input of `docker exec -i ... python3 -`, so what runs is the copy in this checkout and
-never the one the container was built with.
+change, a branch with no upstream, a commit that no remote ref contains, on a branch
+or on a detached HEAD, a stash, and a tag whose commit no remote-tracking ref
+contains. Each git call has a deadline, and the report is cut at a limit of findings and
+of detail lines, with the number left out said. It runs inside the container, from its
+source on the standard input of `docker exec -i ... python3 -`, so what runs is the copy
+in this checkout and never the one the container was built with.
 
 These cases run the module against real repositories built under `tmp_path`, with real
 `git`. The session is already free of every variable that points git at a repository
@@ -22,18 +24,22 @@ fails naming the module while it does not exist yet.
 from __future__ import annotations
 
 import ast
+import math
 import os
 import re
+import select
+import shutil
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
 import pytest
+from command_wait_support import deadline_seconds, stand_in_lifetime_seconds
 from devcontainer_config import hostcreds
 from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
@@ -131,13 +137,13 @@ def branch_of(root: Path) -> str:
 
 def scan(root: Path) -> Report:
     """The report of the guard over `root`."""
-    report: Report = guard().scan(str(root))
+    report: Report = guard().scan(str(root), guard().DEFAULT_GIT_TIMEOUT_SECONDS)
     return report
 
 
 def render(report: Report) -> str:
-    """What the guard prints for `report`."""
-    text: str = guard().render(report)
+    """What the guard prints for `report`, with the limit it has when none is set."""
+    text: str = guard().render(report, guard().DEFAULT_REPORT_LIMIT)
     return text
 
 
@@ -1909,7 +1915,7 @@ _RunGit = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def _git_failing_on(subcommand: str, real: _RunGit) -> _RunGit:
-    """A `subprocess.run` that answers `git -C <repository> <subcommand>` with an exit
+    """A `run_in_own_group` that answers `git -C <repository> <subcommand>` with an exit
     of 128 and runs every other command as it is."""
 
     def run(argv: Sequence[str], **options: object) -> subprocess.CompletedProcess[str]:
@@ -1936,7 +1942,9 @@ def test_a_git_command_that_fails_after_the_repo_was_read_is_an_error_not_a_clea
     world = seeded(tmp_path)
     commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
     monkeypatch.setattr(
-        guard().subprocess, "run", _git_failing_on(subcommand, subprocess.run)
+        guard(),
+        "run_in_own_group",
+        _git_failing_on(subcommand, guard().run_in_own_group),
     )
 
     code = guard().main([str(world.workspace)])
@@ -2054,6 +2062,1233 @@ def test_a_signed_commit_is_counted_once_when_git_prints_its_signature(
     assert " holds 1 commit(s) " in finding.summary, finding.summary
     assert len(finding.details) == 1, finding.details
     assert finding.details[0].endswith(" signed work not pushed"), finding.details
+
+
+# ---------------------------------------------------------------------------
+# 14. a stash lives only in its repository, so it is lost with the volume
+# ---------------------------------------------------------------------------
+
+
+def stash(root: Path, message: str) -> None:
+    """Set an edit to a tracked file of the work tree at `root` aside, as `git stash
+    push -m <message>` does, which leaves the work tree clean."""
+    (root / "README.md").write_text(f"{message}\n", encoding="utf-8")
+    git(root, "stash", "push", "-m", message)
+
+
+def test_a_stash_is_a_finding_and_ends_the_run_with_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{world.clone}: "), line
+    assert "stash" in line.removeprefix(f"{world.clone}: "), line
+    assert "set aside before lunch" in shown.out
+    assert shown.err == ""
+    assert pairs(scan(world.workspace)) == [("general-dev", guard().STASHED)]
+
+
+def test_every_entry_of_a_stash_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "the first thing set aside")
+    stash(world.clone, "the second thing set aside")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (finding,) = scan(world.workspace).findings
+    assert len(finding.details) == 2, finding.details
+    assert "the second thing set aside" in finding.details[0]
+    assert "the first thing set aside" in finding.details[1]
+
+
+def test_the_summary_of_a_stash_holds_the_number_of_its_entries(
+    tmp_path: Path,
+) -> None:
+    """A report that is cut leaves detail lines out, and the summary is where the true
+    number stays."""
+    world = seeded(tmp_path)
+    stash(world.clone, "the first thing set aside")
+    stash(world.clone, "the second thing set aside")
+
+    (finding,) = scan(world.workspace).findings
+
+    assert finding.summary.startswith("2 stash entr"), finding.summary
+
+
+def test_a_stash_is_reported_with_everything_else_the_repository_holds(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    (world.clone / "notes.txt").write_text("new\n", encoding="utf-8")
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+
+    report = scan(world.workspace)
+
+    assert len(report.findings) == 3, [finding.summary for finding in report.findings]
+    kinds = {finding.kind for finding in report.findings}
+    assert kinds == {guard().UNCOMMITTED, guard().UNPUSHED, guard().STASHED}
+
+
+def test_a_stash_that_was_dropped_is_not_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    git(world.clone, "stash", "drop")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 0, (shown.out, shown.err)
+    assert "is clean and pushed" in shown.out
+
+
+def test_a_stash_whose_log_has_expired_is_still_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`git stash list` reads the log of `refs/stash` and shows nothing once it has
+    expired, but the ref still holds the work, so the ref is what the guard asks."""
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    git(world.clone, "reflog", "expire", "--expire=all", "refs/stash")
+    assert git(world.clone, "stash", "list") == "", "the case has no log to read"
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert pairs(scan(world.workspace)) == [("general-dev", guard().STASHED)]
+
+
+@pytest.mark.parametrize("made_in", ["the clone", "the linked worktree"])
+def test_a_stash_that_worktrees_share_is_reported_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], made_in: str
+) -> None:
+    """A stash belongs to the repository, not to a work tree: `git stash list` shows the
+    same entries in every worktree, so the first worktree that is walked reports them
+    and the others do not."""
+    world = seeded(tmp_path)
+    linked = world.workspace / "linked"
+    git(world.clone, "worktree", "add", "--detach", str(linked))
+    stash(world.clone if made_in == "the clone" else linked, "set aside before lunch")
+    assert git(linked, "stash", "list") == git(world.clone, "stash", "list"), (
+        "the two work trees read one stash"
+    )
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{world.clone}: "), "the first work tree that is walked"
+    assert "stash" in line.removeprefix(f"{world.clone}: "), line
+    assert shown.out.count("set aside before lunch") == 1
+
+
+def test_a_stash_in_a_bare_clone_behind_a_gitfile_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`git stash list` refuses to run in a bare repository, so the guard cannot ask it:
+    the stash of a bare clone is made in one of its linked worktrees."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    worktree = add_worktree(layout, "work")
+    stash(worktree, "set aside in a worktree of the bare clone")
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{layout.project}: "), line
+    assert "stash" in line.removeprefix(f"{layout.project}: "), line
+    assert "set aside in a worktree of the bare clone" in shown.out
+    assert shown.err == ""
+
+
+def test_a_stash_of_a_bare_clone_whose_worktree_is_gone_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    worktree = add_worktree(layout, "work")
+    stash(worktree, "set aside in a worktree that is gone")
+    git(layout.bare, "worktree", "remove", str(worktree))
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{layout.project}: "), line
+    assert "stash" in line.removeprefix(f"{layout.project}: "), line
+    assert "set aside in a worktree that is gone" in shown.out
+
+
+def test_a_failing_reflog_is_an_error_not_a_clean_pass(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    monkeypatch.setattr(
+        guard(), "run_in_own_group", _git_failing_on("reflog", guard().run_in_own_group)
+    )
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, "a stash that could not be read is never reported as absent"
+    assert f"git reflog failed in {world.clone}" in shown.err
+    assert shown.out == ""
+
+
+# ---------------------------------------------------------------------------
+# 15. a tag whose commit no remote-tracking ref contains is lost with the volume
+#
+# The guard reads no network, so it cannot ask a remote which tags it holds. A tag is
+# unpushed when the commit it names, the peeled one for an annotated tag, is contained
+# by no remote-tracking ref.
+# ---------------------------------------------------------------------------
+
+
+def tag(
+    root: Path, name: str, target: str = "HEAD", *, annotated: bool = False
+) -> None:
+    """A lightweight tag, or with `annotated` an annotated one, on `target`."""
+    arguments = ["tag", "-a", "-m", f"annotated {name}"] if annotated else ["tag"]
+    git(root, *arguments, name, target)
+
+
+def a_commit_no_branch_holds(
+    root: Path, subject: str, *names: str, annotated: bool = False
+) -> str:
+    """A commit on top of HEAD that no branch holds, tagged with each of `names`, and
+    HEAD put back on the branch it was on: the tags are the only refs that reach it."""
+    branch = branch_of(root)
+    git(root, "checkout", "--quiet", "--detach")
+    commit = commit_text(root, f"{uuid.uuid4().hex}.txt", "x\n", subject)
+    for name in names:
+        tag(root, name, annotated=annotated)
+    git(root, "checkout", "--quiet", branch)
+    return commit
+
+
+def many_tags_on_one_commit(root: Path, count: int, scratch: Path) -> list[str]:
+    """`count` lightweight tags on one commit that no branch holds, made with one
+    `git update-ref --stdin` whose instructions are read from a file in `scratch`; the
+    names, in the order git lists them."""
+    commit = a_commit_no_branch_holds(root, "work that only the tags hold")
+    names = sorted(f"tag-{number:05d}" for number in range(count))
+    instructions = scratch / f"instructions-{uuid.uuid4().hex}.txt"
+    instructions.write_text(
+        "".join(f"create refs/tags/{name} {commit}\n" for name in names),
+        encoding="utf-8",
+    )
+    with instructions.open(encoding="utf-8") as handle:
+        subprocess.run(
+            ["git", "-C", str(root), "update-ref", "--stdin"],
+            stdin=handle,
+            check=True,
+            capture_output=True,
+            timeout=_timeout(),
+        )
+    return names
+
+
+class _RecordedRun:
+    """`run_in_own_group`, recording every call it is given before it makes it."""
+
+    def __init__(self, real: _RunGit) -> None:
+        self._real = real
+        self.calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def __call__(
+        self, argv: Sequence[str], **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        self.calls.append((list(argv), dict(options)))
+        return self._real(argv, **options)
+
+
+@pytest.mark.parametrize("annotated", [False, True], ids=["lightweight", "annotated"])
+def test_a_tag_whose_commit_no_remote_ref_contains_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], annotated: bool
+) -> None:
+    world = seeded(tmp_path)
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0", annotated=annotated)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{world.clone}: "), line
+    assert "tag" in line.removeprefix(f"{world.clone}: "), line
+    assert "v1.0" in shown.out
+    assert shown.err == ""
+    report = scan(world.workspace)
+    assert pairs(report) == [("general-dev", guard().UNPUSHED_TAG)]
+    (finding,) = report.findings
+    assert finding.details == ("v1.0",)
+
+
+def test_every_tag_no_remote_ref_contains_is_named_and_no_other(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    tag(world.clone, "z-on-a-pushed-commit")
+    a_commit_no_branch_holds(
+        world.clone, "first release", "a-annotated", annotated=True
+    )
+    tag(world.clone, "c-nested", "a-annotated", annotated=True)
+    a_commit_no_branch_holds(world.clone, "second release", "b-lightweight")
+
+    report = scan(world.workspace)
+
+    assert len(report.findings) == 1, [item.summary for item in report.findings]
+    (finding,) = report.findings
+    assert finding.details == ("a-annotated", "b-lightweight", "c-nested")
+    assert finding.summary.startswith("3 tag(s)"), finding.summary
+
+
+@pytest.mark.parametrize("annotated", [False, True], ids=["lightweight", "annotated"])
+@pytest.mark.parametrize("target", ["HEAD", "HEAD~1"], ids=["tip", "ancestor-of-tip"])
+def test_a_tag_on_a_commit_a_remote_tracking_ref_contains_is_not_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], annotated: bool, target: str
+) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "second.txt", "second\n", "second")
+    git(world.clone, "push", "origin", "HEAD")
+    tag(world.clone, "v1.0", target, annotated=annotated)
+    assert "v1.0" in git(world.clone, "tag", "--list").split()
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 0, (shown.out, shown.err)
+    assert "v1.0" not in shown.out
+
+
+def test_a_tag_on_a_commit_only_a_second_remote_holds_is_not_a_finding(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    mirror = bare_origin(tmp_path)
+    git(world.clone, "remote", "add", "mirror", str(mirror))
+    commit_text(world.clone, "work.txt", "work\n", "work that only the mirror holds")
+    git(world.clone, "push", "mirror", "HEAD:refs/heads/mirrored")
+    tag(world.clone, "v1.0")
+
+    report = scan(world.workspace)
+
+    assert report.findings == (), (
+        "a remote-tracking ref of the mirror contains the commit, whatever the remote "
+        "is called"
+    )
+
+
+def test_a_tag_on_a_commit_a_local_branch_holds_is_a_finding_besides_the_branchs(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+    tag(world.clone, "v1.0")
+
+    report = scan(world.workspace)
+
+    assert len(report.findings) == 2, [item.summary for item in report.findings]
+    assert {finding.kind for finding in report.findings} == {
+        guard().UNPUSHED,
+        guard().UNPUSHED_TAG,
+    }
+
+
+def test_a_tag_in_a_repository_with_no_remote_is_a_finding_as_its_commits_are(
+    tmp_path: Path,
+) -> None:
+    """A repository with no remote has no remote-tracking ref, so the branch checks
+    already call every commit of it unpushed; the tag is held to the same measure."""
+    root = generated_root(tmp_path)
+    init_repo(root)
+    commit_text(root, "a.txt", "a\n", "the only commit")
+    tag(root, "v1.0")
+
+    report = scan(root)
+
+    assert len(report.findings) == 3, [item.summary for item in report.findings]
+    assert {finding.kind for finding in report.findings} == {
+        guard().NO_UPSTREAM,
+        guard().UNPUSHED,
+        guard().UNPUSHED_TAG,
+    }
+
+
+def test_a_tag_that_names_no_commit_is_not_judged(tmp_path: Path) -> None:
+    """A tree has no commit for a remote-tracking ref to contain, so a tag on one says
+    nothing about whether work is held; the commit tag beside it is still found."""
+    world = seeded(tmp_path)
+    tree = git(world.clone, "rev-parse", "HEAD^{tree}").strip()
+    git(world.clone, "tag", "-a", "-m", "a tree", "a-tree", tree)
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0")
+
+    report = scan(world.workspace)
+
+    assert len(report.findings) == 1, [item.summary for item in report.findings]
+    (finding,) = report.findings
+    assert finding.details == ("v1.0",)
+
+
+def test_the_number_of_git_calls_does_not_grow_with_the_number_of_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def scanned(count: int) -> tuple[int, tuple[str, ...]]:
+        world = seeded(tmp_path)
+        names = many_tags_on_one_commit(world.clone, count, tmp_path)
+        with monkeypatch.context() as patch:
+            recorded = _RecordedRun(guard().run_in_own_group)
+            patch.setattr(guard(), "run_in_own_group", recorded)
+            report = scan(world.workspace)
+        assert len(report.findings) == 1, [item.summary for item in report.findings]
+        (finding,) = report.findings
+        assert finding.details == tuple(names), "every tag is named, in git's order"
+        return len(recorded.calls), finding.details
+
+    few_calls, few = scanned(3)
+    many_calls, many = scanned(300)
+
+    assert (len(few), len(many)) == (3, 300)
+    assert many_calls == few_calls, "the tags are asked for together, not one by one"
+
+
+def test_tags_that_worktrees_share_are_reported_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0")
+    linked = world.workspace / "linked"
+    git(world.clone, "worktree", "add", "--detach", str(linked))
+    assert git(linked, "tag", "--list") == git(world.clone, "tag", "--list")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{world.clone}: "), "the first work tree that is walked"
+    assert shown.out.count("v1.0") == 1
+
+
+def test_a_tag_in_a_bare_clone_behind_a_gitfile_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    add_worktree(layout, "work")
+    tree = git(layout.bare, "rev-parse", f"{layout.branch}^{{tree}}").strip()
+    commit = git(
+        layout.bare, "commit-tree", tree, "-p", layout.branch, "-m", "release"
+    ).strip()
+    git(layout.bare, "tag", "v1.0", commit)
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{layout.project}: "), line
+    assert "v1.0" in shown.out
+    assert shown.err == ""
+
+
+def test_a_tag_of_a_bare_clone_that_has_no_remote_tracking_ref_is_a_finding(
+    tmp_path: Path,
+) -> None:
+    """The clone `git clone --bare` makes has no remote-tracking ref, so its branch
+    commits are unpushed in the guard's eyes, and so is a tag on one."""
+    layout = unfetched_bare_clone(tmp_path)
+    git(layout.bare, "tag", "v1.0", layout.branch)
+
+    report = scan(layout.workspace)
+
+    tags = [finding for finding in report.findings if finding.details == ("v1.0",)]
+    assert len(tags) == 1, [item.summary for item in report.findings]
+    assert tags[0].kind == guard().UNPUSHED_TAG
+
+
+@pytest.mark.parametrize("word", ["refs/tags", "rev-list"])
+def test_a_failing_tag_query_is_an_error_not_a_clean_pass(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    word: str,
+) -> None:
+    world = seeded(tmp_path)
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0")
+    real: _RunGit = guard().run_in_own_group
+
+    def fail_on_word(
+        argv: Sequence[str], **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[:1] == ["git"] and word in argv:
+            return completed("", 128, "fatal: made to fail by the case")
+        return real(argv, **options)
+
+    monkeypatch.setattr(guard(), "run_in_own_group", fail_on_word)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, "a tag that could not be read is never reported as absent"
+    assert f"failed in {world.clone}" in shown.err
+    assert shown.out == ""
+
+
+def test_a_failing_call_that_has_an_option_before_its_subcommand_names_the_subcommand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The guard asks `git --git-dir=.git rev-parse --absolute-git-dir` of each
+    repository, so the first word after the repository is an option, and the message
+    names the subcommand, which is the first word that is not one."""
+    world = seeded(tmp_path)
+    real: _RunGit = guard().run_in_own_group
+
+    def fail_on_the_option(
+        argv: Sequence[str], **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        if "--absolute-git-dir" in argv:
+            return completed("", 128, "fatal: made to fail by the case")
+        return real(argv, **options)
+
+    monkeypatch.setattr(guard(), "run_in_own_group", fail_on_the_option)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert f"git rev-parse failed in {world.clone}" in shown.err, shown.err
+    assert "--git-dir" not in shown.err, "an option is not the name of the call"
+
+
+# ---------------------------------------------------------------------------
+# 16. a git call that does not answer ends the guard, and does not hang the target
+# ---------------------------------------------------------------------------
+
+# The variable the guard reads its deadline from, as `docs/devcontainer.md` names it.
+GIT_TIMEOUT_VARIABLE = "WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS"
+
+# The variable the guard reads the most lines of its report from, as the same page
+# names it.
+REPORT_LIMIT_VARIABLE = "WORKSPACE_GUARD_REPORT_LIMIT"
+
+
+@pytest.fixture(autouse=True)
+def _no_setting_from_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A case starts with no setting in its environment, whatever the person who runs
+    the suite has exported, and sets the ones it is about."""
+    monkeypatch.delenv(GIT_TIMEOUT_VARIABLE, raising=False)
+    monkeypatch.delenv(REPORT_LIMIT_VARIABLE, raising=False)
+
+
+# A `git` that runs the real one, except for one subcommand, which it answers by
+# printing a marker on both streams and then waiting. It ends itself after the lifetime
+# the suites give a stand-in that never answers, so a guard that sets no deadline gets
+# an answer from it and the case fails on its assertion in place of never ending. It
+# records its process id, so that a case can say the guard ended it. When it is given a
+# fifo it also starts a child, which stays in its process group and waits longer than it
+# does, so that a guard that ends only the `git` it started, and waits for it to end,
+# still finds the child running. The child holds the write end of the fifo, so that the
+# read end says when the child is gone, and records its own process id after it has
+# opened it.
+_HANGING_GIT = """#!__INTERPRETER__
+import os
+import sys
+import threading
+
+REAL = __REAL__
+HANGS_ON = __HANGS_ON__
+MARKER = __MARKER__
+PID_FILE = __PID_FILE__
+LIFETIME = __LIFETIME__
+EXIT_AFTER_THE_LIFETIME = __EXIT__
+CHILD_FIFO = __CHILD_FIFO__
+CHILD_PID_FILE = __CHILD_PID_FILE__
+CHILD_LIFETIME = __CHILD_LIFETIME__
+
+words = sys.argv[1:]
+after_the_repository = words[2:] if words[:1] == ["-C"] else words
+subcommand = next((w for w in after_the_repository if not w.startswith("-")), "")
+if subcommand == HANGS_ON:
+    if CHILD_FIFO and os.fork() == 0:
+        writer = os.open(CHILD_FIFO, os.O_WRONLY)
+        with open(CHILD_PID_FILE, "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        threading.Event().wait(CHILD_LIFETIME)
+        os._exit(0)
+    with open(PID_FILE, "w", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+    for stream in (sys.stdout, sys.stderr):
+        stream.write(MARKER)
+        stream.flush()
+    threading.Event().wait(LIFETIME)
+    sys.exit(EXIT_AFTER_THE_LIFETIME)
+os.execv(REAL, [REAL, *words])
+"""
+
+
+# What the stand-in exits with when it waited its whole lifetime, which no git does.
+_EXIT_OF_A_GIT_THAT_WAITED_IT_OUT = 97
+
+# How many times the lifetime of the stand-in its child waits, which is more than once.
+_CHILD_LIFETIME_FACTOR = 2
+
+
+@dataclass(frozen=True)
+class HangingGit:
+    """The `git` that never answers one subcommand: what it prints before it waits, the
+    file that holds its process id, and, when it starts a child, the fifo whose write
+    end the child holds and the file that holds the child's process id."""
+
+    marker: str
+    pid_file: Path
+    child_fifo: Path | None = None
+    child_pid_file: Path | None = None
+
+
+def a_git_that_hangs_on(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    subcommand: str,
+    *,
+    with_a_child: bool = False,
+) -> HangingGit:
+    """Put a `git` first on PATH that never answers `subcommand`, and runs every other
+    call as the real one does. Whatever a case runs git for goes through it from here
+    on, so a case makes its repositories first. With `with_a_child` the call also
+    starts a child that waits as long as it does. The guard's calls other than
+    `subcommand` are given a deadline of their own, so that only the one meant to hang
+    has the short one."""
+    real = shutil.which("git")
+    assert real is not None, "git must be installed to run this suite"
+    folder = tmp_path / f"hanging-git-{uuid.uuid4().hex}"
+    folder.mkdir()
+    marker = f"printed-by-git-{uuid.uuid4().hex}"
+    pid_file = folder / "pid"
+    child_fifo = folder / "child-is-running" if with_a_child else None
+    child_pid_file = folder / "child-pid" if with_a_child else None
+    if child_fifo is not None:
+        os.mkfifo(child_fifo)
+    script = (
+        _HANGING_GIT.replace("__INTERPRETER__", sys.executable)
+        .replace("__REAL__", repr(real))
+        .replace("__HANGS_ON__", repr(subcommand))
+        .replace("__MARKER__", repr(marker))
+        .replace("__PID_FILE__", repr(str(pid_file)))
+        .replace("__LIFETIME__", repr(stand_in_lifetime_seconds()))
+        .replace("__EXIT__", repr(_EXIT_OF_A_GIT_THAT_WAITED_IT_OUT))
+        .replace("__CHILD_FIFO__", repr(str(child_fifo or "")))
+        .replace("__CHILD_PID_FILE__", repr(str(child_pid_file or "")))
+        .replace(
+            "__CHILD_LIFETIME__",
+            repr(stand_in_lifetime_seconds() * _CHILD_LIFETIME_FACTOR),
+        )
+    )
+    executable = folder / "git"
+    executable.write_text(script, encoding="utf-8")
+    executable.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(
+        guard(),
+        "run_in_own_group",
+        _answering_calls_given_their_own_deadline(guard().run_in_own_group, subcommand),
+    )
+    return HangingGit(marker, pid_file, child_fifo, child_pid_file)
+
+
+# The deadline of a git call that a case that hangs another one means to have answered,
+# read through `read_positive_seconds` as `command_wait_support` reads the others. The
+# guard has one deadline for every call, and a case sets it short for the call that is
+# meant to hang, so a real call that is slow on a loaded machine would be ended by it
+# too. The default is well above what a real git call needs on such a machine.
+_ANSWER_DEADLINE_ENV_VAR = "WORKSPACE_GUARD_TEST_ANSWER_DEADLINE_SECONDS"
+_ANSWER_DEADLINE_DEFAULT_SECONDS = 60.0
+
+
+def _answer_deadline() -> int:
+    """The whole seconds a git call that is meant to answer is given in a case that
+    hangs another one, rounded up."""
+    return math.ceil(
+        read_positive_seconds(
+            _ANSWER_DEADLINE_ENV_VAR, _ANSWER_DEADLINE_DEFAULT_SECONDS
+        )
+    )
+
+
+def _answering_calls_given_their_own_deadline(
+    real: _RunGit, hanging_subcommand: str
+) -> _RunGit:
+    """A `run_in_own_group` that gives the call to `hanging_subcommand` the deadline it
+    is asked for, and every other call at least `_answer_deadline()` seconds."""
+
+    def run(
+        argv: Sequence[str], *, env: Mapping[str, str], timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        if _subcommand_of(argv) == hanging_subcommand:
+            return real(argv, env=env, timeout=timeout)
+        return real(argv, env=env, timeout=max(timeout, _answer_deadline()))
+
+    return run
+
+
+def _deadline() -> int:
+    """The whole seconds a case gives the guard for one git call: the deadline the
+    suites give a command that never answers, rounded up."""
+    return math.ceil(deadline_seconds())
+
+
+def _subcommand_of(argv: Sequence[str]) -> str:
+    """The git subcommand of `git -C <repository> <words>`: the first word that is not
+    an option."""
+    return next(word for word in argv[3:] if not word.startswith("-"))
+
+
+def test_the_module_names_the_variable_the_docs_name() -> None:
+    assert getattr(guard(), "GIT_TIMEOUT_ENV_VAR", None) == GIT_TIMEOUT_VARIABLE
+
+
+@pytest.mark.parametrize("subcommand", ["rev-parse", "status", "for-each-ref", "log"])
+def test_a_git_call_that_does_not_answer_ends_the_guard_with_2_and_names_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    subcommand: str,
+) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+    hung = a_git_that_hangs_on(monkeypatch, tmp_path, subcommand)
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(_deadline()))
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert shown.out == "", "a workspace that was not looked at is reported as nothing"
+    assert f"git {subcommand} " in shown.err, shown.err
+    assert str(world.clone) in shown.err, "the repository it was asked in"
+    assert f"{_deadline()} second" in shown.err, "how long it was given"
+    assert GIT_TIMEOUT_VARIABLE in shown.err, "how to give it longer"
+    assert hung.marker not in shown.out + shown.err, "nothing git printed is repeated"
+
+
+def test_a_git_call_that_timed_out_is_ended_and_not_left_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    hung = a_git_that_hangs_on(monkeypatch, tmp_path, "status")
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(_deadline()))
+
+    code = guard().main([str(world.workspace)])
+
+    capsys.readouterr()
+    assert code == 2
+    pid = int(hung.pid_file.read_text(encoding="utf-8"))
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_a_case_that_hangs_one_git_call_gives_the_calls_that_answer_their_own_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    # What is recorded is what reaches the call that runs git, so it is set up first and
+    # the stand-in is put around it.
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
+    a_git_that_hangs_on(monkeypatch, tmp_path, "status")
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(_deadline()))
+
+    code = guard().main([str(world.workspace)])
+
+    capsys.readouterr()
+    assert code == 2
+    hanging = {
+        options["timeout"]
+        for argv, options in recorded.calls
+        if _subcommand_of(argv) == "status"
+    }
+    answering = {
+        options["timeout"]
+        for argv, options in recorded.calls
+        if _subcommand_of(argv) != "status"
+    }
+    assert hanging == {_deadline()}, "the call meant to hang keeps the short deadline"
+    assert answering, "the guard made calls before the one that hangs"
+    assert answering == {max(_deadline(), _answer_deadline())}
+
+
+def test_a_git_call_that_timed_out_is_ended_with_what_it_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    hung = a_git_that_hangs_on(monkeypatch, tmp_path, "status", with_a_child=True)
+    assert hung.child_fifo is not None and hung.child_pid_file is not None
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(_deadline()))
+    # The child holds the write end of the fifo for as long as it lives. The read end
+    # is opened before the guard runs, so that the child can open the write end.
+    reader = os.open(hung.child_fifo, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        code = guard().main([str(world.workspace)])
+
+        capsys.readouterr()
+        assert code == 2
+        assert hung.child_pid_file.exists(), "git started its child before it was ended"
+        child = hung.child_pid_file.read_text(encoding="utf-8")
+        gone, _, _ = select.select([reader], [], [], deadline_seconds())
+        assert gone, f"process {child}, started by the git that was ended, still runs"
+        assert os.read(reader, 1) == b"", f"process {child} still holds the fifo"
+    finally:
+        os.close(reader)
+
+
+_NOT_A_POSITIVE_WHOLE_NUMBER = [
+    pytest.param("0", id="zero"),
+    pytest.param("-1", id="negative"),
+    pytest.param("1.5", id="fraction"),
+    pytest.param("1e3", id="exponent"),
+    pytest.param("soon", id="word"),
+    pytest.param("", id="empty"),
+    pytest.param(" 5", id="leading-space"),
+    pytest.param("5 ", id="trailing-space"),
+    pytest.param("+5", id="plus-sign"),
+    pytest.param("5_0", id="underscore"),
+    pytest.param("0x10", id="hexadecimal"),
+    pytest.param(chr(0x663), id="arabic-indic-digit"),
+    pytest.param("9" * 5000, id="more-digits-than-python-reads"),
+]
+
+
+@pytest.mark.parametrize("raw", _NOT_A_POSITIVE_WHOLE_NUMBER)
+def test_a_deadline_that_is_not_a_positive_whole_number_is_refused_before_git_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    raw: str,
+) -> None:
+    world = seeded(tmp_path)
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, raw)
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert GIT_TIMEOUT_VARIABLE in shown.err
+    assert shown.out == ""
+    assert recorded.calls == [], "no git was run under a setting that was refused"
+
+
+def test_a_deadline_too_large_to_wait_for_is_refused_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The interpreter cannot wait this long, and says so with an exception that is no
+    verdict: a status of 1 would read as work that is not pushed."""
+    world = seeded(tmp_path)
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, "9" * 40)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert GIT_TIMEOUT_VARIABLE in shown.err
+    assert shown.out == ""
+
+
+def an_ordinary_workspace_that_holds_everything(tmp_path: Path) -> Path:
+    """A workspace in which the guard asks git every question it has: an uncommitted
+    change, a stash, a tag, an unpushed commit and a linked worktree."""
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0")
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+    (world.clone / "notes.txt").write_text("new\n", encoding="utf-8")
+    git(world.clone, "worktree", "add", "--detach", str(world.workspace / "linked"))
+    return world.workspace
+
+
+def a_bare_clone_workspace(tmp_path: Path) -> Path:
+    """A workspace with a bare clone behind a gitfile, which is read with the calls that
+    an ordinary clone is not."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    add_worktree(layout, "work")
+    return layout.workspace
+
+
+_QUESTIONS_OF_AN_ORDINARY_WORKSPACE = {
+    "rev-parse",
+    "status",
+    "for-each-ref",
+    "log",
+    "symbolic-ref",
+    "reflog",
+    "rev-list",
+}
+
+
+@pytest.mark.parametrize(
+    ("workspace_of", "questions"),
+    [
+        pytest.param(
+            an_ordinary_workspace_that_holds_everything,
+            _QUESTIONS_OF_AN_ORDINARY_WORKSPACE,
+            id="ordinary",
+        ),
+        pytest.param(a_bare_clone_workspace, {"rev-parse", "for-each-ref"}, id="bare"),
+    ],
+)
+def test_every_git_call_is_given_the_deadline_the_variable_sets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    workspace_of: Callable[[Path], Path],
+    questions: set[str],
+) -> None:
+    workspace = workspace_of(tmp_path)
+    seconds = _deadline() + 5
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(seconds))
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
+
+    guard().main([str(workspace)])
+
+    capsys.readouterr()
+    asked = {_subcommand_of(argv) for argv, _ in recorded.calls}
+    assert questions <= asked, sorted(asked)
+    deadlines = [options.get("timeout") for _, options in recorded.calls]
+    assert deadlines == [seconds] * len(recorded.calls), (
+        "a call without the deadline can hang the make target"
+    )
+
+
+def test_every_git_call_is_given_the_default_deadline_when_the_variable_is_unset(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    default = getattr(guard(), "DEFAULT_GIT_TIMEOUT_SECONDS", None)
+    assert isinstance(default, int), "the default is a named whole number of seconds"
+    assert default > 0
+    workspace = an_ordinary_workspace_that_holds_everything(tmp_path)
+    monkeypatch.delenv(GIT_TIMEOUT_VARIABLE, raising=False)
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
+
+    guard().main([str(workspace)])
+
+    capsys.readouterr()
+    assert recorded.calls, "the guard asked git something"
+    assert {options.get("timeout") for _, options in recorded.calls} == {default}
+
+
+# ---------------------------------------------------------------------------
+# 17. a long report is cut at a limit, and the cut hides no verdict
+# ---------------------------------------------------------------------------
+
+# A limit that a case gives the command, which any positive whole number is.
+_A_LIMIT = "25"
+
+# What a cut report says it left out: how many findings, and how many detail lines.
+_LEFT_OUT = re.compile(r"(\d+) finding\(s\) and (\d+) detail line\(s\) left out")
+
+
+def a_report_of(*detail_counts: int, repositories: int = 0) -> Report:
+    """A report with a finding for each count, holding that many detail lines, and
+    `repositories` that were checked: how long a report is, without a repository for
+    each line of it."""
+    findings = tuple(
+        guard().Finding(
+            f"/workspace/repo-{number}",
+            guard().UNCOMMITTED,
+            f"finding {number}",
+            tuple(f"detail {number}.{line}" for line in range(count)),
+        )
+        for number, count in enumerate(detail_counts)
+    )
+    checked = tuple(f"/workspace/repo-{number}" for number in range(repositories))
+    report: Report = guard().Report("/workspace", checked, findings)
+    return report
+
+
+def written_in_full(report: Report) -> list[str]:
+    """The lines of a report that holds findings, with nothing cut: a line for each
+    finding, and the details under it, indented."""
+    lines: list[str] = []
+    for finding in report.findings:
+        lines.append(f"{finding.repository}: {finding.summary}")
+        lines.extend(f"    {detail}" for detail in finding.details)
+    return lines
+
+
+@dataclass(frozen=True)
+class Printed:
+    """What the guard ended a run with: its status and the lines it wrote."""
+
+    code: int
+    lines: list[str]
+
+
+def printed_for(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    report: Report,
+    limit: int | None,
+) -> Printed:
+    """Run the guard as the command does over `report`, which it is given in place of
+    the report of a workspace, with `limit` as the setting, or with the setting unset
+    when `limit` is None."""
+    monkeypatch.setattr(guard(), "scan", lambda workspace, seconds: report)
+    if limit is not None:
+        monkeypatch.setenv(REPORT_LIMIT_VARIABLE, str(limit))
+    code: int = guard().main([report.workspace])
+    shown = capsys.readouterr()
+    assert shown.err == "", "a cut report is still a report, and nothing goes to stderr"
+    return Printed(code, shown.out.splitlines())
+
+
+def left_out(lines: list[str]) -> tuple[int, int]:
+    """The two counts in the note that ends a cut report: findings, then detail lines.
+    The note is its last line, the only line with the counts, and names the setting that
+    shows the rest."""
+    notes = [line for line in lines if _LEFT_OUT.search(line)]
+    assert len(notes) == 1, lines
+    assert lines[-1] == notes[0], "the note is the last line"
+    assert REPORT_LIMIT_VARIABLE in notes[0], "the note names the setting"
+    found = _LEFT_OUT.search(notes[0])
+    assert found is not None
+    return int(found.group(1)), int(found.group(2))
+
+
+def test_the_module_names_the_report_limit_variable_the_docs_name() -> None:
+    assert getattr(guard(), "REPORT_LIMIT_ENV_VAR", None) == REPORT_LIMIT_VARIABLE
+    assert REPORT_LIMIT_VARIABLE in getattr(guard(), "SETTING_ENV_VARS", ()), (
+        "the command hands the container each variable named there"
+    )
+
+
+@pytest.mark.parametrize("limit", [3, 4])
+def test_a_report_that_fits_the_limit_is_printed_whole_with_no_note(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    limit: int,
+) -> None:
+    report = a_report_of(3, 3, 3)
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 1
+    assert printed.lines == written_in_full(report)
+
+
+@pytest.mark.parametrize(("findings", "limit"), [(7, 3), (4, 3), (2, 1)])
+def test_findings_past_the_limit_are_left_out_and_counted(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    findings: int,
+    limit: int,
+) -> None:
+    report = a_report_of(*[1] * findings)
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 1
+    assert printed.lines[:-1] == written_in_full(a_report_of(*[1] * limit)), (
+        "the first findings are printed, each whole"
+    )
+    left = findings - limit
+    assert left_out(printed.lines) == (left, left), "each left-out finding held a line"
+
+
+@pytest.mark.parametrize(("details", "limit"), [(12, 5), (6, 5), (2, 1)])
+def test_detail_lines_past_the_limit_are_left_out_and_counted(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    details: int,
+    limit: int,
+) -> None:
+    report = a_report_of(details)
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 1
+    assert printed.lines[:-1] == written_in_full(report)[: 1 + limit], (
+        "the finding is printed, with its first details"
+    )
+    assert left_out(printed.lines) == (0, details - limit)
+
+
+@pytest.mark.parametrize(
+    ("shapes", "limit"),
+    [((10, 2, 2, 2), 2), ((1, 1, 1), 1), ((5, 0, 7), 2), ((4,), 3)],
+)
+def test_the_cut_counts_what_the_left_out_findings_held_with_the_left_out_details(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    shapes: tuple[int, ...],
+    limit: int,
+) -> None:
+    report = a_report_of(*shapes)
+    printed_shapes, left_shapes = shapes[:limit], shapes[limit:]
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 1
+    assert len(finding_lines("\n".join(printed.lines[:-1]))) == len(printed_shapes)
+    details_printed = [line for line in printed.lines if line.startswith(" ")]
+    assert len(details_printed) == sum(min(count, limit) for count in printed_shapes)
+    cut_from_printed = sum(max(count - limit, 0) for count in printed_shapes)
+    assert left_out(printed.lines) == (
+        len(left_shapes),
+        cut_from_printed + sum(left_shapes),
+    )
+
+
+def test_the_list_of_clean_repositories_is_cut_and_its_first_line_keeps_the_count(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = a_report_of(repositories=7)
+    limit = 3
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 0
+    assert printed.lines[0] == (
+        "every repository under /workspace is clean and pushed (7 checked):"
+    ), "the verdict and the number checked are the whole report's"
+    assert printed.lines[1:-1] == [f"  /workspace/repo-{n}" for n in range(limit)]
+    assert left_out(printed.lines) == (0, 7 - limit)
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_a_cut_report_ends_with_the_status_and_the_first_line_of_the_whole_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    limit: int,
+) -> None:
+    workspace = an_ordinary_workspace_that_holds_everything(tmp_path)
+    report = scan(workspace)
+    kinds_past_the_cut = {finding.kind for finding in report.findings[limit:]}
+    kinds_printed = {finding.kind for finding in report.findings[:limit]}
+    assert kinds_past_the_cut - kinds_printed, "a kind of finding is only past the cut"
+    in_full = sum(1 + len(finding.details) for finding in report.findings)
+
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, str(in_full))
+    whole = Printed(
+        guard().main([str(workspace)]), capsys.readouterr().out.splitlines()
+    )
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, str(limit))
+    cut = Printed(guard().main([str(workspace)]), capsys.readouterr().out.splitlines())
+
+    assert whole.code == 1
+    assert cut.code == whole.code, "the cut does not change the verdict"
+    assert cut.lines[0] == whole.lines[0], "nor the first line"
+    printed_findings = finding_lines("\n".join(cut.lines[:-1]))
+    assert len(printed_findings) == limit
+    printed_details = [line for line in cut.lines[:-1] if line.startswith(" ")]
+    findings_left, details_left = left_out(cut.lines)
+    assert findings_left == len(report.findings) - limit
+    in_total = sum(len(finding.details) for finding in report.findings)
+    assert details_left == in_total - len(printed_details)
+
+
+def test_a_finding_that_is_only_past_the_cut_still_ends_the_run_with_1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The stash and the tag are found after the first finding, so a limit of 1 leaves
+    both out of the text, and the status is still the one they give."""
+    workspace = an_ordinary_workspace_that_holds_everything(tmp_path)
+    kinds = {finding.kind for finding in scan(workspace).findings}
+    assert {guard().STASHED, guard().UNPUSHED_TAG} <= kinds
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, "1")
+
+    code = guard().main([str(workspace)])
+
+    shown = capsys.readouterr().out
+    assert code == 1
+    assert "stash entr" not in shown
+    assert "tag(s)" not in shown
+    findings_left, _ = left_out(shown.splitlines())
+    assert findings_left >= 2, "the note counts the stash and the tag it did not print"
+
+
+def test_the_default_limit_cuts_a_folder_of_untracked_files_and_says_how_many(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    default = getattr(guard(), "DEFAULT_REPORT_LIMIT", None)
+    assert isinstance(default, int), "the default is a named whole number of lines"
+    assert default > 0
+    world = seeded(tmp_path)
+    extra = default // 2 + 1
+    total = default + extra
+    folder = world.clone / "node_modules"
+    folder.mkdir()
+    for number in range(total):
+        (folder / f"file-{number}.js").write_text("module\n", encoding="utf-8")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr().out.splitlines()
+    assert code == 1
+    assert shown[0].endswith(f"{total} uncommitted change(s)"), (
+        "the summary holds the true number, whatever is printed under it"
+    )
+    assert len([line for line in shown if line.startswith(" ")]) == default
+    assert left_out(shown) == (0, extra)
+
+
+def test_a_limit_larger_than_any_report_prints_the_report_whole(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = a_report_of(4, 4)
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, "9" * 40)
+
+    printed = printed_for(monkeypatch, capsys, report, None)
+
+    assert printed.code == 1
+    assert printed.lines == written_in_full(report)
+
+
+@pytest.mark.parametrize("raw", _NOT_A_POSITIVE_WHOLE_NUMBER)
+def test_a_report_limit_that_is_not_a_positive_whole_number_is_refused_before_git_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    raw: str,
+) -> None:
+    world = seeded(tmp_path)
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, raw)
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert REPORT_LIMIT_VARIABLE in shown.err
+    assert GIT_TIMEOUT_VARIABLE not in shown.err, "it names the setting that is wrong"
+    assert shown.out == ""
+    assert recorded.calls == [], "no git was run under a setting that was refused"
 
 
 # ---------------------------------------------------------------------------
@@ -2193,3 +3428,156 @@ def test_the_command_ends_with_the_status_the_container_ended_with(
     monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
 
     assert run_cli(monkeypatch, tmp_path, _COMMAND) == status
+
+
+def test_a_docker_exec_that_timed_out_is_a_workspace_that_could_not_be_inspected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The caller reads 1 as work that exists nowhere else, so a call that was ended
+    before the guard answered ends with 2, as a git call that was ended does, and says
+    what the runner says: the command and the seconds it was given."""
+    timed_out = hostcreds.CommandTimedOutError(
+        ["docker", "exec", "-i", "abc123", "python3", "-"], _deadline()
+    )
+
+    def fake(
+        argv: list[str], stdin: str | None, *, env: object = None
+    ) -> subprocess.CompletedProcess[str]:
+        raise timed_out
+
+    monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
+
+    code = run_cli(monkeypatch, tmp_path, _COMMAND)
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert shown.out == "", "a workspace that was not looked at is reported as nothing"
+    assert shown.err.strip() == str(timed_out).strip()
+    assert "docker exec" in shown.err, "the command that gave no answer"
+    assert f"{_deadline()} seconds" in shown.err, "how long it was given"
+    assert hostcreds.COMMAND_TIMEOUT_ENV_VAR in shown.err, "how to give it longer"
+
+
+def test_a_docker_exec_that_failed_for_any_other_reason_still_ends_with_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only a call that gave no answer in time is turned into a workspace that could not
+    be inspected: any other error of the runner is the command's own to report."""
+    failed = hostcreds.ResolutionError("ERROR: docker could not be started")
+
+    def fake(
+        argv: list[str], stdin: str | None, *, env: object = None
+    ) -> subprocess.CompletedProcess[str]:
+        raise failed
+
+    monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
+
+    code = run_cli(monkeypatch, tmp_path, _COMMAND)
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert shown.err.strip() == str(failed)
+
+
+def _docker_exec_the_command_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> list[str]:
+    """The `docker exec` that `workspace-guard` runs, with the environment as it is."""
+    calls: list[list[str]] = []
+
+    def fake(
+        argv: list[str], stdin: str | None, *, env: object = None
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(list(argv))
+        return completed("", 0, "")
+
+    monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
+    run_cli(monkeypatch, tmp_path, _COMMAND)
+    (argv,) = calls
+    return argv
+
+
+def _environment_given_to_the_container(argv: list[str]) -> list[str]:
+    """Each `-e` of a `docker exec` before the container: the `NAME=value` it sets."""
+    container = _COMMAND[_COMMAND.index("--container") + 1]
+    before_the_container = argv[: argv.index(container)]
+    return [
+        before_the_container[at + 1]
+        for at, word in enumerate(before_the_container)
+        if word == "-e"
+    ]
+
+
+def test_the_command_hands_the_container_the_deadline_the_environment_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`docker exec` carries nothing of this machine's environment into the container
+    unless it is given each variable with `-e`."""
+    seconds = str(_deadline())
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, seconds)
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == [
+        f"{GIT_TIMEOUT_VARIABLE}={seconds}"
+    ]
+    assert argv[-3:] == ["python3", "-", "/workspaces/general-dev"], (
+        "the guard is started as it always was"
+    )
+
+
+def test_the_command_hands_the_container_a_setting_that_is_empty_for_it_to_refuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A variable that is set to nothing is a setting the guard refuses by name. Left
+    out, it would be read as unset and the default would be used in silence."""
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, "")
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == [f"{GIT_TIMEOUT_VARIABLE}="]
+
+
+def test_the_command_hands_the_container_nothing_when_no_setting_is_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == []
+    assert "-e" not in argv
+
+
+def test_the_command_hands_the_container_the_report_limit_the_environment_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, _A_LIMIT)
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == [
+        f"{REPORT_LIMIT_VARIABLE}={_A_LIMIT}"
+    ]
+
+
+def test_the_command_hands_the_container_both_settings_when_both_are_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seconds = str(_deadline())
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, seconds)
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, _A_LIMIT)
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert sorted(_environment_given_to_the_container(argv)) == sorted(
+        [f"{GIT_TIMEOUT_VARIABLE}={seconds}", f"{REPORT_LIMIT_VARIABLE}={_A_LIMIT}"]
+    )
+
+
+def test_the_command_hands_the_container_a_report_limit_that_is_empty_to_refuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, "")
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == [f"{REPORT_LIMIT_VARIABLE}="]

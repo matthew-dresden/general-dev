@@ -904,6 +904,23 @@ context name (the `<repo-slug>-<name>` pattern the docker context item of
 `REPO_SLUG_GIT_TIMEOUT_SECONDS`: it rejects a non-numeric or non-positive value
 by name rather than silently falling back to the default.
 
+### Unpushed-work guard
+
+`devcontainer_config.workspace_guard` is the guard that a clean, a rebuild and
+`make check PROFILE=<name>` run in the container. It reads its settings from its
+own environment, which holds what the container has set and, from `docker exec`,
+only the variables the starting command hands it, so each one is listed in
+`workspace_guard.SETTING_ENV_VARS`.
+[Guarding unpushed work](devcontainer.md#guarding-unpushed-work) says what each
+does.
+
+- `WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS`
+  - Default: `DEFAULT_GIT_TIMEOUT_SECONDS`
+  - Defined in: `workspace_guard.py`, read by `workspace_guard.settings_from`
+- `WORKSPACE_GUARD_REPORT_LIMIT`
+  - Default: `DEFAULT_REPORT_LIMIT`
+  - Defined in: `workspace_guard.py`, read by `workspace_guard.settings_from`
+
 ### Instances
 
 `.claude/plugins/devcontainer/scripts/devcontainer_config/instances.py` is the

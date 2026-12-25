@@ -9,20 +9,24 @@ guard that `make check` runs, and that `make clean` and `make rebuild` run befor
 remove the volume, reads a detached HEAD's commits as unpushed when no remote-tracking
 ref and no local branch contains them.
 
-A clone of origin holds every branch of origin as a remote-tracking ref. So a release
-tag on a commit that a branch of origin contains is not unpushed work, and a tag whose
-commit no branch contains is. These cases prove both against two real repositories, an
-origin and the clone of it, made with real git and the lines the seed runs, which are
-the ones the function prints (`tests/seed_steps_support.py`), and run the guard
-unchanged:
+A clone of origin holds every branch of origin as a remote-tracking ref, and every tag
+of origin as a tag, which names no remote. So a release tag on a commit that a branch of
+origin contains is not unpushed work, and a tag whose commit no branch contains is: the
+guard reads no network, so a tag that origin holds on a commit no branch of origin
+contains cannot be told from one made here and never pushed. These cases prove it
+against two real repositories, an origin and the clone of it, made with real git and the
+lines the seed runs, which are the ones the function prints
+(`tests/seed_steps_support.py`), and run the guard:
 
 - a tag on `main`: the guard finds nothing, and its exit status is 0;
 - a tag that no branch contains: the guard finds the detached HEAD, naming the commit,
-  and its exit status is 1, which is why a clean or a rebuild of such a container needs
-  `FORCE=1`;
-- the same two for the commit form of the seed.
+  and the tag, naming it, and its exit status is 1, which is why a clean or a rebuild of
+  such a container needs `FORCE=1`;
+- a clone at a tag that a branch contains, of an origin that also has a tag that no
+  branch contains: the guard finds the other tag, since the clone fetched it;
+- the first two for the commit form of the seed.
 
-The guard is not changed, and these cases are the proof that `docs/profiles.md` states.
+These cases are the proof that `docs/profiles.md` states.
 """
 
 from __future__ import annotations
@@ -48,9 +52,12 @@ TAG_ONLY_COMMIT_SUBJECT = "a commit that only a tag holds"
 
 class Origin:
     """A repository that stands for origin: a branch with a release tag on it, and a
-    second tag on a commit that no branch holds."""
+    commit that no branch holds, which a second tag names unless the case says
+    `without_a_tag_no_branch_holds`. Every clone of origin fetches the tags it has."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(
+        self, tmp_path: Path, *, without_a_tag_no_branch_holds: bool = False
+    ) -> None:
         self.path = generated_root(tmp_path)
         init_repo(self.path)
         commit_text(self.path, "README.md", "seed\n", "seed")
@@ -61,7 +68,8 @@ class Origin:
         self.tag_only = commit_text(
             self.path, "only-the-tag.txt", "x\n", TAG_ONLY_COMMIT_SUBJECT
         )
-        git(self.path, "tag", TAG_ON_NO_BRANCH)
+        if not without_a_tag_no_branch_holds:
+            git(self.path, "tag", TAG_ON_NO_BRANCH)
         git(self.path, "checkout", "--quiet", self.branch)
 
 
@@ -128,7 +136,7 @@ def test_the_origin_the_cases_use_has_a_tag_a_branch_holds_and_a_tag_none_does(
 def test_a_clone_at_a_tag_that_a_branch_of_origin_holds_is_clean(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    origin = Origin(tmp_path)
+    origin = Origin(tmp_path, without_a_tag_no_branch_holds=True)
     workspace = clone_at_a_tag(origin, tmp_path, TAG_ON_A_BRANCH)
 
     assert is_detached(workspace / CLONE_FOLDER), "a clone at a tag is a detached HEAD"
@@ -147,17 +155,19 @@ def test_a_clone_at_a_tag_that_no_branch_holds_reads_as_unpushed_work(
     assert is_detached(workspace / CLONE_FOLDER)
     report = scan(workspace)
 
-    assert pairs(report) == [(CLONE_FOLDER, "unpushed")]
-    (finding,) = report.findings
-    assert "detached" in finding.summary
-    assert any(TAG_ONLY_COMMIT_SUBJECT in detail for detail in finding.details)
+    assert pairs(report) == [(CLONE_FOLDER, "unpushed"), (CLONE_FOLDER, "unpushed-tag")]
+    detached = next(item for item in report.findings if item.kind == "unpushed")
+    assert "detached" in detached.summary
+    assert any(TAG_ONLY_COMMIT_SUBJECT in detail for detail in detached.details)
+    tags = next(item for item in report.findings if item.kind == "unpushed-tag")
+    assert tags.details == (TAG_ON_NO_BRANCH,)
     assert exit_status(workspace, capsys) == 1
 
 
 def test_a_clone_at_a_commit_that_a_branch_of_origin_holds_is_clean(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    origin = Origin(tmp_path)
+    origin = Origin(tmp_path, without_a_tag_no_branch_holds=True)
     workspace = clone_at_a_commit(origin, tmp_path, origin.tag_on_a_branch)
 
     assert scan(workspace).findings == ()
@@ -172,5 +182,22 @@ def test_a_clone_at_a_commit_that_no_branch_holds_reads_as_unpushed_work(
 
     report = scan(workspace)
 
-    assert pairs(report) == [(CLONE_FOLDER, "unpushed")]
+    assert pairs(report) == [(CLONE_FOLDER, "unpushed"), (CLONE_FOLDER, "unpushed-tag")]
+    assert exit_status(workspace, capsys) == 1
+
+
+def test_a_tag_of_origin_that_no_branch_holds_is_reported_by_every_clone_that_has_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The clone fetched the tag with the rest, and nothing the clone holds says that
+    origin has it, so a clone at a tag that a branch holds reports the other tag: the
+    guard errs towards reporting, and `FORCE=1` is the way past it."""
+    origin = Origin(tmp_path)
+    workspace = clone_at_a_tag(origin, tmp_path, TAG_ON_A_BRANCH)
+
+    report = scan(workspace)
+
+    assert pairs(report) == [(CLONE_FOLDER, "unpushed-tag")]
+    (finding,) = report.findings
+    assert finding.details == (TAG_ON_NO_BRANCH,)
     assert exit_status(workspace, capsys) == 1

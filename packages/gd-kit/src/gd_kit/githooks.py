@@ -51,7 +51,8 @@ match" question without writing, so a drift check cannot itself introduce drift.
 already on disk is not guaranteed to be valid UTF-8, it is a developer's own file until
 the marker says otherwise, so both functions read it through `_read_hook_text`, which
 turns an undecodable file into a `GitHooksError` instead of letting a bare
-`UnicodeDecodeError` escape.
+`UnicodeDecodeError` escape, and a hook path the disk refuses to look up into one that
+names the refusal, since a hook that cannot be looked up is not one that is absent.
 
 The subprocess wrapper and the empty-tree derivation are not reimplemented here: both
 are `gd_kit.gitcmd`, parameterized by `error_type`, so this module's failures come back
@@ -94,7 +95,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from gd_kit import secrets_scan
+from gd_kit import pathlook, secrets_scan
 from gd_kit.gitcmd import END_OF_OPTIONS, empty_tree_object_id, repository_root, run_git
 
 # The order `install_hooks` writes hooks in and `hooks_status` reports on;
@@ -280,10 +281,19 @@ def _read_hook_text(path: Path, *, then: str) -> str | None:
     two, and never an unhandled `UnicodeDecodeError`.
 
     Raises:
-        GitHooksError: if `path` exists but its content cannot be decoded
-            as UTF-8.
+        GitHooksError: if `path` is one the disk refuses to look up (a hooks folder
+            this user may not search, a name too long), which is not a hook that is
+            absent; or if `path` exists but its content cannot be decoded as UTF-8.
     """
-    if not path.is_file():
+    try:
+        present = pathlook.is_file(path)
+    except OSError as exc:
+        raise GitHooksError(
+            f"ERROR: cannot look up {path}\n"
+            f"The OS reported: {exc}\n"
+            f"{pathlook.remedy_for(exc, path.parent)}, then {then}."
+        ) from exc
+    if not present:
         return None
     try:
         return path.read_text(encoding="utf-8")
@@ -318,9 +328,10 @@ def install_hooks(
     Raises:
         GitHooksError: if `install_target` is not a plain make target name; if
             `earlier_markers` is not a tuple of one-line, non-blank markers; if
-            `.git/hooks` cannot be created or written to; if an existing hook's
-            content cannot be decoded as UTF-8; or if an existing hook's content
-            carries no known authorship marker.
+            `.git/hooks` cannot be created or written to; if a hook's path is one
+            the disk refuses to look up; if an existing hook's content cannot be
+            decoded as UTF-8; or if an existing hook's content carries no known
+            authorship marker.
     """
     _require_marker_lines(earlier_markers)
     bodies = {
@@ -386,8 +397,9 @@ def hooks_status(root: Path, *, install_target: str) -> dict[str, bool]:
     and so reads as drift.
 
     Raises:
-        GitHooksError: if `install_target` is not a plain make target name, or
-            if an existing hook's content cannot be decoded as UTF-8.
+        GitHooksError: if `install_target` is not a plain make target name, if a
+            hook's path is one the disk refuses to look up, or if an existing hook's
+            content cannot be decoded as UTF-8.
     """
     hooks_dir = _hooks_dir(root)
     status: dict[str, bool] = {}
@@ -479,7 +491,10 @@ def _installs_under_dot_git(root: Path) -> bool:
     """Whether `install_hooks` writes to `.git/hooks` of `root`: `.git` is a directory.
 
     In a linked worktree or a submodule `.git` is a file, so there is no such directory
-    and `install_hooks` cannot write to it.
+    and `install_hooks` cannot write to it. A `.git` the disk refuses to look up counts
+    as no directory, by design and the same on every Python (`os.path.isdir` answers no
+    for any refusal): the note then leaves out where install writes, which drops a
+    claim and adds none.
     """
     return os.path.isdir(root / ".git")
 

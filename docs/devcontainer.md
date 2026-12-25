@@ -975,8 +975,9 @@ then.
 - A bare clone's remote-tracking refs say which commits a remote holds. One made
   with `git clone --bare` has none until `remote.origin.fetch` is set and
   fetched, so until then each of its branches is reported as holding commits
-  that no remote ref contains. Each branch also needs its upstream set, or it is
-  reported as having none.
+  that no remote ref contains, and each of its tags is reported as a tag whose
+  commit no remote ref contains. Each branch also needs its upstream set, or it
+  is reported as having none.
 - It reports `UNCOMMITTED` for a change `git status` shows, tracked or not and
   not ignored. It lists every untracked file whatever `status.showUntrackedFiles`
   says, and every change inside a submodule whatever `diff.ignoreSubmodules` and
@@ -984,6 +985,24 @@ then.
 - It reports `NO_UPSTREAM` for a local branch with no upstream, or whose
   upstream no longer exists; and `UNPUSHED` for commits that no remote ref
   holds, on each local branch and on a detached `HEAD`.
+- It reports `STASHED` for a stash, which lives in the repository alone and goes
+  with the volume. It asks for the stash ref and not `git stash list`, which
+  refuses to run in a bare repository, so the stash of a bare clone behind a
+  gitfile is found too, and so is one whose log has expired. Linked worktrees
+  share one stash, so it is reported once, for the first of them that is walked,
+  as a branch they share is.
+- It reports `UNPUSHED_TAG` for a tag whose commit no remote-tracking ref
+  contains. It reads no network, so a tag on a commit that a remote-tracking ref
+  contains is not reported, whether or not any remote has the tag itself, and
+  the commit that counts is the one an annotated tag or a tag of a tag peels to.
+  A tag that peels to a tree or a blob names no commit and is not judged. A
+  repository with no remote has no remote-tracking ref, so all its tags are
+  reported, as all its commits are. The tags are asked for together, however
+  many there are, and linked worktrees share them, so they are reported once. A
+  clone holds the tags of origin, so a tag that origin has on a commit that no
+  branch of origin contains is reported in every clone of it, and `FORCE=1` is
+  the way past it
+  ([a pinned `tool_ref`](profiles.md#tool_ref) has the clone at a tag).
 - It reports `UNCHECKED` for a bare repository that no gitfile under the
   workspace names as its git directory, since git cannot say there which
   commits a remote holds: the repository is named by its path and never called
@@ -1000,7 +1019,8 @@ then.
   is only on this Mac is not in the container and is not flagged.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
   something is not, an `UNCHECKED` repository included, and 2 when it could not
-  look. It cannot look when there is no git, when a folder cannot be read, when
+  look. It cannot look when there is no git, when a git call does not answer in
+  time, when a setting is refused, when a folder cannot be read, when
   the workspace holds no repository, when a `.git` is not a repository git
   reads as the one in its folder, as an empty `.git` folder and a gitfile that
   points nowhere are not, and when a `.git` that is a folder or a symlink to one
@@ -1009,6 +1029,38 @@ then.
   inspected is never reported as clean, so a clean or a rebuild refuses on 2,
   saying the workspace could not be inspected, and goes on only with
   `FORCE=1`.
+- Each git call has a deadline, so a repository that git cannot read does not
+  hold a clean or a rebuild for good. A call that does not answer is ended with
+  every process it started, and the guard ends with status 2 and a message that
+  names the repository and the git subcommand and holds nothing that git
+  printed. `WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` sets the deadline in whole
+  seconds, and `DEFAULT_GIT_TIMEOUT_SECONDS` in `workspace_guard.py` is what it
+  is when the variable is not set. A value that is not a positive whole number
+  is refused, with status 2 and the name of the variable, before any git call.
+  The whole `docker exec` also has the deadline of the host runner
+  ([Checking this machine](profiles.md#checking-this-machine) names it). A
+  `docker exec` that does not answer within it is a workspace that could not be
+  inspected, which is status 2 with the message of the runner, and not
+  findings.
+- The report is cut at a limit, so an un-ignored dependency folder that lists a
+  file for each of its entries does not bury the rest of it.
+  `WORKSPACE_GUARD_REPORT_LIMIT` sets the limit, and `DEFAULT_REPORT_LIMIT` in
+  `workspace_guard.py` is what it is when the variable is not set. A value that
+  is not a positive whole number is refused as the deadline is. The limit
+  applies to the findings and to the detail lines under each finding, so that no
+  one finding takes the report for itself, and it cuts the list of repositories
+  under the line that says all is clean in the same way. A cut report ends with
+  a line that says how many findings and how many detail lines were left out,
+  the detail lines of the findings left out among them. The cut changes none of
+  the verdict: the exit status and the first line are those of the whole
+  report, a finding of a kind that is found only past the cut still makes the
+  status 1, and the summary of a finding holds the true number of what it lists.
+- `docker exec` carries no variable of this machine into the container, so the
+  command that starts the guard hands it each of its variables that is set in
+  the environment of the `make` command, as `docker exec -e`, one that is set to
+  nothing included, so that the guard refuses it by name and does not use the
+  default in silence. A clean, a rebuild and `make check PROFILE=<name>` all
+  start it so.
 - It runs inside the container, from its source on the standard input of
   `docker exec`, so what runs is the copy in the checkout that asked and not the
   one the container was built with. It imports the standard library only, and

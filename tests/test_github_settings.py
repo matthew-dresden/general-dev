@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -38,12 +39,16 @@ from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError
 from gitfixtures import generated_root
 from github_fakes import (
     ACTIONS_APP_ID,
+    APPLY_DONE,
     BRANCH_RULESET,
     LISTING,
     OWNER_NAME,
+    SEE_LIVE,
     TAG_RULESET,
     FakeGitHub,
+    checked,
     declared,
+    differs,
     settings_of,
     write_config,
 )
@@ -1042,10 +1047,10 @@ def _apply(settings: Settings, live: FakeGitHub, backup: Path) -> list[str]:
     return messages
 
 
-def _out_of_sync() -> FakeGitHub:
+def _out_of_sync(**options: Any) -> FakeGitHub:
     """Live settings with auto-merge off, branches kept, and the `test` check not
-    required."""
-    live = FakeGitHub()
+    required; `options` are the ways the fake may misbehave."""
+    live = FakeGitHub(**options)
     live.repository.update(allow_auto_merge=False, delete_branch_on_merge=False)
     checks = _check_rule(live)["required_status_checks"]
     _check_rule(live)["required_status_checks"] = [
@@ -1144,7 +1149,7 @@ def test_the_backup_directory_is_created_when_it_is_missing(tmp_path: Path) -> N
     assert backup.is_file()
 
 
-def test_apply_reports_each_step_and_that_the_result_was_verified(
+def test_apply_reports_each_step_and_that_each_response_was_checked(
     tmp_path: Path,
 ) -> None:
     backup = tmp_path / "backup.json"
@@ -1155,9 +1160,10 @@ def test_apply_reports_each_step_and_that_the_result_was_verified(
         f"backed up the live repository settings and ruleset {BRANCH_RULESET} to "
         f"{backup}",
         f"updated ruleset {BRANCH_RULESET}",
-        f"read ruleset {BRANCH_RULESET} back: it matches the declaration",
+        checked(f"ruleset {BRANCH_RULESET}"),
         "updated repository settings",
-        "verified: the live settings match the declaration",
+        checked("the repository settings"),
+        APPLY_DONE,
     ]
 
 
@@ -1186,24 +1192,27 @@ def test_each_step_is_reported_as_it_completes_not_all_at_the_end(
         "report backed",
         "write PUT",
         "report updated",
-        "report read",
+        "report checked",
         "write PATCH",
         "report updated",
-        "report verified:",
+        "report checked",
+        "report done:",
     ]
 
 
-def test_settings_already_in_sync_are_not_written(tmp_path: Path) -> None:
+def test_settings_already_in_sync_are_not_written_and_nothing_is_said_to_be_checked(
+    tmp_path: Path,
+) -> None:
     live = FakeGitHub()
 
     messages = _apply(settings_of(), live, tmp_path / "backup.json")
 
     assert live.writes() == []
-    assert messages[-2:] == [
-        "nothing differs, so nothing was written",
-        "verified: the live settings match the declaration",
-    ]
+    assert messages[-1] == "nothing differs, so nothing was written"
     assert f"updated ruleset {BRANCH_RULESET}" not in messages
+    assert not any(
+        "verified" in message or "checked" in message for message in messages
+    )
 
 
 def test_nothing_differs_is_not_said_when_something_was_written(tmp_path: Path) -> None:
@@ -1279,36 +1288,212 @@ def test_every_ruleset_that_does_not_exist_is_named_in_the_backup_report(
     }
 
 
-def test_the_ruleset_is_read_back_and_checked_before_auto_merge_is_enabled(
+def test_the_response_to_a_ruleset_write_is_checked_before_auto_merge_is_enabled(
     tmp_path: Path,
 ) -> None:
-    """A ruleset write that took no effect must stop apply while auto-merge is still
-    off."""
+    """A ruleset write whose response shows the old state must stop apply while
+    auto-merge is still off."""
+    backup = tmp_path / "backup.json"
     live = _out_of_sync()
     live.ignore_writes = True
 
-    with pytest.raises(
-        GitHubSettingsError, match=f"ruleset {BRANCH_RULESET} still differs"
-    ) as exc_info:
-        _apply(settings_of(), live, tmp_path / "backup.json")
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        _apply(settings_of(), live, backup)
 
+    message = str(exc_info.value)
+    assert differs(f"ruleset {BRANCH_RULESET}") in message
+    assert "required_status_checks.test: missing live" in message
+    assert SEE_LIVE in message
+    assert f"writes already made: updated ruleset {BRANCH_RULESET}" in message
+    assert str(backup) in message
     assert live.writes() == [f"PUT repos/{OWNER_NAME}/rulesets/7"]
     assert live.repository["allow_auto_merge"] is False
-    assert "required_status_checks.test: missing live" in str(exc_info.value)
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
 
 
-def test_a_repository_write_that_has_no_effect_is_an_error_not_a_success(
+def test_a_repository_write_whose_response_shows_the_old_state_is_an_error(
     tmp_path: Path,
 ) -> None:
     live = _out_of_sync()
     live.ignore_repository_writes = True
 
-    with pytest.raises(
-        GitHubSettingsError, match="still differ after apply"
-    ) as exc_info:
+    with pytest.raises(GitHubSettingsError) as exc_info:
         _apply(settings_of(), live, tmp_path / "backup.json")
 
-    assert "repository.allow_auto_merge" in str(exc_info.value)
+    lines = str(exc_info.value).splitlines()
+    assert differs("the repository settings") in lines[0]
+    assert "  repository.allow_auto_merge: live false, declared true" in lines
+    assert "  repository.delete_branch_on_merge: live false, declared true" in lines
+    assert SEE_LIVE in lines
+    assert (
+        "writes already made: updated ruleset "
+        f"{BRANCH_RULESET}, updated repository settings"
+    ) in lines
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
+
+
+def test_the_repository_response_is_checked_before_a_ruleset_is_loosened(
+    tmp_path: Path,
+) -> None:
+    """With auto-merge off the repository settings go first, so a write whose response
+    shows the old state must stop apply before any ruleset is written."""
+    declaration = declared()
+    declaration["repository"]["allow_auto_merge"] = False
+    declaration["rulesets"][0]["rules"] = [{"type": "deletion"}]
+    live = FakeGitHub(ignore_repository_writes=True)
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        _apply(settings_of(declaration), live, tmp_path / "backup.json")
+
+    assert live.writes() == [f"PATCH repos/{OWNER_NAME}"]
+    assert differs("the repository settings") in str(exc_info.value)
+    assert "repository.allow_auto_merge: live true, declared false" in str(
+        exc_info.value
+    )
+    assert live.reads_after_the_last_write() == []
+    assert "--method" in live.calls[-1], "a read followed the response that differs"
+
+
+def test_a_response_that_lacks_a_declared_setting_is_a_difference_naming_it(
+    tmp_path: Path,
+) -> None:
+    """What the response does not hold cannot be read as matching."""
+    live = FakeGitHub(write_answer="{}")
+    live.repository.update(delete_branch_on_merge=False)
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        _apply(settings_of(), live, tmp_path / "backup.json")
+
+    assert "repository.delete_branch_on_merge: missing live, declared true" in str(
+        exc_info.value
+    )
+
+
+# What a write needs the live settings to look like, and the words that say which write
+# it was: the three writes `apply` sends, the repository `PATCH` and the ruleset `PUT`
+# and `POST`.
+_WRITE_KINDS = [
+    pytest.param("PATCH", "update repository settings", id="repository-patch"),
+    pytest.param("PUT", f"update ruleset {BRANCH_RULESET}", id="ruleset-put"),
+    pytest.param("POST", f"create ruleset {BRANCH_RULESET}", id="ruleset-post"),
+]
+_THE_WRITE = {
+    "PATCH": f"PATCH repos/{OWNER_NAME}",
+    "PUT": f"PUT repos/{OWNER_NAME}/rulesets/7",
+    "POST": f"POST repos/{OWNER_NAME}/rulesets",
+}
+
+
+def _needing_only(method: str, **options: Any) -> FakeGitHub:
+    """Live settings that differ in the one place the `method` write puts right."""
+    if method == "POST":
+        return FakeGitHub(ruleset_present=False, **options)
+    live = FakeGitHub(**options)
+    if method == "PATCH":
+        live.repository.update(delete_branch_on_merge=False)
+    else:
+        live.live_ruleset()["enforcement"] = "evaluate"
+    return live
+
+
+@pytest.mark.parametrize(("method", "attempt"), _WRITE_KINDS)
+def test_a_read_after_the_write_that_is_stale_does_not_fail_apply(
+    tmp_path: Path, method: str, attempt: str
+) -> None:
+    """One run saw the write land and the read right after it show the old state; the
+    write is judged by its own response and no read decides anything."""
+    live = _needing_only(method, stale_reads=True)
+
+    messages = _apply(settings_of(), live, tmp_path / "backup.json")
+
+    assert live.writes() == [_THE_WRITE[method]]
+    assert messages[-1] == APPLY_DONE
+    assert verify(settings_of(), live, OWNER_NAME) != [], "the read was not stale"
+    live.settle()
+    assert verify(settings_of(), live, OWNER_NAME) == []
+
+
+def test_a_stale_read_neither_repeats_nor_reorders_the_writes(tmp_path: Path) -> None:
+    live = _out_of_sync(stale_reads=True)
+
+    messages = _apply(settings_of(), live, tmp_path / "backup.json")
+
+    assert live.writes() == [
+        f"PUT repos/{OWNER_NAME}/rulesets/7",
+        f"PATCH repos/{OWNER_NAME}",
+    ]
+    assert messages[-1] == APPLY_DONE
+
+
+def test_apply_reads_the_live_settings_only_before_its_first_write(
+    tmp_path: Path,
+) -> None:
+    live = _out_of_sync()
+
+    _apply(settings_of(), live, tmp_path / "backup.json")
+
+    first_write = next(at for at, call in enumerate(live.calls) if "--method" in call)
+    assert first_write > 0
+    assert all("--method" in call for call in live.calls[first_write:])
+
+
+_UNUSABLE_RESPONSES = [
+    pytest.param("", "answered no body", id="empty"),
+    pytest.param(" \n", "answered no body", id="blank"),
+    pytest.param("not json", "is not valid JSON", id="not-json"),
+    pytest.param("[1, 2]", "expected a JSON object", id="a-list"),
+    pytest.param("[" * 40 + "]" * 40, "nested too deeply", id="nested-too-deeply"),
+]
+
+
+@pytest.mark.parametrize(("answer", "complaint"), _UNUSABLE_RESPONSES)
+@pytest.mark.parametrize(("method", "attempt"), _WRITE_KINDS)
+def test_a_response_that_cannot_be_read_is_an_error_naming_the_write(
+    tmp_path: Path, method: str, attempt: str, answer: str, complaint: str
+) -> None:
+    live = _needing_only(method, write_answer=answer)
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        _apply(settings_of(), live, tmp_path / "backup.json")
+
+    message = str(exc_info.value)
+    assert complaint in message
+    assert f"gh api --method {method} " in message
+    assert f"(to {attempt})" in message
+    assert f"attempted, outcome unknown: {attempt}" in message
+    assert SEE_LIVE in message
+    assert live.writes() == [_THE_WRITE[method]]
+    assert "--method" in live.calls[-1], "a read was made in place of the response"
+
+
+@pytest.mark.parametrize(("method", "attempt"), _WRITE_KINDS[1:])
+def test_a_ruleset_response_the_comparison_cannot_read_is_refused_naming_the_write(
+    tmp_path: Path, method: str, attempt: str
+) -> None:
+    live = _needing_only(method, write_answer=json.dumps({"rules": {}}))
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        _apply(settings_of(), live, tmp_path / "backup.json")
+
+    message = str(exc_info.value)
+    assert "answered a ruleset whose 'rules' is not a list" in message
+    assert f"gh api --method {method} " in message
+    assert f"attempted, outcome unknown: {attempt}" in message
+    assert SEE_LIVE in message
+
+
+def test_an_unusable_ruleset_response_stops_apply_before_auto_merge_is_enabled(
+    tmp_path: Path,
+) -> None:
+    live = _out_of_sync(write_answer="not json")
+
+    with pytest.raises(GitHubSettingsError):
+        _apply(settings_of(), live, tmp_path / "backup.json")
+
+    assert live.writes() == [f"PUT repos/{OWNER_NAME}/rulesets/7"]
+    assert live.repository["allow_auto_merge"] is False
 
 
 def test_a_backup_that_cannot_be_written_stops_before_any_write(tmp_path: Path) -> None:
@@ -1737,18 +1922,173 @@ def test_apply_writes_the_settings_and_reports_each_step(
         f"backed up the live repository settings and ruleset {BRANCH_RULESET} to "
         f"{backup}",
         f"updated ruleset {BRANCH_RULESET}",
-        f"read ruleset {BRANCH_RULESET} back: it matches the declaration",
+        checked(f"ruleset {BRANCH_RULESET}"),
         "updated repository settings",
-        "verified: the live settings match the declaration",
+        checked("the repository settings"),
+        APPLY_DONE,
     ]
     assert captured.err == ""
 
 
-def test_apply_requires_a_backup_path(tmp_path: Path) -> None:
+def _exit_code(
+    argv: Sequence[str], *, env: dict[str, str] | None, runner: FakeGitHub
+) -> int:
+    """The status of `main`, argparse's refusal of the command line included, which
+    leaves the program through SystemExit."""
+    try:
+        return main(argv, env=env, runner=runner)
+    except SystemExit as raised:
+        return int(str(raised.code))
+
+
+def _backup_variable() -> str:
+    return f"BACKUP_UNDER_TEST_{uuid.uuid4().hex.upper()}"
+
+
+def _apply_argv(config: Path, *backup: str) -> list[str]:
+    return ["apply", "--config", str(config), "--repo", OWNER_NAME, *backup]
+
+
+@pytest.mark.parametrize(
+    "backup",
+    [[], ["--backup", "a", "--backup-env", "B"]],
+    ids=["neither-option", "both-options"],
+)
+def test_apply_needs_exactly_one_of_the_two_ways_to_name_the_backup_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], backup: list[str]
+) -> None:
     config = write_config(generated_root(tmp_path))
-    with pytest.raises(SystemExit) as raised:
-        main(["apply", "--config", str(config)], env={}, runner=FakeGitHub())
-    assert raised.value.code == 2
+    live = FakeGitHub()
+
+    code = _exit_code(_apply_argv(config, *backup), env={"B": "x"}, runner=live)
+
+    assert code == 2
+    error = capsys.readouterr().err
+    assert (
+        "one of the arguments --backup --backup-env is required" in error
+        if not backup
+        else "argument --backup-env: not allowed with argument --backup" in error
+    )
+    assert live.calls == []
+
+
+def test_the_backup_path_can_come_from_the_variable_the_flag_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--backup-env NAME` saves the same backup `--backup <path>` does."""
+    config = write_config(generated_root(tmp_path))
+    by_flag, by_variable = _out_of_sync(), _out_of_sync()
+    flagged, variable, name = (
+        tmp_path / "flag.json",
+        tmp_path / "variable.json",
+        _backup_variable(),
+    )
+
+    flag_code = _exit_code(
+        _apply_argv(config, "--backup", str(flagged)), env={}, runner=by_flag
+    )
+    flag_out = capsys.readouterr().out
+    variable_code = _exit_code(
+        _apply_argv(config, "--backup-env", name),
+        env={name: str(variable)},
+        runner=by_variable,
+    )
+    variable_out = capsys.readouterr().out
+
+    assert (flag_code, variable_code) == (0, 0)
+    assert variable_out.replace(str(variable), "<backup>") == flag_out.replace(
+        str(flagged), "<backup>"
+    )
+    assert variable.read_text(encoding="utf-8") == flagged.read_text(encoding="utf-8")
+    assert by_variable.writes() == by_flag.writes() != []
+
+
+@pytest.mark.parametrize(
+    ("value", "state"),
+    [(None, "not set"), ("", "empty"), ("   ", "empty")],
+    ids=["not-set", "empty", "only-spaces"],
+)
+def test_a_variable_that_is_not_set_or_is_empty_is_exit_two_and_nothing_is_sent(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    value: str | None,
+    state: str,
+) -> None:
+    config = write_config(generated_root(tmp_path))
+    name = _backup_variable()
+    live = FakeGitHub()
+
+    code = _exit_code(
+        _apply_argv(config, "--backup-env", name),
+        env={} if value is None else {name: value},
+        runner=live,
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert captured.err.splitlines() == [
+        f"ERROR: the environment variable {name} is {state}; it holds the path of "
+        f"the backup, e.g.: make github-apply {name}=<path>",
+        "The live repository settings and rulesets are saved there before anything "
+        "is written.",
+    ]
+    assert live.calls == []
+
+
+def test_a_variable_holding_shell_syntax_is_one_path_for_the_backup(
+    tmp_path: Path,
+) -> None:
+    config = write_config(generated_root(tmp_path))
+    name = _backup_variable()
+    backup = tmp_path / "a b; echo \"x\" $(touch y) `z` 'q'"
+
+    code = _exit_code(
+        _apply_argv(config, "--backup-env", name),
+        env={name: str(backup)},
+        runner=_out_of_sync(),
+    )
+
+    assert code == 0
+    assert [entry.name for entry in tmp_path.iterdir() if entry.is_file()] == [
+        backup.name
+    ]
+    assert json.loads(backup.read_text(encoding="utf-8"))["rulesets"]
+
+
+def test_a_backup_that_exists_is_refused_when_its_path_comes_from_a_variable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_config(generated_root(tmp_path))
+    name = _backup_variable()
+    backup = tmp_path / "earlier.json"
+    backup.write_text("an earlier backup", encoding="utf-8")
+    live = _out_of_sync()
+
+    code = _exit_code(
+        _apply_argv(config, "--backup-env", name), env={name: str(backup)}, runner=live
+    )
+
+    assert code == 2
+    assert "already exists and was not overwritten" in capsys.readouterr().err
+    assert backup.read_text(encoding="utf-8") == "an earlier backup"
+    assert live.writes() == []
+
+
+def test_the_process_environment_is_read_when_none_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = write_config(generated_root(tmp_path))
+    name = _backup_variable()
+    backup = tmp_path / "from-the-process.json"
+    monkeypatch.setenv(name, str(backup))
+
+    code = _exit_code(
+        _apply_argv(config, "--backup-env", name), env=None, runner=_out_of_sync()
+    )
+
+    assert code == 0
+    assert backup.is_file()
 
 
 def test_apply_reports_a_failure_on_stderr_and_exits_two(
@@ -1777,7 +2117,7 @@ def test_apply_reports_a_failure_on_stderr_and_exits_two(
         f"to {root / 'b.json'}",
         f"updated ruleset {BRANCH_RULESET}",
     ]
-    assert f"ruleset {BRANCH_RULESET} still differs" in captured.err
+    assert differs(f"ruleset {BRANCH_RULESET}") in captured.err
     assert f"writes already made: updated ruleset {BRANCH_RULESET}" in captured.err
     assert str(root / "b.json") in captured.err
 

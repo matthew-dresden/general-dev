@@ -420,14 +420,15 @@ def _bundled(
     in.
 
     Raises:
-        OverrideConfigError: `config_dir` has no `bundles` folder, a bundle file cannot
-            be used, or the base and a bundle cannot be merged.
+        OverrideConfigError: `config_dir` has no `bundles` folder, its `bundles` folder
+            is a path the disk refuses to look up, a bundle file cannot be used, or the
+            base and a bundle cannot be merged.
     """
     core = _object_of(configuration, "features")
-    folder = bundle_files.folder_of(Path(config_dir))
-    if folder is None:
-        raise OverrideConfigError(_no_bundles_folder(config_dir, tool_ref))
     try:
+        folder = bundle_files.folder_of(Path(config_dir))
+        if folder is None:
+            raise OverrideConfigError(_no_bundles_folder(config_dir, tool_ref))
         selected = bundle_files.read_bundles(folder, bundles)
         features = bundle_merge.with_pipx_tools(
             bundle_merge.merged_features(core, selected),

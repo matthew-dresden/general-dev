@@ -24,8 +24,10 @@ refused by naming the file. The rules that merge bundles are in
 
 from __future__ import annotations
 
+import errno
 import importlib
 import json
+import os
 import re
 import uuid
 from collections import Counter
@@ -49,6 +51,7 @@ from deep_json import (
     refusal,
 )
 from gd_kit.profile.bundles import BUNDLES, DOCKERFILE_STEPS
+from refusal_support import name_too_long, raised_error
 
 _MODULE = "devcontainer_config.bundles"
 _EXPORTS = ("BundleError", "folder_of", "read_bundles")
@@ -631,3 +634,17 @@ def test_a_file_named_bundles_is_not_a_bundles_folder(tmp_path: Path) -> None:
     (config / "bundles").write_text("{}", encoding="utf-8")
 
     assert _reader().folder_of(config) is None
+
+
+def test_a_config_the_disk_refuses_to_look_into_is_refused_and_not_one_without_bundles(
+    tmp_path: Path,
+) -> None:
+    """`None` says a config predates the bundles, and the build words that as a problem
+    with the tool_ref. A config that cannot be looked up says nothing of the kind."""
+    module = _reader()
+    config = tmp_path / name_too_long(tmp_path)
+
+    error = raised_error(lambda: module.folder_of(config), module.BundleError)
+
+    assert str(config / "bundles") in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)

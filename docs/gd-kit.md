@@ -53,6 +53,19 @@ Each module has one job. The import name is `gd_kit`.
   it, and so does the reader of what `devcontainer read-configuration` prints,
   which echoes `devcontainer.json`. Each keeps its own error type and its own
   words around the message.
+- `pathlook`: The look-ups of a path that report what the disk refuses:
+  `mode_of`, `is_file`, `is_dir` and `exists`. Each answers "no" only when
+  nothing is there, and raises the `OSError` for any other refusal (a folder
+  with no search permission, a name that is too long, a loop of links). They
+  read the path with `Path.stat`, so a refusal is raised on every Python, where
+  `Path.is_file`, `Path.is_dir` and `Path.exists` raise it before 3.14 and answer
+  "no" for it from 3.14, which reads a path the disk refused as one that is not
+  there. A caller that reports a path it cannot read calls these and words the
+  refusal in its own error type, with the path and the reason, and takes the
+  first step of the remedy from `remedy_for`, which asks for a search permission
+  only when the reason is a permission and not for a name that is too long or a
+  loop of links; a probe for an optional file that treats "cannot tell" as "not
+  there" keeps the `Path` methods.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile
@@ -277,20 +290,34 @@ The targets that act on the declaration:
   live value of every declared repository setting and the live state of every
   declared ruleset to the path as JSON first (a ruleset that does not exist yet
   is saved as `null`), and refuses to run without a path or with a path that
-  already exists, since a backup is never overwritten. It refuses to turn
+  already exists, since a backup is never overwritten. The path reaches the
+  command in the environment variable `RULESET_BACKUP` (`--backup-env`), never
+  as shell text, so a path with shell syntax, such as a quote or a semicolon, is
+  one path and runs nothing. The command refuses a variable that is not set or
+  is empty, naming it, and `--backup <path>` takes the path itself for a caller
+  that is not make. A path that holds a function call, such as `$(shell ...)`,
+  is evaluated by `make` when it is given as an argument, so give such a path in
+  the environment, and likewise a path that holds a dollar sign, because make
+  expands a variable given as an argument. It refuses to turn
   auto-merge on unless the declared branch ruleset is active, includes
   `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check,
   because auto-merge would otherwise merge a pull request that nothing
   checked. It writes only what differs, prints each step as it completes, and
   says so when nothing differs. It writes the rulesets in the order the file
   lists them and the repository settings after them when auto-merge is on,
-  reading each ruleset back and stopping if it still differs, so auto-merge is
-  never enabled before the checks that gate it are required; with auto-merge off
-  it writes the repository settings first. It reads the settings back at the end
-  and fails if anything still differs. When a step fails it names the writes
-  already made and the backup path, and a write that was sent and not confirmed
-  is reported as `attempted, outcome unknown: <write>` with the instruction to
-  run `make github-verify`, which shows what GitHub holds now.
+  comparing the response GitHub gives to each write with the declaration and
+  stopping if it differs, so auto-merge is never enabled before the checks that
+  gate it are required; with auto-merge off it writes the repository settings
+  first. It does not read the settings back after a write, because a read right
+  after a write can still return the old state: what it did not write matched
+  when it read first, and what it wrote is compared with the response to that
+  write. It ends by saying that the responses matched, not that the live
+  settings were verified; `make github-verify` reads them. A response that is
+  empty or not JSON is an error that names the write. When a step fails it
+  names the writes already made and the backup path, and a write that was sent
+  and not confirmed is reported as `attempted, outcome unknown: <write>`; that,
+  like a response that differs from the declaration, ends with the instruction
+  to run `make github-verify`, which shows what GitHub holds now.
 
 Run as
 `python3 -m gd_kit.github_settings verify --config config/github-settings.json`,

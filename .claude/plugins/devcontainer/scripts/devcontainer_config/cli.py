@@ -316,11 +316,15 @@ _WORKSPACE_GUARD_DESCRIPTION = (
     "checkout runs whatever the container was built with. The guard walks "
     "every repository under the workspace, worktrees, submodules and the "
     "clones under repos/ included, and reports each uncommitted change, each "
-    "branch with no upstream and each commit that no remote ref contains. It "
-    "prints the report on stdout and names repositories and paths, never file "
-    "contents. Exits 0 when everything is pushed, 1 when something is not and "
-    "2 when the workspace could not be looked at; any other status is docker's "
-    "own."
+    "branch with no upstream, each commit that no remote ref contains, each "
+    "stash and each tag whose commit no remote ref contains. It prints the "
+    "report on stdout and names repositories and paths, never file contents. A "
+    "long report is cut, and its last line says how much was left out. "
+    f"Each of {', '.join(workspace_guard.SETTING_ENV_VARS)} that is set in this "
+    "process is handed to the guard with `docker exec -e`. "
+    "Exits 0 when everything is pushed, 1 when something is not and 2 when the "
+    "workspace could not be looked at, a git call did not answer in time or a "
+    "setting was refused; any other status is docker's own."
 )
 
 _TOOL_RESOLVE_DESCRIPTION = (
@@ -1488,13 +1492,31 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
     a fake there. What the guard printed is passed on as it came and the status is the
     guard's own, so the caller tells a finding (1) from a workspace that could not be
     looked at (2) and from docker failing to run it at all.
+
+    Each setting of the guard that is set in this process is handed to it with `docker
+    exec -e`, an empty one too, so the guard refuses it by name instead of using its
+    default in silence. `workspace_guard.settings_to_hand_on` says which are set: this
+    module reads no environment variable, and a test holds it to that.
+
+    A `docker exec` that gave no answer within the runner's deadline is a workspace that
+    could not be looked at: it ends with 2, and prints the runner's message, which names
+    the command and the seconds, on stderr. The status 1 that every other error of the
+    runner ends with would be read as work that exists nowhere else.
     """
     container = profile_state.DockerExec(
-        ("docker",), args.container, args.user, hostcreds.subprocess_runner
+        ("docker",),
+        args.container,
+        args.user,
+        hostcreds.subprocess_runner,
+        environment=workspace_guard.settings_to_hand_on(),
     )
-    done = container(
-        ["python3", "-", args.workspace], inspect.getsource(workspace_guard)
-    )
+    try:
+        done = container(
+            ["python3", "-", args.workspace], inspect.getsource(workspace_guard)
+        )
+    except hostcreds.CommandTimedOutError as timed_out:
+        print(timed_out, file=sys.stderr)
+        return workspace_guard.EXIT_ERROR
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)
     return done.returncode

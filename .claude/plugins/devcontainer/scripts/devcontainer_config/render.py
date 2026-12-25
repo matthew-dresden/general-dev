@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from gd_kit import pathlook
 from gd_kit.nesting import TooDeepError, parse_json
 
 from . import answers as answers_module
@@ -265,10 +266,21 @@ def render_all(raw_answers: dict[str, Any], root: Path, home: Path) -> dict[str,
     raises before any file content is produced, and checks every example is
     present (AC-FUNC-003) before rendering any of them, so a render either
     produces both files' content or none of it.
+
+    Raises:
+        RenderError: the payload is invalid, an example is absent, or an example's
+            path is one the disk refuses to look up, which is named as that and not
+            reported as absent.
     """
     validated = answers_module.ensure_valid(raw_answers)
 
-    absent = repo.missing_examples(root)
+    try:
+        absent = repo.missing_examples(root)
+    except OSError as error:
+        raise RenderError(
+            f"the example files under {root} cannot be looked up, so nothing can be "
+            f"rendered from them: {error}"
+        ) from error
     if absent:
         raise RenderError(
             "these example files are missing, so nothing can be rendered from "
@@ -297,8 +309,19 @@ def write_all(rendered: dict[str, str], root: Path, overwrite: bool) -> list[str
     silently replacing a hand-edited file would discard that edit with no
     warning. The refusal names every existing path so the caller knows
     exactly what stood in the way, and leaves every file on disk untouched.
+
+    Every target is looked up before the first one is written, so a target the disk
+    refuses to look up, a link into a name that is too long or into a folder this user
+    cannot search, ends the call with nothing written (see `gd_kit.pathlook`).
+
+    Raises:
+        RenderError: a target exists and `overwrite` is false.
+        OSError: the disk refuses to look up a target, so whether it stands in the way
+            is not known, or refuses a write; the same on every Python.
     """
-    existing = sorted(relative for relative in rendered if (root / relative).exists())
+    existing = sorted(
+        relative for relative in rendered if pathlook.exists(root / relative)
+    )
     if existing and not overwrite:
         raise RenderError(
             "these files already exist and would be overwritten: "

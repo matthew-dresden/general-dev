@@ -518,6 +518,29 @@ def test_the_advice_for_a_bare_repository_says_what_the_documents_say() -> None:
         assert "`FORCE=1` skips the guard" in text
 
 
+@pytest.mark.parametrize("variable", workspace_guard.SETTING_ENV_VARS)
+def test_each_setting_of_the_guard_is_named_in_the_documents_that_describe_it(
+    variable: str,
+) -> None:
+    """The variables the starting command hands the container are the ones the guard
+    reads, and a variable that is added there is added to both documents."""
+    for relative in (_DEVCONTAINER, _ENVIRONMENT_FILES):
+        assert f"`{variable}`" in _collapsed(relative), (
+            f"{relative} does not name {variable}"
+        )
+
+
+@pytest.mark.parametrize(
+    "constant", ["DEFAULT_GIT_TIMEOUT_SECONDS", "DEFAULT_REPORT_LIMIT"]
+)
+def test_the_default_the_documents_point_at_is_a_constant_of_the_guard(
+    constant: str,
+) -> None:
+    assert isinstance(getattr(workspace_guard, constant), int)
+    assert f"`{constant}` in `workspace_guard.py`" in _collapsed(_DEVCONTAINER)
+    assert f"Default: `{constant}`" in _collapsed(_ENVIRONMENT_FILES)
+
+
 def test_line_for_unreadable_folder_is_the_one_the_selection_section_quotes() -> None:
     error = profile_select._unreadable(
         Path("/profiles-root"), PermissionError(13, "Permission")

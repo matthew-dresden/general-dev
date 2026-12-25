@@ -18,6 +18,7 @@ generated tokens where the real ones would be. Each case reads the report of
 from __future__ import annotations
 
 import logging
+import re
 import shlex
 import shutil
 import subprocess
@@ -1229,10 +1230,98 @@ def test_each_check_has_known_samples_of_several_kinds_and_a_clean_one() -> None
         assert len(set(prefixes) - {""}) > 1, f"{check.item}: one kind of token only"
 
 
+_A_TOKEN = (
+    f"(?:{'|'.join(PREFIXES)})[A-Za-z0-9_]{{{secrets_scan.GITHUB_TOKEN_LEAST_BODY},}}"
+)
+_ANOTHER_HOST = rf"^(?!github\.com:)\S+:\n\s+oauth_token: {_A_TOKEN}"
+_NO_TOKEN = rf"(?s)\A(?!.*{_A_TOKEN})"
+
+# The kinds of line each program tells apart, as a pattern over the text of a sample
+# and whether that sample has a token to find. A program that is wrong about one kind
+# only is named by the sample of that kind, so each kind needs a sample of its own.
+SAMPLE_KINDS = (
+    (
+        CREDENTIALS_ITEM,
+        "the password of an account that is not declared",
+        rf"https://[^:\s@]+:{_A_TOKEN}@github\.com$",
+        True,
+    ),
+    (
+        CREDENTIALS_ITEM,
+        "a token where the user name belongs",
+        rf"https://{_A_TOKEN}:",
+        True,
+    ),
+    (
+        CREDENTIALS_ITEM,
+        "a token in the path of a line",
+        rf"@github\.com/{_A_TOKEN}",
+        True,
+    ),
+    (
+        CREDENTIALS_ITEM,
+        "a declared line that ends in CR",
+        rf"https://[^:\s@]+:{_A_TOKEN}@github\.com\r",
+        False,
+    ),
+    (CREDENTIALS_ITEM, "a text with no token", _NO_TOKEN, False),
+    (
+        HOSTS_ITEM,
+        "an account of github.com that is not declared",
+        rf"users:\n\s+\S+:\n\s+oauth_token: {_A_TOKEN}",
+        True,
+    ),
+    (
+        HOSTS_ITEM,
+        "the token of the host, with the user line that names its account",
+        rf"^github\.com:\n\s+oauth_token: {_A_TOKEN}\n\s+user: \S+",
+        True,
+    ),
+    (
+        HOSTS_ITEM,
+        "an account that is declared, at both levels",
+        rf"users:\n\s+\S+:\n\s+oauth_token: {_A_TOKEN}\n\s+oauth_token: {_A_TOKEN}\n",
+        False,
+    ),
+    (HOSTS_ITEM, "a token of another host", _ANOTHER_HOST, False),
+    (HOSTS_ITEM, "lines that end in CR and LF", r"\r\n", True),
+    (HOSTS_ITEM, "a text with no token", _NO_TOKEN, False),
+    (OTHER_HOSTS_ITEM, "a token of another host", _ANOTHER_HOST, True),
+    (
+        OTHER_HOSTS_ITEM,
+        "a token of github.com",
+        rf"^github\.com:[\s\S]*{_A_TOKEN}",
+        False,
+    ),
+    (OTHER_HOSTS_ITEM, "a comment and lines that end in CR and LF", r"^# .*\r\n", True),
+    (OTHER_HOSTS_ITEM, "a text with no token", _NO_TOKEN, False),
+)
+
+
+@pytest.mark.parametrize(
+    ("item", "kind", "pattern", "finds"),
+    SAMPLE_KINDS,
+    ids=[f"{item[-24:]}: {kind}" for item, kind, _, _ in SAMPLE_KINDS],
+)
+def test_the_known_samples_of_each_check_hold_each_kind_of_line_it_tells_apart(
+    item: str, kind: str, pattern: str, finds: bool
+) -> None:
+    check = next(check for check in _the_checks() if check.item == item)
+
+    holding = [
+        sample
+        for sample in _known_samples(check)
+        if bool(sample.prefix) is finds and re.search(pattern, sample.text, re.M)
+    ]
+
+    assert holding, f"{item}: no known sample is {kind}"
+
+
 @pytest.mark.parametrize(
     ("said", "number"),
     [
         ("2\n", 2),
+        ("02\n", 2),
         ("1", 1),
         ("5\n", 5),
         ("0\n", None),

@@ -1186,17 +1186,63 @@ rdc_refuse_login_without_scheme() {
     "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
 }
 
+# The rule for an address with no scheme that has an '@' between its first '[' and the ']' that
+# follows. git reads an address as scp-like when a ':' comes before any '/' of it. A host that
+# starts with '[', at the start of the address or after an '@', ends after its ']', and git hands
+# what stood between the brackets to ssh as the host argument, with the brackets off, whatever it
+# holds. So `x@[user:password@host]:path` and `[x@user:password@host]:path` make ssh start with the
+# host argument `x@user:password@host`, which is a login that carries the password. A host in
+# brackets is an IPv6 literal, which holds no '@', so no address that works is refused. The text
+# between the first '[' and the next ']' is read wherever that '[' stands, so an address such as
+# `host:dir/[a@b]`, a path with an '@' between brackets, is refused too, since it cannot be told from
+# the others; it is written `ssh://host/dir/[a@b]`. An address with a '/' before its first ':' is a
+# path of this machine and reaches no host, and so is one with no ':' at all, and a '[' with no ']'
+# after it is a bracket of a path. Nothing of the address is printed, since what stands between the
+# brackets can be a token.
+rdc_refuse_login_in_brackets() {
+  local before rest inside
+  if rdc_url_scheme "$1" > /dev/null; then
+    return 0
+  fi
+  before="${1%%:*}"
+  [ "$before" != "$1" ] || return 0
+  case "$before" in
+    */*) return 0 ;;
+  esac
+  case "$1" in
+    *\[*) ;;
+    *) return 0 ;;
+  esac
+  rest="${1#*\[}"
+  inside="${rest%%\]*}"
+  [ "$inside" != "$rest" ] || return 0
+  case "$inside" in
+    *@*) ;;
+    *) return 0 ;;
+  esac
+  rd_fail "The URL of origin is not usable: it has no scheme and an '@' between '[' and ']'" \
+    "git hands what stands between '[' and ']' of an address with no scheme to ssh as the host, as it" \
+    "is, so a user name or a password written there is sent as the login. A host in brackets is an" \
+    "IPv6 literal, which holds no '@'. No part of the address is printed here, since what stands" \
+    "between the brackets can be a token." \
+    "" \
+    "Write it with a scheme and no password:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
 # The one rule for the URL of origin, the same as `tool_ref.parse_origin` is for the resolver, and
 # `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for a leading
 # '-', for a character that is not printable ASCII, for a password, for a port that is not a number,
-# and for an address with no scheme that has a ':' before its '@', in that order, so a URL that is
-# refused for two reasons is told the first.
+# for an address with no scheme that has a ':' before its '@', and for an address with no scheme that
+# has an '@' between '[' and ']', in that order, so a URL that is refused for two reasons is told the
+# first.
 rdc_refuse_origin() {
   rdc_refuse_option_in_origin "$1"
   rdc_refuse_unusable_origin "$1"
   rdc_refuse_password_in_origin "$1"
   rdc_refuse_port_in_origin "$1"
   rdc_refuse_login_without_scheme "$1"
+  rdc_refuse_login_in_brackets "$1"
 }
 
 # The origin this checkout pushes to, or nothing when it has none. Every command that reads origin

@@ -61,25 +61,26 @@ scheme whose user-info holds a password is refused before anything is made, and 
 message names the fix and none of the URL. So is a URL that starts with `-`, which git
 would read as an option, a URL that holds a character that is not printable ASCII
 (white space and a control character among them), one whose port is not a number, which
-is what a password that holds an unencoded `/`, `?` or `#` leaves, and an address with
+is what a password that holds an unencoded `/`, `?` or `#` leaves, an address with
 no scheme and a `:` before its first `@` or its first `@[`, which git reads as a host
-and a path on it with the password in the path or in the login. The user name
-is the one part of the user-info that is left, and it is put in no argument of any
-process and in no message: git is given the URL with no user-info, and for an http or
-https URL the user name is written to a git config file that names it for that host.
-The file is one that only this user can read, in a temporary folder that is removed when
-the call ends, and git is told the path of that file. Git asks the credential helpers of
-the machine for the password of a user it is told, and without the name no helper is
-asked. Git sends no login before it has a password for a user named that way, so a token
-as the user name fails at authentication, and a token never belongs in the URL. The user
-name of any other scheme is a login the transport needs, so it stays in the URL. A token
-can also be written in the query string or the fragment of a URL, so every message shows
-a URL as its scheme, its host and port, and its path, and nothing else, while git is
-given the query string and the fragment as they were written. The line that git prints
-when it cannot reach a host names the URL it was given, so the user name, the query
-string and the fragment are taken out of it. Every git call goes through an injected
-`Runner`, so a case drives the real git against a bare repository or stands in for one
-command.
+and a path on it with the password in the path or in the login, and an address with no
+scheme that holds an `@` between its first `[` and the next `]`, which git hands to ssh
+as a host argument with a login in it. The user name is the one part of the user-info
+that is left, and it is put in no argument of any process and in no message: git is
+given the URL with no user-info, and for an http or https URL the user name is written
+to a git config file that names it for that host. The file is one that only this user
+can read, in a temporary folder that is removed when the call ends, and git is told the
+path of that file. Git asks the credential helpers of the machine for the password of a
+user it is told, and without the name no helper is asked. Git sends no login before it
+has a password for a user named that way, so a token as the user name fails at
+authentication, and a token never belongs in the URL. The user name of any other scheme
+is a login the transport needs, so it stays in the URL. A token can also be written in
+the query string or the fragment of a URL, so every message shows a URL as its scheme,
+its host and port, and its path, and nothing else, while git is given the query string
+and the fragment as they were written. The line that git prints when it cannot reach a
+host names the URL it was given, so the user name, the query string and the fragment
+are taken out of it. Every git call goes through an injected `Runner`, so a case drives
+the real git against a bare repository or stands in for one command.
 """
 
 from __future__ import annotations
@@ -265,6 +266,20 @@ _LOGIN_REFUSAL = _message(
     f"{_SET_ORIGIN}",
 )
 
+# What an address with no scheme and an '@' between its first '[' and the ']' after it
+# is told. git ends a host that starts with '[' after its ']' and hands what stood
+# between the brackets to ssh as the host argument, whatever it holds, so a user name or
+# a password written there is sent as the login, and a host in brackets is an IPv6
+# literal, which holds no '@'. Nothing of the address is shown, since what stands
+# between the brackets can be a token.
+_BRACKETS_REFUSAL = _message(
+    "the URL of origin is not usable: it has no scheme and an '@' between '[' and ']'",
+    "git hands what stands between '[' and ']' of an address with no scheme to ssh as "
+    "the host, as it is, so a user name or a password written there is sent as the "
+    "login. A host in brackets is an IPv6 literal, which holds no '@'. Write it with a "
+    f"scheme and no password:  {_SET_ORIGIN}",
+)
+
 # What a standard input that is not UTF-8 text is told.
 _NOT_UTF8_REFUSAL = _message(
     "the URL of origin is not usable: it is not UTF-8 text",
@@ -372,6 +387,30 @@ def _login_before_the_host(url: str) -> bool:
     return ":" in url.partition(anchor)[0].partition("/")[0]
 
 
+def _login_in_brackets(url: str) -> bool:
+    """Whether `url` is an address with no scheme that git reads as a host and a path on
+    it, and whose text between its first `[` and the next `]` holds an `@`.
+
+    git reads an address with no scheme as a host and a path unless a `/` comes before
+    its first `:`, which makes it a path of this machine, and an address with no `:` is
+    one too. A host that starts with `[`, at the start of the address or after an `@`,
+    ends after its `]`, and what stood between the brackets goes to ssh as the host
+    argument, with the brackets off. So `x@[user:password@host]:path` and
+    `[x@user:password@host]:path` give ssh the host argument `x@user:password@host`, a
+    login that carries the password. A host in brackets is an IPv6 literal, which holds
+    no `@`. A `[` that no `]` follows is a bracket of a path. The text between the first
+    `[` and the next `]` is read wherever that `[` stands.
+    `rdc_refuse_login_in_brackets` of `container.sh` reads it the same way.
+    """
+    if _SCHEME_AND_SLASHES.match(url):
+        return False
+    before, colon, _ = url.partition(":")
+    if not colon or "/" in before:
+        return False
+    inside, closed, _ = url.partition("[")[2].partition("]")
+    return bool(closed) and "@" in inside
+
+
 def parse_origin(text: str) -> Remote:
     """The `Remote` that the URL of origin in `text` is.
 
@@ -399,7 +438,10 @@ def parse_origin(text: str) -> Remote:
     number. An address with no scheme has no password syntax and no port, and is
     refused when a `:` stands before its first `@[`, or before its first `@` when it has
     no `@[` (`_login_before_the_host`), since git reads what stands before that `:` as
-    the host and the rest as a path on it, or as part of the login before an `@[`.
+    the host and the rest as a path on it, or as part of the login before an `@[`. It is
+    refused too when it holds an `@` between its first `[` and the next `]`
+    (`_login_in_brackets`), since git hands what stands between the brackets to ssh as
+    the host, so a user name or a password written there is the login.
     `rdc_refuse_origin` of `container.sh` is the same rule for the shell, and
     `tests/test_origin_password.py` holds both to one table of cases.
 
@@ -407,9 +449,9 @@ def parse_origin(text: str) -> Remote:
         ToolRefError: the text is empty, starts with `-` (which git would read as an
             option), holds a character that is not printable ASCII, is not a URL that
             can be read, holds a password, has a port that is not a number, has no
-            scheme and a `:` before its first `@` or `@[`, or names an http or https
-            user whose name decodes to a control character or to text that is not
-            UTF-8.
+            scheme and a `:` before its first `@` or `@[`, has no scheme and an `@`
+            between its first `[` and the next `]`, or names an http or https user whose
+            name decodes to a control character or to text that is not UTF-8.
     """
     url = text
     if not url:
@@ -441,6 +483,8 @@ def parse_origin(text: str) -> Remote:
         raise ToolRefError(_PORT_REFUSAL)
     if _login_before_the_host(url):
         raise ToolRefError(_LOGIN_REFUSAL)
+    if _login_in_brackets(url):
+        raise ToolRefError(_BRACKETS_REFUSAL)
     opening = _SCHEME_AND_SLASHES.match(url)
     if opening is None:
         return Remote(url, url)

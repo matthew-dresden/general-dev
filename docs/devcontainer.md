@@ -1689,7 +1689,23 @@ machine. The decision record says why those keys are not refused.
   refused: write it as `ssh://<host>/<dir>/a@b`. The message names the problem
   and the fix and prints no part of the address. An scp-like address with no `:`
   before its `@`, `git@<host>:<owner>/<repo>.git`, is not refused by this rule.
-  The credential that
+  An address with no scheme is refused too when a `:` comes before any `/` of
+  it and the text between its first `[` and the next `]` holds an `@`
+  (`x@[<user>:<password>@<host>]:<path>`, `[x@<user>:<password>@<host>]:<path>`
+  and `[x@<user>:<password>@::1]:<path>`). git ends a host that starts with
+  `[`, at the start of the address or after an `@`, after its `]`, and gives
+  ssh what stood between the brackets as the host argument, with the brackets
+  off. With a stand-in `ssh`, the first two reach it as the host
+  `x@<user>:<password>@<host>` and the third as `x@<user>:<password>@::1`, a
+  login that carries the password. That message has its own heading, since
+  `[x@<host>]:<path>` holds no password, and it too names the fix and prints no
+  part of the address. A host in brackets is an IPv6 literal and holds no `@`,
+  so `git@[::1]:<path>`, `<user>@[fe80::1]:<path>`, `[::1]:<path>`,
+  `a@[b]:c@d` (an `@` after the brackets), an address with a `[` that no `]`
+  follows and a path of this machine such as `/srv/[a@b]/repo.git` are not
+  refused. `<host>:<dir>/[a@b]`, a path on a host that holds an `@` between
+  brackets, is, and the rule cannot tell it from the others: write it as
+  `ssh://<host>/<dir>/[a@b]`. The credential that
   the seed stores is for the host and the port that the authority names. A user
   name alone (`https://<user>@<host>/...`) is allowed:
   this machine's credential helper answers for that account, so it has to be

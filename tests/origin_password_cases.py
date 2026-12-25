@@ -3,13 +3,14 @@ to.
 
 A URL of origin is refused when it starts with `-`, which git would read as an option,
 holds a character that is not printable ASCII, holds a password, has a port that is not
-a number, or has no scheme and a `:` before its `@` (`docs/devcontainer.md`, A pinned
-`tool_ref`), checked in that order, so a URL that is refused for two reasons is told
-the first. The rule is written once for each language: `tool_ref.parse_origin`, which
-the resolver calls, and `rdc_refuse_origin` of
-`.devcontainer/remote-docker/container.sh`, which every command that reads origin
-calls. A rule that is written twice can drift, so each case here is the answer of both,
-and `tests/test_origin_password.py` runs the same table through each.
+a number, has no scheme and a `:` before its `@`, or has no scheme and an `@` between
+its first `[` and the next `]` (`docs/devcontainer.md`, A pinned `tool_ref`), checked
+in that order, so a URL that is refused for two reasons is told the first. The rule is
+written once for each language: `tool_ref.parse_origin`, which the resolver calls, and
+`rdc_refuse_origin` of `.devcontainer/remote-docker/container.sh`, which every command
+that reads origin calls. A rule that is written twice can drift, so each case here is
+the answer of both, and `tests/test_origin_password.py` runs the same table through
+each.
 
 The rule: the authority of a URL with a scheme (`scheme://`) is what stands between the
 `://` and the first `/`, `?` or `#`. The user-info is what comes before the last `@` of
@@ -45,10 +46,28 @@ machine and started no ssh at all. So an address with no scheme is refused when 
 comes before its first `@[`, or before its first `@` when it has no `@[`, and before any
 `/`, and its message says to write the URL with a scheme and no password.
 `git@<host>:<path>`, `git@[::1]:<path>` and an address with no `@` are not refused. Two
-addresses that are not a login have the same shape: `<host>:<dir>/a@b`, a path that
-holds an `@`, and `<user>@<host>:<dir>/a@[b]:c`. They are refused too, which is the one
-false positive of the rule, and writing the address with a scheme
-(`ssh://<host>/<dir>/a@b`) avoids it.
+addresses have that shape, a `:` before an `@`, and both are refused:
+`<host>:<dir>/a@b`, a path on a host that holds an `@`, is the false positive of this
+rule, and `<user>@<host>:<dir>/a@[b]:c` is a real login, since git gives ssh the host
+argument `<user>@<host>:<dir>/a@b`, which ssh reads as the login `<user>@<host>:<dir>/a`
+on the host `b`. Writing the first with a scheme (`ssh://<host>/<dir>/a@b`) avoids the
+refusal.
+
+An `@` between brackets: git ends a host that starts with `[`, at the start of the
+address or after an `@`, after its `]`, and hands what stood between the brackets to
+ssh as the host argument, with the brackets off and whatever they held. Probed the same
+way, `x@[<user>:<secret>@h]:<path>` and `[x@<user>:<secret>@h]:<path>` gave ssh the
+host argument `x@<user>:<secret>@h`, and `[x@<user>:<secret>@::1]:<path>` gave
+`x@<user>:<secret>@::1`, a login that carries the secret. So an address with no scheme
+is refused when a `:` comes before any `/` of it and the text between its first `[` and
+the next `]` holds an `@`, under its own heading, since `[x@y]:<path>` holds no secret
+and the login heading would be false of it. The message says to write the URL with a
+scheme and no password. A host in brackets is an IPv6 literal, which holds no `@`, so
+what stays accepted is `git@[::1]:<path>`, `user@[fe80::1]:<path>`, `[::1]:<path>`, an
+`@` after the brackets (`a@[b]:c@d`), a `[` that no `]` follows (`<host>:<dir>/re[po`),
+and a path of this machine, which reaches no host: an address with a `/` before its
+first `:` or with no `:` at all (`/srv/[a@b]/repo.git`). The false positive of this
+rule is `<host>:<dir>/[a@b]`, a path on a host that holds an `@` between brackets.
 
 What a message shows: a token can be written in the user-info, the query string or the
 fragment of a URL, so a message that names origin shows its scheme, its host and port,

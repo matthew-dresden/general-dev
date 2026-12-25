@@ -4,9 +4,10 @@ The script points the Resource Monitor extension at the devices behind the
 container's mounts. It reads the kernel's mount table and asks `df` for a mount's
 source, neither of which exists the same way on the machine running the suite
 (macOS has no `/proc/self/mounts` and a `df` without `--output`), so the table is
-a file under `tmp_path`, `df` is a stub, and the filesystem id is a stub where a
-test needs two mounts to differ. Every refusal and every line the script prints is
-pinned by its exact text, because an operator reads them to decide what to do next.
+a file under `tmp_path`, `df` is a stand-in executable on a `PATH` of the test's own,
+and the filesystem id is a stub where a test needs two mounts to differ. Every refusal
+and every line the script prints is pinned by its exact text, because an operator reads
+them to decide what to do next.
 """
 
 from __future__ import annotations
@@ -14,12 +15,18 @@ from __future__ import annotations
 import builtins
 import json
 import runpy
-import subprocess
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+from executable_support import (
+    Answer,
+    StandInTool,
+    empty_path,
+    only_on_path,
+    started_commands,
+)
 from script_loader import load_script, script_path
 
 _PREFIX = "resmon-disks: "
@@ -60,29 +67,17 @@ def _mounts(
 
 
 def _df(
-    script: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    answers: dict[str, subprocess.CompletedProcess[str]],
-) -> list[list[str]]:
-    """Stub `df` with a canned answer per mount point; returns the commands it was
-    given."""
-    seen: list[list[str]] = []
-    real_run = subprocess.run
-
-    def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        if command[0] != "df":
-            return real_run(command, **kwargs)
-        seen.append(command)
-        return answers[command[-1]]
-
-    monkeypatch.setattr(script.subprocess, "run", fake_run)
-    return seen
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answers: dict[str, Answer]
+) -> StandInTool:
+    """A `df` on a `PATH` of its own that gives each mount point the answer planned for
+    it, and records the arguments it is called with."""
+    stand_in = StandInTool(tmp_path, "df", answers)
+    only_on_path(monkeypatch, stand_in.directory)
+    return stand_in
 
 
-def _df_ok(source: str, mount: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(
-        ["df", "--output=source", mount], 0, stdout=f"Filesystem\n{source}\n", stderr=""
-    )
+def _df_ok(source: str) -> Answer:
+    return Answer(stdout=f"Filesystem\n{source}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -217,20 +212,51 @@ def test_a_source_that_unrelated_filesystems_share_is_refused(
 
 
 def test_the_device_is_the_second_line_df_prints(
-    script: ModuleType, monkeypatch: pytest.MonkeyPatch
+    script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    seen = _df(script, monkeypatch, {"/data": _df_ok("/dev/vdb1", "/data")})
+    df = _df(monkeypatch, tmp_path, {"/data": _df_ok("/dev/vdb1")})
+    started = started_commands(monkeypatch)
+
     assert script.device_for("/data") == "/dev/vdb1"
-    assert seen == [["df", "--output=source", "/data"]]
+
+    arguments = ["--output=source", "/data"]
+    assert started == [[str(df.path), *arguments]]
+    assert df.calls == [arguments]
+
+
+def test_a_df_that_is_not_on_path_is_refused_naming_the_tool_and_the_mount(
+    script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+
+    with pytest.raises((SystemExit, FileNotFoundError)) as raised:
+        script.device_for("/data")
+
+    assert isinstance(raised.value, SystemExit), (
+        f"a missing df ended with {raised.value!r}"
+    )
+    assert raised.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"{_PREFIX}df was not found on PATH, so the device behind /data could not be "
+        "read\n"
+    )
+    assert started == []
 
 
 def test_a_df_failure_is_refused_with_its_exit_code_and_stderr(
     script: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    failed = subprocess.CompletedProcess([], 3, stdout="", stderr="  no such mount \n")
-    _df(script, monkeypatch, {"/data": failed})
+    failed = Answer(stderr="  no such mount \n", exit_code=3)
+    _df(monkeypatch, tmp_path, {"/data": failed})
     assert _exit_message(script.device_for, capsys, "/data") == (
         f"{_PREFIX}df could not read /data (exit 3): no such mount\n"
         "Set RESMON_DISK_MOUNTS to mount points that exist in this container.\n"
@@ -240,23 +266,21 @@ def test_a_df_failure_is_refused_with_its_exit_code_and_stderr(
 def test_a_df_failure_with_no_output_says_so(
     script: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _df(
-        script,
-        monkeypatch,
-        {"/data": subprocess.CompletedProcess([], 1, stdout="", stderr="")},
-    )
+    _df(monkeypatch, tmp_path, {"/data": Answer(exit_code=1)})
     assert "(exit 1): no output\n" in _exit_message(script.device_for, capsys, "/data")
 
 
 def test_a_df_answer_with_no_device_line_is_refused(
     script: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    only_header = subprocess.CompletedProcess([], 0, stdout="Filesystem\n\n", stderr="")
-    _df(script, monkeypatch, {"/data": only_header})
+    only_header = Answer(stdout="Filesystem\n\n")
+    _df(monkeypatch, tmp_path, {"/data": only_header})
     assert _exit_message(script.device_for, capsys, "/data") == (
         f"{_PREFIX}df reported no device for /data\n"
     )
@@ -326,12 +350,9 @@ def container(
         "/dev/vdb1 /data ext4 rw 0 0\n",
     )
     _df(
-        script,
         monkeypatch,
-        {
-            "/workspaces": _df_ok("/dev/vda1", "/workspaces"),
-            "/data": _df_ok("/dev/vdb1", "/data"),
-        },
+        tmp_path,
+        {"/workspaces": _df_ok("/dev/vda1"), "/data": _df_ok("/dev/vdb1")},
     )
     monkeypatch.setattr(script, "filesystem_of", lambda _point: 1)
     settings = tmp_path / "machine" / "settings.json"
@@ -443,7 +464,7 @@ def test_main_refuses_a_mount_whose_source_unrelated_filesystems_share(
         tmp_path,
         "tmpfs /workspaces tmpfs rw 0 0\ntmpfs /other tmpfs rw 0 0\n",
     )
-    _df(script, monkeypatch, {"/workspaces": _df_ok("tmpfs", "/workspaces")})
+    _df(monkeypatch, tmp_path, {"/workspaces": _df_ok("tmpfs")})
     devices = {"/workspaces": 1, "/other": 2}
     monkeypatch.setattr(script, "filesystem_of", devices.get)
     message = _exit_message(script.main, capsys)
@@ -487,15 +508,23 @@ def test_main_updates_the_settings_file_under_the_home_directory_by_default(
     )
 
 
+@pytest.fixture
+def program() -> Path:
+    """The path of the script, found while `PATH` still holds the real tools: finding it
+    asks git for the root of the checkout."""
+    return script_path("resmon-disks.py")
+
+
 def test_run_as_a_program_it_reports_the_workspace_device(
+    program: Path,
     monkeypatch: pytest.MonkeyPatch,
     container: Path,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """`runpy` runs a fresh copy of the script, so only what it shares with this module
-    is stubbed: the `subprocess` module `container` already replaced `run` on, and the
-    one file it opens by a fixed path, the kernel mount table."""
+    is stubbed: the `PATH` `container` already pointed at a stand-in `df`, and the one
+    file it opens by a fixed path, the kernel mount table."""
     container.parent.mkdir()
     container.write_text("{}", encoding="utf-8")
     table = tmp_path / "program-mounts"
@@ -507,7 +536,7 @@ def test_run_as_a_program_it_reports_the_workspace_device(
         return real_open(target, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "open", open_table)
-    runpy.run_path(str(script_path("resmon-disks.py")), run_name="__main__")
+    runpy.run_path(str(program), run_name="__main__")
     monkeypatch.undo()
     assert json.loads(container.read_text(encoding="utf-8")) == {
         "resmon.disk.drives": ["/dev/vda1"]

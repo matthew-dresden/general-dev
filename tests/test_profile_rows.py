@@ -41,6 +41,7 @@ from profile_select_support import (
     valid_documents,
 )
 from profile_support import fixture_document
+from refusal_support import NEEDS_A_PERMISSION_REFUSAL, NO_SEARCH_MODES, refused
 from test_containers_listing import (
     _LOCAL_CONTEXT,
     _err,
@@ -49,7 +50,6 @@ from test_containers_listing import (
     _ok,
     _repo_root,
 )
-from test_profile_folder_reading import _NO_SEARCH_MODES, _with_mode
 
 COMMIT = "b" * 40
 
@@ -496,7 +496,8 @@ def test_a_container_labeled_with_a_refused_name_stays_an_unknown_profile(
     )
 
 
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+@NEEDS_A_PERMISSION_REFUSAL
+@pytest.mark.parametrize("mode", NO_SEARCH_MODES)
 def test_a_folder_the_disk_will_not_look_into_fails_the_listing_whatever_it_is_called(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -509,7 +510,7 @@ def test_a_folder_the_disk_will_not_look_into_fails_the_listing_whatever_it_is_c
     profiles = _profiles_holding(tmp_path, "Mixed")
     entry = profiles / "profiles" / "Mixed"
 
-    with _with_mode(entry, mode):
+    with refused(entry, mode):
         code, out, err = _listing_with_no_container(
             monkeypatch, capsys, tmp_path, profiles
         )
@@ -571,7 +572,8 @@ def test_a_folder_whose_profile_file_cannot_be_looked_up_is_named_as_a_listing_s
     _one_failure_that_names_the_folder_safely(profiles, folder, errno.ELOOP, listing)
 
 
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+@NEEDS_A_PERMISSION_REFUSAL
+@pytest.mark.parametrize("mode", NO_SEARCH_MODES)
 @pytest.mark.parametrize(
     "folder", list(NAMED_IN_A_FAILURE.values()), ids=list(NAMED_IN_A_FAILURE)
 )
@@ -584,7 +586,7 @@ def test_a_folder_the_disk_will_not_search_is_named_as_a_listing_shows_it(
 ) -> None:
     profiles = _profiles_holding(tmp_path, folder)
 
-    with _with_mode(profiles / "profiles" / folder, mode):
+    with refused(profiles / "profiles" / folder, mode):
         listing = _listing_with_no_container(monkeypatch, capsys, tmp_path, profiles)
 
     _one_failure_that_names_the_folder_safely(profiles, folder, errno.EACCES, listing)

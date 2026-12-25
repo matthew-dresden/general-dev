@@ -1063,15 +1063,49 @@ rdc_refuse_port_in_origin() {
     "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
 }
 
+# The rule for an address with no scheme that has a ':' before its first '@', as in
+# `user:password@host:path`. git reads an address with no scheme as a host and a path split at its
+# first ':', unless a '/' comes before that ':', which makes it a path of this machine, so what stands
+# before the ':' is taken for the host and the rest, a password included, for a path on it. The text
+# before the first '@', up to its first '/', is what is read. An address such as `host:dir/a@b`, a
+# path on a host with an '@' in it, is refused too, since it cannot be told from the first; it is
+# written `ssh://host/dir/a@b`. An address with a scheme has its own rules for a password, above.
+# Nothing of the address is printed, since what stands before the '@' can be a token.
+rdc_refuse_login_without_scheme() {
+  local head
+  if rdc_url_scheme "$1" > /dev/null; then
+    return 0
+  fi
+  case "$1" in
+    *@*) ;;
+    *) return 0 ;;
+  esac
+  head="${1%%@*}"
+  head="${head%%/*}"
+  case "$head" in
+    *:*) ;;
+    *) return 0 ;;
+  esac
+  rd_fail "The URL of origin is not usable: it has no scheme and a ':' before its '@'" \
+    "git reads an address with no scheme as a host and a path split at its first ':', so what" \
+    "stands before that ':' is taken for the host and the rest, a password included, for a path" \
+    "on it. No part of the address is printed here, since what stands before the '@' can be a token." \
+    "" \
+    "Write it with a scheme and no password:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
 # The one rule for the URL of origin, the same as `tool_ref.parse_origin` is for the resolver, and
 # `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for a leading
-# '-', for a character that is not printable ASCII, for a password, and for a port that is not a
-# number, in that order, so a URL that is refused for two reasons is told the first.
+# '-', for a character that is not printable ASCII, for a password, for a port that is not a number,
+# and for an address with no scheme that has a ':' before its '@', in that order, so a URL that is
+# refused for two reasons is told the first.
 rdc_refuse_origin() {
   rdc_refuse_option_in_origin "$1"
   rdc_refuse_unusable_origin "$1"
   rdc_refuse_password_in_origin "$1"
   rdc_refuse_port_in_origin "$1"
+  rdc_refuse_login_without_scheme "$1"
 }
 
 # The origin this checkout pushes to, or nothing when it has none. Every command that reads origin

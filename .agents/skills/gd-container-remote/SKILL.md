@@ -110,10 +110,15 @@ engine the profile names, and refused otherwise.
   - Remedy: State the push the refusal names (`git push -u origin <branch>`),
     wait for the operator, then re-run `make build PROFILE=<name>`; never set
     `FORCE=1` on the operator's behalf, because it builds without those commits.
-- the URL of origin holds no password
+- the URL of origin is usable and holds no password
   - Prevents: a password in the URL of origin reaching a volume, a clone or a
-    process
-  - Failure message: `The URL of origin holds a password, so nothing is made`
+    process, and an address that git would read as something else than the
+    repository
+  - Failure message: `The URL of origin holds a password, so nothing is made`,
+    or `The URL of origin is not usable:` with the reason it gives (it starts
+    with `-`, it holds white space or a character that is not printable ASCII,
+    the port of its authority is not a number, or it has no scheme and a `:`
+    before its `@`)
   - Remedy: State the refusal's own text and the `git remote set-url origin` it
     names, wait for the operator, then re-run the command that ran, which the
     refusal names; the rule is in `docs/devcontainer.md`, A pinned `tool_ref`.

@@ -1629,7 +1629,21 @@ machine. The decision record says why those keys are not refused.
   the resolver refuse the same set. A port that is not made of digits is
   refused too, which is what a password that holds an unencoded `/`, `?` or `#`
   leaves: no password goes in the URL, and those characters of a user name are
-  written percent-encoded. The credential that
+  written percent-encoded. An address with no scheme and a `:` before its first
+  `@` (`<user>:<password>@<host>:<path>`) is refused as well, since git reads an
+  address with no scheme as a host and a path split at its first `:`: with a
+  stand-in `ssh`, git connects to the host `<user>` for
+  `<user>:<password>@<host>:<path>` and asks it for the path
+  `<password>@<host>:<path>`, so a password written that way travels in a path
+  to a host that was never meant. The text before the first `@`, up to its first
+  `/`, is what is read, because an address with a `/` before its first `:` is a
+  path of this machine and no host is contacted. An address such as
+  `<host>:<dir>/a@b`, which is a path on a host that holds an `@`, has a `:`
+  before its `@` too, and the rule cannot tell it from the first, so it is
+  refused: write it as `ssh://<host>/<dir>/a@b`. The message names the problem
+  and the fix and prints no part of the address. An scp-like address with no `:`
+  before its `@`, `git@<host>:<owner>/<repo>.git`, is not refused by this rule.
+  The credential that
   the seed stores is for the host and the port that the authority names. A user
   name alone (`https://<user>@<host>/...`) is allowed:
   this machine's credential helper answers for that account, so it has to be

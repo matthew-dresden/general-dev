@@ -50,8 +50,10 @@ from types import ModuleType
 
 import pytest
 from executable_support import (
+    RELATIVE_ENTRIES,
     Answer,
     StandInTool,
+    carried_by_working_directory,
     empty_path,
     only_on_path,
     started_commands,
@@ -308,31 +310,43 @@ def test_repo_slug_starts_the_git_it_found_on_path_by_its_absolute_path(
     assert git.calls == [arguments]
 
 
-def test_repo_slug_runs_the_git_found_from_the_callers_directory_not_the_checkouts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_repo_slug_does_not_run_a_git_the_checkout_carries(
+    entry: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The checkout is the working directory of the call, and a bare name is looked up
-    again from there: with a relative `PATH` entry it would run a program the checkout
-    itself carries."""
+    """The checkout is the working directory of the git it starts, and it can carry a
+    `git` of its own that the empty entry, `.` and a relative directory of `PATH` would
+    find from there."""
     repo = _import_repo()
-    caller = generated_root(tmp_path)
     root = generated_root(tmp_path)
-    StandInTool(
-        caller,
-        "git",
-        Answer(stdout="https://host/org/from-the-caller.git\n"),
-        directory_name="bin",
+    carried, working = carried_by_working_directory(
+        root, "git", Answer(stdout="https://host/org/from-the-checkout.git\n"), entry
     )
-    carried = StandInTool(
-        root,
-        "git",
-        Answer(stdout="https://host/org/from-the-checkout.git\n"),
-        directory_name="bin",
+    trusted = StandInTool(
+        tmp_path, "git", Answer(stdout="https://host/org/from-the-path.git\n")
     )
-    monkeypatch.chdir(caller)
-    monkeypatch.setenv("PATH", "bin")
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{trusted.directory}")
 
-    assert repo.repo_slug(root) == "from-the-caller"
+    assert repo.repo_slug(root) == "from-the-path"
+    assert carried.calls == []
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_find_root_does_not_run_a_git_the_working_directory_carries(
+    entry: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _import_repo()
+    start = generated_root(tmp_path)
+    top = generated_root(tmp_path)
+    carried, working = carried_by_working_directory(
+        tmp_path, "git", Answer(stdout="/from/the/working/directory\n"), entry
+    )
+    trusted = StandInTool(tmp_path, "git", Answer(stdout=f"{top}\n"))
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{trusted.directory}")
+
+    assert repo.find_root(start) == top
     assert carried.calls == []
 
 

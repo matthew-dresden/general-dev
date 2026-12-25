@@ -19,8 +19,10 @@ from typing import Any
 
 import pytest
 from executable_support import (
+    RELATIVE_ENTRIES,
     Answer,
     StandInTool,
+    carried_by_working_directory,
     empty_path,
     only_on_path,
     started_commands,
@@ -98,6 +100,54 @@ def test_run_git_starts_the_git_it_found_on_path_by_its_absolute_path(
     assert stdout == b"from the stand-in\n"
     assert started == [[str(git.path), *arguments]]
     assert git.calls == [arguments]
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_run_git_does_not_run_a_git_the_working_directory_carries(
+    entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A checkout can carry a `git` of its own, which the empty entry, `.` and a
+    relative directory of `PATH` would find from the working directory."""
+    carried, working = carried_by_working_directory(
+        tmp_path, "git", Answer(stdout="from the working directory\n"), entry
+    )
+    trusted = StandInTool(tmp_path, "git", Answer(stdout="from an absolute entry\n"))
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{trusted.directory}")
+
+    stdout = run_git(
+        ["status"],
+        root=tmp_path,
+        not_installed_message=lambda: "ERROR: git is not installed",
+        failure_message=lambda stderr: f"ERROR: {stderr}",
+        error_type=_CallerError,
+    )
+
+    assert stdout == b"from an absolute entry\n"
+    assert carried.calls == []
+    assert len(trusted.calls) == 1
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_run_git_finds_no_git_when_only_relative_entries_hold_one(
+    entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    carried, working = carried_by_working_directory(tmp_path, "git", Answer(), entry)
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{entry}")
+    started = started_commands(monkeypatch)
+
+    with pytest.raises(_CallerError, match="not installed"):
+        run_git(
+            ["status"],
+            root=tmp_path,
+            not_installed_message=lambda: "ERROR: git is not installed",
+            failure_message=lambda stderr: f"ERROR: {stderr}",
+            error_type=_CallerError,
+        )
+
+    assert carried.calls == []
+    assert started == []
 
 
 def test_run_git_requires_an_explicit_error_type(tmp_path: Path) -> None:

@@ -2,20 +2,31 @@
 
 A process started by a bare name is found by the operating system when it starts, so the
 program that runs is one nobody looked at. `resolve_executable` looks the name up on
-`PATH`, once per call, and hands back the absolute path to start. These cases run the
-look-up against real directories under `tmp_path`, each holding a real stand-in
-executable or nothing, so what is asserted is what `shutil.which` finds there.
+`PATH`, once per call, among the absolute entries, and hands back the path it found to
+start. These cases run the look-up against real directories under `tmp_path`, each
+holding a real stand-in executable or nothing, so what is asserted is what the look-up
+finds there.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from executable_support import Answer, StandInTool, empty_path, only_on_path
+from executable_support import (
+    RELATIVE_ENTRIES,
+    Answer,
+    StandInTool,
+    carried_by_working_directory,
+    child_timeout_seconds,
+    empty_path,
+    only_on_path,
+)
 from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 from script_loader import load_script
 from test_deny_bypass_hook import _import_deny_bypass
@@ -47,20 +58,68 @@ def test_the_first_directory_of_path_that_holds_the_tool_wins(
     assert resolve_executable(name) == str(first.path)
 
 
-def test_a_relative_path_entry_is_returned_as_an_absolute_path(
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_a_relative_path_entry_is_not_searched(
+    entry: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The empty entry, `.` and a relative directory all mean a directory of the working
+    directory, where a checkout a process works in could carry a program of its own."""
+    name = _tool_name()
+    _carried, working = carried_by_working_directory(tmp_path, name, Answer(), entry)
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{entry}")
+
+    with pytest.raises(ExecutableNotFoundError, match=name):
+        resolve_executable(name)
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_the_tool_on_an_absolute_entry_is_found_after_a_relative_entry(
+    entry: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _tool_name()
+    _carried, working = carried_by_working_directory(tmp_path, name, Answer(), entry)
+    absolute = StandInTool(tmp_path, name, Answer())
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{absolute.directory}")
+
+    assert resolve_executable(name) == str(absolute.path)
+
+
+def _entry_through_a_symlink_and_up(root: Path, name: str) -> tuple[StandInTool, str]:
+    """A tool in `root/deep/sub`, and the `PATH` entry `root/ln/../sub` that reaches it.
+
+    `ln` is a link to `root/deep/via`, so the kernel reads the `..` after the link as
+    `root/deep`, while a path cleaned up as text would drop `ln` and name `root/sub`.
+    """
+    deep = root / "deep"
+    (deep / "via").mkdir(parents=True)
+    tool = StandInTool(deep, name, Answer(), directory_name="sub")
+    link = root / "ln"
+    link.symlink_to(deep / "via")
+    return tool, f"{link}/../sub"
+
+
+def test_an_entry_that_goes_up_after_a_symlink_is_returned_unchanged_and_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A process started with a working directory of its own would otherwise look a
-    relative path up from there, and run a different program than the one found."""
+    """Cleaning the entry up as text would name a program the kernel does not."""
     name = _tool_name()
-    stand_in = StandInTool(tmp_path, name, Answer())
-    monkeypatch.chdir(stand_in.directory.parent)
-    monkeypatch.setenv("PATH", stand_in.directory.name)
+    tool, entry = _entry_through_a_symlink_and_up(tmp_path, name)
+    monkeypatch.setenv("PATH", entry)
 
     found = resolve_executable(name)
 
-    assert os.path.isabs(found)
-    assert Path(found).samefile(stand_in.path)
+    assert found == f"{entry}/{name}"
+    done = subprocess.run(
+        [found],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=child_timeout_seconds(),
+    )
+    assert done.returncode == 0
+    assert tool.calls == [[]]
 
 
 def test_a_tool_that_is_not_on_path_raises_the_error_that_names_it(
@@ -123,7 +182,7 @@ def test_the_look_up_reads_path_at_every_call_and_keeps_nothing(
 # neither can import the kit. Each keeps a few lines that do what `resolve_executable`
 # does. The table below is the one set of `PATH` set-ups all three are asked about, and
 # each case names the answer it must give, so a copy that drifts from the kit fails
-# here.
+# here. A tool that is not found is `None` for the copies, where the kit raises.
 
 _Arrange = Callable[[Path, pytest.MonkeyPatch, str], str | None]
 
@@ -161,11 +220,54 @@ def _the_tool_behind_a_directory_that_does_not_exist(
     return str(tool.path)
 
 
-def _a_relative_entry(root: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> str:
-    StandInTool(root, name, Answer(), directory_name="relative-bin")
-    monkeypatch.chdir(root)
-    monkeypatch.setenv("PATH", "relative-bin")
-    return os.path.join(os.getcwd(), "relative-bin", name)
+def _an_unset_path(root: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.delenv("PATH")
+
+
+def _only_relative_entries(entry: str) -> _Arrange:
+    def arrange(root: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+        _carried, working = carried_by_working_directory(root, name, Answer(), entry)
+        monkeypatch.chdir(working)
+        monkeypatch.setenv("PATH", f"{entry}:{entry}")
+
+    return arrange
+
+
+def _the_tool_after_a_relative_entry(entry: str) -> _Arrange:
+    def arrange(root: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> str:
+        _carried, working = carried_by_working_directory(root, name, Answer(), entry)
+        absolute = StandInTool(root, name, Answer())
+        monkeypatch.chdir(working)
+        monkeypatch.setenv("PATH", f"{entry}:{absolute.directory}")
+        return str(absolute.path)
+
+    return arrange
+
+
+def _a_broken_symlink(root: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    folder = root / "broken-bin"
+    folder.mkdir()
+    (folder / name).symlink_to(root / "nowhere")
+    only_on_path(monkeypatch, folder)
+
+
+def _a_symlink_to_the_tool(
+    root: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> str:
+    tool = StandInTool(root, name, Answer())
+    folder = root / "link-bin"
+    folder.mkdir()
+    (folder / name).symlink_to(tool.path)
+    only_on_path(monkeypatch, folder)
+    return str(folder / name)
+
+
+def _a_symlink_followed_by_dot_dot(
+    root: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> str:
+    _tool, entry = _entry_through_a_symlink_and_up(root, name)
+    monkeypatch.setenv("PATH", entry)
+    return f"{entry}/{name}"
 
 
 def _a_file_that_is_not_executable(
@@ -201,17 +303,28 @@ def _the_tool_after_a_file_that_is_not_executable(
 _ARRANGEMENTS: dict[str, _Arrange] = {
     "nothing-on-path": _nothing_on_path,
     "empty-path": _an_empty_path,
+    "an-unset-path": _an_unset_path,
     "the-tool-in-one-directory": _the_tool_in_one_directory,
     "the-tool-in-two-directories": _the_tool_in_two_directories,
     "the-tool-behind-a-missing-directory": (
         _the_tool_behind_a_directory_that_does_not_exist
     ),
-    "a-relative-entry": _a_relative_entry,
     "a-file-that-is-not-executable": _a_file_that_is_not_executable,
     "a-directory-of-that-name": _a_directory_of_that_name,
     "the-tool-after-a-file-that-is-not-executable": (
         _the_tool_after_a_file_that_is_not_executable
     ),
+    "a-broken-symlink": _a_broken_symlink,
+    "a-symlink-to-the-tool": _a_symlink_to_the_tool,
+    "a-symlink-followed-by-dot-dot": _a_symlink_followed_by_dot_dot,
+    **{
+        f"only-{kind}-entries": _only_relative_entries(entry)
+        for kind, entry in RELATIVE_ENTRIES.items()
+    },
+    **{
+        f"the-tool-after-the-{kind}-entry": _the_tool_after_a_relative_entry(entry)
+        for kind, entry in RELATIVE_ENTRIES.items()
+    },
 }
 
 
@@ -222,18 +335,49 @@ def _the_kits_answer(name: str) -> str | None:
         return None
 
 
+def _the_three_look_ups() -> dict[str, Callable[[str], str | None]]:
+    """The kit and the two copies, each asked a name and answering a path or None."""
+    # Loaded first: finding either copy asks git for the root of the checkout.
+    hook = _import_deny_bypass()
+    script = load_script("resmon-disks.py")
+    return {
+        "gd_kit": _the_kits_answer,
+        "deny_bypass": hook._absolute_path_on_path,
+        "resmon-disks": script.absolute_path_on_path,
+    }
+
+
 @pytest.mark.parametrize("arrange", _ARRANGEMENTS.values(), ids=list(_ARRANGEMENTS))
 def test_the_standalone_copies_of_the_look_up_answer_what_the_kit_answers(
     arrange: _Arrange, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Both are loaded first: finding either asks git for the root of the checkout.
-    hook = _import_deny_bypass()
-    script = load_script("resmon-disks.py")
+    look_ups = _the_three_look_ups()
     name = _tool_name()
     expected = arrange(tmp_path, monkeypatch, name)
 
-    hook_answer: str | None = hook._absolute_path_on_path(name)
-    script_answer: str | None = script.absolute_path_on_path(name)
-    assert _the_kits_answer(name) == expected
-    assert hook_answer == expected
-    assert script_answer == expected
+    assert {label: look_up(name) for label, look_up in look_ups.items()} == {
+        label: expected for label in look_ups
+    }
+
+
+def test_an_unset_path_is_searched_where_the_system_looks_for_a_bare_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no `PATH` at all the operating system searches `os.defpath` for a name it is
+    given, and all three look-ups search there too."""
+    look_ups = _the_three_look_ups()
+    monkeypatch.delenv("PATH")
+    expected = shutil.which("sh", path=os.defpath)
+    assert expected is not None
+
+    started = subprocess.run(
+        ["sh", "-c", "exit 0"],
+        env={},
+        check=False,
+        timeout=child_timeout_seconds(),
+    )
+
+    assert started.returncode == 0
+    assert {label: look_up("sh") for label, look_up in look_ups.items()} == {
+        label: expected for label in look_ups
+    }

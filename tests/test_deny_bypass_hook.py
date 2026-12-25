@@ -38,6 +38,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -45,8 +47,11 @@ from typing import cast
 
 import pytest
 from executable_support import (
+    RELATIVE_ENTRIES,
     Answer,
     StandInTool,
+    carried_by_working_directory,
+    child_timeout_seconds,
     empty_path,
     only_on_path,
     recorded_lookups,
@@ -685,6 +690,40 @@ def test_main_denies_a_forced_add_when_git_is_not_on_path_and_starts_nothing(
     assert "none was found on PATH" in err
     assert "deny_bypass.py needs the git binary" in err
     assert started == []
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_the_hook_started_as_a_program_does_not_run_a_git_the_checkout_carries(
+    entry: str, tmp_path: Path
+) -> None:
+    """The hook runs with the checkout as its working directory, so a `git` the
+    checkout carries is what the empty entry, `.` and a relative directory of `PATH`
+    would find. The one on an absolute entry answers that the path is ignored, and the
+    one the checkout carries answers that it is not, so the exit code says which ran."""
+    checkout = generated_root(tmp_path)
+    carried, working = carried_by_working_directory(
+        checkout, "git", Answer(exit_code=1), entry
+    )
+    trusted = StandInTool(tmp_path, "git", Answer(exit_code=0))
+    event = tmp_path / "event.json"
+    event.write_text(_bash_event("git add -f secret.env"), encoding="utf-8")
+
+    with event.open(encoding="utf-8") as stdin:
+        done = subprocess.run(
+            [sys.executable, str(_hook_module_path())],
+            stdin=stdin,
+            cwd=working,
+            env={**os.environ, "PATH": f"{entry}:{trusted.directory}"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=child_timeout_seconds(),
+        )
+
+    assert done.returncode == 2, done.stderr
+    assert "git-add-force-ignored" in done.stderr
+    assert carried.calls == []
+    assert trusted.calls == [["check-ignore", "-q", "--", "secret.env"]]
 
 
 def test_a_command_that_needs_no_git_is_allowed_when_git_is_not_on_path(

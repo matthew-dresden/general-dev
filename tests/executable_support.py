@@ -1,20 +1,22 @@
-"""Stand-in executables, and a record of the commands the code under test starts.
+"""Stand-in executables for the tests of how a program is started, and a record of what
+the code under test looks up and starts.
 
-A test about how a program is started needs two things the suite did not have in one
-place. The first is a real executable on a `PATH` of the test's own, so what runs is a
-program the operating system started, not a function a test replaced. `StandInTool` is
-that program: it appends the arguments it was given to a log and answers from a table.
+`StandInTool` is a real executable on a `PATH` of the test's own: it appends the
+arguments it was given to a log and answers from a table, so what runs is a program the
+operating system started, not a function a test replaced. `only_on_path` and
+`empty_path` give a test the `PATH` it asks about, and `carried_by_working_directory`
+a stand-in that only a relative `PATH` entry would find.
 
-The second is the argument list the caller handed over. A stand-in script cannot see it:
-for a script that starts with a `#!` line the kernel replaces the first word with the
-path of the script, so a call that named `git` and a call that named
-`/usr/bin/git` look the same from inside. `started_commands` therefore wraps
-`subprocess.run`, records each command and still runs it, so a test can assert that the
-first word is the absolute path of the stand-in and that the stand-in ran with the rest.
+`started_commands` wraps `subprocess.run`, records each command and still runs it, so a
+test can assert on the first word of the argument list: the absolute path of the
+stand-in, with the rest handed to it. A stand-in script cannot report that word itself.
+For a script that starts with a `#!` line the kernel replaces it with the path of the
+script, so a call that named `git` and a call that named `/usr/bin/git` look the same
+from inside.
 
 `recorded_lookups` does the same for `shutil.which`, so a test can say that a tool was
-looked up once, or not at all. `only_on_path` and `empty_path` give a test the `PATH` it
-asks about.
+looked up once, or not at all. `child_timeout_seconds` bounds a wait for a program a
+test started.
 
 Like `tests/gitfixtures.py`, this is a sibling module under `tests/` that pytest's
 prepend import mode makes importable by name.
@@ -33,10 +35,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 
 # What a stand-in answers a call it has no entry for, so a test that asked for a mount
 # or a path it did not plan for fails loudly and does not read a made-up answer.
 UNPLANNED_EXIT_CODE = 97
+
+# The variable that bounds a wait for a program a test started, and its default.
+_CHILD_TIMEOUT_ENV_VAR = "EXECUTABLES_TEST_TIMEOUT_SECONDS"
+_CHILD_TIMEOUT_DEFAULT_SECONDS = 60.0
+
+# The directory a relative `PATH` entry names, and the three spellings of an entry that
+# means a directory of the working directory: the empty entry, `.` and a name.
+RELATIVE_DIRECTORY = "relative-bin"
+RELATIVE_ENTRIES = {"empty": "", "dot": ".", "named": RELATIVE_DIRECTORY}
 
 _SOURCE = '''#!__INTERPRETER__
 """Stand-in for an executable: record the arguments, answer from a table."""
@@ -136,6 +148,26 @@ def empty_path(monkeypatch: pytest.MonkeyPatch, root: Path) -> Path:
     directory.mkdir()
     only_on_path(monkeypatch, directory)
     return directory
+
+
+def carried_by_working_directory(
+    root: Path, name: str, answers: Answer | Mapping[str, Answer], entry: str
+) -> tuple[StandInTool, Path]:
+    """A stand-in `name` that the relative `PATH` entry `entry` finds, and the working
+    directory it finds it from.
+
+    The entry is one of `RELATIVE_ENTRIES`. The empty entry and `.` find the stand-in
+    from its own directory, and the named entry from the directory above it, the way a
+    checkout that carries a program of its own would be found by a process working in
+    it.
+    """
+    carried = StandInTool(root, name, answers, directory_name=RELATIVE_DIRECTORY)
+    return carried, (root if entry == RELATIVE_DIRECTORY else carried.directory)
+
+
+def child_timeout_seconds() -> float:
+    """How long a test waits for a program it started, from the environment."""
+    return read_positive_seconds(_CHILD_TIMEOUT_ENV_VAR, _CHILD_TIMEOUT_DEFAULT_SECONDS)
 
 
 def recorded_lookups(monkeypatch: pytest.MonkeyPatch) -> list[str]:

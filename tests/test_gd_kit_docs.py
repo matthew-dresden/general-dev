@@ -124,6 +124,18 @@ def test_the_page_says_what_executables_resolves_and_what_it_raises() -> None:
     assert "`PATH`" in text
 
 
+def test_the_page_says_which_entries_of_path_are_searched_and_how_it_is_kept() -> None:
+    entries = [
+        item for item in blocks(_text(_PAGE)) if item.startswith("- `executables`:")
+    ]
+    assert len(entries) == 1, "the page has no one entry for `executables`"
+    text = collapse(entries[0])
+
+    assert "Only the absolute entries of `PATH` are searched" in text
+    assert "the empty entry, `.` and any other relative entry" in text
+    assert "returned as found" in text
+
+
 def test_the_page_names_the_two_scripts_that_keep_their_own_copy_of_the_look_up() -> (
     None
 ):

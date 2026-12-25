@@ -26,13 +26,16 @@ is the behaviour a caller observes. Everything else is asserted against source.
 
 from __future__ import annotations
 
+import os
+import pty
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
-from build_support import Build
+from build_support import PROFILE, Build, command_status
 from devcontainer_config.hostprobe import read_positive_seconds
+from docker_stub import command_timeout
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _MAKEFILE = _REPO_ROOT / "Makefile"
@@ -190,6 +193,93 @@ def test_the_shell_notice_explains_itself_in_prose() -> None:
 # ---------------------------------------------------------------------------
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _in_a_terminal(
+    build: Build, target: str = "exec", **env: str
+) -> subprocess.CompletedProcess[str]:
+    """`make <target> PROFILE=<profile>` over the checkout with a terminal as standard
+    input.
+
+    The slave end of a pseudo-terminal is the process's standard input, so `[ -t 0 ]`
+    holds in it as it does in a person's session. Standard output and error are pipes,
+    which is how every other case in this module reads them.
+    """
+    argv, environment = build.invocation(target, env=env)
+    master, slave = pty.openpty()
+    try:
+        return subprocess.run(
+            argv,
+            stdin=slave,
+            capture_output=True,
+            text=True,
+            env=environment,
+            cwd=build.root,
+            check=False,
+            timeout=command_timeout(),
+        )
+    finally:
+        os.close(slave)
+        os.close(master)
+
+
+def _message_lines(stderr: str) -> list[str]:
+    """What the script said on standard error, one entry for each non-empty line,
+    without the escape sequences and without the line make adds when a recipe fails."""
+    return [
+        _ANSI.sub("", line)
+        for line in stderr.splitlines()
+        if line.strip() and not line.startswith("make:")
+    ]
+
+
+def test_exec_without_a_terminal_says_so_in_one_line_and_starts_no_shell(
+    tmp_path: Path,
+) -> None:
+    """The cause is that standard input is not a terminal, and the one line says so and
+    names both ways on, instead of blaming the shell and naming another one."""
+    build = Build(tmp_path)
+    build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
+
+    done = build.make("exec")
+
+    assert command_status(done) == 1, done.stderr[-600:]
+    (message,) = _message_lines(done.stderr)
+    assert "standard input is not a terminal" in message
+    assert "run it from a terminal" in message
+    assert f"make exec PROFILE={PROFILE} CMD='<command>'" in message
+    assert "could not be started" not in done.stderr
+    assert "CONTAINER_SHELL" not in done.stderr
+    assert [
+        call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)
+    ] == [], "no shell is started when there is no terminal to give it"
+
+
+def test_a_shell_that_cannot_start_in_a_terminal_still_gets_the_shell_banner(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
+    build.kit.docker.answer(
+        "exec", returncode=126, stderr="OCI runtime exec failed: no such file\n"
+    )
+
+    done = _in_a_terminal(build, CONTAINER_SHELL="/usr/bin/absent-shell")
+
+    assert command_status(done) == 1, done.stderr[-600:]
+    heading, _rule, *body = _message_lines(done.stderr)[-5:]
+    assert heading == (
+        "  The shell '/usr/bin/absent-shell' could not be started in the container"
+    )
+    assert body == [
+        "  The container is running; the shell itself failed to start.",
+        "  If the image does not ship that shell, name one it does have:",
+        f"    CONTAINER_SHELL=/bin/bash make exec PROFILE={PROFILE}",
+    ]
+    assert "not a terminal" not in done.stderr
+
+
 def test_exec_opens_the_shell_as_the_container_user(tmp_path: Path) -> None:
     """The base image's default user is root, and a root shell writes root-owned files
     into the volumes the container user owns, so the shell is opened as the user every
@@ -197,8 +287,8 @@ def test_exec_opens_the_shell_as_the_container_user(tmp_path: Path) -> None:
     build = Build(tmp_path)
     build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
 
-    done = build.make(
-        "exec", CONTAINER_SHELL="/usr/bin/the-shell", CONTAINER_USER="the-user"
+    done = _in_a_terminal(
+        build, CONTAINER_SHELL="/usr/bin/the-shell", CONTAINER_USER="the-user"
     )
 
     assert done.returncode == 0, done.stderr[-600:]
@@ -219,7 +309,7 @@ def test_exec_runs_as_vscode_unless_told_otherwise(tmp_path: Path) -> None:
     build = Build(tmp_path)
     build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
 
-    done = build.make("exec")
+    done = _in_a_terminal(build)
 
     assert done.returncode == 0, done.stderr[-600:]
     (opened,) = [

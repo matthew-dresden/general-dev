@@ -20,6 +20,7 @@ import os
 import shlex
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -238,6 +239,8 @@ def test_a_marker_that_is_not_one_non_blank_line_is_refused_before_anything_is_w
     message = str(raised.value)
     assert message.startswith("ERROR:")
     assert "earlier marker" in message
+    assert "`earlier_markers`" in message
+    assert "`--earlier-marker`" in message
     assert _no_hook_is_written(root)
 
 
@@ -257,6 +260,95 @@ def test_one_string_is_not_a_tuple_of_markers_and_is_refused(tmp_path: Path) -> 
         )
 
     assert _no_hook_is_written(root)
+
+
+def _raised_by(call: Callable[[], object]) -> Exception:
+    """What `call` raises; a call that raises nothing fails the test on an assertion."""
+    try:
+        call()
+    except Exception as error:
+        return error
+    raise AssertionError("nothing was raised")
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(lambda: [EARLIER_MARKER], id="a-list"),
+        pytest.param(lambda: None, id="none"),
+        pytest.param(lambda: (line for line in (EARLIER_MARKER,)), id="a-generator"),
+        pytest.param(lambda: {EARLIER_MARKER}, id="a-set"),
+    ],
+)
+def test_earlier_markers_that_are_not_a_tuple_are_refused_before_anything_is_written(
+    tmp_path: Path, make: Callable[[], object]
+) -> None:
+    """Anything but a tuple is refused, one read only once included: the check of the
+    markers would use it up and the install would then know none of them."""
+    githooks = import_githooks()
+    root = _repository(tmp_path)
+    given = make()
+
+    error = _raised_by(
+        lambda: githooks.install_hooks(
+            root, install_target=_INSTALL_TARGET, earlier_markers=given
+        )
+    )
+
+    assert isinstance(error, githooks.GitHooksError), repr(error)
+    message = str(error)
+    assert message.startswith("ERROR: earlier markers must be a tuple of lines")
+    assert type(given).__name__ in message
+    assert "`earlier_markers`" in message
+    assert _no_hook_is_written(root)
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        pytest.param(None, id="none"),
+        pytest.param(b"# Written by an earlier writer", id="bytes"),
+        pytest.param(7, id="an-int"),
+    ],
+)
+def test_an_earlier_marker_that_is_not_a_string_is_refused_before_anything_is_written(
+    tmp_path: Path, marker: object
+) -> None:
+    githooks = import_githooks()
+    root = _repository(tmp_path)
+
+    error = _raised_by(
+        lambda: githooks.install_hooks(
+            root,
+            install_target=_INSTALL_TARGET,
+            earlier_markers=(EARLIER_MARKER, marker),
+        )
+    )
+
+    assert isinstance(error, githooks.GitHooksError), repr(error)
+    message = str(error)
+    assert message.startswith("ERROR:")
+    assert f"earlier marker {marker!r} is not a string" in message
+    assert "`earlier_markers`" in message
+    assert _no_hook_is_written(root)
+
+
+def test_the_refusal_of_a_hook_it_did_not_write_points_at_the_earlier_marker_option(
+    tmp_path: Path,
+) -> None:
+    """A developer's own hook and one an earlier writer left behind read the same to the
+    installer, so the refusal says how to tell it the second."""
+    githooks = import_githooks()
+    root = _repository(tmp_path)
+    _plant(root, "pre-commit", _hook_text(githooks, "pre-commit", EARLIER_MARKER))
+
+    with pytest.raises(githooks.GitHooksError) as raised:
+        githooks.install_hooks(root, install_target=_INSTALL_TARGET)
+
+    message = str(raised.value)
+    assert "not written by gd_kit.githooks" in message
+    assert "`earlier_markers`" in message
+    assert "`--earlier-marker`" in message
 
 
 def test_a_hook_carrying_an_earlier_marker_reads_as_drift_in_the_check(
@@ -362,6 +454,7 @@ def test_a_marker_that_is_not_one_line_is_refused_from_the_command_line_too(
     assert captured.out == ""
     assert captured.err.startswith("ERROR:")
     assert "earlier marker" in captured.err
+    assert "`--earlier-marker`" in captured.err
     assert _no_hook_is_written(root)
 
 

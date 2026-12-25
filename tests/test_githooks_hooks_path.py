@@ -20,6 +20,7 @@ changed.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import uuid
@@ -344,16 +345,29 @@ def test_check_keeps_its_drift_lines_and_exit_one_beside_the_note(
     assert f"run only if the hooks of {other} run them" in note
 
 
-def test_a_directory_git_runs_with_no_hooks_path_set_is_named_without_a_setting(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A linked worktree runs the hooks of the repository it was added from, with
-    `core.hooksPath` unset, so there is a directory to name and no origin to give."""
-    githooks = import_githooks()
+def _linked_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository with a commit and a worktree linked to it: both, resolved.
+
+    In the linked worktree `.git` is a file, so `<linked>/.git/hooks` is no directory
+    and nothing can be written there.
+    """
     main_checkout = _repository(tmp_path)
     commit_text(main_checkout, "README.md", "base\n", "base commit")
     linked = _directory(tmp_path) / "linked"
     _git(main_checkout, "worktree", "add", "-q", "-b", "side", str(linked))
+    return main_checkout, linked
+
+
+def test_a_directory_git_runs_with_no_hooks_path_set_is_named_without_a_setting(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A linked worktree runs the hooks of the repository it was added from, with
+    `core.hooksPath` unset, so there is a directory to name and no origin to give. The
+    note makes no claim about a hooks directory of the worktree, which does not exist,
+    and offers no way to change a setting that is not set."""
+    githooks = import_githooks()
+    main_checkout, linked = _linked_worktree(tmp_path)
+    git_runs = main_checkout / ".git" / "hooks"
 
     code = githooks.main(_check_argv(linked))
 
@@ -361,8 +375,80 @@ def test_a_directory_git_runs_with_no_hooks_path_set_is_named_without_a_setting(
     note = _note_after(captured.out.splitlines(), [f"{n}: drift" for n in _HOOKS])
     assert code == 1
     assert captured.err == ""
-    assert f"git runs the hooks of {main_checkout / '.git' / 'hooks'}," in note
+    assert note.splitlines()[0] == f"note: git runs the hooks of {git_runs}."
     assert "core.hooksPath is" not in note
+    assert f"run only if the hooks of {git_runs} run them" in note
+    assert f"To change that, make the hooks of {git_runs} run the installed ones." in (
+        note
+    )
+    assert str(linked / ".git" / "hooks") not in note
+    for untrue in ("writes to", "not those of", "unset it", "point core.hooksPath"):
+        assert untrue not in note, untrue
+
+
+def test_a_linked_worktree_with_hooks_path_set_is_not_told_to_point_it_at_dot_git(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    githooks = import_githooks()
+    main_checkout, linked = _linked_worktree(tmp_path)
+    other = _directory(tmp_path)
+    _git(main_checkout, "config", "core.hooksPath", str(other))
+
+    code = githooks.main(_check_argv(linked))
+
+    captured = capsys.readouterr()
+    note = _note_after(captured.out.splitlines(), [f"{n}: drift" for n in _HOOKS])
+    assert code == 1
+    assert captured.err == ""
+    assert note.splitlines()[0] == f"note: git runs the hooks of {other}."
+    assert f"core.hooksPath is set in {main_checkout / '.git' / 'config'}." in note
+    assert f"run only if the hooks of {other} run them" in note
+    assert f"To change that, unset it or make the hooks of {other} run the" in note
+    assert str(linked / ".git" / "hooks") not in note
+    for untrue in ("writes to", "not those of", "point core.hooksPath"):
+        assert untrue not in note, untrue
+
+
+def test_the_note_of_a_repository_names_where_install_writes_and_how_to_point_at_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    githooks = import_githooks()
+    root = _repository(tmp_path)
+    other = _directory(tmp_path)
+    _git(root, "config", "core.hooksPath", str(other))
+    written = root / ".git" / "hooks"
+
+    githooks.main(_install_argv(root))
+
+    note = _note_after(capsys.readouterr().out.splitlines(), _installed_lines())
+    assert (
+        note.splitlines()[0]
+        == f"note: git runs the hooks of {other}, not those of {written}."
+    )
+    assert (
+        f"The hooks that install writes to {written} run only if the hooks of {other} "
+        "run them."
+    ) in note
+
+
+def test_the_note_names_where_install_writes_before_the_hooks_directory_exists(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Install creates `.git/hooks`, so it writes there although it is not yet a
+    directory when the note is made."""
+    githooks = import_githooks()
+    root = _repository(tmp_path)
+    _git(root, "config", "core.hooksPath", str(_directory(tmp_path)))
+    written = root / ".git" / "hooks"
+    if written.exists():
+        shutil.rmtree(written)
+
+    code = githooks.main(_install_argv(root))
+
+    note = _note_after(capsys.readouterr().out.splitlines(), _installed_lines())
+    assert code == 0
+    assert f"The hooks that install writes to {written} run only if" in note
+    assert all((written / name).is_file() for name in _HOOKS)
 
 
 # ---------------------------------------------------------------------------

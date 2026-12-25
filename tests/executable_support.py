@@ -14,8 +14,9 @@ For a script that starts with a `#!` line the kernel replaces it with the path o
 script, so a call that named `git` and a call that named `/usr/bin/git` look the same
 from inside.
 
-`started_timeouts` does the same for the deadline each command was given, and
-`never_answering_tool` is the stand-in of a command that outlives it.
+`started_timeouts` does the same for the deadline each command was given,
+`never_answering_tool` is the stand-in of a command that outlives it, and
+`tool_that_fails_on` the stand-in of one whose single subcommand fails.
 `recorded_lookups` does the same for `shutil.which`, so a test can say that a tool was
 looked up once, or not at all. `child_timeout_seconds` bounds a wait for a program a
 test started. `MISSING_TOOL_ERRORS` are the two errors a runner raises for a program
@@ -165,6 +166,35 @@ def never_answering_tool(root: Path, name: str, lifetime_seconds: float) -> Path
     program = directory / name
     program.write_text(
         f"#!{sys.executable}\nimport time\ntime.sleep({lifetime_seconds!r})\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    return directory
+
+
+def tool_that_fails_on(
+    root: Path, name: str, real_tool: str, word: str, stderr: str, exit_code: int
+) -> Path:
+    """A directory that holds an executable `name` which runs `real_tool` for every
+    call, except one with the argument `word`, which prints `stderr` and exits
+    `exit_code`; the directory.
+
+    It is the stand-in of a program that works until the one subcommand a case is about
+    fails, as a `git` that confirms an object exists and then cannot show it. The
+    directory is the one to put on `PATH`, and `real_tool` is the absolute path of the
+    program that answers the other calls.
+    """
+    directory = root / f"{name}-bin-{uuid.uuid4().hex}"
+    directory.mkdir()
+    program = directory / name
+    program.write_text(
+        f"#!{sys.executable}\n"
+        "import subprocess\nimport sys\n"
+        f"if {word!r} in sys.argv[1:]:\n"
+        f"    sys.stderr.write({stderr!r})\n"
+        f"    sys.exit({exit_code!r})\n"
+        f"command = [{real_tool!r}, *sys.argv[1:]]\n"
+        "sys.exit(subprocess.run(command, check=False).returncode)\n",
         encoding="utf-8",
     )
     program.chmod(0o755)

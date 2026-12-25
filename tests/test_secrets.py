@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import ast
 import importlib
-import subprocess
+import shutil
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -33,7 +33,7 @@ from typing import Any, Protocol
 
 import pytest
 from devcontainer_config.repo import find_root
-from executable_support import empty_path
+from executable_support import empty_path, only_on_path, tool_that_fails_on
 from gitfixtures import commit_text, generated_root, init_repo, stage_bytes, stage_text
 from profile_push_support import a_mac
 from profile_select_support import profiles_repo
@@ -587,27 +587,21 @@ def test_committed_text_raises_when_git_show_fails_after_rev_parse_confirms_exis
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "shell.env.example", "AWS_PROFILE=\n", "add shell.env.example")
-    real_run = subprocess.run
-
-    def _fake_run(
-        cmd: list[str],
-        *,
-        input: bytes | None = None,
-        capture_output: bool = True,
-        check: bool = True,
-    ) -> subprocess.CompletedProcess[bytes]:
-        if "show" in cmd:
-            raise subprocess.CalledProcessError(
-                128, cmd, output=b"", stderr=b"synthetic show failure"
-            )
-        return real_run(cmd, input=input, capture_output=capture_output, check=check)
-
-    monkeypatch.setattr(subprocess, "run", _fake_run)
+    real_git = shutil.which("git")
+    assert real_git is not None
+    only_on_path(
+        monkeypatch,
+        tool_that_fails_on(
+            tmp_path, "git", real_git, "show", "synthetic show failure", 128
+        ),
+    )
 
     with pytest.raises(
         _import_scan().SecretScanError, match="cannot read tracked content"
-    ):
+    ) as raised:
         secrets.shell_env_example_lines(root)
+
+    assert "synthetic show failure" in str(raised.value)
 
 
 def test_run_staged_scan_ignores_a_worktree_only_shell_env_example_edit(

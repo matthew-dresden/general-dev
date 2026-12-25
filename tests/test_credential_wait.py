@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import errno
 import importlib
+import math
 import os
 import re
 import subprocess
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -38,10 +40,11 @@ from credential_shell_support import (
     PATH_OF_URL,
     URL,
     ask,
+    definitions,
 )
 from docker_stub import command_timeout
 from gitfixtures import generated_root
-from origin_shell_support import SHELLS
+from origin_shell_support import LIB_SH, SHELLS
 from profile_select_support import git
 from test_container_lifecycle import a_container
 from test_profile_build_pinned import REF, SHORT_TIMEOUT, _stand_in_path
@@ -75,43 +78,59 @@ REFUSED = {
 
 
 @contextmanager
+def a_pipe_nothing_writes_to(tmp_path: Path) -> Iterator[Path]:
+    """A named pipe that a process blocks on when it reads it, since nothing writes to
+    it.
+
+    The pipe is opened for writing when the block ends, which lets a process that is
+    still blocked on it finish, however the case ended.
+    """
+    fifo = tmp_path / "never-written"
+    os.mkfifo(fifo)
+    try:
+        yield fifo
+    finally:
+        try:
+            writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as error:
+            # No reader has the pipe open, so no process is blocked on it.
+            if error.errno != errno.ENXIO:
+                raise
+        else:
+            os.close(writer)
+
+
+@contextmanager
 def a_helper_that_never_answers(
-    tmp_path: Path, *, answers_once_first: bool = False
+    tmp_path: Path, *, answers_once_first: bool = False, ignores_term: bool = False
 ) -> Iterator[str]:
     """The `credential.helper` setting of a helper that blocks reading a named pipe that
     nothing writes to.
 
     With `answers_once_first` the first ask is answered at once and every later one
     blocks, which is a helper that answers the check before the build and not the
-    clone. The pipe is opened for writing when the block ends, which lets a helper that
-    is still blocked on it finish, however the case ended.
+    clone. With `ignores_term` the helper does not end on the `TERM` signal that the
+    bound sends, so only git ending ends the call.
     """
-    fifo = tmp_path / "never-written"
-    os.mkfifo(fifo)
-    counter = tmp_path / "asked-once"
-    blocks = f'read -r line < "{fifo}"\n'
-    if answers_once_first:
-        body = (
-            f'if [ -e "{counter}" ]; then {blocks.strip()}; fi\n'
-            f': > "{counter}"\n'
-            f"printf 'username=%s\\npassword=%s\\n' {CREDENTIAL[0]} {CREDENTIAL[1]}\n"
-        )
-    else:
-        body = blocks
-    script = tmp_path / "helper-that-never-answers"
-    script.write_text("#!/bin/sh\ncat > /dev/null\n" + body, encoding="utf-8")
-    script.chmod(0o755)
-    try:
-        yield str(script)
-    finally:
-        try:
-            writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
-        except OSError as error:
-            # No reader has the pipe open, so no helper is blocked on it.
-            if error.errno != errno.ENXIO:
-                raise
+    with a_pipe_nothing_writes_to(tmp_path) as fifo:
+        counter = tmp_path / "asked-once"
+        blocks = f'read -r line < "{fifo}"\n'
+        if answers_once_first:
+            body = (
+                f'if [ -e "{counter}" ]; then {blocks.strip()}; fi\n'
+                f': > "{counter}"\n'
+                f"printf 'username=%s\\npassword=%s\\n' "
+                f"{CREDENTIAL[0]} {CREDENTIAL[1]}\n"
+            )
         else:
-            os.close(writer)
+            body = blocks
+        trap = "trap '' TERM\n" if ignores_term else ""
+        script = tmp_path / "helper-that-never-answers"
+        script.write_text(
+            "#!/bin/sh\n" + trap + "cat > /dev/null\n" + body, encoding="utf-8"
+        )
+        script.chmod(0o755)
+        yield str(script)
 
 
 def a_helper_that_logs_and_answers(tmp_path: Path) -> tuple[str, Path]:
@@ -172,6 +191,78 @@ def test_a_helper_that_never_answers_ends_the_check_before_anything_is_made(
         "the engine was not asked about a volume"
     )
     assert build.kit.devcontainer.calls() == [], "the devcontainer CLI was not reached"
+
+
+@_ON_EACH_SHELL
+def test_a_helper_that_ignores_term_does_not_hold_the_build(
+    tmp_path: Path, shell: str
+) -> None:
+    """The bound ends the call with `TERM` and sends no `KILL`. git ends on `TERM`
+    whatever its helper does, so a helper that ignores it does not hold the build."""
+    with a_helper_that_never_answers(tmp_path, ignores_term=True) as helper:
+        build = RemoteBuild(
+            tmp_path,
+            "ssh",
+            credential_helper=helper,
+            shell=shell,
+            CREDENTIAL_HELPER_TIMEOUT=SHORT_TIMEOUT,
+        )
+
+    _refused_for_the_wait(build, SHORT_TIMEOUT)
+    assert engine_changes(build.kit) == [], "nothing was made, started or removed"
+
+
+@_ON_EACH_SHELL
+def test_what_git_printed_before_the_time_ran_out_is_never_printed(
+    tmp_path: Path, shell: str
+) -> None:
+    """A git that has printed a credential and then waits has answered nothing: its
+    output stays in the variable the call reads it into, and neither it nor the query
+    string of the URL is in what the refusal prints."""
+    user = f"partial-user-{uuid.uuid4().hex}"
+    secret = f"partial-secret-{uuid.uuid4().hex}"
+    token = f"query-token-{uuid.uuid4().hex}"
+    with a_pipe_nothing_writes_to(tmp_path) as fifo:
+        stand_in = tmp_path / "bin" / "git"
+        stand_in.parent.mkdir()
+        stand_in.write_text(
+            "#!/bin/sh\ncat > /dev/null\n"
+            f"printf 'username=%s\\npassword=%s\\n' {user} {secret}\n"
+            f'read -r line < "{fifo}"\n',
+            encoding="utf-8",
+        )
+        stand_in.chmod(0o755)
+        script = tmp_path / "ask.sh"
+        script.write_text(
+            "set -euo pipefail\n"
+            f'source "{LIB_SH}"\n'
+            "RDC_COMMAND=build\nPROFILE=demo\n"
+            f"{definitions()}"
+            f"rdc_git_credentials '{URL}?token={token}' > /dev/null\n"
+            'echo "the call returned"\n',
+            encoding="utf-8",
+        )
+
+        done = subprocess.run(
+            [shell, str(script)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": os.pathsep.join([str(stand_in.parent), os.environ["PATH"]]),
+                "HOME": str(tmp_path),
+                VARIABLE: SHORT_TIMEOUT,
+            },
+            check=False,
+            timeout=command_timeout(),
+        )
+
+    printed = done.stdout + done.stderr
+    assert done.returncode == 1, printed
+    assert f"did not answer for {HOST} within {SHORT_TIMEOUT}s" in printed, printed
+    assert "the call returned" not in done.stdout, "the script was ended"
+    for value in (user, secret, token):
+        assert value not in printed, f"the output holds {value[:14]}...: {printed!r}"
 
 
 @_ON_EACH_SHELL
@@ -266,10 +357,26 @@ def test_a_wait_that_is_not_whole_seconds_is_refused_by_name_before_anything_is_
     assert build.kit.devcontainer.calls() == []
 
 
+def _whole_seconds(multiple: int = 1) -> str:
+    """`multiple` times the deadline of this suite, as whole seconds written as digits:
+    a bound that a helper which answers at once meets, whatever the machine's load."""
+    return str(math.ceil(deadline_seconds()) * multiple)
+
+
+# Whole seconds the rule accepts. The bounds come from the deadline of the suite and
+# not from a number written here, so no case needs a real `git credential fill` to
+# finish inside a time of its own, and the most digits the rule allows is a bound that
+# no case can reach.
+ACCEPTED_MULTIPLES = {"the deadline": 1, "ten times the deadline": 10}
+MOST_DIGITS = "9" * 8
+
+
 @_ON_EACH_SHELL
-@pytest.mark.parametrize("value", ["1", "7", "120", "99999999"])
+@pytest.mark.parametrize(
+    "multiple", ACCEPTED_MULTIPLES.values(), ids=ACCEPTED_MULTIPLES
+)
 def test_a_wait_that_is_whole_seconds_is_used(
-    tmp_path: Path, value: str, shell: str
+    tmp_path: Path, multiple: int, shell: str
 ) -> None:
     helper, log = a_helper_that_logs_and_answers(tmp_path)
 
@@ -278,7 +385,25 @@ def test_a_wait_that_is_whole_seconds_is_used(
         "ssh",
         credential_helper=helper,
         shell=shell,
-        CREDENTIAL_HELPER_TIMEOUT=value,
+        CREDENTIAL_HELPER_TIMEOUT=_whole_seconds(multiple),
+    )
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    assert log.exists(), "the helper was asked"
+
+
+@_ON_EACH_SHELL
+def test_a_wait_of_the_most_digits_the_rule_allows_is_used(
+    tmp_path: Path, shell: str
+) -> None:
+    helper, log = a_helper_that_logs_and_answers(tmp_path)
+
+    build = RemoteBuild(
+        tmp_path,
+        "ssh",
+        credential_helper=helper,
+        shell=shell,
+        CREDENTIAL_HELPER_TIMEOUT=MOST_DIGITS,
     )
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
@@ -289,9 +414,9 @@ def test_a_wait_that_is_whole_seconds_is_used(
 def test_a_helper_that_answers_in_time_is_used_with_the_bound_in_place(
     tmp_path: Path, shell: str
 ) -> None:
-    seconds = str(int(deadline_seconds()))
-
-    build = RemoteBuild(tmp_path, "ssh", shell=shell, CREDENTIAL_HELPER_TIMEOUT=seconds)
+    build = RemoteBuild(
+        tmp_path, "ssh", shell=shell, CREDENTIAL_HELPER_TIMEOUT=_whole_seconds()
+    )
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
     (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]

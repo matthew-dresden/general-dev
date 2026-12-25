@@ -652,7 +652,8 @@ def test_the_sizing_section_states_the_measured_build_and_no_size_that_fails() -
 # ---------------------------------------------------------------------------
 
 _INACTIVITY_MESSAGE = "session timed out due to inactivity"
-_UNREACHABLE_ENTRY = "- **A remote target reports the engine unreachable"
+_UNREACHABLE_TITLE = "A remote target reports the engine unreachable"
+_UNREACHABLE_ENTRY = f"- **{_UNREACHABLE_TITLE}"
 _REFRESH = "make connect-refresh INSTANCE=<name>"
 _VERIFY = "make verify-container PROFILE=<name>"
 
@@ -703,3 +704,6 @@ def test_the_remote_docker_troubleshooting_list_sends_an_idle_end_to_the_entry()
     assert f"`{_VERIFY}` reports the engine unreachable" in entries[0]
     assert _REFRESH in entries[0]
     assert "(../../docs/environment-setup.md#troubleshooting)" in entries[0]
+    assert f'"{_UNREACHABLE_TITLE}"' in entries[0], (
+        "the link lands on the section, so the bullet names the entry to look for"
+    )

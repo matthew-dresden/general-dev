@@ -1726,15 +1726,11 @@ def test_main_connect_full_flow_prints_the_marker_and_wires_the_context(
     assert str(certs_root / _NAME) in docker_value, (
         "the material paths must address the instance's own certificate directory"
     )
-    use_index = commands.index(("docker", "context", "use", _CONTEXT))
-    assert commands.index(create_commands[0]) < use_index, (
-        "the context must be created before it is activated"
-    )
-    # The listener start ran, before the context was touched: it is the
-    # connect flow's first side effect after setup.
-    start_index = commands.index(_listener_start_command())
-    assert start_index < use_index, (
-        "the VM-side listener must be running before the local port is bound"
+    assert not any(
+        command[:3] == ("docker", "context", "use") for command in commands
+    ), (
+        "connect must leave the machine's active docker context alone: `docker "
+        "context use` changes the setting every other terminal shares"
     )
     # The az token was never fetched: no connection arrived, so no sender
     # opened -- the listener start is the only az call the flow makes.
@@ -2076,6 +2072,12 @@ def test_main_verify_prints_the_verdict_and_tears_everything_down(
         if c[:4] == ("docker", "--context", _CONTEXT, "version")
     ]
     assert len(version_commands) == 1, "verify opens exactly one proof connection"
+    assert not any(
+        command[:3] == ("docker", "context", "use") for command in runner.commands
+    ), (
+        "a proof must not switch the machine-wide docker context: the version call "
+        "addresses the forward's context with --context"
+    )
     # The serving thread is a daemon and the acceptor is closed before main
     # returns: within the guard the port refuses connections again.
     create_commands = [

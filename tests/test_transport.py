@@ -2827,14 +2827,12 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
 
     assert exit_code == 0
     assert create_argv in [command for command, _ in runner.calls]
-    use_argv = ("docker", "context", "use", context_name)
-    assert use_argv in [command for command, _ in runner.calls], (
-        "connect created the context but never activated it; a subsequent 'make build' "
-        "would still target whatever context was active before"
+    assert not any(
+        command[:3] == ("docker", "context", "use") for command, _ in runner.calls
+    ), (
+        "connect created the context and must leave it inactive: `docker context use` "
+        "changes the machine-wide setting every other terminal shares"
     )
-    assert [command for command, _ in runner.calls].index(use_argv) > [
-        command for command, _ in runner.calls
-    ].index(create_argv), "the context must be created before it is activated"
     for command, _ in runner.calls:
         assert not any("ssh" in element.lower() for element in command)
         assert "AWS-StartSSHSession" not in command

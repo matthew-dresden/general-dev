@@ -709,9 +709,11 @@ def test_main_connect_full_flow_prints_the_marker_and_wires_the_context(
         assert component in docker_value, (
             "the mTLS context must carry all three material paths"
         )
-    use_index = commands.index(("docker", "context", "use", _CONTEXT))
-    assert commands.index(create_commands[0]) < use_index, (
-        "the context must be created before it is activated"
+    assert not any(
+        command[:3] == ("docker", "context", "use") for command in commands
+    ), (
+        "connect must leave the machine's active docker context alone: `docker "
+        "context use` changes the setting every other terminal shares"
     )
     assert child.terminated, (
         "the handler's backstop must stop the fake-supervised child"

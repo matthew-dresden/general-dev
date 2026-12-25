@@ -747,10 +747,11 @@ def test_main_connect_full_flow_creates_the_plain_context_and_prints_the_connect
         assert forbidden not in create_value, (
             "an ssh engine names no certificate material; the endpoint must stay plain"
         )
-    use_index = commands.index(("docker", "context", "use", _CONTEXT))
-    create_index = commands.index(create_commands[0])
-    assert create_index < use_index, (
-        "the context must be created before it is activated"
+    assert not any(
+        command[:3] == ("docker", "context", "use") for command in commands
+    ), (
+        "connect must leave the machine's active docker context alone: `docker "
+        "context use` changes the setting every other terminal shares"
     )
     assert _version_command(_CONTEXT) in commands, "the handshake never ran"
     assert _info_command(_CONTEXT) in commands, "the rootless probe never ran"

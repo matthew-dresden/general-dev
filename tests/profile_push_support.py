@@ -12,9 +12,12 @@ signing in needs GitHub: it takes the token on stdin, learns whose it is from a 
 and keeps `hosts.yml` in the shape `gh` does. It signs out as `gh auth logout` does:
 unless `--no-revoke` is given the token is revoked on GitHub, which `FakeGitHub` records
 and `FakeMac.token_is_valid` reads, and either way the host's saved credentials leave
-`~/.git-credentials`. Every call is recorded with its argv, its stdin, its stdout and
-its exit status. `standing_in` puts a stand-in for one more command ahead of the real
-one for the length of a block, for a case that needs a tool of the container to fail.
+`~/.git-credentials`. A sign-out of an account that is not signed in fails and changes
+nothing, which is `gh`'s behavior as recalled: nothing here can run `gh auth` to
+confirm it, so a case may rely on the refusal and not on its wording. Every call is
+recorded with its argv, its stdin, its stdout and its exit status. `standing_in` puts a
+stand-in for one more command ahead of the real one for the length of a block, for a
+case that needs a tool of the container to fail.
 
 The commands of the bundles are stand-ins too, and they are kept apart on purpose.
 `login_commands` are installed where a login shell finds them: the folder `login-bin`,
@@ -185,7 +188,10 @@ if args[:2] == ["auth", "login"]:
 elif args[:2] == ["auth", "logout"]:
     user = args[args.index("--user") + 1]
     data = load()
-    token = data["users"].pop(user, None)
+    if user not in data["users"]:
+        sys.exit("not logged in to " + args[args.index("--hostname") + 1] + \
+" account " + user)
+    token = data["users"].pop(user)
     if token is not None and "--no-revoke" not in args:
         revoke(token)
     data["active"] = next(reversed(list(data["users"])), None)

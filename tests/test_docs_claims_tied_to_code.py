@@ -16,7 +16,9 @@ Makefile, and holds the document to it, so the sentence and the code cannot part
   things in;
 - the flag the keychain store carries, the fix a missing item prints, the targets that
   accept an unsaved profile, the advice for a bare repository, and the line for an
-  unreadable folder.
+  unreadable folder;
+- the instance type the scaffold of an EC2 engine writes, which the sizing text names
+  and quotes no price or ranking for.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ import pytest
 from devcontainer_config import (
     cli,
     hostcreds,
+    instance_ops,
     profile_push,
     profile_ready,
     profile_select,
@@ -53,6 +56,7 @@ _ENVIRONMENT_SETUP = "docs/environment-setup.md"
 _PROFILES = "docs/profiles.md"
 _DEVCONTAINER = "docs/devcontainer.md"
 _CONTAINER_SH = ".devcontainer/remote-docker/container.sh"
+_REMOTE_INSTANCES = "remote-instances/README.md"
 _HELP_SNAPSHOT = "tests/data/make-help.txt"
 
 _HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*$", re.MULTILINE)
@@ -67,9 +71,9 @@ def _collapsed(relative: str) -> str:
     return collapse(_text(relative))
 
 
-def _section(relative: str, heading: str) -> str:
+def _section_source(relative: str, heading: str) -> str:
     """The text under `heading`, up to the next heading of the same or a higher
-    level."""
+    level, with its line breaks kept."""
     text = _text(relative)
     start = re.search(
         rf"^(#{{1,6}})[ \t]+{re.escape(heading)}[ \t]*$", text, re.MULTILINE
@@ -78,7 +82,12 @@ def _section(relative: str, heading: str) -> str:
     level = len(start.group(1))
     later = re.search(rf"^#{{1,{level}}}[ \t]", text[start.end() :], re.MULTILINE)
     end = start.end() + later.start() if later else len(text)
-    return collapse(text[start.end() : end])
+    return text[start.end() : end]
+
+
+def _section(relative: str, heading: str) -> str:
+    """The text under `heading`, with its line breaks collapsed."""
+    return collapse(_section_source(relative, heading))
 
 
 def _backticked(text: str) -> set[str]:
@@ -570,4 +579,68 @@ def test_each_outcome_the_devcontainer_page_lists_for_an_unfinished_volume_is_a_
         f"{_CONTAINER_SH} no longer says that a volume {message}, which "
         f"{_DEVCONTAINER} lists "
         "as one of what becomes of the volume a build made"
+    )
+
+
+# ---------------------------------------------------------------------------
+# What the sizing text of an EC2 engine states
+# ---------------------------------------------------------------------------
+
+_SIZING_HEADING = "Sizing: the default instance type"
+_AWS_ON_DEMAND_PRICES = "https://aws.amazon.com/ec2/pricing/on-demand/"
+_A_PRICE = re.compile(r"\$\s?\d")
+_A_RANKING = re.compile(r"\bcheap\w*", re.IGNORECASE)
+_MEASURED_BUILD = "t4g.medium"
+
+
+def _comment_above(source: str, assignment: str) -> str:
+    """The comment lines that sit directly above the line starting `assignment`."""
+    found = re.search(rf"((?:^#.*\n)+){re.escape(assignment)}", source, re.MULTILINE)
+    assert found is not None, f"no comment sits above {assignment!r}"
+    return collapse(found.group(1))
+
+
+def _sizing_texts() -> dict[str, str]:
+    return {
+        f"the Sizing section of {_REMOTE_INSTANCES}": _section(
+            _REMOTE_INSTANCES, _SIZING_HEADING
+        ),
+        "the comment above DEFAULT_INSTANCE_TYPE": _comment_above(
+            inspect.getsource(instance_ops), "DEFAULT_INSTANCE_TYPE = "
+        ),
+    }
+
+
+@pytest.mark.parametrize("where", list(_sizing_texts()))
+def test_the_sizing_text_quotes_no_price_and_ranks_no_instance_type(
+    where: str,
+) -> None:
+    text = _sizing_texts()[where]
+
+    assert not _A_PRICE.search(text), (
+        f"{where} quotes a price, which goes stale: point at {_AWS_ON_DEMAND_PRICES}"
+    )
+    assert not _A_RANKING.search(text), (
+        f"{where} ranks an instance type by price, which nothing here measured"
+    )
+
+
+def test_the_sizing_section_names_the_type_the_scaffold_writes() -> None:
+    section = _section(_REMOTE_INSTANCES, _SIZING_HEADING)
+
+    assert f'instance_type = "{instance_ops.DEFAULT_INSTANCE_TYPE}"' in section
+
+
+def test_the_sizing_section_points_at_the_aws_price_page() -> None:
+    assert _AWS_ON_DEMAND_PRICES in _section(_REMOTE_INSTANCES, _SIZING_HEADING)
+
+
+def test_the_sizing_section_states_the_measured_build_and_no_size_that_fails() -> None:
+    section = _section(_REMOTE_INSTANCES, _SIZING_HEADING)
+
+    assert re.search(
+        rf"`{re.escape(_MEASURED_BUILD)}`[^.]*4 GiB[^.]*out-of-memory", section
+    ), f"the Sizing section no longer states the build on a 4 GiB {_MEASURED_BUILD}"
+    assert not re.search(r"\bOOM\b", section), (
+        "the Sizing section says a size runs out of memory, which no record measures"
     )

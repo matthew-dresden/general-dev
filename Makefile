@@ -85,8 +85,9 @@ if [ -n "$${ENGINE:-}" ] && [ "$(ALL)" = "1" ]; then \
 fi
 endef
 
-# Refusal for the three targets that switch the machine-wide docker context
-# (local, remote, disconnect). ENGINE, when set, exists so a run never has
+# Refusal for every target that switches the machine-wide docker context: local,
+# remote and disconnect, and connect-start when it is asked to switch (see
+# CONNECT_ACTIVATES_CONTEXT). ENGINE, when set, exists so a run never has
 # to: every docker call it makes is aimed at the engine it names without
 # touching the context other terminals share. Running a context switcher
 # under ENGINE is therefore a contradiction -- silently performing the
@@ -100,13 +101,15 @@ if [ -n "$${ENGINE:-}" ]; then \
 fi
 endef
 
-# Opening a forward never changes the active docker context: it is the one the
+# Opening a forward leaves the active docker context alone: it is the one the
 # whole machine's plain docker follows, and a forward opened for a profile, a
 # refresh or a dropped tunnel has no business moving it. `make remote`, whose
-# purpose is to point the machine at an engine, asks connect-start for the
-# switch with ACTIVATE_CONTEXT=1 on the command line of its sub-make, and this
-# is 1 only then: a value the environment holds is ignored, so no exported
-# variable can make an opened forward move the machine's context.
+# purpose is to point the machine at an engine, hands connect-start
+# ACTIVATE_CONTEXT=1 on the command line of its sub-make; that hand-off is the
+# one request that makes connect-start switch. The value counts only as a
+# command-line definition (an exported MAKEFLAGS that carries one is a
+# command-line definition too) and is ignored when it is only in the
+# environment.
 CONNECT_ACTIVATES_CONTEXT := $(if $(filter command line,$(origin ACTIVATE_CONTEXT)),$(filter 1,$(ACTIVATE_CONTEXT)))
 
 # The kind refusals. rd_engine_kind/rd_require_engine_kind (lib.sh) are the

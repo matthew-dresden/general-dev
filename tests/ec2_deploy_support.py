@@ -59,8 +59,9 @@ CLOUD_COMMANDS = ("aws", "terragrunt")
 
 # Text a document uses to say "a value goes here": `<ec2-instance-id>`, `<region>`,
 # `<INSTANCE_ID>`. A word between angle brackets, in any case, with digits (the `2` of
-# `ec2`), hyphens and underscores after the first letter. A shell expansion (`${NAME}`,
-# `$(...)`) is no placeholder: a script sent to an instance holds them for its shell.
+# `ec2`), hyphens and underscores after the first letter. A shell expansion (a dollar
+# sign and a brace or parenthesis) is no placeholder: a script sent to an instance
+# holds them for its own shell.
 PLACEHOLDER = re.compile(r"<[A-Za-z][A-Za-z0-9_-]*>")
 
 # The status of a call that no rule of a stand-in answers: neither a success nor a

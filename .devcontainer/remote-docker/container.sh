@@ -1871,11 +1871,12 @@ rdc_build_flags() {
 # each. A build refuses to start while the profile has a container (rdc_build), so the one found is the
 # one this run made. It asks with plain `docker`, which follows the context the script exports under
 # ENGINE, so that an engine that stops answering is reported by the caller in its own words and not by an
-# exit of this function that would hide the refusal.
+# exit of this function that would hide the refusal. Its status says why there is nothing to print: 2 when
+# the engine answers and holds no container of the profile, and 1 when it does not answer.
 rdc_build_leftovers() {
   local ids id name image
   ids="$(rdc_ps_via docker -aq)" || return 1
-  [ -n "$ids" ] || return 1
+  [ -n "$ids" ] || return 2
   for id in $ids; do
     name="$(docker inspect "$id" --format '{{.Name}}')" || return 1
     image="$(docker inspect "$id" --format '{{.Config.Image}}')" || return 1

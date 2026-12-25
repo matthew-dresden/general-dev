@@ -674,9 +674,9 @@ RD_UNVERIFIED_INSTALL_MARKER='without signature verification'
 RD_UP_SCRATCH=""
 
 # The make target that replaces the container of a build that ended before it was finished. It is
-# `rebuild`, and a refusal of an image whose interpreter nobody verified makes it `rebuild-no-cache`,
-# since a rebuild that reuses the cache can pass the layer that installed it. The exit trap of a script
-# that builds names it.
+# `rebuild`, and a build whose log holds the warning, whether it is refused or its CLI failed, makes it
+# `rebuild-no-cache`, since a rebuild that reuses the cache can pass the layer that installed the
+# interpreter. The exit trap of a script that builds names it.
 RD_REPLACE_TARGET="rebuild"
 
 # The lines of the files given that hold the feature's warning: the prefix, then the marker, anywhere in
@@ -703,16 +703,19 @@ rd_unverified_install_lines() {
 }
 
 # The refusal of an image whose interpreter the feature did not verify. $1 is the lines that say so, and
-# $2 the function that says what the build left on the engine. Nothing is removed here: what the build
-# made is the person's to decide about, as every teardown of this project leaves what it did not verify.
+# $2 the function that says what the build left on the engine; its status says why it has nothing to say,
+# 2 for an engine that holds no container of the profile and any other for one that did not answer. Nothing
+# is removed here: what the build made is the person's to decide about, as every teardown of this project
+# leaves what it did not verify.
 rd_unverified_install_refused() {
-  local lines="$1" leftovers="$2" made
+  local lines="$1" leftovers="$2" made left=0
   RD_REPLACE_TARGET="rebuild-no-cache"
-  if made="$("$leftovers")"; then
-    made="$(rd_quote "$made")"
-  else
-    made="  The engine did not say which container and image this run made: ${RD_BOLD}make status${RD_RESET} lists them."
-  fi
+  made="$("$leftovers")" || left=$?
+  case "$left" in
+    0) made="$(rd_quote "$made")" ;;
+    2) made="  The engine holds no container of profile '${PROFILE:-<name>}', although the CLI exited 0. ${RD_BOLD}make status${RD_RESET} lists what it holds." ;;
+    *) made="  The engine did not say which container and image this run made: ${RD_BOLD}make status${RD_RESET} lists them." ;;
+  esac
 
   rd_fail "The image build installed an interpreter without verifying its signature" \
     "The devcontainer CLI exited 0, and the build log holds this line from the Python feature:" \
@@ -732,9 +735,52 @@ rd_unverified_install_refused() {
     "It removes that container, its workspace volume and the image, keeps the Claude state volume, and" \
     "builds again. A plain rebuild can reuse the cached layer that installed the interpreter, and then" \
     "the feature does not run, prints no warning, and the interpreter nothing verified passes." \
+    "A plain ${RD_BOLD}make build PROFILE=${PROFILE:-<name>}${RD_RESET} is refused while that container is there, and the" \
+    "rebuild that refusal advises can reuse the cache too, so use the command above." \
     "" \
     "To remove all of it, the Claude state volume included, and build nothing:" \
-    "  ${RD_BOLD}make clean PROFILE=${PROFILE:-<name>}${RD_RESET}"
+    "  ${RD_BOLD}make clean PROFILE=${PROFILE:-<name>}${RD_RESET}" \
+    "That does not clear the build cache either, so the next build after it must be:" \
+    "  ${RD_BOLD}make build-no-cache PROFILE=${PROFILE:-<name>}${RD_RESET}"
+}
+
+# The failure of a build whose CLI exited non-zero, which carries the CLI's own status whatever its log
+# holds. $1 is that status and the rest is what is added after the text, which is none for a log that
+# holds no warning of the feature. The postCreate remedy names RD_REPLACE_TARGET, which is `rebuild` until
+# a log that holds the warning makes it `rebuild-no-cache`.
+rd_devcontainer_up_failed() {
+  local status="$1"
+  shift
+  rd_fail "The devcontainer build failed (exit ${status})" \
+    "The CLI's summary is one of the lines above, as {\"outcome\":\"error\",\"message\":...}." \
+    "Each stream arrives in the order the CLI wrote it, and the order between the two streams is not kept." \
+    "What its message means:" \
+    "" \
+    "  ${RD_BOLD}Command failed: docker pull ...${RD_RESET}" \
+    "      the tag does not exist, or this engine cannot reach the registry." \
+    "" \
+    "  ${RD_BOLD}Command failed: docker build ...${RD_RESET}" \
+    "      a step in the image build failed. It is the last error in the log above." \
+    "      When a cached layer has gone stale under a changed feature or base image:" \
+    "      make rebuild-no-cache PROFILE=${PROFILE:-<name>}" \
+    "" \
+    "  ${RD_BOLD}a postCreate, onCreate or postStart command${RD_RESET}" \
+    "      the image is fine and a command in .devcontainer exited non-zero. Its own" \
+    "      output is above, before the stack trace. Fix it, then: make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}" \
+    "" \
+    "  ${RD_BOLD}no space left on device${RD_RESET}" \
+    "      the engine is full. Reclaim space with: docker system prune" \
+    "      On the remote engine, look first: docker system df" \
+    "$@"
+}
+
+# The tools the relay of rd_devcontainer_up is made of, asked for before the CLI is started: a relay that
+# cannot start would leave the CLI waiting for a reader of its output, or a log that is never read.
+rd_require_relay_tools() {
+  local tool
+  for tool in tee mkfifo mktemp awk; do
+    rd_require_cmd "$tool" "The build uses it to relay the devcontainer CLI's output and read it for the Python feature's warning."
+  done
 }
 
 # Runs `devcontainer up` and refuses a build that finished around an interpreter nobody verified. $1 is
@@ -744,13 +790,19 @@ rd_unverified_install_refused() {
 # The log is read for the feature's warning, and the build log must still reach the person as it is
 # written, since a build takes minutes. Each stream of the CLI therefore goes through a relay, a `tee` that
 # writes what it reads to where the stream was going and keeps a copy; the copies are read once the CLI has
-# exited, and what the CLI printed is not changed, nor its exit status. The relays are FIFOs, so that the
-# CLI is started exactly as it was and its status is the one `||` reads, and both streams are relayed or
-# neither, never one, since the CLI picks how it writes by whether its stdout is a terminal.
+# exited. What each stream holds is what the CLI wrote to it and the exit status is the CLI's, since the
+# relays are FIFOs and `||` reads the status of the CLI itself. What is not kept is the order between the
+# two streams, which each relay writes on its own, and the CLI's stdout being a terminal: the CLI picks
+# how it writes by whether it is, so both streams are relayed or neither, never one, and a CLI whose output
+# is relayed takes the plain-log path it takes in CI. That was read from the source of the pinned release
+# and has not been run on a terminal. A relay ends when every process that holds its FIFO has closed it,
+# so a process the CLI leaves running with its output still open delays the end of the build until it
+# exits.
 rd_devcontainer_up() {
   local cli="$1" leftovers="$2" status=0 stdout_relay stderr_relay lines
   shift 2
 
+  rd_require_relay_tools
   RD_UP_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/rd-up.XXXXXX")" || exit $?
   mkfifo "${RD_UP_SCRATCH}/stdout.fifo" "${RD_UP_SCRATCH}/stderr.fifo" || exit $?
   tee "${RD_UP_SCRATCH}/stdout.log" < "${RD_UP_SCRATCH}/stdout.fifo" &
@@ -773,23 +825,23 @@ rd_devcontainer_up() {
     return 0
   fi
 
-  rd_fail "The devcontainer build failed (exit ${status})" \
-    "The CLI's summary is the last line above, as {\"outcome\":\"error\",\"message\":...}." \
-    "What its message means:" \
+  if [ -z "$lines" ]; then
+    rd_devcontainer_up_failed "$status"
+  fi
+
+  # The CLI's status and text stand. The layer that installed the interpreter is built and cached by the
+  # time a later step fails, and the build that follows the fix can reuse it and print no warning, so
+  # the failure says so and names the build that does not.
+  RD_REPLACE_TARGET="rebuild-no-cache"
+  rd_devcontainer_up_failed "$status" \
     "" \
-    "  ${RD_BOLD}Command failed: docker pull ...${RD_RESET}" \
-    "      the tag does not exist, or this engine cannot reach the registry." \
+    "The build log above also holds this line from the Python feature, which installed an interpreter" \
+    "it did not verify:" \
     "" \
-    "  ${RD_BOLD}Command failed: docker build ...${RD_RESET}" \
-    "      a step in the image build failed. It is the last error in the log above." \
-    "      When a cached layer has gone stale under a changed feature or base image:" \
-    "      make rebuild-no-cache PROFILE=${PROFILE:-<name>}" \
+    "$(rd_quote "$lines")" \
     "" \
-    "  ${RD_BOLD}a postCreate, onCreate or postStart command${RD_RESET}" \
-    "      the image is fine and a command in .devcontainer exited non-zero. Its own" \
-    "      output is above, before the stack trace. Fix it, then: make rebuild PROFILE=${PROFILE:-<name>}" \
-    "" \
-    "  ${RD_BOLD}no space left on device${RD_RESET}" \
-    "      the engine is full. Reclaim space with: docker system prune" \
-    "      On the remote engine, look first: docker system df"
+    "Whatever is fixed first, build again without the cache. A build that reuses it can pass the layer" \
+    "that installed the interpreter, and then the feature does not run, prints no warning, and the" \
+    "interpreter nothing verified passes:" \
+    "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}"
 }

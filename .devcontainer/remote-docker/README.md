@@ -693,7 +693,11 @@ relayed together or not at all.
 - It renders a live log for minutes at a time, so `rd_devcontainer_up` sends
   each stream through a `tee` that writes what it reads to where the stream was
   going and keeps a copy. Nothing waits for the build to end, and neither what
-  the CLI prints nor its exit status is changed.
+  each stream holds nor the CLI's exit status is changed. Each stream keeps its
+  order and the order between the two streams is not kept, so the CLI's summary
+  is one of the lines of the log and not always the last.
+- The relay is made of `tee`, `mkfifo`, `mktemp` and `awk`, and
+  `rd_devcontainer_up` names the one that is missing before it starts the CLI.
 - The copies are read once the CLI has exited, for the Python feature's warning
   that it installed an interpreter without verifying it. A build whose log holds
   that line is refused

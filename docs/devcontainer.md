@@ -528,12 +528,17 @@ prints a warning line that says so, and the devcontainer CLI still exits 0.
 Every target that builds the image (build, up, rebuild and the no-cache forms,
 on every engine and with or without a `tool_ref`) runs `devcontainer up` through
 one function, `rd_devcontainer_up` in `.devcontainer/remote-docker/lib.sh`. It
-relays the CLI's output as the CLI writes it. When the CLI exits 0 and its log
-holds that warning, the build is refused and fails. The refusal quotes the line,
-names the container and the image the run made, and removes nothing.
-The CI job that builds an image runs `make build PROFILE=<name>`, so it refuses
-the same way and has no separate step that reads the log. No setting lets an
-unverified interpreter through.
+relays each stream of the CLI's output as the CLI writes it, so each stream
+keeps the CLI's order and the order between the two streams is not kept. With
+both streams relayed the CLI's stdout is not a terminal, so the CLI writes the
+plain log it writes in CI and not the terminal progress view. That was read from
+the source of the pinned release and has not been run on a terminal here. A
+process the CLI leaves running with its output still open delays the end of the
+build until it exits. When the CLI exits 0 and its log holds that warning, the
+build is refused and fails. The refusal quotes the line, names the container and
+the image the run made, and removes nothing. The CI job that builds an image
+runs `make build PROFILE=<name>`, so it refuses the same way and has no separate
+step that reads the log. No setting lets an unverified interpreter through.
 
 What to do when the build is refused:
 
@@ -543,12 +548,20 @@ What to do when the build is refused:
   the cache, so the feature fetches cosign again and runs its check again. A
   plain `make rebuild PROFILE=<name>` can reuse the cached layer that installed
   the interpreter, and then the feature does not run and the log holds no
-  warning.
+  warning. A plain `make build PROFILE=<name>` is refused while that container
+  is there, and the rebuild its refusal names can reuse the cache too.
 - `make clean PROFILE=<name>` removes the container, both volumes and the image
-  and builds nothing.
+  and builds nothing. It does not clear the build cache either, so the next
+  build after it is `make build-no-cache PROFILE=<name>`.
 
 A build whose CLI exits non-zero reports the CLI's own status, whatever its log
-holds.
+holds. When that log holds the warning, the failure adds a note that quotes the
+line and names `make rebuild-no-cache PROFILE=<name>`, because the layer that
+installed the interpreter is cached by the time a later step fails.
+
+`Dev Containers: Rebuild Container` in an editor builds the same image without
+this check: the check is in `rd_devcontainer_up`, which only the targets above
+run.
 
 ## What owns each tool, extension and setting
 
@@ -1486,7 +1499,8 @@ PROFILE=<name>` followed by it. It runs, in this order:
    container of the profile exists, the volume is kept, since docker does not
    remove a volume a container mounts, and the run names
    `make rebuild PROFILE=<name>`, which replaces both. A build refused for its
-   Python interpreter names `make rebuild-no-cache PROFILE=<name>` instead
+   Python interpreter, or one whose CLI failed with the feature's warning in its
+   log, names `make rebuild-no-cache PROFILE=<name>` instead
    ([the interpreter](#the-python-interpreter-is-verified-or-the-build-stops)).
    When the engine cannot say whether a container exists, the volume is left as
    it is and the run says so, naming `make rebuild PROFILE=<name>` for a
@@ -1522,7 +1536,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
      engine, the local one included ([A pinned
      `tool_ref`](#a-pinned-tool_ref)).
 7. `devcontainer up --override-config …`, which blocks through the image build
-   and postCreate and propagates its exit code.
+   and postCreate and ends the build with its exit code, except that an image
+   whose Python interpreter the feature did not verify is refused
+   ([the interpreter](#the-python-interpreter-is-verified-or-the-build-stops)).
 8. The profile push step, which is last.
 
 A rebuild runs the checks, the override config, the store check and [the label

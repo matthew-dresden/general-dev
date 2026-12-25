@@ -183,5 +183,6 @@ def test_container_is_not_a_way_to_select_a_receiver(tmp_path: Path) -> None:
 
     assert done.returncode == 0, done.stderr
     asked = _engine_calls(kit)
+    assert asked, "the run reached docker, so the two checks below read something"
     assert [argv for argv in asked if argv[:1] == ("inspect",)] == []
     assert all("some-other-container" not in argv for argv in asked)

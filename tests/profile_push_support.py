@@ -77,6 +77,7 @@ _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 PROJECT = "demo-project"
 GITHUB_HOST = "github.com"
+GH_HOSTS = ".config/gh/hosts.yml"
 EXPIRY = "2099-01-01T00:00:00+00:00"
 
 # One change to the fixture profile: the path to a key, and what it is set to.
@@ -654,6 +655,21 @@ class FakeContainer:
 
     def output_text(self) -> str:
         return "\n".join(call.stdout for call in self.calls)
+
+
+def with_gh_account(container: FakeContainer, name: str) -> str:
+    """The container's `hosts.yml` signed in as one more account, named `name`, and the
+    token of that account.
+
+    The account is written into the file and not signed in by `gh`, as a person who
+    edits the file or another tool would leave it, so `gh` has no record of it.
+    """
+    token = sentinel("gh-account-token")
+    block = f"    users:\n        {name}:\n            oauth_token: {token}\n"
+    container.write(
+        GH_HOSTS, container.read(GH_HOSTS).replace("    users:\n", block, 1)
+    )
+    return token
 
 
 def a_mac(

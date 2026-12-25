@@ -28,6 +28,7 @@ import pytest
 from gd_kit.profile import Profile
 from gd_kit.profile.fields import github_username_problem
 from profile_push_support import (
+    GH_HOSTS,
     FakeContainer,
     a_container,
     a_github_token,
@@ -38,13 +39,13 @@ from profile_push_support import (
     push_profile,
     sentinel,
     verify_profile,
+    with_gh_account,
 )
 from profile_support import TEMPLATES
 
 UNRECOGNIZED = "(unrecognized)"
 UNDECLARED_SECTION = "git.accounts"
 GH_SECTION = "gh.accounts"
-GH_HOSTS = ".config/gh/hosts.yml"
 GITHUB_MAX_NAME = 39
 
 
@@ -233,24 +234,13 @@ def test_every_unrecognized_user_part_is_one_entry_and_the_names_beside_it_stay(
 # ---------------------------------------------------------------------------
 
 
-def _with_gh_account(container: FakeContainer, name: str) -> str:
-    """The container's `hosts.yml` signed in as one more account, named `name`, and the
-    token of that account."""
-    token = sentinel("gh-account-token")
-    block = f"    users:\n        {name}:\n            oauth_token: {token}\n"
-    container.write(
-        GH_HOSTS, container.read(GH_HOSTS).replace("    users:\n", block, 1)
-    )
-    return token
-
-
 @pytest.mark.parametrize("shape", sorted(TOKEN_SHAPES))
 def test_a_token_as_the_name_of_a_gh_account_is_in_no_report(
     pushed: tuple[Profile, FakeContainer], shape: str
 ) -> None:
     profile, container = pushed
     name = TOKEN_SHAPES[shape]()
-    token = _with_gh_account(container, name)
+    token = with_gh_account(container, name)
 
     reports = {
         "profile-diff": _diff_text(profile, container),
@@ -274,7 +264,7 @@ def test_the_name_of_a_gh_account_that_is_a_user_name_still_prints(
 ) -> None:
     profile, container = pushed
     user = A_NAME[label]
-    token = _with_gh_account(container, user)
+    token = with_gh_account(container, user)
 
     diff_text = _diff_text(profile, container)
     verify_text = _verify_text(profile, container)
@@ -292,7 +282,7 @@ def test_every_unrecognized_gh_account_is_one_entry_and_the_names_beside_it_stay
     first = TOKEN_SHAPES["ghp"]()
     second = TOKEN_SHAPES["ghr"]()
     for name in (first, second, "old-user"):
-        _with_gh_account(container, name)
+        with_gh_account(container, name)
 
     state = module("profile_state").collect(
         profile, container, module("profile_push").settings_for(profile, TEMPLATES)

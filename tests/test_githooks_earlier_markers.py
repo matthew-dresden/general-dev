@@ -28,6 +28,7 @@ import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import generated_repository, hermetic_git_env
+from refusal_support import raised_error
 from test_githooks import CURRENT_MARKER, EARLIER_MARKER, import_githooks
 from test_repo_tooling_targets import _dry_run_command
 
@@ -256,15 +257,6 @@ def test_one_string_is_not_a_tuple_of_markers_and_is_refused(tmp_path: Path) -> 
     assert _no_hook_is_written(root)
 
 
-def _raised_by(call: Callable[[], object]) -> Exception:
-    """What `call` raises; a call that raises nothing fails the test on an assertion."""
-    try:
-        call()
-    except Exception as error:
-        return error
-    raise AssertionError("nothing was raised")
-
-
 @pytest.mark.parametrize(
     "make",
     [
@@ -283,13 +275,13 @@ def test_earlier_markers_that_are_not_a_tuple_are_refused_before_anything_is_wri
     root = generated_repository(tmp_path)
     given = make()
 
-    error = _raised_by(
+    error = raised_error(
         lambda: githooks.install_hooks(
             root, install_target=_INSTALL_TARGET, earlier_markers=given
-        )
+        ),
+        githooks.GitHooksError,
     )
 
-    assert isinstance(error, githooks.GitHooksError), repr(error)
     message = str(error)
     assert message.startswith("ERROR: earlier markers must be a tuple of lines")
     assert type(given).__name__ in message
@@ -311,15 +303,15 @@ def test_an_earlier_marker_that_is_not_a_string_is_refused_before_anything_is_wr
     githooks = import_githooks()
     root = generated_repository(tmp_path)
 
-    error = _raised_by(
+    error = raised_error(
         lambda: githooks.install_hooks(
             root,
             install_target=_INSTALL_TARGET,
             earlier_markers=(EARLIER_MARKER, marker),
-        )
+        ),
+        githooks.GitHooksError,
     )
 
-    assert isinstance(error, githooks.GitHooksError), repr(error)
     message = str(error)
     assert message.startswith("ERROR:")
     assert f"earlier marker {marker!r} is not a string" in message

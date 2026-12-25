@@ -722,6 +722,7 @@ rdc_build_prereqs() {
   rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
+  rd_require_relay_tools
 
   # Every build reads origin: a remote engine and a build of a pinned tool ref clone it, and the
   # local engine names it as the remote of the clone of this checkout. It is read before anything

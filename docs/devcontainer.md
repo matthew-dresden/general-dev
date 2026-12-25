@@ -557,11 +557,12 @@ What to do when the build is refused:
 A build whose CLI exits non-zero reports the CLI's own status, whatever its log
 holds. When that log holds the warning, the failure adds a note that quotes the
 line and names `make rebuild-no-cache PROFILE=<name>`, because the layer that
-installed the interpreter is cached by the time a later step fails.
+installed the interpreter is normally cached by the time a later step fails.
 
-`Dev Containers: Rebuild Container` in an editor builds the same image without
-this check: the check is in `rd_devcontainer_up`, which only the targets above
-run.
+`Dev Containers: Rebuild Container` in an editor builds the same Python feature
+from the repository's `devcontainer.json` and not from a profile's override
+configuration, so its bundles can differ, and it runs without this check: the
+check is in `rd_devcontainer_up`, which only the targets above run.
 
 ## What owns each tool, extension and setting
 
@@ -1457,8 +1458,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
    - The profile must be saved (a profile folder with uncommitted changes or
      unpushed commits is refused, as
      [profiles.md](profiles.md#selecting-a-profile) says).
-   - The tools must be installed: git, python3 and the devcontainer CLI, which
-     `make devcontainer-cli` installs.
+   - The tools must be installed: git, python3, `tee`, `mkfifo`, `mktemp` and
+     `awk`, which relay the CLI's output and read it for the Python feature's
+     warning, and the devcontainer CLI, which `make devcontainer-cli` installs.
    - A remote engine also needs the branch on origin and no unpushed commits.
    - `.devcontainer` must be committed. The refusal lists each path with git's
      mark for it and offers three ways on. A path marked `??` is not tracked,

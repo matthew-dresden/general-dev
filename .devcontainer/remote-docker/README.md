@@ -696,8 +696,9 @@ relayed together or not at all.
   each stream holds nor the CLI's exit status is changed. Each stream keeps its
   order and the order between the two streams is not kept, so the CLI's summary
   is one of the lines of the log and not always the last.
-- The relay is made of `tee`, `mkfifo`, `mktemp` and `awk`, and
-  `rd_devcontainer_up` names the one that is missing before it starts the CLI.
+- The relay is made of `tee`, `mkfifo`, `mktemp` and `awk`. `rdc_build_prereqs`
+  asks for them with the other tools a build needs, before a rebuild removes
+  anything, and `rd_devcontainer_up` asks again before it starts the CLI.
 - The copies are read once the CLI has exited, for the Python feature's warning
   that it installed an interpreter without verifying it. A build whose log holds
   that line is refused

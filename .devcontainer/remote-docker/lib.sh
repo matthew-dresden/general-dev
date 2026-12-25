@@ -679,6 +679,11 @@ RD_UP_SCRATCH=""
 # interpreter. The exit trap of a script that builds names it.
 RD_REPLACE_TARGET="rebuild"
 
+# Why a build that reuses the cache is not enough once the feature has warned, said in the refusal and in
+# the failure of a build whose log holds the warning, so that the two cannot drift apart.
+RD_CACHED_LAYER_HAZARD="A build that reuses the cache can pass the layer that installed the interpreter, and
+then the feature does not run, prints no warning, and the interpreter nothing verified passes."
+
 # The lines of the files given that hold the feature's warning: the prefix, then the marker, anywhere in
 # the line, because BuildKit's plain progress puts the step and the second in front of every line. They
 # are compared in lower case with every run of blanks as one space, so a change of case or of spacing
@@ -733,8 +738,8 @@ rd_unverified_install_refused() {
     "Run the build again without the cache, which fetches cosign again and verifies the interpreter:" \
     "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
     "It removes that container, its workspace volume and the image, keeps the Claude state volume, and" \
-    "builds again. A plain rebuild can reuse the cached layer that installed the interpreter, and then" \
-    "the feature does not run, prints no warning, and the interpreter nothing verified passes." \
+    "builds again." \
+    "$RD_CACHED_LAYER_HAZARD" \
     "A plain ${RD_BOLD}make build PROFILE=${PROFILE:-<name>}${RD_RESET} is refused while that container is there, and the" \
     "rebuild that refusal advises can reuse the cache too, so use the command above." \
     "" \
@@ -775,11 +780,15 @@ rd_devcontainer_up_failed() {
 }
 
 # The tools the relay of rd_devcontainer_up is made of, asked for before the CLI is started: a relay that
-# cannot start would leave the CLI waiting for a reader of its output, or a log that is never read.
+# cannot start would leave the CLI waiting for a reader of its output, or a log that is never read. A
+# script that tears a container down before it builds asks for them in its own checks, ahead of the
+# first removal, as it does for every other tool the build needs.
 rd_require_relay_tools() {
-  local tool
+  local tool package
   for tool in tee mkfifo mktemp awk; do
-    rd_require_cmd "$tool" "The build uses it to relay the devcontainer CLI's output and read it for the Python feature's warning."
+    package=coreutils
+    [ "$tool" != awk ] || package=gawk
+    rd_require_cmd "$tool" "The build uses it to relay the devcontainer CLI's output and read it for the Python feature's warning. Install ${package}: brew install ${package} (macOS) or sudo apt-get install -y ${package} (Linux, WSL)."
   done
 }
 
@@ -840,8 +849,7 @@ rd_devcontainer_up() {
     "" \
     "$(rd_quote "$lines")" \
     "" \
-    "Whatever is fixed first, build again without the cache. A build that reuses it can pass the layer" \
-    "that installed the interpreter, and then the feature does not run, prints no warning, and the" \
-    "interpreter nothing verified passes:" \
-    "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}"
+    "Whatever is fixed first, build again without the cache:" \
+    "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
+    "$RD_CACHED_LAYER_HAZARD"
 }

@@ -35,6 +35,7 @@ from build_support import (
     WORKSPACE_VOLUME,
     Build,
     command_status,
+    engine_changes,
 )
 from docker_stub import command_timeout, run
 from held_build_support import (
@@ -426,16 +427,49 @@ def _flattened(path: Path) -> str:
 def test_each_name_of_the_line_is_spelled_once_in_the_scripts_of_a_build(
     name: str,
 ) -> None:
-    text = _constant(name).lower()
-    scripts = sorted(_REMOTE_DOCKER.glob("*.sh")) + [_ROOT / "Makefile"]
+    assert _copies(_constant(name)) == {"lib.sh": 1}, (
+        f"{name} is spelled out outside its constant"
+    )
 
-    copies = {
-        path.name: _flattened(path).count(text)
+
+def _copies(text: str) -> dict[str, int]:
+    """How many times each script of a build spells `text`, in the scripts that spell
+    it at all, ignoring case, spacing and the breaks of a wrapped comment."""
+    wanted = collapse(text).lower()
+    scripts = sorted(_REMOTE_DOCKER.glob("*.sh")) + [_ROOT / "Makefile"]
+    return {
+        path.name: _flattened(path).count(wanted)
         for path in scripts
-        if text in _flattened(path)
+        if wanted in _flattened(path)
     }
 
-    assert copies == {"lib.sh": 1}, f"{name} is spelled out outside its constant"
+
+# The sentence both messages about a warned build say, to say why a build that reuses
+# the cache is not enough, and the constant of `lib.sh` it is kept in.
+HAZARD_NAME = "RD_CACHED_LAYER_HAZARD"
+
+
+def test_the_sentence_on_the_cached_layer_is_spelled_once() -> None:
+    assert _copies(_constant(HAZARD_NAME)) == {"lib.sh": 1}, (
+        "the refusal and the failure refer to one sentence and do not each hold a copy"
+    )
+
+
+@pytest.mark.parametrize("outcome", ["is refused", "fails"])
+def test_each_message_about_a_warned_build_says_what_a_cached_layer_does(
+    tmp_path: Path, outcome: str
+) -> None:
+    build = Build(tmp_path)
+    log, _ = _in_the_middle(_warning(_version()), _noise())
+    if outcome == "is refused":
+        _prints(build, log)
+        said = _refused(_make(build))
+    else:
+        status = uuid.uuid4().int % 100 + 3
+        _prints(build, log, returncode=status)
+        said = _failed(_make(build), status)
+
+    assert collapse(_constant(HAZARD_NAME)) in collapse(said)
 
 
 def _lines_found(tmp_path: Path, log: str, assignments: str = "") -> list[str]:
@@ -774,10 +808,24 @@ def test_the_refusal_says_what_the_engine_did_when_it_was_asked_what_the_build_m
 # a machine without a tool the relay is made of
 # ---------------------------------------------------------------------------
 
-# The tools the relay of a build is made of: the build says so before it starts the CLI
-# when one is missing, and not after the CLI has run or by waiting for ever on a FIFO
-# nothing reads.
-RELAY_TOOLS = ("tee", "mkfifo", "mktemp", "awk")
+# The tools the relay of a build is made of, and the package that installs each: the
+# build says so before it starts the CLI when one is missing, and not after the CLI has
+# run or by waiting for ever on a FIFO nothing reads.
+RELAY_PACKAGES = {
+    "tee": "coreutils",
+    "mkfifo": "coreutils",
+    "mktemp": "coreutils",
+    "awk": "gawk",
+}
+
+
+def _how_to_install(package: str) -> str:
+    """The line that tells a person how to install `package`, in the words the other
+    requirements of the scripts use."""
+    return (
+        f"Install {package}: brew install {package} (macOS) or "
+        f"sudo apt-get install -y {package} (Linux, WSL)"
+    )
 
 
 def _a_cli_that_notes_it_was_started(folder: Path) -> tuple[Path, Path]:
@@ -794,13 +842,13 @@ def _a_cli_that_notes_it_was_started(folder: Path) -> tuple[Path, Path]:
     return cli, started
 
 
-@pytest.mark.parametrize("tool", RELAY_TOOLS)
+@pytest.mark.parametrize(("tool", "package"), RELAY_PACKAGES.items())
 def test_a_build_without_a_tool_of_its_relay_says_so_before_it_starts_the_cli(
-    tmp_path: Path, tool: str
+    tmp_path: Path, tool: str, package: str
 ) -> None:
     tools = tmp_path / "tools"
     tools.mkdir()
-    for name in RELAY_TOOLS:
+    for name in RELAY_PACKAGES:
         if name != tool:
             found = shutil.which(name)
             assert found, f"this machine has no {name} to put on the path of the case"
@@ -837,8 +885,63 @@ def test_a_build_without_a_tool_of_its_relay_says_so_before_it_starts_the_cli(
     assert process.returncode == 1, said
     assert f"'{tool}' is required but not installed" in said
     assert "Python feature" in said, "and the message says what the tool is for"
+    assert _how_to_install(package) in said, "and how to install it"
     assert not started.exists(), "the CLI is not started"
     assert sorted(path.name for path in temporary.glob(RELAY_FOLDERS)) == []
+
+
+def _a_host_without(
+    build: Build, tool: str, target: str
+) -> tuple[list[str], dict[str, str]]:
+    """`make <target>` over the checkout, on a host that has no `tool`.
+
+    The stand-ins stay first on PATH. Behind them is one folder of links to every other
+    command this machine's PATH holds, the first of a name winning as on a PATH, so
+    nothing but `tool` is missing and no real one can be reached.
+    """
+    argv, environment = build.invocation(target)
+    system = os.environ["PATH"]
+    assert environment["PATH"].endswith(system)
+    ahead = environment["PATH"].removesuffix(system)
+    host = build.tmp_path / f"host-without-{tool}"
+    host.mkdir()
+    for directory in filter(None, system.split(os.pathsep)):
+        if not os.path.isdir(directory):
+            continue
+        for entry in os.scandir(directory):
+            if (
+                entry.name != tool
+                and not (host / entry.name).is_symlink()
+                and os.path.isfile(entry.path)
+                and os.access(entry.path, os.X_OK)
+            ):
+                (host / entry.name).symlink_to(entry.path)
+    environment["PATH"] = f"{ahead}{host}"
+    return argv, environment
+
+
+@pytest.mark.parametrize("target", ["rebuild", "rebuild-no-cache"])
+@pytest.mark.parametrize("tool", ["tee", "mkfifo"])
+def test_a_rebuild_on_a_host_without_a_tool_of_the_relay_removes_nothing(
+    tmp_path: Path, target: str, tool: str
+) -> None:
+    """Everything a build needs is checked before the first thing is removed, so a
+    host that cannot relay the CLI's output is told so while the container, its
+    volume and its image are still there."""
+    build = Build(tmp_path)
+    a_container(build)
+    argv, environment = _a_host_without(build, tool, target)
+
+    done = run(argv, environment, cwd=build.root)
+
+    assert command_status(done) == 1, done.stderr[-600:]
+    assert f"'{tool}' is required but not installed" in done.stderr
+    assert engine_changes(build.kit) == [], (
+        "no container, volume or image was removed, and nothing was made"
+    )
+    assert [
+        call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)
+    ] == [], "and the CLI was not started"
 
 
 # ---------------------------------------------------------------------------
@@ -871,14 +974,28 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
             id="a process the CLI leaves running",
         ),
         pytest.param(
-            "`Dev Containers: Rebuild Container` in an editor builds the same image "
-            "without this check",
-            id="the rebuild of an editor",
+            "`Dev Containers: Rebuild Container` in an editor builds the same Python "
+            "feature from the repository's `devcontainer.json` and not from a "
+            "profile's override configuration, so its bundles can differ",
+            id="what the rebuild of an editor builds",
+        ),
+        pytest.param(
+            "and it runs without this check",
+            id="the rebuild of an editor is not checked",
+        ),
+        pytest.param(
+            "the layer that installed the interpreter is normally cached by the time "
+            "a later step fails",
+            id="when the layer is cached",
         ),
     ],
 )
 def test_the_section_on_the_interpreter_says(phrase: str) -> None:
     assert phrase in collapse(_section(_DOCUMENT, _SECTION))
+
+
+def test_the_section_does_not_say_that_an_editor_builds_the_same_image() -> None:
+    assert "the same image" not in collapse(_section(_DOCUMENT, _SECTION))
 
 
 def test_the_step_that_runs_the_cli_points_to_the_refusal() -> None:

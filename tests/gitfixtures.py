@@ -205,6 +205,17 @@ def init_repo(root: Path) -> None:
     )
 
 
+def generated_repository(tmp_path: Path) -> Path:
+    """A fresh, disposable repository under `tmp_path`, at its resolved path.
+
+    The path is resolved because git prints resolved paths, so a test that compares one
+    with the path it made compares the same spelling.
+    """
+    root = generated_root(tmp_path).resolve()
+    init_repo(root)
+    return root
+
+
 def stage_text(root: Path, relative: str, content: str) -> Path:
     """Write `content` to `relative` under `root` and `git add` it; the absolute
     path."""

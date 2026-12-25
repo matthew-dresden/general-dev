@@ -43,6 +43,7 @@ from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import (
     commit_text,
+    generated_repository,
     generated_root,
     hermetic_git_env,
     init_repo,
@@ -329,6 +330,29 @@ def test_a_fixture_commit_lands_in_the_fixture_repository(tmp_path: Path) -> Non
         check=True,
     ).stdout.strip()
     assert Path(git_dir).resolve() == (root / ".git").resolve()
+
+
+def test_a_generated_repository_is_a_fresh_repository_at_its_resolved_path(
+    tmp_path: Path,
+) -> None:
+    real = generated_root(tmp_path)
+    link = tmp_path / "link"
+    link.symlink_to(real)
+
+    first = generated_repository(link)
+    second = generated_repository(link)
+
+    assert first != second
+    for root in (first, second):
+        assert real.resolve() in root.parents
+        top = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert root == root.resolve()
+        assert Path(top) == root
 
 
 def _fingerprint(repository: Path) -> dict[str, object]:

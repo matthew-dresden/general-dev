@@ -27,7 +27,7 @@ from types import ModuleType
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from gitfixtures import generated_root, hermetic_git_env, init_repo
+from gitfixtures import generated_repository, hermetic_git_env
 from test_githooks import CURRENT_MARKER, EARLIER_MARKER, import_githooks
 from test_repo_tooling_targets import _dry_run_command
 
@@ -39,12 +39,6 @@ _HOOKS = ("pre-commit", "pre-push")
 
 # A marker of a tool that is not this repository's earlier release.
 _ANOTHER_MARKER = "# Written by acme.hookmgr; do not hand-edit."
-
-
-def _repository(tmp_path: Path) -> Path:
-    root = generated_root(tmp_path).resolve()
-    init_repo(root)
-    return root
 
 
 def _hook_text(githooks: ModuleType, name: str, marker: str) -> str:
@@ -124,7 +118,7 @@ def test_a_hook_carrying_an_earlier_marker_the_caller_gives_is_upgraded(
     tmp_path: Path,
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     hook = _plant(
         root, "pre-commit", _hook_text(githooks, "pre-commit", EARLIER_MARKER)
     )
@@ -144,7 +138,7 @@ def test_the_kit_alone_does_not_know_the_marker_an_earlier_release_wrote(
     tmp_path: Path,
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     text = _hook_text(githooks, "pre-commit", EARLIER_MARKER)
     hook = _plant(root, "pre-commit", text)
 
@@ -159,7 +153,7 @@ def test_a_hook_with_a_marker_the_caller_did_not_give_is_a_developers_own(
     tmp_path: Path,
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     text = _hook_text(githooks, "pre-commit", _ANOTHER_MARKER)
     hook = _plant(root, "pre-commit", text)
 
@@ -173,7 +167,7 @@ def test_a_hook_with_a_marker_the_caller_did_not_give_is_a_developers_own(
 
 def test_every_earlier_marker_the_caller_gives_is_recognized(tmp_path: Path) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     planted = {
         "pre-commit": _plant(
             root, "pre-commit", _hook_text(githooks, "pre-commit", EARLIER_MARKER)
@@ -210,7 +204,7 @@ def test_an_earlier_marker_is_compared_as_a_whole_line(
     tmp_path: Path, line: str
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     text = f"#!/usr/bin/env sh\n{line}\nexec make hooks-run\n"
     hook = _plant(root, "pre-commit", text)
 
@@ -227,7 +221,7 @@ def test_a_marker_that_is_not_one_non_blank_line_is_refused_before_anything_is_w
     tmp_path: Path, marker: str
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
 
     with pytest.raises(githooks.GitHooksError) as raised:
         githooks.install_hooks(
@@ -251,7 +245,7 @@ def test_one_string_is_not_a_tuple_of_markers_and_is_refused(tmp_path: Path) -> 
     its own: only the refusal of the string itself keeps them out.
     """
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     one_string = "#written-by-an-earlier-writer"
 
     with pytest.raises(githooks.GitHooksError, match="earlier marker"):
@@ -286,7 +280,7 @@ def test_earlier_markers_that_are_not_a_tuple_are_refused_before_anything_is_wri
     """Anything but a tuple is refused, one read only once included: the check of the
     markers would use it up and the install would then know none of them."""
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     given = make()
 
     error = _raised_by(
@@ -315,7 +309,7 @@ def test_an_earlier_marker_that_is_not_a_string_is_refused_before_anything_is_wr
     tmp_path: Path, marker: object
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
 
     error = _raised_by(
         lambda: githooks.install_hooks(
@@ -339,7 +333,7 @@ def test_the_refusal_of_a_hook_it_did_not_write_points_at_the_earlier_marker_opt
     """A developer's own hook and one an earlier writer left behind read the same to the
     installer, so the refusal says how to tell it the second."""
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _plant(root, "pre-commit", _hook_text(githooks, "pre-commit", EARLIER_MARKER))
 
     with pytest.raises(githooks.GitHooksError) as raised:
@@ -355,7 +349,7 @@ def test_a_hook_carrying_an_earlier_marker_reads_as_drift_in_the_check(
     tmp_path: Path,
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     for name in _HOOKS:
         _plant(root, name, _hook_text(githooks, name, EARLIER_MARKER))
 
@@ -373,7 +367,7 @@ def test_the_option_upgrades_a_hook_that_carries_the_marker_it_names(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     hook = _plant(
         root, "pre-commit", _hook_text(githooks, "pre-commit", EARLIER_MARKER)
     )
@@ -393,7 +387,7 @@ def test_the_option_repeats_once_for_each_marker(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     planted = {
         "pre-commit": _plant(
             root, "pre-commit", _hook_text(githooks, "pre-commit", EARLIER_MARKER)
@@ -426,7 +420,7 @@ def test_without_the_option_the_earlier_marker_is_refused_with_exit_two(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     text = _hook_text(githooks, "pre-commit", EARLIER_MARKER)
     hook = _plant(root, "pre-commit", text)
 
@@ -445,7 +439,7 @@ def test_a_marker_that_is_not_one_line_is_refused_from_the_command_line_too(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], marker: str
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
 
     status = _status(githooks, _install_argv(root, f"--earlier-marker={marker}"))
 
@@ -462,7 +456,7 @@ def test_the_check_command_takes_no_earlier_marker(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
 
     status = _status(
         githooks,
@@ -532,7 +526,7 @@ def test_make_hooks_install_upgrades_a_hook_the_earlier_release_wrote(
     tmp_path: Path,
 ) -> None:
     githooks = import_githooks()
-    repository = _repository(tmp_path)
+    repository = generated_repository(tmp_path)
     hook = _plant(
         repository, "pre-commit", _hook_text(githooks, "pre-commit", EARLIER_MARKER)
     )

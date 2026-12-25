@@ -26,9 +26,9 @@ from devcontainer_config.repo import find_root
 from gitfixtures import (
     commit_text,
     credential_line,
+    generated_repository,
     generated_root,
     hermetic_git_env,
-    init_repo,
     rev_parse,
 )
 from test_githooks import import_githooks
@@ -37,12 +37,6 @@ _TIMEOUT_ENV_VAR = "GITHOOKS_CLI_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 _INSTALL_TARGET = "hooks-install"
 _HOOKS = ("pre-commit", "pre-push")
-
-
-def _repository(tmp_path: Path) -> Path:
-    root = generated_root(tmp_path)
-    init_repo(root)
-    return root
 
 
 def _install(root: Path, *extra: str, target: str = _INSTALL_TARGET) -> list[str]:
@@ -70,7 +64,7 @@ def test_install_writes_both_hooks_naming_the_target_and_lists_them(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
 
     code = _main(githooks, _install(root, target="init"))
 
@@ -87,7 +81,7 @@ def test_install_writes_both_hooks_naming_the_target_and_lists_them(
 
 def test_install_twice_leaves_the_hooks_as_they_were(tmp_path: Path) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _main(githooks, _install(root))
     before = {name: (root / ".git" / "hooks" / name).read_bytes() for name in _HOOKS}
 
@@ -102,7 +96,7 @@ def test_install_refuses_a_hook_it_did_not_write_with_exit_two_and_the_remedy(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     hook = root / ".git" / "hooks" / "pre-commit"
     hook.parent.mkdir(parents=True, exist_ok=True)
     hook.write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
@@ -121,7 +115,7 @@ def test_install_refuses_a_target_that_could_change_the_hook(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
 
     code = _main(githooks, _install(root, target="x\nrm -rf ~"))
 
@@ -134,7 +128,7 @@ def test_install_needs_the_target_so_the_kit_never_picks_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
 
     with pytest.raises(SystemExit) as raised:
         _main(githooks, ["install", "--root", str(root)])
@@ -164,7 +158,7 @@ def test_check_reports_a_match_after_install_and_exits_zero(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _main(githooks, _install(root))
     capsys.readouterr()
 
@@ -178,7 +172,7 @@ def test_check_reports_drift_and_exits_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _main(githooks, _install(root))
     with (root / ".git" / "hooks" / "pre-push").open("a", encoding="utf-8") as handle:
         handle.write("# edited\n")
@@ -197,7 +191,7 @@ def test_check_reports_missing_hooks_as_drift(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
 
     code = _main(githooks, _check(root))
 
@@ -209,7 +203,7 @@ def test_check_refuses_a_hook_that_is_not_text_with_exit_two(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     hook = root / ".git" / "hooks" / "pre-commit"
     hook.parent.mkdir(parents=True, exist_ok=True)
     hook.write_bytes(b"#!/bin/sh\n# \xff\xfe\n")
@@ -236,7 +230,7 @@ def test_pre_push_reports_a_secret_in_the_pushed_range_and_exits_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     commit_text(root, "README.md", "base\n", "base commit")
     base = rev_parse(root, "HEAD")
     commit_text(root, "src/config.py", credential_line(), "add a credential")
@@ -254,7 +248,7 @@ def test_pre_push_of_a_clean_range_exits_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     commit_text(root, "README.md", "base\n", "base commit")
     base = rev_parse(root, "HEAD")
     commit_text(root, "src/config.py", "value = 1\n", "add code")
@@ -271,7 +265,7 @@ def test_pre_push_scans_every_range_and_fails_if_any_one_has_a_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     commit_text(root, "README.md", "base\n", "base commit")
     base = rev_parse(root, "HEAD")
     commit_text(root, "a.py", "value = 1\n", "clean")
@@ -295,7 +289,7 @@ def test_pre_push_with_nothing_to_scan_prints_nothing_and_exits_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     commit_text(root, "README.md", "base\n", "base commit")
     tip = rev_parse(root, "HEAD")
     deleted = f"(delete) {'0' * len(tip)} refs/heads/gone {tip}\n"
@@ -310,7 +304,7 @@ def test_pre_push_of_malformed_input_is_an_error_with_exit_two(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _stdin(monkeypatch, "this is not a push line\n")
 
     code = _main(githooks, ["pre-push", "--root", str(root)])
@@ -323,7 +317,7 @@ def test_pre_push_of_an_unresolvable_range_is_an_error_with_exit_two(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     commit_text(root, "README.md", "base\n", "base commit")
     tip = rev_parse(root, "HEAD")
     unknown = "1" * len(tip)
@@ -339,7 +333,7 @@ def test_the_root_defaults_to_the_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     monkeypatch.chdir(root)
 
     code = _main(githooks, ["install", "--install-target", _INSTALL_TARGET])
@@ -357,7 +351,7 @@ def test_the_root_defaults_to_the_working_directory(
 def test_running_the_module_as_a_program_runs_the_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     monkeypatch.setattr(sys, "argv", ["gd_kit.githooks", *_install(root)])
 
     # runpy warns when the module is already imported; running it as a program is a
@@ -374,7 +368,7 @@ def test_the_documented_command_works_in_a_fresh_interpreter(tmp_path: Path) -> 
     """The child gets git configured by the repository alone: the command asks git
     which hooks directory it runs, so a `core.hooksPath` in the system configuration
     of the machine would add a note to the output this case pins."""
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     source = find_root(Path(__file__).resolve().parent) / "packages" / "gd-kit" / "src"
 
     done = subprocess.run(

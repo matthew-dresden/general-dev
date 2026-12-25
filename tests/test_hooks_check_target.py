@@ -148,3 +148,15 @@ def test_the_doctor_skill_does_not_quote_a_message_the_command_no_longer_prints(
 
     assert "is not inside a git repository" not in skill
     assert "`make` started at `/` finds no `hooks-check` target" in skill
+
+
+def test_the_doctor_skill_compares_the_match_or_drift_line_of_each_hook() -> None:
+    """The host can print a note after those lines that the container does not, so the
+    two runs are compared by the lines that say whether each hook matches."""
+    skill = _text(".agents/skills/gd-env-doctor/SKILL.md")
+
+    assert (
+        "Compare the `<hook>: match` or `<hook>: drift` line of each hook between the "
+        "two runs, not the whole output"
+    ) in skill
+    assert "`make hooks-check` ends with one note" in skill

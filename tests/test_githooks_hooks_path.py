@@ -30,7 +30,12 @@ from pathlib import Path
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from gitfixtures import commit_text, generated_root, hermetic_git_env, init_repo
+from gitfixtures import (
+    commit_text,
+    generated_repository,
+    generated_root,
+    hermetic_git_env,
+)
 from test_githooks import import_githooks
 
 _TIMEOUT_ENV_VAR = "GITHOOKS_HOOKS_PATH_TEST_TIMEOUT_SECONDS"
@@ -57,15 +62,36 @@ def _git(root: Path, *args: str) -> None:
     )
 
 
-def _repository(tmp_path: Path) -> Path:
-    root = generated_root(tmp_path).resolve()
-    init_repo(root)
-    return root
-
-
 def _directory(tmp_path: Path) -> Path:
     """A fresh, existing directory, resolved, for a hooks path to name."""
     return generated_root(tmp_path).resolve()
+
+
+def _remove_the_hooks_directory(root: Path) -> Path:
+    """`root`'s `.git/hooks`, no longer there (git's template may have made it)."""
+    hooks = root / ".git" / "hooks"
+    if hooks.exists():
+        shutil.rmtree(hooks)
+    return hooks
+
+
+def _what_git_says(root: Path, *args: str) -> str:
+    """What git prints on standard error for `git -C <root> <args>`, which must fail,
+    decoded and stripped the way the command reads it.
+
+    The text is git's own, in the language of the machine, so a test compares the
+    command's message with this and never with a phrase of its own.
+    """
+    done = subprocess.run(
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        check=False,
+        timeout=_timeout(),
+    )
+    said = done.stderr.decode("utf-8", errors="replace").strip()
+    assert done.returncode != 0
+    assert said
+    return said
 
 
 def _install_argv(root: Path) -> list[str]:
@@ -129,7 +155,7 @@ def test_install_names_the_directory_git_runs_when_the_repository_sets_core_hook
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     other = _directory(tmp_path)
     _git(root, "config", "core.hooksPath", str(other))
 
@@ -156,7 +182,7 @@ def test_the_note_gives_no_verdict_on_whether_the_installed_hooks_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _git(root, "config", "core.hooksPath", str(_directory(tmp_path)))
 
     githooks.main(_install_argv(root))
@@ -171,7 +197,7 @@ def test_a_relative_hooks_path_is_named_as_the_absolute_directory_git_resolves(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _git(root, "config", "core.hooksPath", "launchers")
 
     code = githooks.main(_install_argv(root))
@@ -185,7 +211,7 @@ def test_a_relative_hooks_path_is_resolved_against_the_repository_not_the_start(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     start = root / "docs" / "guides"
     start.mkdir(parents=True)
     _git(root, "config", "core.hooksPath", "launchers")
@@ -201,7 +227,7 @@ def test_a_relative_hooks_path_is_resolved_against_the_repository_not_the_start(
 def test_a_hooks_path_from_the_environment_is_reported_as_set_through_it(
     tmp_path: Path,
 ) -> None:
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     launchers = _directory(tmp_path)
     _write_launchers(launchers, f'exec "{root}/.git/hooks/$(basename "$0")" "$@"')
 
@@ -223,7 +249,7 @@ def test_the_note_is_the_same_for_launchers_that_run_the_hooks_and_ones_that_do_
     tmp_path: Path,
 ) -> None:
     """The command never reads the hooks of the other directory to guess at a chain."""
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     notes = []
     for body in (f'exec "{root}/.git/hooks/$(basename "$0")" "$@"', "exit 0"):
         launchers = _directory(tmp_path)
@@ -242,7 +268,7 @@ def test_the_note_is_the_same_for_launchers_that_run_the_hooks_and_ones_that_do_
 def test_a_hooks_path_in_the_users_configuration_is_named_with_its_file(
     tmp_path: Path,
 ) -> None:
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     other = _directory(tmp_path)
     user_configuration = _directory(tmp_path) / "gitconfig"
     user_configuration.write_text(f"[core]\n\thooksPath = {other}\n", encoding="utf-8")
@@ -273,7 +299,7 @@ def test_a_hooks_path_that_resolves_to_dot_git_hooks_prints_nothing_new(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _git(root, "config", "core.hooksPath", _spelling_of_dot_git_hooks(root, how))
 
     assert githooks.main(_install_argv(root)) == 0
@@ -286,11 +312,38 @@ def test_a_hooks_path_that_resolves_to_dot_git_hooks_prints_nothing_new(
     assert installed.err == checked.err == ""
 
 
+def test_a_hooks_directory_that_is_a_link_to_the_directory_git_runs_prints_nothing_new(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`.git/hooks` is a link to a shared folder and `core.hooksPath` names the folder:
+    git resolves the setting to the folder while `.git/hooks` is spelled as the link, so
+    only the two resolved are the same directory, and the hooks install wrote are the
+    ones git runs."""
+    githooks = import_githooks()
+    root = generated_repository(tmp_path)
+    shared = _directory(tmp_path)
+    _remove_the_hooks_directory(root).symlink_to(shared)
+    _git(root, "config", "core.hooksPath", str(shared))
+
+    assert githooks.main(_install_argv(root)) == 0
+    installed = capsys.readouterr()
+    assert githooks.main(_check_argv(root)) == 0
+    checked = capsys.readouterr()
+
+    assert installed.out.splitlines() == _installed_lines()
+    assert checked.out.splitlines() == _match_lines()
+    assert installed.err == checked.err == ""
+    for name in _HOOKS:
+        assert (shared / name).read_text(encoding="utf-8") == githooks.hook_body(
+            name, install_target=_INSTALL_TARGET
+        )
+
+
 def test_an_origin_git_reports_is_put_in_words_and_a_relative_file_gets_its_base(
     tmp_path: Path,
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     absolute_file = _directory(tmp_path) / "gitconfig"
 
     assert githooks._describe_origin("command line:", root) == (
@@ -314,7 +367,7 @@ def test_check_prints_the_same_note_after_its_match_lines_and_exits_as_it_did(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _git(root, "config", "core.hooksPath", str(_directory(tmp_path)))
     githooks.main(_install_argv(root))
     from_install = _note_after(capsys.readouterr().out.splitlines(), _installed_lines())
@@ -333,7 +386,7 @@ def test_check_keeps_its_drift_lines_and_exit_one_beside_the_note(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     other = _directory(tmp_path)
     _git(root, "config", "core.hooksPath", str(other))
 
@@ -351,7 +404,7 @@ def _linked_worktree(tmp_path: Path) -> tuple[Path, Path]:
     In the linked worktree `.git` is a file, so `<linked>/.git/hooks` is no directory
     and nothing can be written there.
     """
-    main_checkout = _repository(tmp_path)
+    main_checkout = generated_repository(tmp_path)
     commit_text(main_checkout, "README.md", "base\n", "base commit")
     linked = _directory(tmp_path) / "linked"
     _git(main_checkout, "worktree", "add", "-q", "-b", "side", str(linked))
@@ -413,7 +466,7 @@ def test_the_note_of_a_repository_names_where_install_writes_and_how_to_point_at
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     other = _directory(tmp_path)
     _git(root, "config", "core.hooksPath", str(other))
     written = root / ".git" / "hooks"
@@ -437,11 +490,9 @@ def test_the_note_names_where_install_writes_before_the_hooks_directory_exists(
     """Install creates `.git/hooks`, so it writes there although it is not yet a
     directory when the note is made."""
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     _git(root, "config", "core.hooksPath", str(_directory(tmp_path)))
-    written = root / ".git" / "hooks"
-    if written.exists():
-        shutil.rmtree(written)
+    written = _remove_the_hooks_directory(root)
 
     code = githooks.main(_install_argv(root))
 
@@ -461,7 +512,7 @@ def test_a_git_that_cannot_name_the_hooks_directory_is_an_error_and_nothing_is_w
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
     githooks = import_githooks()
-    root = _repository(tmp_path)
+    root = generated_repository(tmp_path)
     configuration = root / ".git" / "config"
     configuration.write_text(
         configuration.read_text(encoding="utf-8") + "[core]\n\thooksPath\n",
@@ -476,7 +527,7 @@ def test_a_git_that_cannot_name_the_hooks_directory_is_an_error_and_nothing_is_w
     assert captured.out == ""
     assert captured.err.startswith("ERROR:")
     assert "git rev-parse --git-path hooks" in captured.err
-    assert "bad config variable" in captured.err
+    assert _what_git_says(root, "rev-parse", "--git-path", "hooks") in captured.err
     for name in _HOOKS:
         assert not (root / ".git" / "hooks" / name).exists()
 
@@ -493,5 +544,7 @@ def test_a_directory_that_is_not_a_repository_is_an_error_and_nothing_is_written
     assert code == 2
     assert captured.out == ""
     assert captured.err.startswith("ERROR:")
-    assert "not a git repository" in captured.err
+    assert _what_git_says(not_a_repository, "rev-parse", "--show-toplevel") in (
+        captured.err
+    )
     assert not (not_a_repository / ".git").exists()

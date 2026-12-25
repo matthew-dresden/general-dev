@@ -1615,12 +1615,17 @@ machine. The decision record says why those keys are not refused.
   same way, so a user-info written after a `?` or a `#` is part of the query,
   and the host is the one before it. The password is the text after the first
   `:` of the user-info, so `https://<user>:@<host>/...` has none, and an
-  scp-like address has no password syntax. White space or a control character
-  anywhere in the URL is refused too, since git keeps it as written and a line
-  break would be read as a second key of what the credential helper is asked.
-  So is a port that is not made of digits, which is what a password that holds
-  an unencoded `/`, `?` or `#` leaves: no password goes in the URL, and those
-  characters of a user name are written percent-encoded. The credential that
+  scp-like address has no password syntax. Every character of the URL is a
+  printable ASCII one, `!` to `~`, so white space, a control character and a
+  character outside ASCII, an accented letter included, are refused anywhere in
+  it, whatever the locale: git keeps what it is given as written, a line break
+  would be read as a second key of what the credential helper is asked, and a
+  shell cannot tell what is white space or printable outside ASCII the same way
+  in every locale. Any other byte is written percent-encoded, and the shell and
+  the resolver refuse the same set. A port that is not made of digits is
+  refused too, which is what a password that holds an unencoded `/`, `?` or `#`
+  leaves: no password goes in the URL, and those characters of a user name are
+  written percent-encoded. The credential that
   the seed stores is for the host and the port that the authority names. A user
   name alone (`https://<user>@<host>/...`) is allowed:
   this machine's credential helper answers for that account, so it has to be

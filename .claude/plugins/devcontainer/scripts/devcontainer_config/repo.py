@@ -145,7 +145,8 @@ def _path_of(url: str) -> str:
     A URL with a scheme has its authority, its query and its fragment taken off, so none
     of them is ever part of a name. An scp-like address (`user@host:path`) has the text
     after its first `:`, and a path is itself. The URL has been through
-    `tool_ref.parse_origin`, which refuses white space, so it holds none.
+    `tool_ref.parse_origin`, which refuses white space and every other character that
+    is not printable ASCII, so it holds none.
     """
     parts = urlsplit(url)
     if parts.scheme:
@@ -161,8 +162,9 @@ def repo_slug(root: Path) -> str:
     path of the URL, then a trailing `.git` removed: `https://host/org/repo.git`,
     `git@host:org/repo.git` and `/srv/git/repo` all name `repo`. The URL is read as
     every command that reads origin reads it, through `tool_ref.parse_origin`, so one
-    that holds a password, white space or a control character, or a port that is not a
-    number, is refused with the message of that rule, which names no part of the URL.
+    that holds a password, a character that is not printable ASCII, or a port that is
+    not a number, is refused with the message of that rule, which names no part of the
+    URL.
     The authority is no part of a path, so an origin with no path is refused where the
     host and the user-info used to be the name.
 

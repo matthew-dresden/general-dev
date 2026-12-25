@@ -58,9 +58,10 @@ or a branch, so a name is never served from a remembered answer.
 
 The URL of origin may carry a user name and may not carry a password. A URL with a
 scheme whose user-info holds a password is refused before anything is made, and the
-message names the fix and none of the URL. So is a URL that holds white space or a
-control character, and one whose port is not a number, which is what a password that
-holds an unencoded `/`, `?` or `#` leaves. The user name is the one part of the
+message names the fix and none of the URL. So is a URL that holds a character that is
+not printable ASCII (white space and a control character among them), and one whose
+port is not a number, which is what a password that holds an unencoded `/`, `?` or `#`
+leaves. The user name is the one part of the
 user-info that is left, and it is put in no argument of any process and in no message:
 git is given the URL with no user-info, and for an http or https URL the user name is
 written to a git config file that names it for that host. The file is one that only this
@@ -203,11 +204,22 @@ _PASSWORD_REFUSAL = _message(
     f"has none; list the rules and the file of each:  {_LIST_REWRITES}",
 )
 
-# What a URL of origin with white space or a control character in it is told. Nothing of
-# the URL is shown, since its user name can be a token.
+# What a URL of origin that is not written as ASCII is told, which is also what a
+# standard input that is not UTF-8 text is told.
+_ASCII_ADVICE = "Write it as ASCII, with percent-encoding for any other byte"
+
+# Every byte of a URL of origin is a printable ASCII character, 0x21 to 0x7E. White
+# space, a control character and every character outside ASCII are refused whatever the
+# locale says of them, since the shell copy of this rule (`rdc_refuse_origin`) cannot
+# tell what Unicode calls white space or non-printable the same way in every locale.
+_NOT_PRINTABLE_ASCII = re.compile(r"[^\x21-\x7e]")
+
+# What a URL of origin with a character that is not printable ASCII in it is told.
+# Nothing of the URL is shown, since its user name can be a token.
 _UNUSABLE_REFUSAL = _message(
-    "the URL of origin is not usable: it holds white space or a control character",
-    f"Write it on one line with no white space:  {_SET_ORIGIN}",
+    "the URL of origin is not usable: it holds white space, a control character or a "
+    "character that is not printable ASCII",
+    f"{_ASCII_ADVICE}, on one line with no white space:  {_SET_ORIGIN}",
 )
 
 # What a URL of origin whose port is not a number is told. A password that holds an
@@ -223,7 +235,7 @@ _PORT_REFUSAL = _message(
 # What a standard input that is not UTF-8 text is told.
 _NOT_UTF8_REFUSAL = _message(
     "the URL of origin is not usable: it is not UTF-8 text",
-    f"Write it as ASCII, with percent-encoding for any other byte:  {_SET_ORIGIN}",
+    f"{_ASCII_ADVICE}:  {_SET_ORIGIN}",
 )
 
 
@@ -301,24 +313,26 @@ def parse_origin(text: str) -> Remote:
     (`username_config`), decoded as git decodes it, so that git asks the credential
     helpers of the machine for the password of that user and the name is in no argument.
 
-    The rule that refuses a URL is this function's, and the only one in Python. White
-    space and control characters are refused anywhere in it, before the rest is read. A
-    URL with a scheme (`scheme://`) is then refused when the user-info of its authority
-    holds a password, and when the port of its authority is not made of digits. The
-    authority ends at the first `/`, `?` or `#`, the user-info is what comes before its
-    last `@`, and the password is the text after the first `:` of the user-info, so
-    `user:@host` has none and a percent-encoded `:` separates nothing. A password that
-    holds an unencoded `/`, `?` or `#` ends the authority there, and what follows the
-    `:` of what is left reads as a port that is not a number. An address with no scheme
-    has no password and no port. `rdc_refuse_origin` of `container.sh` is the same rule
-    for the shell, and `tests/test_origin_password.py` holds both to one table of cases.
+    The rule that refuses a URL is this function's, and the only one in Python. A
+    character that is not printable ASCII (0x21 to 0x7E) is refused anywhere in it,
+    before the rest is read, so white space, a control character and a letter with an
+    accent are all refused. A URL with a scheme (`scheme://`) is then refused when the
+    user-info of its authority holds a password, and when the port of its authority is
+    not made of digits. The authority ends at the first `/`, `?` or `#`, the user-info
+    is what comes before its last `@`, and the password is the text after the first `:`
+    of the user-info, so `user:@host` has none and a percent-encoded `:` separates
+    nothing. A password that holds an unencoded `/`, `?` or `#` ends the authority
+    there, and what follows the `:` of what is left reads as a port that is not a
+    number. An address with no scheme has no password and no port. `rdc_refuse_origin`
+    of `container.sh` is the same rule for the shell, and
+    `tests/test_origin_password.py` holds both to one table of cases.
 
     Raises:
         ToolRefError: the text is empty, starts with `-` (which git would read as an
-            option), holds white space or a control character, is not a URL that can be
-            read, holds a password, has a port that is not a number, or names an http or
-            https user whose name decodes to a control character or to text that is not
-            UTF-8.
+            option), holds a character that is not printable ASCII, is not a URL that
+            can be read, holds a password, has a port that is not a number, or names an
+            http or https user whose name decodes to a control character or to text
+            that is not UTF-8.
     """
     url = text
     if not url:
@@ -335,7 +349,7 @@ def parse_origin(text: str) -> Remote:
                 "it starts with '-', which git would read as an option"
             )
         )
-    if any(character.isspace() or not character.isprintable() for character in url):
+    if _NOT_PRINTABLE_ASCII.search(url):
         raise ToolRefError(_UNUSABLE_REFUSAL)
     try:
         parts = urlsplit(url)

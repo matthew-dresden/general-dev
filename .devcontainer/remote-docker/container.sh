@@ -944,21 +944,29 @@ rdc_git_credentials() {
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
 
-# White space or a control character anywhere in a URL of origin is refused. git keeps what it is
+# Every byte of a URL of origin is a printable ASCII character, 0x21 to 0x7E, and anything else is
+# refused: white space, a control character and every character outside ASCII. git keeps what it is
 # given, so a leading space hides a scheme from the rest of the rule, and a line feed starts a second
-# key in what `git credential fill` is asked, which is read as another host. The message names the
-# problem and the fix and shows no part of the URL, since its user name can be a token.
+# key in what `git credential fill` is asked, which is read as another host. This script cannot tell
+# what Unicode calls white space or non-printable the same way in every locale (a test for
+# `[[:space:][:cntrl:]]` does not match a no-break space under `LC_ALL=C`), and a rule that differs by
+# locale is the defect, so the bytes that are left once `tr`, told the C locale on its own, has
+# deleted the printable ASCII ones are what is refused. The message names the problem and the fix and
+# shows no part of the URL, since its user name can be a token.
 rdc_refuse_unusable_origin() {
-  case "$1" in
-    *[[:space:][:cntrl:]]*)
-      rd_fail "The URL of origin is not usable: it holds white space or a control character" \
-        "git reads a line break or a space in it differently from this script, so none of it is" \
-        "used, and no part of the URL is printed here, since its user name can be a token." \
-        "" \
-        "Write it on one line with no white space:" \
-        "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
-      ;;
-  esac
+  local rest
+  # An `x` is printed after what is left: a command substitution drops trailing line feeds, and a
+  # URL that ends in one would otherwise read as made of printable characters alone.
+  rest="$(printf '%s' "$1" | LC_ALL=C tr -d '\041-\176' && printf x)" \
+    || rd_die "the characters of the URL of origin could not be checked, since tr failed"
+  [ "$rest" != x ] || return 0
+  rd_fail "The URL of origin is not usable: it holds white space, a control character or a character that is not printable ASCII" \
+    "git reads a line break or a space in it differently from this script, and a character outside" \
+    "ASCII is read differently from one locale to the next, so none of it is used, and no part of the" \
+    "URL is printed here, since its user name can be a token." \
+    "" \
+    "Write it as ASCII, with percent-encoding for any other byte, on one line with no white space:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
 }
 
 # The rule for a password in the URL of origin: a URL with a scheme whose user-info holds a password
@@ -1022,8 +1030,9 @@ rdc_refuse_port_in_origin() {
 }
 
 # The one rule for the URL of origin, the same as `tool_ref.parse_origin` is for the resolver, and
-# `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for white
-# space or a control character, for a password, and for a port that is not a number, in that order.
+# `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for a
+# character that is not printable ASCII, for a password, and for a port that is not a number, in that
+# order.
 rdc_refuse_origin() {
   rdc_refuse_unusable_origin "$1"
   rdc_refuse_password_in_origin "$1"

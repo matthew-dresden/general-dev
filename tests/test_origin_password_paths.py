@@ -2,8 +2,9 @@
 made.
 
 A password in the URL of origin is refused (`docs/devcontainer.md`, A pinned
-`tool_ref`), and so are white space or a control character anywhere in it and a port
-that is not a number, by the rule that `tests/test_origin_password.py` holds to a table.
+`tool_ref`), and so are a character that is not printable ASCII anywhere in it and a
+port that is not a number, by the rule that `tests/test_origin_password.py` holds to a
+table.
 These cases run the real `make` and `container.sh` over a disposable checkout with
 stand-ins for `docker`, `devcontainer` and `code` (`tests/build_support.py`), once for
 each path that reads origin: a build and a rebuild, pinned and not, on the local engine
@@ -287,7 +288,7 @@ def test_a_remote_build_refuses_a_password_in_origin_before_anything_is_made(
 
 
 # ---------------------------------------------------------------------------
-# white space, a control character, and a port that is not a number
+# a character that is not printable ASCII, and a port that is not a number
 # ---------------------------------------------------------------------------
 
 # The rows of the table that are refused for those, as a build meets them. A line feed

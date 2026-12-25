@@ -568,15 +568,15 @@ def test_main_denies_bypass_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert "git-commit-no-verify" in captured.err
 
 
-def test_check_ignore_returns_true_for_a_gitignored_path(
+def test_git_ignore_check_returns_true_for_a_gitignored_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`_check_ignore` (the real `git check-ignore` boundary): the ignored direction.
+    """`_GitIgnoreCheck` (the real `git check-ignore` boundary): the ignored direction.
 
     Every other test in this file injects a stand-in `is_ignored`; this one
-    exercises `_check_ignore` itself against a real, disposable git
+    exercises `_GitIgnoreCheck` itself against a real, disposable git
     repository built by `tests/gitfixtures.py`, so an inversion of the
-    `returncode == 0` check this function makes is something the suite can
+    `returncode == 0` check this class makes is something the suite can
     actually catch.
     """
     deny_bypass = _import_deny_bypass()
@@ -586,23 +586,23 @@ def test_check_ignore_returns_true_for_a_gitignored_path(
     (root / "secret.env").write_text("SECRET=1\n", encoding="utf-8")
     monkeypatch.chdir(root)
 
-    assert deny_bypass._check_ignore("secret.env") is True
+    assert deny_bypass._GitIgnoreCheck()("secret.env") is True
 
 
-def test_check_ignore_returns_false_for_a_tracked_path(
+def test_git_ignore_check_returns_false_for_a_tracked_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`_check_ignore`: the not-ignored direction, against a real, tracked path."""
+    """`_GitIgnoreCheck`: the not-ignored direction, against a real, tracked path."""
     deny_bypass = _import_deny_bypass()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "seed\n", "seed")
     monkeypatch.chdir(root)
 
-    assert deny_bypass._check_ignore("README.md") is False
+    assert deny_bypass._GitIgnoreCheck()("README.md") is False
 
 
-def test_check_ignore_raises_when_directory_is_not_a_work_tree(
+def test_git_ignore_check_raises_when_directory_is_not_a_work_tree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Error Handling Contract: an ignore check outside any work tree fails closed."""
@@ -611,20 +611,20 @@ def test_check_ignore_raises_when_directory_is_not_a_work_tree(
     monkeypatch.chdir(outside)
 
     with pytest.raises(deny_bypass.DenyBypassError, match="gitignored"):
-        deny_bypass._check_ignore("shell.env")
+        deny_bypass._GitIgnoreCheck()("shell.env")
 
 
-def test_check_ignore_raises_when_git_is_not_installed(
+def test_git_ignore_check_raises_when_git_is_not_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Error Handling Contract: an ignore check with no git binary on PATH fails
     closed."""
     deny_bypass = _import_deny_bypass()
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("PATH", "")
+    empty_path(monkeypatch, tmp_path)
 
     with pytest.raises(deny_bypass.DenyBypassError, match="git is not installed"):
-        deny_bypass._check_ignore("shell.env")
+        deny_bypass._GitIgnoreCheck()("shell.env")
 
 
 def _bash_event(command: str) -> str:
@@ -751,8 +751,8 @@ def test_main_denies_forced_add_of_gitignored_path_with_default_is_ignored(
 
     Every other `main` test above passes `is_ignored=_always_ignored`; this
     one calls `main` exactly as `__main__` does, so it proves the wiring
-    from `main`'s default parameter through to the real `_check_ignore`
-    subprocess, not just `_check_ignore` in isolation.
+    from `main`'s default parameter through to the real `_GitIgnoreCheck`
+    subprocess, not just `_GitIgnoreCheck` in isolation.
     """
     deny_bypass = _import_deny_bypass()
     root = generated_root(tmp_path)

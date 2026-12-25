@@ -1367,7 +1367,12 @@ delivers:
 
 The default is deny for anything the hook cannot understand: an untokenizable
 command line, an event on stdin that is not valid JSON or carries no command, or
-a `git add -f` whose ignore check cannot run, all deny rather than allow.
+a `git add -f` whose ignore check cannot run, all deny rather than allow. The
+ignore check starts the `git` it finds on `PATH` by its absolute path, looked up
+when the first path needs checking and once for the invocation, so a command
+that checks no path looks nothing up. A `git` that is not on `PATH` is an ignore
+check that cannot run: the call is denied, with exit code 2 and a message that
+names `git` and says it was not found on `PATH`.
 
 A denial that looks wrong is not worked around with a different spelling of the
 same bypass.

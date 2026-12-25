@@ -1803,7 +1803,7 @@ rdc_up() {
           "If it is an authentication failure:" \
           "  ${RD_BOLD}aws sso login --profile ${REMOTE_AWS_PROFILE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
           "" \
-          "If the instance is stopped, start it, then ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}."
+          "If the instance is stopped, start it, then ${RD_BOLD}make connect-start INSTANCE=${INSTANCE}${RD_RESET} (${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET} for a forward that was open before)."
       rd_ok "ssm port forward open"
     else
       local diagnosis

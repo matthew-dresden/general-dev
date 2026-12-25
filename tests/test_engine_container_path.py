@@ -626,8 +626,8 @@ def test_engine_diagnosis_ssh_branch_text_is_forward_only() -> None:
     branch_at = body.index('if [ "$(rd_engine_kind)" = "ssh" ]; then')
     branch = body[branch_at : body.index("return 0", branch_at)]
     assert "ENGINE_ENDPOINT" in branch, "the ssh diagnosis names the resolved endpoint"
-    assert "refresh_remedy" in branch or "make connect-refresh" in branch, (
-        "the ssh diagnosis names a forward-opening remedy"
+    assert "$reopen_remedy" in branch, (
+        "the ssh diagnosis names the refresh and the open"
     )
     assert "REMOTE_INSTANCE_ID" not in branch, (
         "the ssh diagnosis never names the EC2 id"
@@ -647,8 +647,8 @@ def test_engine_diagnosis_azure_branch_text_is_relay_only() -> None:
         "the azure diagnosis names the resolved context the relay serves"
     )
     assert "relay forward" in branch, "the azure diagnosis names the relay forward"
-    assert "refresh_remedy" in branch or "make connect-refresh" in branch, (
-        "the azure diagnosis names a forward-opening remedy"
+    assert "$reopen_remedy" in branch, (
+        "the azure diagnosis names the refresh and the open"
     )
     assert "REMOTE_INSTANCE_ID" not in branch, (
         "the azure diagnosis never names the EC2 id"
@@ -660,14 +660,14 @@ def test_engine_diagnosis_azure_branch_text_is_relay_only() -> None:
     assert "SSM" not in branch, "the azure diagnosis never speaks of the SSM session"
 
 
-def test_engine_diagnosis_ec2_tail_names_the_instance_and_the_refresh() -> None:
+def test_engine_diagnosis_ec2_tail_names_the_instance_and_the_reopen_remedy() -> None:
     """The SSM tail, after the other kinds have returned, names the EC2 id and
-    reopens the forward from its recorded command."""
+    the refresh and the open that bring the forward back."""
     body = _sh_function_body("rd_engine_diagnosis", _lib_text())
     tail_at = body.index("the SSM port forward to %s has dropped")
     tail = body[tail_at:]
     assert "$REMOTE_INSTANCE_ID" in tail
-    assert "$refresh_remedy" in tail
+    assert "$reopen_remedy" in tail
 
 
 # ---------------------------------------------------------------------------

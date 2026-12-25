@@ -661,11 +661,115 @@ rd_aws_failed() {
   esac
 }
 
+# The line the Python feature prints when it installs an interpreter it could not verify has two parts,
+# named here and nowhere else: the mark every warning of the feature starts with, and the words that say
+# what happened. rd_unverified_install_lines reads them, and so do the tests, which build their logs
+# from them, so that a change of the feature's wording is one edit.
+RD_FEATURE_WARNING_PREFIX='(*) WARNING:'
+RD_UNVERIFIED_INSTALL_MARKER='without signature verification'
+
+# The folder the relays of a running build keep their files in, and empty when none runs. A script that
+# runs rd_devcontainer_up removes it in its exit trap, so that a build that is interrupted leaves
+# nothing behind.
+RD_UP_SCRATCH=""
+
+# The make target that replaces the container of a build that ended before it was finished. It is
+# `rebuild`, and a refusal of an image whose interpreter nobody verified makes it `rebuild-no-cache`,
+# since a rebuild that reuses the cache can pass the layer that installed it. The exit trap of a script
+# that builds names it.
+RD_REPLACE_TARGET="rebuild"
+
+# The lines of the files given that hold the feature's warning: the prefix, then the marker, anywhere in
+# the line, because BuildKit's plain progress puts the step and the second in front of every line. They
+# are compared in lower case with every run of blanks as one space, so a change of case or of spacing
+# does not hide one, and a carriage return that ends a line is not part of it. Each is printed as it was
+# written. A file that ends in a line with no line ending is read to its end.
+rd_unverified_install_lines() {
+  awk -v prefix="$RD_FEATURE_WARNING_PREFIX" -v marker="$RD_UNVERIFIED_INSTALL_MARKER" '
+    function squash(text) {
+      text = tolower(text)
+      gsub(/[ \t]+/, " ", text)
+      return text
+    }
+    BEGIN { prefix = squash(prefix); marker = squash(marker) }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      folded = squash(line)
+      at = index(folded, prefix)
+      if (at > 0 && index(substr(folded, at + length(prefix)), marker) > 0) print line
+    }
+  ' "$@"
+}
+
+# The refusal of an image whose interpreter the feature did not verify. $1 is the lines that say so, and
+# $2 the function that says what the build left on the engine. Nothing is removed here: what the build
+# made is the person's to decide about, as every teardown of this project leaves what it did not verify.
+rd_unverified_install_refused() {
+  local lines="$1" leftovers="$2" made
+  RD_REPLACE_TARGET="rebuild-no-cache"
+  if made="$("$leftovers")"; then
+    made="$(rd_quote "$made")"
+  else
+    made="  The engine did not say which container and image this run made: ${RD_BOLD}make status${RD_RESET} lists them."
+  fi
+
+  rd_fail "The image build installed an interpreter without verifying its signature" \
+    "The devcontainer CLI exited 0, and the build log holds this line from the Python feature:" \
+    "" \
+    "$(rd_quote "$lines")" \
+    "" \
+    "The feature verifies Python 3.14 and later with cosign, which it fetches from a release host while" \
+    "the image builds. When that fetch fails, on a rate limit or an outage, or the release is newer than" \
+    "its signature, it installs the interpreter anyway and says so. A download that nothing verified is" \
+    "whatever the host returned, so this run is refused. The build log above says why cosign was not used." \
+    "" \
+    "What this run made, and left in place:" \
+    "$made" \
+    "" \
+    "Run the build again without the cache, which fetches cosign again and verifies the interpreter:" \
+    "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
+    "It removes that container, its workspace volume and the image, keeps the Claude state volume, and" \
+    "builds again. A plain rebuild can reuse the cached layer that installed the interpreter, and then" \
+    "the feature does not run, prints no warning, and the interpreter nothing verified passes." \
+    "" \
+    "To remove all of it, the Claude state volume included, and build nothing:" \
+    "  ${RD_BOLD}make clean PROFILE=${PROFILE:-<name>}${RD_RESET}"
+}
+
+# Runs `devcontainer up` and refuses a build that finished around an interpreter nobody verified. $1 is
+# the CLI, $2 the function that prints what a build leaves on the engine, one `name  value` line each, and
+# the rest is what `up` is given.
+#
+# The log is read for the feature's warning, and the build log must still reach the person as it is
+# written, since a build takes minutes. Each stream of the CLI therefore goes through a relay, a `tee` that
+# writes what it reads to where the stream was going and keeps a copy; the copies are read once the CLI has
+# exited, and what the CLI printed is not changed, nor its exit status. The relays are FIFOs, so that the
+# CLI is started exactly as it was and its status is the one `||` reads, and both streams are relayed or
+# neither, never one, since the CLI picks how it writes by whether its stdout is a terminal.
 rd_devcontainer_up() {
-  local cli="$1" status=0
-  shift
-  "$cli" up "$@" || status=$?
+  local cli="$1" leftovers="$2" status=0 stdout_relay stderr_relay lines
+  shift 2
+
+  RD_UP_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/rd-up.XXXXXX")" || exit $?
+  mkfifo "${RD_UP_SCRATCH}/stdout.fifo" "${RD_UP_SCRATCH}/stderr.fifo" || exit $?
+  tee "${RD_UP_SCRATCH}/stdout.log" < "${RD_UP_SCRATCH}/stdout.fifo" &
+  stdout_relay=$!
+  tee "${RD_UP_SCRATCH}/stderr.log" < "${RD_UP_SCRATCH}/stderr.fifo" >&2 &
+  stderr_relay=$!
+  "$cli" up "$@" > "${RD_UP_SCRATCH}/stdout.fifo" 2> "${RD_UP_SCRATCH}/stderr.fifo" || status=$?
+  if ! wait "$stdout_relay" || ! wait "$stderr_relay"; then
+    rd_fail "The output of the devcontainer CLI could not be relayed" \
+      "A copy of it is kept to look for the Python feature's warning, and the copy could not be kept," \
+      "so the build log cannot be checked and the build is refused. The CLI exited ${status}." \
+      "Check that ${TMPDIR:-/tmp} is writable and has room, then retry."
+  fi
+  lines="$(rd_unverified_install_lines "${RD_UP_SCRATCH}/stdout.log" "${RD_UP_SCRATCH}/stderr.log")" || exit $?
+  rm -rf "$RD_UP_SCRATCH"
+  RD_UP_SCRATCH=""
+
   if [ "$status" -eq 0 ]; then
+    [ -z "$lines" ] || rd_unverified_install_refused "$lines" "$leftovers"
     return 0
   fi
 

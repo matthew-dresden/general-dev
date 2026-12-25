@@ -31,6 +31,7 @@ import pytest
 from build_support import BUILT_CONTAINER, PROFILE, Build, command_status
 from docker_stub import command_timeout, run
 from held_build_support import build_in_its_own_group, read_until
+from markdown_blocks import collapse
 from test_container_lifecycle import (
     CONTAINER_NAME,
     IMAGE,
@@ -152,10 +153,11 @@ def _the_build_made_a_container(build: Build) -> None:
 
 
 def _refused(done: subprocess.CompletedProcess[str]) -> str:
-    """What the refusal says, after asserting that the build ended with one."""
+    """What the refusal says, without the colors, after asserting that the build ended
+    with one."""
     assert command_status(done) == 1, done.stderr[-600:]
     assert HEADING in done.stderr, done.stderr[-600:]
-    return done.stderr.split(HEADING, 1)[1]
+    return re.sub(r"\x1b\[[0-9;]*m", "", done.stderr.split(HEADING, 1)[1])
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +342,7 @@ def _flattened(path: Path) -> str:
         re.sub(r"^\s*#\s?", "", line)
         for line in path.read_text(encoding="utf-8").splitlines()
     ]
-    return re.sub(r"\s+", " ", " ".join(lines)).lower()
+    return collapse(" ".join(lines)).lower()
 
 
 @pytest.mark.parametrize("name", [PREFIX_NAME, MARKER_NAME])
@@ -533,8 +535,14 @@ def test_the_command_the_refusal_advises_replaces_the_build_and_checks_again(
     log, _ = _in_the_middle(_warning(_version()), _noise())
     _prints(build, log, until=("up",))
 
-    message = _refused(_make(build))
+    refused = _make(build)
+    message = _refused(refused)
 
+    replace_both = f"Replace both with: make rebuild-no-cache PROFILE={PROFILE}"
+    assert replace_both in refused.stdout, (
+        "the line the run ends with names the command the refusal advises"
+    )
+    assert f"make rebuild PROFILE={PROFILE}" not in refused.stdout
     advised = _COMMAND.findall(message)
     assert ("rebuild-no-cache", PROFILE) in advised
     assert ("clean", PROFILE) in advised
@@ -547,6 +555,16 @@ def test_the_command_the_refusal_advises_replaces_the_build_and_checks_again(
         "a build is refused while the container the refused one made is there"
     )
 
+    # The engine holds the container until the teardown removes it, and holds the one
+    # the second `up` makes once that has run. It is told apart from the first `up` by
+    # the flag the advice adds.
+    build.kit.docker.answer("ps", "-aq", after=("docker", "rm", "-f"))
+    build.kit.docker.answer(
+        "ps",
+        "-aq",
+        stdout=f"{BUILT_CONTAINER}\n",
+        after=("devcontainer", "up", "--build-no-cache"),
+    )
     a_container(build)
     replaced = _make(build, "rebuild-no-cache")
 

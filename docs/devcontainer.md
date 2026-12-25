@@ -475,7 +475,9 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   number. A feature is given a `version` only where its manifest declares one:
   `common-utils` declares none, so the core gives it none.
 - The Python feature installs the `latest` release and installs no tool of its
-  own: the `python` bundle adds the tools.
+  own: the `python` bundle adds the tools. A build refuses an image whose
+  interpreter the feature did not verify ([the Python interpreter is verified or
+  the build stops](#the-python-interpreter-is-verified-or-the-build-stops)).
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
   with Corepack where the Node release ships it and as Yarn Classic from npm
@@ -515,6 +517,38 @@ after reviewing a change with:
 ```sh
 jq .features .devcontainer/devcontainer.json > tests/data/core-features.json
 ```
+
+### The Python interpreter is verified or the build stops
+
+The Python feature verifies Python 3.14 and later with cosign, which it fetches
+from a release host while the image builds. When it cannot fetch cosign, or the
+release is newer than its signature, it installs the interpreter anyway and
+prints a warning line that says so, and the devcontainer CLI still exits 0.
+
+Every target that builds the image (build, up, rebuild and the no-cache forms,
+on every engine and with or without a `tool_ref`) runs `devcontainer up` through
+one function, `rd_devcontainer_up` in `.devcontainer/remote-docker/lib.sh`. It
+relays the CLI's output as the CLI writes it. When the CLI exits 0 and its log
+holds that warning, the build is refused and fails. The refusal quotes the line,
+names the container and the image the run made, and removes nothing.
+The CI job that builds an image runs `make build PROFILE=<name>`, so it refuses
+the same way and has no separate step that reads the log. No setting lets an
+unverified interpreter through.
+
+What to do when the build is refused:
+
+- The build log above the refusal says why cosign was not used.
+- `make rebuild-no-cache PROFILE=<name>` removes the container, its workspace
+  volume and the image, keeps the Claude state volume, and builds again without
+  the cache, so the feature fetches cosign again and runs its check again. A
+  plain `make rebuild PROFILE=<name>` can reuse the cached layer that installed
+  the interpreter, and then the feature does not run and the log holds no
+  warning.
+- `make clean PROFILE=<name>` removes the container, both volumes and the image
+  and builds nothing.
+
+A build whose CLI exits non-zero reports the CLI's own status, whatever its log
+holds.
 
 ## What owns each tool, extension and setting
 
@@ -1451,13 +1485,15 @@ PROFILE=<name>` followed by it. It runs, in this order:
    retry is not refused for it, and the run says that it was removed. When a
    container of the profile exists, the volume is kept, since docker does not
    remove a volume a container mounts, and the run names
-   `make rebuild PROFILE=<name>`, which replaces both. When the engine cannot say
-   whether a container exists, the volume is left as it is and the run says so,
-   naming `make rebuild PROFILE=<name>` for a container that exists and
-   `make rebuild PROFILE=<name> FORCE=1` for none, which a plain rebuild refuses.
-   When the removal itself fails, the run names the `docker volume rm` that
-   removes the volume. A volume that is there when the build goes to create it is
-   refused and never removed.
+   `make rebuild PROFILE=<name>`, which replaces both. A build refused for its
+   Python interpreter names `make rebuild-no-cache PROFILE=<name>` instead
+   ([the interpreter](#the-python-interpreter-is-verified-or-the-build-stops)).
+   When the engine cannot say whether a container exists, the volume is left as
+   it is and the run says so, naming `make rebuild PROFILE=<name>` for a
+   container that exists and `make rebuild PROFILE=<name> FORCE=1` for none,
+   which a plain rebuild refuses. When the removal itself fails, the run names
+   the `docker volume rm` that removes the volume. A volume that is there when
+   the build goes to create it is refused and never removed.
    - The local engine clones this checkout, unless the profile pins a
      `tool_ref`. The seed container mounts the checkout read-only. The clone
      holds the checked-out branch, so a commit that is reachable from the

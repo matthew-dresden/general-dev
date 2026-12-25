@@ -687,15 +687,26 @@ Two rules keep it honest, and both matter when editing these scripts:
   capturing the output of a function that can fail therefore writes
   `x="$(f)" || exit $?` rather than relying on `set -e`.
 
-`devcontainer up` is the exception to capturing anything at all.
+`devcontainer up` is never captured into a variable, and its two streams are
+relayed together or not at all.
 
-- It renders a live log to the terminal for minutes at a time, and redirecting
-  either of its streams changes how it writes: capturing stdout to parse its
-  JSON summary made the log arrive without carriage returns, so every line
-  started where the previous one ended.
-- Nothing is lost by leaving both alone, because the CLI prints that summary to
-  stdout *and* stderr, so it is already the last thing on screen.
-- Do not redirect either stream here.
+- It renders a live log for minutes at a time, so `rd_devcontainer_up` sends
+  each stream through a `tee` that writes what it reads to where the stream was
+  going and keeps a copy. Nothing waits for the build to end, and neither what
+  the CLI prints nor its exit status is changed.
+- The copies are read once the CLI has exited, for the Python feature's warning
+  that it installed an interpreter without verifying it. A build whose log holds
+  that line is refused
+  ([the Python interpreter](../../docs/devcontainer.md#the-python-interpreter-is-verified-or-the-build-stops)
+  says what the person does).
+- Relay both streams or neither. Capturing only stdout to parse its JSON summary
+  made the log arrive without carriage returns, so every line started where the
+  previous one ended. The CLI chooses between a terminal build and a plain one
+  by whether its stdout is a terminal (read from the source of the pinned
+  release, not measured here), so with both relayed it takes the plain path it
+  takes in CI.
+- A script that runs `rd_devcontainer_up` removes `RD_UP_SCRATCH`, the folder
+  the relays keep their files in, in its exit trap.
 
 ## Troubleshooting
 

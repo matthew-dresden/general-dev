@@ -1518,6 +1518,30 @@ def test_remote_switches_nothing_when_the_forward_cannot_open(tmp_path: Path) ->
     assert _active_context(kit, tmp_path) == STUB_CONTEXT
 
 
+def test_connect_start_ignores_a_switch_the_environment_asks_for(
+    tmp_path: Path,
+) -> None:
+    """Only the command line of `make remote`'s sub-make asks connect-start to switch.
+
+    A variable a shell exports is global state of the kind this change removes: it
+    would move the machine's context for every forward the shell opens afterward.
+    """
+    kit = _engine_kit(tmp_path)
+
+    result, marker = _run_on_engine(
+        tmp_path,
+        "ssh",
+        kit,
+        "connect-start",
+        extra_env={"ACTIVATE_CONTEXT": "1"},
+    )
+
+    assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
+    assert len(marker.read_text(encoding="utf-8").strip().splitlines()) == 1
+    assert _context_switches(kit) == []
+    assert _active_context(kit, tmp_path) == STUB_CONTEXT
+
+
 def test_connect_start_refuses_to_switch_the_context_under_engine(
     tmp_path: Path,
 ) -> None:

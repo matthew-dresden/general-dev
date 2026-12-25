@@ -633,6 +633,27 @@ is why the sign-outs run before any file is written: `~/.git-credentials` is
 written after the last one, so the file a push that drops an account ends with
 is the file the push wrote, and no second push is needed.
 
+An account that `hosts.yml` names by something that is not a GitHub user name,
+which a pasted token can be, has no user name to give `gh auth logout`, so no
+command signs it out. A push that finds one stops before its first step, writes
+nothing and says this, where `<name>` is the profile, whether or not the profile
+has `github.gh` set:
+
+```text
+an account of the container's gh hosts.yml is named by something that is not a
+GitHub user name, such as a token, so no gh command can name it, and nothing
+was changed: remove that entry from ~/.config/gh/hosts.yml in the container by
+hand, or run `make rebuild PROFILE=<name>`, which recreates the container, keeps
+the volumes that outlive a rebuild and pushes the profile again
+```
+
+The message holds no part of the name. The volumes that outlive a rebuild are
+listed in
+[one container for each profile](devcontainer.md#one-container-for-each-profile),
+and the container's `~/.config/gh` is not in one of them. The verification says
+the same for this one finding, since a second push would only be refused again
+([Verifying](#verifying)).
+
 The container needs a `gh` whose `gh auth logout` has `--no-revoke`, which `gh`
 2.106.1 and 2.108.0 have. The image installs the latest `gh` when it is built,
 so an image built before the flag existed lacks it. A push that drops an
@@ -762,8 +783,9 @@ named:
 - `FAIL no bundle azure: 'az' is in the container and the profile does not
   select the bundle`
 
-Two more checks look for a GitHub token in an entry the profile does not
-declare, one in `~/.git-credentials` and one in `~/.config/gh/hosts.yml`
+Three more checks look for a GitHub token in an entry the profile does not
+declare: one in `~/.git-credentials`, one in the `github.com` block of
+`~/.config/gh/hosts.yml` and one in the block of every other host of that file
 (`token_checks` in `devcontainer_config.profile_tokens`). A token is a value
 that begins with `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` or `github_pat_` and
 continues with twenty or more letters, digits and underscores, the shape of the
@@ -776,15 +798,20 @@ to an account or a secret, applied to the value:
 - In `~/.git-credentials` an entry is a line. It is declared when it is a
   `github.com` line, with a path or without one, whose user is an account that
   gets a credential: the default account and each account an organization
-  routes to. A line for another account, a line for another host, a line that
-  is not a credential URL and a token where the user name belongs are not
-  declared.
+  routes to. The user and the password of a declared line are the profile's,
+  and a token in what follows the password, the path, is not. A line for
+  another account, a line for another host, a line that is not a credential URL
+  and a token where the user name belongs are not declared.
 - In `hosts.yml` an entry is an account of `github.com`. It is declared when
   `github.gh` is true and the profile names the account. The token at the level
   of the host belongs to the account that its `user:` line names, and to no
-  declared account when there is none. A block of another host is not read,
-  since a push signs `gh` in and out for `github.com` only.
+  declared account when there is none.
+- A profile declares accounts for `github.com` only, so every line of the block
+  of another host in `hosts.yml` is undeclared, and a token in one is a finding
+  of its own. A push runs `gh` for `github.com` only, so a push does not clear
+  it and only a rebuild does.
 
+A file whose lines end in CR and LF is read as one whose lines end in LF alone.
 The check runs inside the container and prints the prefix of each kind of token
 it finds and nothing else, so the value never leaves it, and the report says the
 file and the prefixes. A file with such a token fails as one line, whatever the
@@ -794,15 +821,34 @@ number of tokens in it, and a file with none passes:
   ghs_, in an entry the profile does not declare`
 - `FAIL no undeclared token in ~/.config/gh/hosts.yml: holds a github token,
   prefix ghp_, in an entry the profile does not declare`
+- `FAIL no undeclared token in another host of ~/.config/gh/hosts.yml: holds a
+  github token, prefix gho_, in an entry the profile does not declare`
 
 A file that holds several kinds names each prefix once: `holds github tokens,
 prefixes ghp_, ghs_, in entries the profile does not declare`. A push writes
 `~/.git-credentials` whole from the profile's accounts and signs `gh` out of an
-account the profile does not declare, so it clears either finding, and the
-finding is in the group of items a push fixes. A check that could not run says
-so, as `could not be checked: the path is not a readable file` for a path that
-is not a file the user can read, and fails; it never repeats what the container
-answered.
+account the profile does not declare, so it clears the first two findings, which
+are in the group of items a push fixes. The third is in the group of items only
+a rebuild applies. One account of `hosts.yml` is neither: an account named by
+something that is not a GitHub user name, such as a token, is the one entry a
+push cannot sign out, so a push refuses it, and its finding and the finding of
+`hosts.yml` beside it are the person's to clear ([signing an account
+out](#signing-an-account-out)).
+
+A tool that fails never reads as a file with no token. One program, `awk`,
+reads the file, with nothing piped through another tool, and the check needs
+`awk`, `tr` and `cmp`, which it looks for first. A file that holds a NUL byte is
+refused, since a tool may stop reading a line at one or call the file binary
+and print nothing. A check that could not run fails and says why, with the
+status the check ended with when it has one, and it never repeats what the
+container answered:
+
+- `could not be checked: the path is not a readable file`, for a path that is
+  not a file the user can read
+- `could not be checked: the container lacks awk, tr or cmp`
+- `could not be checked (the check exited 33): awk failed in the container`
+- `could not be checked (the check exited 34): the file holds a NUL byte, or tr
+  or cmp failed in the container`
 
 A `PASS` proves files, modes, text and the answers git gives. It does not prove
 that a shell exports a secret, or that an AWS session has not expired. Each
@@ -831,10 +877,9 @@ check says where its proof ends:
   that a shell opened another way, such as a plain `docker exec`, has the same
   path.
 - The token checks prove that no token the secrets scan recognizes is in an
-  undeclared entry of those two files. They do not prove that a token of
-  another service, or of a prefix the scan does not know, is absent, that a
-  declared account's token is valid, or anything of another host in
-  `hosts.yml`.
+  undeclared entry of `~/.git-credentials` or of `hosts.yml`, whatever its host.
+  They do not prove that a token of another service, or of a prefix the scan
+  does not know, is absent, or that a declared account's token is valid.
 - The comparison with the desired state proves that nothing undeclared remains
   among the secrets, AWS sessions, `gh` and git accounts, managed files and
   identity routes, and that the container's record of its bundles and ref is
@@ -862,21 +907,29 @@ and no value is ever on its command line.
   and the item for each check that holds to standard output, `FAIL`, the item
   and the problem for each that does not to standard error, and the target
   fails when any check failed. After the count of failed checks it prints what
-  to run, in two groups so that no item is sent to a command that cannot fix
+  to run, in three groups so that no item is sent to a command that cannot fix
   it. `For <items>: push the profile again, then check again:` has
   `make push-creds PROFILE=<name>` and `make verify-container PROFILE=<name>`,
   for what a push writes. `For <items>: only a rebuild applies it, then check
   again:` has `make rebuild PROFILE=<name>` and `make verify-container
-  PROFILE=<name>`, for a bundle, the ref and every bundle probe, a
-  probe that could not be run included. A `github.com` line of
+  PROFILE=<name>`, for a bundle, the ref, every bundle probe, a probe that could
+  not be run included, and a token in the block of another host of `hosts.yml`.
+  `For <items>: remove that entry from ~/.config/gh/hosts.yml in the container
+  by hand, or rebuild, then check again:` has the same two commands, for an
+  account of `gh` that is named by something that is not a GitHub user name,
+  which fails as `gh.accounts (unrecognized)` and which a push refuses, and for
+  the token finding of `hosts.yml` while the container holds one
+  ([signing an account out](#signing-an-account-out)). A `github.com` line of
   the credential file whose user part is not a GitHub user name fails as
   `git.accounts (unrecognized)`, since the container holds an account the
-  profile does not declare
+  profile does not declare, and a push removes it
   ([what a push observes](#pushing-a-profile)). A bundle whose commands are not
   as the profile says fails as `bundle <name>` or `no bundle <name>`
   ([Verifying](#verifying)). A GitHub token in an entry of `~/.git-credentials`
-  or `hosts.yml` that the profile does not declare fails as `no undeclared token
-  in <file>`, with the prefix and never the value, and a push fixes it
+  or of the `github.com` block of `hosts.yml` that the profile does not declare
+  fails as `no undeclared token in <file>`, with the prefix and never the value,
+  and a push fixes it. One in the block of another host fails as `no undeclared
+  token in another host of <file>`, and only a rebuild fixes it
   ([Verifying](#verifying)).
 - `make profile-diff PROFILE=<name>` is `profile-diff`. It prints one line for
   each entry the push would add (`+`), change (`~`) or remove (`-`), with its
@@ -884,10 +937,13 @@ and no value is ever on its command line.
   that needs a rebuild says so. When the container already matches it
   prints one line, `the container matches the profile <name>`. A `github.com`
   line of the credential file whose user part is not a GitHub user name shows as
-  `git.accounts (unrecognized)`. A token has no line of its own. An account of
-  `github.com` that the profile does not declare is a line whatever it holds, as
-  `- git.accounts <name>` or `- gh.accounts <name>`, and a token anywhere else
-  shows nowhere in this output.
+  `git.accounts (unrecognized)`, and an account of `hosts.yml` named by
+  something that is not a user name as `gh.accounts (unrecognized)`, which a
+  push refuses ([signing an account out](#signing-an-account-out)). A token has
+  no line of its own. An account of `github.com` that the profile does not
+  declare is a line whatever it holds, as `- git.accounts <name>` or
+  `- gh.accounts <name>`, and a token anywhere else shows nowhere in this
+  output.
 
   ```text
   + secrets EXAMPLE_API_TOKEN

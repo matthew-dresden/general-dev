@@ -529,7 +529,7 @@ def plan(
             "not a GitHub user name, such as a token, so no gh command can name it, "
             f"and nothing was changed: {REMOVE_BY_HAND}, or run "
             f"`{hostcreds.make_command('rebuild', profile.name)}`, which recreates "
-            "the container, keeps the volumes that a rebuild keeps and pushes the "
+            "the container, keeps the volumes that outlive a rebuild and pushes the "
             "profile again"
         )
     desired = desired_state(profile)

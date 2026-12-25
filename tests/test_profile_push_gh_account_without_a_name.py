@@ -60,7 +60,7 @@ def _refusal(profile_name: str) -> str:
         "a GitHub user name, such as a token, so no gh command can name it, and "
         "nothing was changed: remove that entry from ~/.config/gh/hosts.yml in the "
         f"container by hand, or run `make rebuild PROFILE={profile_name}`, which "
-        "recreates the container, keeps the volumes that a rebuild keeps and pushes "
+        "recreates the container, keeps the volumes that outlive a rebuild and pushes "
         "the profile again"
     )
 

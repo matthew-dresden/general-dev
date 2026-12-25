@@ -587,7 +587,11 @@ line per check.
 - Any FAIL names its item and the problem, never a value, and the exit code is
   non-zero. After the count of failures it prints the command that fixes each
   group, `make push-creds PROFILE=<name>` for what a push writes and
-  `make rebuild PROFILE=<name>` for a bundle or the ref. A container
+  `make rebuild PROFILE=<name>` for a bundle, the ref or a token in the block
+  of another host of `hosts.yml`. An account of `gh` that is named by something
+  that is not a GitHub user name is one a push refuses, and the person removes
+  its entry from `hosts.yml` in the container by hand or rebuilds
+  ([Signing an account out](profiles.md#signing-an-account-out)). A container
   built before bundles were recorded fails `bundles (not recorded)` until it is
   rebuilt once ([the upgrade
   note](environment-setup.md#a-container-built-before-bundles-were-recorded)).

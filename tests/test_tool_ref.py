@@ -30,12 +30,7 @@ import pytest
 from gd_kit.runner import Runner, subprocess_runner
 from gitfixtures import generated_root
 from origin_password_cases import PASSWORD_REFUSAL, PORT_REFUSAL, UNUSABLE_REFUSAL
-from refusal_support import (
-    NEEDS_A_PERMISSION_REFUSAL,
-    raised_error,
-    refused,
-    refused_link,
-)
+from refusal_support import name_too_long, raised_error, refused_link
 from tool_ref_support import (
     CONFIG,
     CONFIG_FILES,
@@ -1229,74 +1224,72 @@ def test_a_cache_folder_that_cannot_be_used_is_refused_naming_it(
     assert message.endswith(CACHE_REMEDY)
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_a_repository_the_disk_refuses_to_look_into_is_a_cache_that_cannot_be_used(
     origin: Origin, cache: Path
 ) -> None:
-    """A repository folder that cannot be searched is not a missing one: reading it as
+    """A repository whose `HEAD` cannot be looked up is not a missing one: reading it as
     missing would have git make a repository over it."""
     new_release(origin)
-    resolve(origin.url, RELEASE, cache)
-    repository = cache / tool_ref_module().REPOSITORY_FOLDER
+    module = tool_ref_module()
+    repository = cache / module.REPOSITORY_FOLDER
+    repository.mkdir(mode=0o700)
+    head = refused_link(repository / "HEAD")
     runner = RecordingRunner()
 
-    with refused(repository):
-        error = raised_error(
-            lambda: resolve(origin.url, RELEASE, cache, runner=runner),
-            tool_ref_module().ToolRefError,
-        )
+    error = raised_error(
+        lambda: resolve(origin.url, RELEASE, cache, runner=runner),
+        module.ToolRefError,
+    )
 
     message = str(error)
     assert message.startswith(f"ERROR: cannot use the tool cache ({cache}): ")
-    assert str(repository / "HEAD") in message
-    assert os.strerror(errno.EACCES) in message
+    assert f"'{head}'" in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
     assert message.endswith(CACHE_REMEDY)
     assert "init" not in runner.subcommands()
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_an_export_folder_the_disk_refuses_is_a_cache_that_cannot_be_used(
     origin: Origin, cache: Path
 ) -> None:
-    """The entry of a commit is looked up inside the export folder. A folder that
-    cannot be searched is named as the cache's refusal, with the entry that could not
-    be looked up and not the partial folder a later step would have made."""
+    """The entry of a commit is looked up inside the export folder. An entry that is a
+    link into a name that is too long is named as the cache's refusal, and an export
+    is not renamed over it."""
     commit = new_release(origin)
-    resolve(origin.url, RELEASE, cache)
-    entry = cache / "export" / commit
+    module = tool_ref_module()
+    exports = cache / module.EXPORT_FOLDER
+    exports.mkdir(mode=0o700)
+    entry = refused_link(exports / commit)
 
-    with refused(cache / "export"):
-        error = raised_error(
-            lambda: resolve(origin.url, RELEASE, cache),
-            tool_ref_module().ToolRefError,
-        )
+    error = raised_error(
+        lambda: resolve(origin.url, RELEASE, cache), module.ToolRefError
+    )
 
     message = str(error)
     assert message.startswith(f"ERROR: cannot use the tool cache ({cache}): ")
     assert f"'{entry}'" in message
-    assert os.strerror(errno.EACCES) in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
     assert message.endswith(CACHE_REMEDY)
+    assert entry.is_symlink(), "the link was not replaced"
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_a_cache_folder_the_disk_refuses_is_named_before_anything_is_fetched(
-    origin: Origin, cache: Path
+    origin: Origin, tmp_path: Path
 ) -> None:
     """The folders of the cache are made before they are looked up, and the made
     one raises the refusal; it is the same on every Python."""
     new_release(origin)
-    resolve(origin.url, RELEASE, cache)
+    cache = tmp_path / name_too_long(tmp_path)
     runner = RecordingRunner()
 
-    with refused(cache):
-        error = raised_error(
-            lambda: resolve(origin.url, RELEASE, cache, runner=runner),
-            tool_ref_module().ToolRefError,
-        )
+    error = raised_error(
+        lambda: resolve(origin.url, RELEASE, cache, runner=runner),
+        tool_ref_module().ToolRefError,
+    )
 
     message = str(error)
     assert message.startswith(f"ERROR: cannot use the tool cache ({cache}): ")
-    assert os.strerror(errno.EACCES) in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
     assert message.endswith(CACHE_REMEDY)
     assert "fetch" not in runner.subcommands()
 

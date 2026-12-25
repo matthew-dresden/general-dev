@@ -62,13 +62,7 @@ from deep_json import (
 )
 from devcontainer_config import answers as answers_module
 from devcontainer_config import repo
-from refusal_support import (
-    NEEDS_A_PERMISSION_REFUSAL,
-    name_too_long,
-    raised_error,
-    refused,
-    refused_link,
-)
+from refusal_support import name_too_long, raised_error, refused_link
 
 _PLACEHOLDER_PATTERN = re.compile(r"<[^<>]*>")
 # Deliberately excludes commented-out lines: shell.env.example ships several
@@ -685,39 +679,18 @@ def test_write_all_refuses_without_overwrite_naming_existing_paths(
         assert (root / relative).read_bytes() == original_bytes[relative]
 
 
-@NEEDS_A_PERMISSION_REFUSAL
-@pytest.mark.parametrize("overwrite", [False, True], ids=["refuse", "overwrite"])
-def test_write_all_names_a_folder_it_cannot_search_and_writes_nothing_in_it(
-    tmp_path: Path, overwrite: bool
-) -> None:
-    """A folder that cannot be searched ends the look-up of what stands in the way with
-    the `PermissionError`, the same on every Python, and the files that were there are
-    untouched."""
-    render = _import_render()
-    root = _generated_dir(tmp_path, "root")
-    kept = root / repo.SHELL_ENV
-    kept.write_text("kept\n", encoding="utf-8")
-
-    with refused(root):
-        error = raised_error(
-            lambda: render.write_all({repo.SHELL_ENV: "new\n"}, root, overwrite),
-            PermissionError,
-        )
-
-    assert error.errno == errno.EACCES
-    assert str(kept) in str(error)
-    assert kept.read_text(encoding="utf-8") == "kept\n"
-
-
 @pytest.mark.parametrize("overwrite", [False, True], ids=["refuse", "overwrite"])
 def test_write_all_names_a_target_that_is_a_refused_link_and_writes_no_file(
     tmp_path: Path, overwrite: bool
 ) -> None:
     """The folder can be searched and the second target is a link into a path the disk
     refuses: from Python 3.14 that was read as "not there", the first file was written
-    and the second then failed, so the refusal comes before any file is written."""
+    over and the second then failed, so the refusal comes before any file is written,
+    and the file that was there is untouched."""
     render = _import_render()
     root = _generated_dir(tmp_path, "root")
+    kept = root / repo.SHELL_ENV
+    kept.write_text("kept\n", encoding="utf-8")
     refused_target = refused_link(root / repo.DEVCONTAINER_ENV_JSON)
     rendered = {repo.SHELL_ENV: "new\n", repo.DEVCONTAINER_ENV_JSON: "{}\n"}
 
@@ -725,7 +698,7 @@ def test_write_all_names_a_target_that_is_a_refused_link_and_writes_no_file(
 
     assert error.errno == errno.ENAMETOOLONG
     assert str(refused_target) in str(error)
-    assert not (root / repo.SHELL_ENV).exists(), "nothing is written before the refusal"
+    assert kept.read_text(encoding="utf-8") == "kept\n", "nothing is written"
 
 
 def test_write_all_overwrites_when_overwrite_true(tmp_path: Path) -> None:

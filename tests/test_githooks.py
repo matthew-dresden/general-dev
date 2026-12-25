@@ -49,12 +49,7 @@ from types import ModuleType
 import pytest
 from devcontainer_config.repo import find_root
 from gitfixtures import commit_text, generated_root, init_repo
-from refusal_support import (
-    NEEDS_A_PERMISSION_REFUSAL,
-    name_too_long,
-    raised_error,
-    refused,
-)
+from refusal_support import name_too_long, raised_error, refused_link
 
 _ZERO_SHA = "0" * 40
 
@@ -315,31 +310,34 @@ def test_hooks_status_names_a_hook_the_disk_refuses_to_look_up_instead_of_drift(
     assert "Shorten the names in the path, then check again." in message
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_install_hooks_names_a_hook_folder_the_disk_refuses_before_writing_anything(
     tmp_path: Path,
 ) -> None:
-    """The hooks folder exists and cannot be searched: whether a hook of a developer's
-    own stands in it is not known, so none is written over it."""
+    """Whether a hook of a developer's own stands at a hook's path is not known when the
+    disk refuses to look it up, a link into a name that is too long, so none is written
+    over it: the refusal is named as the look-up, which from Python 3.14 was read as an
+    absent hook and then failed as a write."""
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
     hooks_dir = root / ".git" / "hooks"
+    first, *others = githooks.HOOK_NAMES
+    refused_hook = refused_link(hooks_dir / first)
 
-    with refused(hooks_dir):
-        error = raised_error(
-            lambda: githooks.install_hooks(root, install_target=_INSTALL_TARGET),
-            githooks.GitHooksError,
-        )
+    error = raised_error(
+        lambda: githooks.install_hooks(root, install_target=_INSTALL_TARGET),
+        githooks.GitHooksError,
+    )
 
     message = str(error)
-    assert str(hooks_dir / "pre-commit") in message
-    assert os.strerror(errno.EACCES) in message
+    assert str(refused_hook) in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
     assert message.startswith("ERROR: cannot look up ")
     assert (
-        f"Make {hooks_dir} searchable by this user, then re-run "
-        f"'make {_INSTALL_TARGET}'."
-    ) in message
+        f"Shorten the names in the path, then re-run 'make {_INSTALL_TARGET}'."
+        in message
+    )
+    assert [name for name in others if (hooks_dir / name).exists()] == []
 
 
 # ---------------------------------------------------------------------------

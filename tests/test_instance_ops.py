@@ -3317,26 +3317,23 @@ def test_state_raises_the_refusal_for_an_instance_directory_the_disk_refuses(
     assert f"'{directory}'" in str(error)
 
 
-@NEEDS_A_PERMISSION_REFUSAL
-def test_state_raises_the_refusal_for_a_certificate_directory_it_cannot_search(
+def test_state_raises_the_refusal_for_a_certificate_directory_that_is_a_refused_link(
     tmp_path: Path,
 ) -> None:
-    """The id of the instance is read from the certificate directory before the client
-    certificate in it is looked up, so a refusal ends the row there, the same on every
-    Python, and the certificate look-up never reads one as an absent certificate."""
+    """The id of the instance is read from the certificate directory, below it, before
+    the client certificate in it is looked up, so a refusal of the directory itself, a
+    link as well as a folder, ends the row there, the same on every Python."""
     ops = _import_instance_ops()
     instances = _import_instances()
     root = _git_root(tmp_path)
     name = _instance_name()
     cert_directory = instances.certs_dir(name)
-    cert_directory.mkdir(parents=True)
+    cert_directory.parent.mkdir(parents=True)
+    refused_link(cert_directory)
 
-    with refused(cert_directory):
-        error = raised_error(
-            lambda: ops.state(root, name, runner=_FakeRunner()), OSError
-        )
+    error = raised_error(lambda: ops.state(root, name, runner=_FakeRunner()), OSError)
 
-    assert error.errno == errno.EACCES
+    assert error.errno == errno.ENAMETOOLONG
     assert f"'{cert_directory / ops.INSTANCE_ID_FILENAME}'" in str(error)
 
 
@@ -3364,7 +3361,6 @@ def test_state_raises_the_refusal_for_a_client_certificate_that_is_a_refused_lin
     assert f"'{certificate}'" in str(error)
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_cleanup_reports_a_certificate_directory_the_disk_refuses_to_look_up(
     tmp_path: Path,
 ) -> None:
@@ -3374,22 +3370,21 @@ def test_cleanup_reports_a_certificate_directory_the_disk_refuses_to_look_up(
     root = _git_root(tmp_path)
     name = _instance_name()
     cert_directory = instances.certs_dir(name)
-    cert_directory.mkdir(parents=True)
+    cert_directory.parent.mkdir(parents=True)
+    refused_link(cert_directory)
     runner = _FakeRunner()
     runner.queue(_params_result([]))
     runner.queue(_err("no such context"))
 
-    with refused(cert_directory.parent):
-        error = raised_error(
-            lambda: ops.cleanup(root, name, region=REGION, runner=runner),
-            ops.CleanupError,
-        )
+    error = raised_error(
+        lambda: ops.cleanup(root, name, region=REGION, runner=runner),
+        ops.CleanupError,
+    )
 
     assert f"look up certificate directory {cert_directory}" in str(error)
-    assert os.strerror(errno.EACCES) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_engine_remove_reports_a_certificate_directory_the_disk_refuses_to_look_up(
     tmp_path: Path,
 ) -> None:
@@ -3403,52 +3398,53 @@ def test_engine_remove_reports_a_certificate_directory_the_disk_refuses_to_look_
     )
     context = instances.docker_context(root, name)
     cert_directory = instances.certs_dir(name)
-    cert_directory.mkdir(parents=True)
+    cert_directory.parent.mkdir(parents=True)
+    refused_link(cert_directory)
     runner = _FakeRunner()
     runner.queue(_ok(""))  # the container probe
     runner.queue(_err(f"no such context: {context}"))
 
-    with refused(cert_directory.parent):
-        error = raised_error(
-            lambda: ops.engine_remove(
-                root, name, runner=runner, stop_forward=_RecordingStopper()
-            ),
-            ops.EngineRemoveError,
-        )
+    error = raised_error(
+        lambda: ops.engine_remove(
+            root, name, runner=runner, stop_forward=_RecordingStopper()
+        ),
+        ops.EngineRemoveError,
+    )
 
     assert f"look up certificate directory {cert_directory}" in str(error)
-    assert os.strerror(errno.EACCES) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
     assert not (root / "remote-instances" / name).exists(), (
         "the registration is removed whatever the certificate folder did"
     )
 
 
-@NEEDS_A_PERMISSION_REFUSAL
-def test_engine_remove_raises_the_refusal_for_a_registration_it_cannot_look_up(
+def test_engine_remove_raises_the_refusal_for_a_registration_that_is_a_refused_link(
     tmp_path: Path,
 ) -> None:
-    """The kind is read first, and an instance whose folder cannot be looked up is not
-    an EC2 instance, which `engine_remove` told the person to destroy instead."""
+    """The kind is read first, below the registration folder and so through it, and an
+    instance whose folder cannot be looked up is not an EC2 instance, which
+    `engine_remove` told the person to destroy instead. The look-up of the folder
+    itself, after the removals, is never reached for a refusal, a link as well as a
+    folder."""
     ops = _import_instance_ops()
     instances = _import_instances()
     root = _git_root(tmp_path)
     name = _instance_name("engine")
-    _seed_engine(
-        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
-    )
+    (root / "remote-instances").mkdir()
+    registration = refused_link(instances.terragrunt_dir(root, name))
     manifest = instances.engine_manifest_path(root, name)
     runner = _FakeRunner()
     stopper = _RecordingStopper()
 
-    with refused(manifest.parent):
-        error = raised_error(
-            lambda: ops.engine_remove(root, name, runner=runner, stop_forward=stopper),
-            PermissionError,
-        )
+    error = raised_error(
+        lambda: ops.engine_remove(root, name, runner=runner, stop_forward=stopper),
+        OSError,
+    )
 
+    assert error.errno == errno.ENAMETOOLONG
     assert str(manifest) in str(error)
     assert runner.calls == [] and stopper.calls == [], "nothing is run or removed"
-    assert manifest.is_file()
+    assert registration.is_symlink()
 
 
 def test_cleanup_gcp_a_failed_enumeration_names_every_secret_to_delete_by_hand(

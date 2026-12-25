@@ -33,7 +33,6 @@ from __future__ import annotations
 import errno
 import importlib
 import json
-import os
 import re
 import subprocess
 import uuid
@@ -49,13 +48,7 @@ from deep_json import (
     refusal,
 )
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
-from refusal_support import (
-    NEEDS_A_PERMISSION_REFUSAL,
-    NO_SEARCH,
-    name_too_long,
-    raised_error,
-    refused,
-)
+from refusal_support import name_too_long, raised_error, refused_link
 
 
 def _import_instances() -> ModuleType:
@@ -1380,22 +1373,22 @@ def test_discover_raises_the_refusal_for_an_instances_folder_the_disk_refuses(
     assert str(root / instances.INSTANCES_DIR_NAME) in str(error)
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_discover_raises_the_refusal_for_an_entry_it_cannot_look_up(
     tmp_path: Path,
 ) -> None:
-    """A folder that can be listed and not searched holds entries that cannot be told
-    from files; leaving them out dropped every instance from the listing."""
+    """The folder can be listed and searched, and one entry in it is a link the disk
+    refuses: leaving it out dropped it from the listing, and from Python 3.14 that was
+    what `Path.is_dir` did for it."""
     instances = _import_instances()
     root = generated_root(tmp_path)
     folder = root / instances.INSTANCES_DIR_NAME
-    (folder / "sandbox").mkdir(parents=True)
+    folder.mkdir(parents=True)
+    entry = refused_link(folder / "sandbox")
 
-    with refused(folder, NO_SEARCH):
-        error = raised_error(lambda: instances.discover(root), PermissionError)
+    error = raised_error(lambda: instances.discover(root), OSError)
 
-    assert str(folder / "sandbox") in str(error)
-    assert os.strerror(errno.EACCES) in str(error)
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(entry) in str(error)
 
 
 def test_read_kind_raises_the_refusal_for_an_instance_the_disk_refuses(
@@ -1412,41 +1405,34 @@ def test_read_kind_raises_the_refusal_for_an_instance_the_disk_refuses(
     assert str(instances.engine_manifest_path(root, "sandbox")) in str(error)
 
 
-@NEEDS_A_PERMISSION_REFUSAL
-def test_read_kind_raises_the_refusal_for_an_instance_folder_that_cannot_be_searched(
+def test_read_kind_raises_the_refusal_for_an_instance_folder_that_is_a_refused_link(
     tmp_path: Path,
 ) -> None:
+    """The folder of the instance is itself what the disk refuses, below a root that can
+    be searched, so the manifest in it cannot be looked up."""
     instances = _import_instances()
     root = generated_root(tmp_path)
-    directory = _seed_instance_dir(root, "sandbox")
+    (root / instances.INSTANCES_DIR_NAME).mkdir(parents=True)
+    refused_link(root / instances.INSTANCES_DIR_NAME / "sandbox")
 
-    with refused(directory):
-        error = raised_error(
-            lambda: instances.read_kind(root, "sandbox"), PermissionError
-        )
+    error = raised_error(lambda: instances.read_kind(root, "sandbox"), OSError)
 
+    assert error.errno == errno.ENAMETOOLONG
     assert str(instances.engine_manifest_path(root, "sandbox")) in str(error)
-    assert os.strerror(errno.EACCES) in str(error)
 
 
-@NEEDS_A_PERMISSION_REFUSAL
-def test_read_kind_raises_the_refusal_for_a_terragrunt_link_into_a_locked_folder(
+def test_read_kind_raises_the_refusal_for_a_terragrunt_link_the_disk_refuses(
     tmp_path: Path,
 ) -> None:
     """The manifest is simply absent here, so only the look-up of `terragrunt.hcl`, a
-    link whose target the disk will not search to, can be refused."""
+    link into a name that is too long, can be refused."""
     instances = _import_instances()
     root = generated_root(tmp_path)
     directory = root / "remote-instances" / "sandbox"
     directory.mkdir(parents=True)
-    locked = tmp_path / "elsewhere"
-    locked.mkdir()
-    (locked / "terragrunt.hcl").write_text("# the target\n", encoding="utf-8")
-    (directory / "terragrunt.hcl").symlink_to(locked / "terragrunt.hcl")
+    terragrunt = refused_link(directory / "terragrunt.hcl")
 
-    with refused(locked):
-        error = raised_error(
-            lambda: instances.read_kind(root, "sandbox"), PermissionError
-        )
+    error = raised_error(lambda: instances.read_kind(root, "sandbox"), OSError)
 
-    assert str(directory / "terragrunt.hcl") in str(error)
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(terragrunt) in str(error)

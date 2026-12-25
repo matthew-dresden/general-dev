@@ -55,7 +55,7 @@ from deep_json import (
     result_of,
 )
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
-from refusal_support import NEEDS_A_PERMISSION_REFUSAL, raised_error, refused
+from refusal_support import raised_error, refused_link
 
 
 def _import_instances() -> ModuleType:
@@ -863,34 +863,33 @@ def test_scaffold_engine_refuses_an_existing_directory(tmp_path: Path) -> None:
     assert manifest.read_text(encoding="utf-8") == before
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_scaffold_engine_names_a_directory_the_disk_refuses_and_writes_nothing(
     tmp_path: Path,
 ) -> None:
     """A directory the disk refuses to look up is not one that is not there: from
     Python 3.14 the scaffold went on, appended to `.gitignore`, and failed at the
-    `mkdir` with a bare `PermissionError`."""
+    `mkdir`."""
     ops = _import_instance_ops()
     root = _git_root(tmp_path)
     name = _instance_name()
     folder = root / "remote-instances"
     folder.mkdir()
+    directory = refused_link(folder / name)
     ignore_before = (root / ".gitignore").read_text(encoding="utf-8")
 
-    with refused(folder):
-        error = raised_error(
-            lambda: ops.scaffold_engine(
-                root,
-                name,
-                host=_engine_host(),
-                user=_engine_user(),
-                runner=_NoCommandRunner(),
-            ),
-            ops.ScaffoldError,
-        )
+    error = raised_error(
+        lambda: ops.scaffold_engine(
+            root,
+            name,
+            host=_engine_host(),
+            user=_engine_user(),
+            runner=_NoCommandRunner(),
+        ),
+        ops.ScaffoldError,
+    )
 
-    assert str(folder / name) in str(error)
-    assert os.strerror(errno.EACCES) in str(error)
+    assert str(directory) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
     assert (root / ".gitignore").read_text(encoding="utf-8") == ignore_before
 
 

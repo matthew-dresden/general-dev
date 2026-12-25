@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING
 import pytest
 from devcontainer_config import instances, state_store, state_store_gcp
 from devcontainer_config.state_store_gcp import StateStoreGCPError
-from refusal_support import NEEDS_A_PERMISSION_REFUSAL, raised_error, refused
+from refusal_support import raised_error, refused_link
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -547,25 +547,22 @@ def test_ensure_refuses_an_ensure_without_an_instance_directory(
         state_store_gcp.ensure(root, instance, runner)
 
 
-@NEEDS_A_PERMISSION_REFUSAL
 def test_ensure_stops_before_any_gcloud_call_in_an_instance_directory_the_disk_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The directory the side-car is written in is looked up last, and the instance's
-    terragrunt.hcl in the same directory is read first. A refusal ends the ensure there
-    on every Python, so the side-car's own look-up never reads one as an absent
-    directory."""
+    terragrunt.hcl below it is read first, through the directory itself. A refusal of
+    the directory, a link as well as a folder, ends the ensure there on every Python, so
+    the side-car's own look-up never reads one as an absent directory."""
     _redirect_docker_config(monkeypatch, tmp_path)
     root = _root_with_root_hcl(tmp_path)
     instance = _instance_name()
-    _seed_gcp_instance(root, instance, tmp_path, _project_id())
-    directory = root / "remote-instances" / instance
+    directory = refused_link(root / "remote-instances" / instance)
     runner = _QueueRunner()
 
-    with refused(directory):
-        error = raised_error(
-            lambda: state_store_gcp.ensure(root, instance, runner), StateStoreGCPError
-        )
+    error = raised_error(
+        lambda: state_store_gcp.ensure(root, instance, runner), StateStoreGCPError
+    )
 
     assert str(directory / "terragrunt.hcl") in str(error)
     assert runner.calls == [], "no gcloud call before the instance directory is read"

@@ -370,10 +370,12 @@ CASES: tuple[Case, ...] = (
         ACCEPTED,
     ),
     # git takes what stands between the `[` and the `]` of a host in brackets, as it is,
-    # for the host that ssh is started for, and a host that starts the address or
-    # follows the first `@` is read that way. An IPv6 literal holds no `@`, so an `@`
-    # between the brackets is a login, and ssh takes what stands before the last `@` of
-    # it for the user name, secret included.
+    # for the host that ssh is started for. The host in brackets is the one that starts
+    # the address, or the one after the first `@` that has a `[` right behind it, and
+    # whatever stands before that `@`, brackets of its own included, is part of the host
+    # that ssh is given. An IPv6 literal holds no `@`, so an `@` between a `[` and the
+    # next `]`, wherever the `[` stands, is a login, and ssh takes what stands before
+    # the last `@` of it for the user name, secret included.
     Case(
         "a login with a colon inside a host in brackets that follows a user name",
         "x@[{user}:{secret}@h]:o/r.git",
@@ -390,7 +392,17 @@ CASES: tuple[Case, ...] = (
         BRACKETS,
     ),
     Case("a user name and a host in brackets", "[x@y]:o/r.git", BRACKETS),
-    # The one false positive of the rule: a path on a host that holds an `@` between
+    Case(
+        "a login with a colon inside brackets that follow empty brackets",
+        "x[]@[{user}:{secret}@h]:o/r.git",
+        BRACKETS,
+    ),
+    Case(
+        "a login with a colon inside brackets that follow a host in brackets",
+        "[a]@[{user}:{secret}@h]:o/r.git",
+        BRACKETS,
+    ),
+    # The false positive of the rule: a path on a host that holds an `@` between
     # brackets, which git does not read as a host in brackets.
     Case(
         "a path on a host that holds an at sign between brackets",

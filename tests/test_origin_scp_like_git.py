@@ -77,8 +77,9 @@ _READINGS = {
         "/srv/{user}:{secret}@[::1]/repo.git", None, None
     ),
     # git strips the brackets of a host in brackets that starts the address or follows
-    # its first `@`, and hands what was inside to ssh as the host, an `@` and a secret
-    # included.
+    # the first `@` with a `[` right behind it, and hands what was inside to ssh as the
+    # host, an `@` and a secret included, with whatever stood before that `@` in front
+    # of it.
     "a secret inside a host in brackets that follows a user name": Reading(
         "x@[{user}:{secret}@h]:path", "x@{user}:{secret}@h", "path"
     ),
@@ -89,6 +90,12 @@ _READINGS = {
         "[x@{user}:{secret}@::1]:path", "x@{user}:{secret}@::1", "path"
     ),
     "a user name inside a host in brackets": Reading("[x@y]:path", "x@y", "path"),
+    "a secret inside brackets that follow empty brackets": Reading(
+        "x[]@[{user}:{secret}@h]:path", "x[]@{user}:{secret}@h", "path"
+    ),
+    "a secret inside brackets that follow a host in brackets": Reading(
+        "[a]@[{user}:{secret}@h]:path", "[a]@{user}:{secret}@h", "path"
+    ),
     "a path that holds an at sign between brackets": Reading(
         "git@example.invalid:owner/[a@b]", "git@example.invalid", "owner/[a@b]"
     ),

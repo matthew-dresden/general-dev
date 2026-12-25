@@ -350,10 +350,9 @@ def test_local_skill_never_calls_pinned_reopen_usable_and_says_what_it_needs() -
 def test_the_remote_skill_has_the_operator_run_what_ran_and_not_make_build() -> None:
     flat = _flat(_REMOTE)
 
-    assert flat.count("re-run the command that ran") == 2, (
-        "the remedies of a password in origin and of a ref are for a build, a rebuild, "
-        "an `up` "
-        "and a reopen alike"
+    assert flat.count("re-run the command that ran") == 3, (
+        "the remedies of a password in origin, of a credential helper that does not "
+        "answer and of a ref are for a build, a rebuild, an `up` and a reopen alike"
     )
 
 

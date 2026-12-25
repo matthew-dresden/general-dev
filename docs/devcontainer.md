@@ -1463,6 +1463,31 @@ PROFILE=<name>` followed by it. It runs, in this order:
      this machine's git credential on the seed container's standard input. The
      EC2, azure and gcp engines bootstrap `shell.env` from their store at
      postCreate.
+   - Every build that clones origin asks this machine's git credential helper
+     for the credential of origin with its checks, before it makes or removes
+     anything, so that a credential that is missing is refused here and not on
+     the engine, and asks again when it seeds the clone. A rebuild asks with its
+     own checks, then tears the container down, and the build it runs asks
+     twice more. Each ask is bounded by `CREDENTIAL_HELPER_TIMEOUT` seconds
+     ([How shell.env and the git credential
+     travel](environment-files.md#how-shellenv-and-the-git-credential-travel)
+     gives the default), under the `timeout` command, and the helper is told
+     never to prompt (`GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=false`). A
+     helper that does not answer in time ends the run with exit code 1 and a
+     message that names the host and the variable, says to store a credential
+     for the host (`gh auth login` does) or to allow the helper longer, and
+     names the command that ran. It prints no part of the URL. A call that ends
+     with a status above 124 other than 128, which is the `timeout` command
+     failing or a signal ending the call, is refused as no answer too, and a
+     helper that exits with any other failure holds nothing, which is the
+     refusal `no git credentials`. A value of the variable that is not a whole
+     number of seconds is refused by name before anything is made, by the rule
+     [the pinned `tool_ref` section](#a-pinned-tool_ref) gives for
+     `TOOL_RESOLVE_TIMEOUT`. Each ask can wait as long as the variable, so a
+     helper that answers one ask and then waits ends the run at a later one,
+     which is after the Claude state volume was made and before the workspace
+     volume is for a build, and after the teardown for the last two asks of a
+     rebuild.
    - A profile that pins a `tool_ref` clones **origin** at that ref on every
      engine, the local one included ([A pinned
      `tool_ref`](#a-pinned-tool_ref)).
@@ -1580,17 +1605,21 @@ machine. The decision record says why those keys are not refused.
   `.devcontainer/remote-docker/config.env` and bounds that call. A call that is
   not finished by then ends the run and the message names the setting. The
   value is a whole number of seconds of 1 or more, written as digits with no
-  unit and no leading zero, and any other value (`0`, `010`, `10s`, `1.5`) is
-  refused before the resolver runs. The bound is `timeout`, or `gtimeout` where
-  coreutils installs that name (`brew install coreutils` on macOS), and a
-  machine with neither is refused with the install command. A build, a
-  rebuild, an `up` and a reopen of a profile that sets `tool_ref` all make the
-  call, so all four need it. A resolver that ends with a status above 124,
-  which is the `timeout` command failing or a signal ending it, is refused with
-  that status named and not passed on bare. Each of those refusals names the
-  command that ran, so a run of `up` is told `make up PROFILE=<name>` and never
-  `make build PROFILE=<name>`. Git is told not to prompt, so a credential that
-  origin asks for and this machine does not give is a refusal and not a wait.
+  unit and no leading zero, at most 8 digits, and any other value (`0`, `010`,
+  `10s`, `1.5`, `100000000`) is refused before the resolver runs, since a `0`
+  is no limit to the `timeout` command, and neither is a number of seconds that
+  it cannot count, which a number of many digits can be.
+  `CREDENTIAL_HELPER_TIMEOUT` follows the same rule. The bound is `timeout`, or
+  `gtimeout` where coreutils installs that name (`brew install coreutils` on
+  macOS), and a machine with neither is refused with the install command, which
+  names the call that needed it. A build, a rebuild, an `up` and a reopen of a
+  profile that sets `tool_ref` all make the call, so all four need it. A
+  resolver that ends with a status above 124, which is the `timeout` command
+  failing or a signal ending it, is refused with that status named and not
+  passed on bare. Each of those refusals names the command that ran, so a run of
+  `up` is told `make up PROFILE=<name>` and never `make build PROFILE=<name>`.
+  Git is told not to prompt, so a credential that origin asks for and this
+  machine does not give is a refusal and not a wait.
 - The origin of this checkout must be an `https` URL, because the credential
   the seed writes for the clone is an https one and a clone of any other kind
   of address finds none. An `http` URL, an ssh URL, an scp-like address, a `git`

@@ -50,6 +50,17 @@ RDC_TOOL_COMMIT=""
 # and nothing has looked in, and a build that ends in that state leaves it for the retry to be
 # refused for (rdc_settle_unfinished_volume).
 RDC_UNFINISHED_VOLUME=""
+# The variables that tell git, and a credential helper behind it, never to ask the person at a terminal
+# for a credential: GIT_TERMINAL_PROMPT is git's own, and a helper may ignore it, as Git Credential
+# Manager does until GCM_INTERACTIVE is false. `devcontainer_config/gitcreds.py` tells the same two to
+# every `git credential fill` it makes, and a test holds the two lists to one set.
+RDC_NO_PROMPT_ENV=(GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=false)
+# What a call under the `timeout` command ends with when the time ran out, and what git ends with
+# when it holds no credential and may not ask for one. A status above the first is not the call
+# speaking: the timeout command failed or could not run it, or a signal ended it, which is the status
+# of the signal's number added to the last of these.
+RDC_STATUS_TIMED_OUT=124
+RDC_STATUS_NO_CREDENTIAL=128
 
 # Runs when the script ends, however it ends. It removes the override configuration, and settles the
 # workspace volume a build made and did not finish.
@@ -558,9 +569,10 @@ rdc_require_build_selection() {
 
 # The command that ends a call after a number of seconds: GNU's `timeout`, which macOS installs as
 # `gtimeout` with coreutils. A machine with neither is refused, as a call that nothing bounds is the
-# call that hangs a build before it has made anything.
+# call that hangs a build before it has made anything. $1 says which call needs the command, and the
+# refusal names it, so the message is true of every caller.
 rdc_timeout_command() {
-  local name
+  local needed="$1" name
   for name in timeout gtimeout; do
     if command -v "$name" > /dev/null 2>&1; then
       printf '%s\n' "$name"
@@ -568,10 +580,28 @@ rdc_timeout_command() {
     fi
   done
   rd_fail "Neither timeout nor gtimeout is installed" \
-    "A profile that pins a tool_ref asks git for it, and that call has to be bounded so that a" \
-    "server that does not answer fails the build instead of holding it." \
+    "A build bounds ${needed}, so that a server or a helper that does not answer fails the build" \
+    "instead of holding it, and the command that bounds it is not on this machine." \
     "" \
     "Install coreutils:  ${RD_BOLD}brew install coreutils${RD_RESET} (macOS) or ${RD_BOLD}apt-get install coreutils${RD_RESET}"
+}
+
+# The value of a variable that bounds a call, which must be a whole number of seconds of 1 or more
+# written as digits: no unit, no sign, no leading zero, no fraction and no white space, and at most
+# 8 digits. The timeout command takes a number with a unit, treats 0 as no limit at all, and reads a
+# number above 100000000 seconds as no limit with a warning, so each of those is refused here and
+# not handed to it. $1 is the name of the variable, and $2 says what it bounds, which the refusal
+# names. An empty value is refused too, by name. A refusal ends the run before anything is made.
+rdc_require_whole_seconds() {
+  local name="$1" bounds="$2" value
+  value="${!name:-}"
+  [[ "$value" =~ ^[1-9][0-9]{0,7}$ ]] \
+    || rd_fail "${name} is '${value}', which is not a whole number of seconds of 1 or more" \
+      "It bounds ${bounds}. Write it as digits with no unit and no leading zero, such as 120, and at" \
+      "most 8 digits. A 0 is no limit at all to the timeout command, so it is refused too, as are 10s" \
+      "and 1.5." \
+      "" \
+      "Nothing was made. Set it:  ${RD_BOLD}${name}=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
 }
 
 # Asks the resolver for the profile's tool_ref ($1 is origin), once per run: the commit the ref names,
@@ -582,24 +612,17 @@ rdc_timeout_command() {
 # TOOL_RESOLVE_TIMEOUT and git may not prompt. A refusal is the resolver's own message on stderr and
 # exit 1, passed on as it is.
 rdc_resolve_tool_ref() {
-  local origin="$1" timer dev=() answer status=0 key value
+  local origin="$1" bound timer dev=() answer status=0 key value
   [ -z "$RDC_TOOL_CONFIG_ROOT" ] || return 0
-  # The timeout command takes a number with a unit, or zero for no limit, so a value that is not a
-  # whole number of seconds of 1 or more is refused here and not handed to it.
-  [[ "${TOOL_RESOLVE_TIMEOUT:-}" =~ ^[1-9][0-9]*$ ]] \
-    || rd_fail "TOOL_RESOLVE_TIMEOUT is '${TOOL_RESOLVE_TIMEOUT:-}', which is not a whole number of seconds of 1 or more" \
-      "It bounds the call that resolves tool_ref '${TOOL_REF}' on origin. Write it as digits with" \
-      "no unit and no leading zero, such as 120. A 0 is no limit at all to the timeout command, so it" \
-      "is refused too, as are 10s and 1.5." \
-      "" \
-      "Nothing was made. Set it:  ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
-  timer="$(rdc_timeout_command)" || exit $?
+  bound="the call that resolves tool_ref '${TOOL_REF}' on origin"
+  rdc_require_whole_seconds TOOL_RESOLVE_TIMEOUT "$bound"
+  timer="$(rdc_timeout_command "$bound")" || exit $?
   [ "${DEV:-}" != "1" ] || dev=(--dev)
   rd_log "resolving tool_ref '${TOOL_REF}' of profile '${PROFILE}' on origin"
   answer="$(printf '%s\n' "$origin" | GIT_TERMINAL_PROMPT=0 PYTHONPATH="$RD_PYTHONPATH" \
     "$timer" "$TOOL_RESOLVE_TIMEOUT" python3 -m devcontainer_config.cli tool-resolve \
     --ref "$TOOL_REF" --cache-dir "$TOOL_CACHE_DIR" ${dev[@]+"${dev[@]}"})" || status=$?
-  if [ "$status" -eq 124 ]; then
+  if [ "$status" -eq "$RDC_STATUS_TIMED_OUT" ]; then
     rd_fail "Resolving tool_ref '${TOOL_REF}' did not finish within ${TOOL_RESOLVE_TIMEOUT}s" \
       "Nothing was made. The origin did not answer in time, or the cache is on a slow disk." \
       "" \
@@ -608,7 +631,7 @@ rdc_resolve_tool_ref() {
   # Above 124 is not the resolver speaking: its own refusals are 1 and 2. 125 to 127 are the timeout
   # command's (it failed, or could not run the resolver), and above 128 is 128 plus the number of the
   # signal that ended it. Passed on as a bare status it would end the build with no reason.
-  if [ "$status" -gt 124 ]; then
+  if [ "$status" -gt "$RDC_STATUS_TIMED_OUT" ]; then
     rd_fail "Resolving tool_ref '${TOOL_REF}' ended with status ${status}" \
       "The resolver did not answer: the timeout command failed or could not run it (125 to 127), or" \
       "a signal ended it. A status above 128 is 128 plus the number of the signal that ended it," \
@@ -950,13 +973,42 @@ rdc_remote_host() {
 # owns the repository, not only the host's default. Each answer line is split
 # on its FIRST '=' only; field splitting on '=' would truncate a username or
 # password that itself carries '='.
+#
+# The call is bounded by CREDENTIAL_HELPER_TIMEOUT seconds, since a credential helper can wait for a
+# person, at a dialog or a prompt that git's own GIT_TERMINAL_PROMPT does not reach (RDC_NO_PROMPT_ENV
+# is told to every call), and a build that waits on it has made nothing. A helper that does not answer
+# in time ends the run with a message that names the host, the helper's call and the variable, and
+# never the URL, which can hold a token in its query string.
 rdc_git_credentials() {
+  local url="$1" bound timer answer status=0 host
+  bound="the call that asks this machine's git credential helper for the credential of origin"
+  rdc_require_whole_seconds CREDENTIAL_HELPER_TIMEOUT "$bound"
+  timer="$(rdc_timeout_command "$bound")" || exit $?
   # `git credential fill` exits non-zero when no helper holds a credential and it may not prompt,
   # which is the answer "nothing is stored" and not a failure of this function: its caller refuses
   # with the message that says what to do. Read into a variable, a pipeline that ended on git's
-  # status would end the whole script silently instead.
-  local answer
-  answer="$(printf 'url=%s\n\n' "$1" | GIT_TERMINAL_PROMPT=0 git credential fill 2> /dev/null)" || return 0
+  # status would end the whole script silently instead. A status that is the timeout command's own
+  # is no answer at all, and is told apart from git's (RDC_STATUS_TIMED_OUT).
+  answer="$(printf 'url=%s\n\n' "$url" | env "${RDC_NO_PROMPT_ENV[@]}" "$timer" "$CREDENTIAL_HELPER_TIMEOUT" git credential fill 2> /dev/null)" || status=$?
+  if [ "$status" -eq "$RDC_STATUS_TIMED_OUT" ]; then
+    host="$(rdc_remote_host "$url")"
+    rd_fail "This machine's git credential helper did not answer for ${host} within ${CREDENTIAL_HELPER_TIMEOUT}s" \
+      "Nothing was made. The helper held the call, which it does when it waits for a person at a dialog" \
+      "or a prompt, or for a keychain that is locked." \
+      "" \
+      "Store a credential for ${host} so that the helper has it, for example  ${RD_BOLD}gh auth login${RD_RESET}, or allow the helper longer:" \
+      "  ${RD_BOLD}CREDENTIAL_HELPER_TIMEOUT=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
+  fi
+  if [ "$status" -gt "$RDC_STATUS_TIMED_OUT" ] && [ "$status" -ne "$RDC_STATUS_NO_CREDENTIAL" ]; then
+    host="$(rdc_remote_host "$url")"
+    rd_fail "This machine's git credential helper did not answer for ${host}: the call ended with status ${status}" \
+      "Nothing was made. The timeout command failed or could not run git, or a signal ended the call," \
+      "which gives a status of the signal's number added to the status that git gives when it holds no" \
+      "credential, such as a kill or a termination." \
+      "" \
+      "Run it again:  ${RD_BOLD}$(rdc_make "$RDC_COMMAND")${RD_RESET}"
+  fi
+  [ "$status" -eq 0 ] || return 0
   printf '%s\n' "$answer" \
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
@@ -1304,10 +1356,12 @@ rdc_refuse_no_origin() {
 
 # This machine's credential for origin, as two lines (user, then secret), for a remote engine's
 # clone. The clone runs on the engine and cannot prompt, so a credential this machine does not hold
-# is a refusal, and it is asked for before a build makes a volume or a rebuild removes one.
+# is a refusal, and it is asked for before a build makes a volume or a rebuild removes one. A helper
+# that does not answer in time is a refusal too (rdc_git_credentials), and the failure of that call
+# ends the run: it is read in a command substitution, which ends only itself.
 rdc_origin_credentials() {
   local url="$1" creds
-  creds="$(rdc_git_credentials "$url")"
+  creds="$(rdc_git_credentials "$url")" || exit $?
   [ -n "$creds" ] || rd_die \
     "no git credentials for $(rdc_remote_host "$url"). The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to $(rdc_remote_host "$url")), then retry. If the URL of origin has a ':' after the user name, take it out."
   printf '%s\n' "$creds"
@@ -1345,7 +1399,7 @@ rdc_seed_clone_from_origin() {
     ref="$(rdc_current_branch)" kind=branch commit=""
   fi
   host="$(rdc_remote_host "$url")"
-  creds="$(rdc_origin_credentials "$url")"
+  creds="$(rdc_origin_credentials "$url")" || exit $?
   git_user="$(rdc_cred_user "$creds")"
   git_secret="$(rdc_cred_secret "$creds")"
   # The address that is cloned has no user-info: this machine's credential for the whole address is

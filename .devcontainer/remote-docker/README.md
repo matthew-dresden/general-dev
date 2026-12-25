@@ -131,9 +131,10 @@ make devcontainer-cli
 [Prerequisites](../../docs/environment-setup.md#prerequisites) describes, with
 the Node.js version it needs. `make up PROFILE=<name>` and
 `make reopen PROFILE=<name>` also need `jq`, which a build does not
-(`brew install jq`). A profile that sets `tool_ref` also needs `timeout`
-(`brew install coreutils`, which installs it as `gtimeout`) and an origin that
-answers ([A pinned
+(`brew install jq`). A build that clones origin, which is every build on a
+remote engine and every build of a profile that sets `tool_ref`, also needs
+`timeout` (`brew install coreutils`, which installs it as `gtimeout`), and a
+profile that sets `tool_ref` needs an origin that answers ([A pinned
 `tool_ref`](../../docs/devcontainer.md#a-pinned-tool_ref) says which runs and
 why).
 
@@ -606,8 +607,13 @@ It refuses to start, before anything is made or removed, when:
   - Why: the build seeds it into the workspace volume
   - Fix: `make init`
 - This checkout has no `origin` remote, or this machine holds no git credential
-  for it (a remote engine, and a profile that pins a `tool_ref` on any engine)
+  for it, or its credential helper does not answer within
+  `CREDENTIAL_HELPER_TIMEOUT` (a remote engine, and a profile that pins a
+  `tool_ref` on any engine)
   - Why: the engine clones origin and cannot prompt
+  - Fix for a helper that does not answer: store a credential for the host
+    (`gh auth login`), or allow it longer; [Creating the
+    container](../../docs/devcontainer.md#creating-the-container) says how
 - The profile's folder has uncommitted changes or unpushed commits
   - Why: the container records the ref of its profile
   - Override: `FORCE=1`

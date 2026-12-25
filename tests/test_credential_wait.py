@@ -191,15 +191,17 @@ def test_a_helper_that_answers_the_check_and_not_the_clone_ends_the_seed(
     _refused_for_the_wait(build, SHORT_TIMEOUT)
     assert (tmp_path / "asked-once").exists(), "the first ask was answered"
     changes = engine_changes(build.kit)
-    assert not [line for line in changes if line.split()[0] == "run"], (
-        "nothing was cloned"
-    )
+    assert not [
+        line for line in changes if line.split()[0] == "run" and "claude" not in line
+    ], "nothing was cloned"
     assert not [
         line
         for line in changes
         if line.startswith("volume create") and "claude" not in line
     ], "the workspace volume was not made"
-    assert build.kit.devcontainer.calls() == [], "the devcontainer CLI was not reached"
+    assert [
+        call for call in build.kit.devcontainer.calls() if call.argv[0] == "up"
+    ] == [], "no container was built"
 
 
 def test_a_pinned_build_of_the_local_engine_ends_at_a_helper_that_never_answers(

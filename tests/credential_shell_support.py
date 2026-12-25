@@ -36,8 +36,10 @@ FUNCTIONS = (
     "rdc_make",
 )
 
-# The line of `container.sh` that lists what git is told so that it never prompts.
+# The line of `container.sh` that lists what git is told so that it never prompts, and
+# the lines that name the statuses the call is read by.
 NO_PROMPT_LINE = re.compile(r"^RDC_NO_PROMPT_ENV=\(.*\)$", re.MULTILINE)
+STATUS_LINES = re.compile(r"^RDC_STATUS_[A-Z_]+=[0-9]+$", re.MULTILINE)
 
 # The origin a case asks about. Its path is not the host, so a message that names the
 # path names the URL and not the host.
@@ -70,15 +72,17 @@ class Asked:
 
 
 def definitions() -> str:
-    """The text that defines `FUNCTIONS` and the list of variables git is told, as
-    `container.sh` writes them."""
+    """The text that defines `FUNCTIONS`, the list of variables git is told and the
+    statuses the call is read by, as `container.sh` writes them."""
     text = CONTAINER_SH.read_text(encoding="utf-8")
     found = NO_PROMPT_LINE.findall(text)
     assert len(found) == 1, f"container.sh lists the no-prompt variables {len(found)}x"
+    statuses = STATUS_LINES.findall(text)
+    assert len(statuses) == 2, f"container.sh names {len(statuses)} statuses, not 2"
     functions = "".join(
         f"{name}() {{\n{_function_body(name, text)}\n}}\n" for name in FUNCTIONS
     )
-    return f"{found[0]}\n{functions}"
+    return "\n".join([found[0], *statuses, functions])
 
 
 def ask(

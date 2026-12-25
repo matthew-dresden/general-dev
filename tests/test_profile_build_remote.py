@@ -13,9 +13,7 @@ credential or of `shell.env` is on a command line.
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
 import uuid
 from pathlib import Path
 
@@ -39,8 +37,7 @@ from build_support import (
     remote_environment,
     resolution_of,
 )
-from conftest import _function_body
-from docker_stub import Call, StubKit, command_timeout
+from docker_stub import Call, StubKit
 from gitfixtures import commit_text
 from profile_select_support import git, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInPython
@@ -54,12 +51,6 @@ from signed_commit_support import (
 from superseded_terms import hits_in
 
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
-_CONTAINER_SH = (
-    Path(__file__).resolve().parents[1]
-    / ".devcontainer"
-    / "remote-docker"
-    / "container.sh"
-)
 
 # The commit a build has that origin lacks, and what no value of FORCE but 1 may skip.
 UNPUSHED_FILE = "work/unpushed.txt"
@@ -653,69 +644,3 @@ def test_a_selection_without_the_tool_ref_key_is_refused_before_anything_is_made
     )
     assert engine_changes(kit) == []
     assert kit.devcontainer.calls() == []
-
-
-def _git_credentials_under_errexit(
-    tmp_path: Path, git_status: int
-) -> subprocess.CompletedProcess[str]:
-    """`rdc_git_credentials` called by itself, under the options the script runs with.
-
-    A stand-in `git` answers `credential fill` with `git_status`, and with a credential
-    when that is 0. The function is called as a plain command, where a failing step ends
-    the script, and then in the command substitution `container.sh` reads it through.
-    """
-    body = _function_body(
-        "rdc_git_credentials", _CONTAINER_SH.read_text(encoding="utf-8")
-    )
-    stand_in = tmp_path / "bin" / "git"
-    stand_in.parent.mkdir()
-    stand_in.write_text(
-        "#!/bin/sh\n"
-        "cat > /dev/null\n"
-        f"if [ {git_status} -ne 0 ]; then echo 'fatal: no credential' >&2; exit "
-        f"{git_status}; fi\n"
-        "printf 'username=builder\\npassword=secret\\n'\n",
-        encoding="utf-8",
-    )
-    stand_in.chmod(0o755)
-    script = (
-        "set -euo pipefail\n"
-        f"rdc_git_credentials() {{\n{body}\n}}\n"
-        "rdc_git_credentials https://git.example.invalid/team/repo.git > /dev/null\n"
-        'echo "direct call returned"\n'
-        'echo "substitution: [$(rdc_git_credentials https://git.example.invalid/x)]"\n'
-    )
-    return subprocess.run(
-        ["bash", "-c", script],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={
-            "PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}",
-            "HOME": str(tmp_path),
-        },
-        timeout=command_timeout(),
-    )
-
-
-def test_a_git_that_holds_no_credential_is_an_empty_answer_and_does_not_end_the_script(
-    tmp_path: Path,
-) -> None:
-    done = _git_credentials_under_errexit(tmp_path, git_status=128)
-
-    assert done.returncode == 0, done.stderr
-    assert "direct call returned" in done.stdout, "an empty answer is not a failure"
-    assert "substitution: []" in done.stdout
-
-
-def test_a_git_that_holds_a_credential_gives_its_user_then_its_secret(
-    tmp_path: Path,
-) -> None:
-    done = _git_credentials_under_errexit(tmp_path, git_status=0)
-
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.splitlines() == [
-        "direct call returned",
-        "substitution: [builder",
-        "secret]",
-    ]

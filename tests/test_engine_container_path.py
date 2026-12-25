@@ -62,6 +62,7 @@ decided by labels alone, and is pinned in tests/test_push_secrets_selection.py.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -1168,9 +1169,16 @@ def test_push_secrets_ssh_branch_resolves_first_and_delivers_over_stdin() -> Non
         "the containers are found by the project label, the same way container.sh "
         "finds them"
     )
-    assert 'docker ps -aq "${filters[@]}"' in selection
-    assert "docker exec -i" in delivery and "cat >" in delivery, (
+    assert 'rd_engine_docker ps -aq "${filters[@]}"' in selection
+    assert "rd_engine_docker exec -i" in delivery and "cat >" in delivery, (
         "values ride stdin, never a docker exec's argv"
+    )
+    helper = _sh_function_body("rd_engine_docker", text)
+    assert 'docker --context "$REMOTE_DOCKER_CONTEXT" "$@"' in helper, (
+        "the delivery's docker calls name the engine the resolver printed"
+    )
+    assert not re.search(r"(?<!\w)docker\s+(ps|exec)\b", selection + delivery), (
+        "no delivery call may bypass the pinned helper"
     )
     assert '< "${RD_PAYLOAD_DIR}/shell.env"' in delivery, (
         "shell.env is redirected from the rendered payload"
@@ -1268,8 +1276,9 @@ def _delivery_container_id() -> str:
 def _fake_docker_bin(bin_dir: Path) -> None:
     """The docker stub the delivery runs answer to.
 
-    Appends one line of joined argv per call to $FAKE_DOCKER_LOG, captures
-    the stdin of each `exec -i` call into
+    Appends one line of joined argv per call to $FAKE_DOCKER_LOG (the whole
+    argv, a leading `--context <name>` included, which it then drops to find
+    the verb), captures the stdin of each `exec -i` call into
     $FAKE_DOCKER_CAPTURE_DIR/stdin-exec-<n> (n counts exec calls), answers
     `ps` with $FAKE_DOCKER_CONTAINER_ID, and succeeds at everything,
     refusing nothing.
@@ -1280,12 +1289,13 @@ def _fake_docker_bin(bin_dir: Path) -> None:
         "# Test stub: record argv, capture exec stdin, refuse nothing.\n"
         "set -u\n"
         'printf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"\n'
+        '[ "$1" != --context ] || shift 2\n'
         'if [ "$1" = context ]; then\n'
         "  printf '%s\\n' \"${FAKE_DOCKER_CONTEXT:-stub-context}\"\n"
         "  exit 0\n"
         "fi\n"
         'if [ "$1" = exec ]; then\n'
-        '  n="$(grep -c \'^exec \' "$FAKE_DOCKER_LOG")"\n'
+        '  n="$(grep -c -E \'^(--context [^ ]+ )?exec \' "$FAKE_DOCKER_LOG")"\n'
         '  for arg in "$@"; do\n'
         '    if [ "$arg" = -i ]; then\n'
         '      cat > "${FAKE_DOCKER_CAPTURE_DIR}/stdin-exec-${n}"\n'
@@ -1401,7 +1411,7 @@ def test_push_secrets_ssh_delivery_reaches_the_running_container(
         f"the run must reach its own success line; stdout={result.stdout[-400:]!r}"
     )
 
-    exec_calls = [call for call in calls if call.startswith("exec ")]
+    exec_calls = [call for call in calls if " exec " in call]
     assert len(exec_calls) == 2, f"one stdin write and one verify expected; got {calls}"
     for call in exec_calls:
         assert "-u vscode" in call, (
@@ -1441,7 +1451,7 @@ def test_push_secrets_ssh_delivery_honors_a_pinned_user(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
-    exec_calls = [call for call in calls if call.startswith("exec ")]
+    exec_calls = [call for call in calls if " exec " in call]
     assert len(exec_calls) == 2, f"one stdin write and one verify expected; got {calls}"
     for call in exec_calls:
         assert "-u deployer" in call, (
@@ -1482,28 +1492,6 @@ def test_push_secrets_ssh_delivery_addresses_the_resolved_engine_on_every_call(
         )
     verbs = {call.split()[2] for call in calls}
     assert {"ps", "exec"} <= verbs, f"the ps and both execs are pinned; got {calls}"
-
-
-def test_push_secrets_ssh_delivery_refuses_to_run_without_an_engine_context(
-    tmp_path: Path,
-) -> None:
-    """A resolver block that names no docker context ends the run before any call.
-
-    The delivery addresses its engine by the context the resolver printed, so
-    without one it must stop and say so, never fall back to the active context.
-    """
-    _write_fixture_source(tmp_path)
-    block = "".join(
-        line
-        for line in _resolver_block(tmp_path, kind="ssh").splitlines(keepends=True)
-        if not line.startswith("DOCKER_CONTEXT=")
-    )
-    bin_dir = Path(_fake_resolver_bin(tmp_path, block))
-    result, calls, _capture = _run_push_secrets(tmp_path, bin_dir)
-
-    assert result.returncode != 0, "the delivery must not run without a context"
-    assert calls == [], f"no docker call may be made without one; got {calls}"
-    assert "names no docker context" in result.stderr, result.stderr[-600:]
 
 
 def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) -> None:

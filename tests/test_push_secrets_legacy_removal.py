@@ -110,6 +110,7 @@ exec "$REAL_PYTHON" "$@"
 # A CLI stub that records its argv and succeeds at everything.
 _RECORDING_STUB = """#!/bin/sh
 printf 'TOOL %s\\n' "$*" >> "$FAKE_LOG"
+[ "TOOL" != docker ] || [ "$1" != --context ] || shift 2
 [ "TOOL" = docker ] && [ "$1" = ps ] && printf '%s\\n' "$FAKE_CONTAINER_ID"
 exit 0
 """
@@ -379,7 +380,7 @@ def test_an_ssh_engine_never_runs_the_removal(tmp_path: Path) -> None:
 
     assert run.result.returncode == 0, run.result.stderr[-600:]
     assert "Configuration delivered" in run.result.stdout
-    assert any(call.startswith("docker exec") for call in run.calls), (
+    assert any(call.startswith("docker ") and " exec " in call for call in run.calls), (
         "the delivery ran, so the absence below is not an early exit"
     )
     assert _removals(run) == []

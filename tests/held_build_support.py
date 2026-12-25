@@ -20,7 +20,7 @@ import select
 import signal
 import subprocess
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -28,9 +28,11 @@ from build_support import Build
 from docker_stub import command_timeout
 
 
-def read_until(process: subprocess.Popen[bytes], marker: str, waiting_for: str) -> str:
-    """What the process printed up to and including `marker`, within the configured
-    timeout.
+def read_until_all(
+    process: subprocess.Popen[bytes], markers: Sequence[str], waiting_for: str
+) -> str:
+    """What the process printed until every one of `markers` has been printed, within
+    the configured timeout.
 
     The case fails, saying what it `waiting_for` and what was printed so far, when the
     output ends or the deadline passes first.
@@ -39,7 +41,7 @@ def read_until(process: subprocess.Popen[bytes], marker: str, waiting_for: str) 
     descriptor = process.stdout.fileno()
     deadline = time.monotonic() + command_timeout()
     seen = ""
-    while marker not in seen:
+    while not all(marker in seen for marker in markers):
         ready, _, _ = select.select(
             [descriptor], [], [], max(deadline - time.monotonic(), 0)
         )
@@ -48,6 +50,43 @@ def read_until(process: subprocess.Popen[bytes], marker: str, waiting_for: str) 
         assert chunk, f"the build ended before {waiting_for}: {seen!r}"
         seen += chunk.decode("utf-8", errors="replace")
     return seen
+
+
+def read_until(process: subprocess.Popen[bytes], marker: str, waiting_for: str) -> str:
+    """What the process printed up to and including `marker`, within the configured
+    timeout."""
+    return read_until_all(process, [marker], waiting_for)
+
+
+@contextmanager
+def group_of_its_own(
+    argv: Sequence[str], environment: Mapping[str, str], cwd: Path
+) -> Iterator[subprocess.Popen[bytes]]:
+    """`argv` with exactly `environment`, in a group of processes of its own, killed
+    with its whole group however the block ends.
+
+    Standard error is read through the same pipe as standard output, in the order the
+    process wrote them.
+    """
+    process = subprocess.Popen(
+        list(argv),
+        env=dict(environment),
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    try:
+        yield process
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            # Nothing of the group is left: the process ended, as it does when it was
+            # signaled or released.
+            pass
+        process.wait()
 
 
 @contextmanager
@@ -60,26 +99,8 @@ def build_in_its_own_group(
     """`make <target>` with the commands in `ahead` first on PATH, in a group of its
     own, killed with its whole group however the block ends.
 
-    `env` is what the case adds to the environment. Standard error is read through the
-    same pipe as standard output, in the order the build wrote them.
+    `env` is what the case adds to the environment.
     """
     argv, environment = build.invocation(target, ahead=ahead, env=env)
-    process = subprocess.Popen(
-        argv,
-        env=environment,
-        cwd=build.root,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    try:
+    with group_of_its_own(argv, environment, build.root) as process:
         yield process
-    finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            # Nothing of the group is left: the build ended, as it does when it was
-            # signaled or released.
-            pass
-        process.wait()

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -28,9 +29,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from build_support import BUILT_CONTAINER, PROFILE, Build, command_status
+from build_support import (
+    BUILT_CONTAINER,
+    PROFILE,
+    WORKSPACE_VOLUME,
+    Build,
+    command_status,
+)
 from docker_stub import command_timeout, run
-from held_build_support import build_in_its_own_group, read_until
+from held_build_support import (
+    build_in_its_own_group,
+    group_of_its_own,
+    read_until_all,
+)
 from markdown_blocks import collapse
 from test_container_lifecycle import (
     CONTAINER_NAME,
@@ -39,6 +50,7 @@ from test_container_lifecycle import (
     NAME_FORMAT,
     a_container,
 )
+from test_docs_bundles_and_tool_ref import _anchor_of, _item_starting, _section, _text
 from test_docs_structure import _defined_targets, _named_targets
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -236,7 +248,11 @@ def test_a_log_with_the_warning_line_is_refused_and_every_byte_of_it_was_printed
     done = _make(build)
 
     message = _refused(done)
-    assert quoted in message, "the refusal quotes the line the feature printed"
+    quoting = [line for line in message.split("\n") if quoted in line]
+    assert quoting == [f"    {quoted}"], (
+        "the refusal quotes the line the feature printed, once, as it was printed "
+        "and without the carriage return that ended it"
+    )
     assert log.stderr in done.stderr, "what the CLI wrote to stderr was not changed"
     assert log.stdout in done.stdout, "what the CLI wrote to stdout was not changed"
     if log.stderr:
@@ -330,6 +346,67 @@ def test_a_cli_that_fails_has_its_own_status_reported_whatever_its_log_holds(
     assert log.stderr in done.stderr
 
 
+def _failed(done: subprocess.CompletedProcess[str], status: int) -> str:
+    """What the failure of a CLI that exited `status` says, without the colors."""
+    assert command_status(done) == 1, done.stderr[-600:]
+    heading = f"The devcontainer build failed (exit {status})"
+    assert heading in done.stderr, done.stderr[-600:]
+    return re.sub(r"\x1b\[[0-9;]*m", "", done.stderr.split(heading, 1)[1])
+
+
+def test_a_failure_says_how_the_streams_are_ordered_and_not_that_the_summary_is_last(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    status = uuid.uuid4().int % 100 + 3
+    _prints(build, Log(stderr=f"{uuid.uuid4().hex}\n"), returncode=status)
+
+    said = _failed(_make(build), status)
+
+    assert "last line above" not in said, "the order between the streams is not kept"
+    assert "the order between the two streams is not kept" in said
+    assert f"Fix it, then: make rebuild PROFILE={PROFILE}" in said, (
+        "a failure whose log holds no warning is worded as it always was"
+    )
+    assert "Python feature" not in said, "and has no note about the interpreter"
+
+
+def test_a_failure_after_the_feature_warned_is_noted_and_names_the_uncached_build(
+    tmp_path: Path,
+) -> None:
+    """The commonest failure is a postCreate command, after the layer that installed the
+    interpreter was built and cached. The person fixes it and builds again, and a
+    build that reuses the cache prints no warning, so the failure says what to run."""
+    build = Build(tmp_path)
+    status = uuid.uuid4().int % 100 + 3
+    line = _warning(_version())
+    log, _ = _in_the_middle(line, _noise())
+    _prints(build, log, returncode=status)
+    # The container the CLI made before its postCreate step failed.
+    build.kit.docker.answer(
+        "ps",
+        "-aq",
+        stdout=f"{BUILT_CONTAINER}\n",
+        after=("docker", "volume", "create", WORKSPACE_VOLUME),
+    )
+
+    done = _make(build)
+
+    said = _failed(done, status)
+    assert HEADING not in done.stderr, "the failure is the CLI's and is not reworded"
+    assert [text for text in said.split("\n") if line in text] == [f"    {line}"], (
+        "the note quotes the line the feature printed"
+    )
+    assert f"make rebuild-no-cache PROFILE={PROFILE}" in said
+    assert f"make rebuild PROFILE={PROFILE}" not in said, (
+        "no remedy of the failure names a rebuild that can reuse the cached layer"
+    )
+    assert (
+        f"Replace both with: make rebuild-no-cache PROFILE={PROFILE}" in done.stdout
+    ), "the line the run ends with agrees"
+    assert f"make rebuild PROFILE={PROFILE}" not in done.stdout
+
+
 # ---------------------------------------------------------------------------
 # the two names of the line
 # ---------------------------------------------------------------------------
@@ -392,23 +469,25 @@ def test_the_check_reads_the_constants_and_holds_no_copy_of_its_own(
 # the output reaches the person as the CLI writes it
 # ---------------------------------------------------------------------------
 
-# A stand-in for `devcontainer` that prints a line, waits until the case releases it
-# through a FIFO, then goes on as the kit's stand-in does.
+# A stand-in for `devcontainer` that prints a line on each stream, waits until the case
+# releases it through a FIFO, then goes on as the kit's stand-in does.
 _HOLD_UNTIL_RELEASED = """#!{interpreter}
 import os
 import sys
 
 if sys.argv[1:2] == ["up"]:
     print({first!r}, file=sys.stderr, flush=True)
+    print({first_out!r}, flush=True)
     with open({fifo!r}, "rb") as release:
         release.read()
 os.execv({stand_in!r}, [{stand_in!r}, *sys.argv[1:]])
 """
 
 
-def _hold_until_released(build: Build, first: str, fifo: Path) -> Path:
-    """A folder whose `devcontainer` prints `first`, then holds `up` until something is
-    written to `fifo`, and passes every other call on."""
+def _hold_until_released(build: Build, first: str, first_out: str, fifo: Path) -> Path:
+    """A folder whose `devcontainer` prints `first` on stderr and `first_out` on stdout,
+    then holds `up` until something is written to `fifo`, and passes every other call
+    on."""
     folder = build.tmp_path / "hold-bin"
     folder.mkdir()
     holder = folder / "devcontainer"
@@ -416,6 +495,7 @@ def _hold_until_released(build: Build, first: str, fifo: Path) -> Path:
         _HOLD_UNTIL_RELEASED.format(
             interpreter=sys.executable,
             first=first,
+            first_out=first_out,
             fifo=str(fifo),
             stand_in=str(build.kit.devcontainer.executable),
         ),
@@ -438,16 +518,21 @@ def _release(fifo: Path) -> None:
 def test_a_line_of_the_build_log_reaches_the_person_before_the_build_has_ended(
     tmp_path: Path,
 ) -> None:
+    """A line on each stream is read from the build's output while the CLI is still
+    held, so neither relay keeps its stream until the CLI exits."""
     build = Build(tmp_path)
-    first, second = f"first-{uuid.uuid4().hex}", f"second-{uuid.uuid4().hex}"
+    first, first_out = f"first-{uuid.uuid4().hex}", f"first-out-{uuid.uuid4().hex}"
+    second = f"second-{uuid.uuid4().hex}"
     _prints(build, Log(stderr=f"{second}\n"))
     fifo = tmp_path / "release"
     os.mkfifo(fifo)
 
     with build_in_its_own_group(
-        build, _hold_until_released(build, first, fifo)
+        build, _hold_until_released(build, first, first_out, fifo)
     ) as process:
-        seen = read_until(process, first, "the first line of the build log")
+        seen = read_until_all(
+            process, [first, first_out], "the first line of each stream of the log"
+        )
         assert second not in seen, "the CLI has not printed its second line yet"
         _release(fifo)
         rest, _ = process.communicate(timeout=command_timeout())
@@ -479,7 +564,7 @@ def test_an_interrupted_build_leaves_none_of_its_relay_files_behind(
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path)
-    first = f"first-{uuid.uuid4().hex}"
+    first, first_out = f"first-{uuid.uuid4().hex}", f"first-out-{uuid.uuid4().hex}"
     fifo = tmp_path / "release"
     os.mkfifo(fifo)
     temporary = tmp_path / "temporary"
@@ -487,15 +572,23 @@ def test_an_interrupted_build_leaves_none_of_its_relay_files_behind(
 
     with build_in_its_own_group(
         build,
-        _hold_until_released(build, first, fifo),
+        _hold_until_released(build, first, first_out, fifo),
         env={"TMPDIR": str(temporary)},
     ) as process:
-        read_until(process, first, "the first line of the build log")
+        read_until_all(
+            process, [first, first_out], "the first line of each stream of the log"
+        )
         assert sorted(path.name for path in temporary.glob(RELAY_FOLDERS)) != [], (
             "the relay of a running build keeps its files in a folder of its own"
         )
         os.killpg(process.pid, signal.SIGINT)
-        process.communicate(timeout=command_timeout())
+        try:
+            process.communicate(timeout=command_timeout())
+        except subprocess.TimeoutExpired:
+            pytest.fail(
+                "a process of the build's group still holds its output after the "
+                "interrupt: a relay of the CLI's output outlived the CLI"
+            )
 
     assert process.returncode != 0
     assert sorted(path.name for path in temporary.glob(RELAY_FOLDERS)) == []
@@ -546,8 +639,18 @@ def test_the_command_the_refusal_advises_replaces_the_build_and_checks_again(
     advised = _COMMAND.findall(message)
     assert ("rebuild-no-cache", PROFILE) in advised
     assert ("clean", PROFILE) in advised
+    assert ("build-no-cache", PROFILE) in advised
     named = {target for _, target in _named_targets(message)}
-    assert {"rebuild-no-cache", "clean"} <= named <= _defined_targets()
+    assert {"rebuild-no-cache", "clean", "build-no-cache"} <= named
+    assert named <= _defined_targets()
+
+    said = collapse(message)
+    assert (
+        f"make build PROFILE={PROFILE} is refused while that container is there" in said
+    ), "the plain build is said to be refused, which is what the person meets first"
+    assert "can reuse the cache too, so use the command above" in said, (
+        "and the rebuild that refusal advises is said to share the hazard"
+    )
 
     plain = _make(build)
     assert plain.returncode != 0
@@ -555,9 +658,57 @@ def test_the_command_the_refusal_advises_replaces_the_build_and_checks_again(
         "a build is refused while the container the refused one made is there"
     )
 
-    # The engine holds the container until the teardown removes it, and holds the one
-    # the second `up` makes once that has run. It is told apart from the first `up` by
-    # the flag the advice adds.
+    _the_engine_holds_the_container_until_it_is_removed(build)
+    replaced = _make(build, "rebuild-no-cache")
+
+    assert replaced.returncode == 0, replaced.stderr[-800:]
+    ups = _ups(build)
+    assert len(ups) == 2
+    assert "--build-no-cache" not in ups[0] and "--build-no-cache" in ups[1], (
+        "the second build ignores the cache, so the layer that installed the "
+        "interpreter runs again and the feature verifies it or says it did not"
+    )
+
+
+def test_the_clean_the_refusal_names_is_followed_by_a_build_that_ignores_the_cache(
+    tmp_path: Path,
+) -> None:
+    """`make clean` removes the container, the volumes and the image and not the build
+    cache, so the next plain `make build` can reuse the layer that installed the
+    interpreter and print no warning. The refusal says what to run after it."""
+    build = Build(tmp_path)
+    _the_build_made_a_container(build)
+    log, _ = _in_the_middle(_warning(_version()), _noise())
+    _prints(build, log, until=("up",))
+    message = _refused(_make(build))
+
+    after_clean = (
+        f"the next build after it must be: make build-no-cache PROFILE={PROFILE}"
+    )
+    said = collapse(message)
+    assert f"make clean PROFILE={PROFILE}" in said
+    assert after_clean in said, "the refusal says what to run after the clean"
+    assert said.index(f"make clean PROFILE={PROFILE}") < said.index(after_clean), (
+        "the advice for the build that follows is given with the clean it follows"
+    )
+
+    _the_engine_holds_the_container_until_it_is_removed(build)
+    cleaned = _make(build, "clean")
+    assert cleaned.returncode == 0, cleaned.stderr[-800:]
+    built = _make(build, "build-no-cache")
+
+    assert built.returncode == 0, built.stderr[-800:]
+    ups = _ups(build)
+    assert len(ups) == 2
+    assert "--build-no-cache" not in ups[0] and "--build-no-cache" in ups[1], (
+        "the build the advice names ignores the cache"
+    )
+
+
+def _the_engine_holds_the_container_until_it_is_removed(build: Build) -> None:
+    """Answer as an engine does after a refused build: it holds the container until the
+    teardown removes it, and holds the one the next `up` makes once that has run. The
+    next `up` is told apart from the first by the flag the advice adds."""
     build.kit.docker.answer("ps", "-aq", after=("docker", "rm", "-f"))
     build.kit.docker.answer(
         "ps",
@@ -566,14 +717,180 @@ def test_the_command_the_refusal_advises_replaces_the_build_and_checks_again(
         after=("devcontainer", "up", "--build-no-cache"),
     )
     a_container(build)
-    replaced = _make(build, "rebuild-no-cache")
 
-    assert replaced.returncode == 0, replaced.stderr[-800:]
-    ups = [
+
+def _ups(build: Build) -> list[str]:
+    """The line of every `devcontainer up` the build made, in order."""
+    return [
         call.line for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)
     ]
-    assert len(ups) == 2
-    assert "--build-no-cache" not in ups[0] and "--build-no-cache" in ups[1], (
-        "the second build ignores the cache, so the layer that installed the "
-        "interpreter runs again and the feature verifies it or says it did not"
+
+
+_NOT_SAID = "The engine did not say which container and image this run made"
+_NOT_HELD = f"The engine holds no container of profile '{PROFILE}'"
+
+
+@pytest.mark.parametrize(
+    ("what", "said", "other"),
+    [
+        (
+            "does not answer",
+            f"{_NOT_SAID}: make status lists them.",
+            _NOT_HELD,
+        ),
+        (
+            "holds no container",
+            f"{_NOT_HELD}, although the CLI exited 0. make status lists what it holds.",
+            _NOT_SAID,
+        ),
+    ],
+)
+def test_the_refusal_says_what_the_engine_did_when_it_was_asked_what_the_build_made(
+    tmp_path: Path, what: str, said: str, other: str
+) -> None:
+    build = Build(tmp_path)
+    line = _warning(_version())
+    log, _ = _in_the_middle(line, _noise())
+    _prints(build, log)
+    if what == "does not answer":
+        build.kit.docker.answer(
+            "ps",
+            "-aq",
+            stderr="the engine is not reachable\n",
+            returncode=1,
+            after=("devcontainer", "up"),
+        )
+    else:
+        build.kit.docker.answer("ps", "-aq", after=("devcontainer", "up"))
+
+    message = _refused(_make(build))
+
+    assert [text for text in message.split("\n") if line in text] == [f"    {line}"]
+    assert said in collapse(message)
+    assert other not in message, "only the sentence that is true of this engine is said"
+
+
+# ---------------------------------------------------------------------------
+# a machine without a tool the relay is made of
+# ---------------------------------------------------------------------------
+
+# The tools the relay of a build is made of: the build says so before it starts the CLI
+# when one is missing, and not after the CLI has run or by waiting for ever on a FIFO
+# nothing reads.
+RELAY_TOOLS = ("tee", "mkfifo", "mktemp", "awk")
+
+
+def _a_cli_that_notes_it_was_started(folder: Path) -> tuple[Path, Path]:
+    """A stand-in for the CLI, and the file it writes when it is started."""
+    started = folder / "started"
+    cli = folder / "cli"
+    cli.write_text(
+        f"#!{sys.executable}\n"
+        "from pathlib import Path\n"
+        f"Path({str(started)!r}).write_text('started')\n",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    return cli, started
+
+
+@pytest.mark.parametrize("tool", RELAY_TOOLS)
+def test_a_build_without_a_tool_of_its_relay_says_so_before_it_starts_the_cli(
+    tmp_path: Path, tool: str
+) -> None:
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in RELAY_TOOLS:
+        if name != tool:
+            found = shutil.which(name)
+            assert found, f"this machine has no {name} to put on the path of the case"
+            (tools / name).symlink_to(found)
+    cli, started = _a_cli_that_notes_it_was_started(tmp_path)
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+    bash = shutil.which("bash")
+    assert bash, "this machine has no bash"
+    argv = [
+        bash,
+        "-c",
+        '. "$1"; shift; rd_devcontainer_up "$@"',
+        "bash",
+        str(_LIB),
+        str(cli),
+        "true",
+        "--workspace-folder",
+        str(tmp_path),
+    ]
+
+    with group_of_its_own(
+        argv, {"PATH": str(tools), "TMPDIR": str(temporary)}, tmp_path
+    ) as process:
+        try:
+            output, _ = process.communicate(timeout=command_timeout())
+        except subprocess.TimeoutExpired:
+            pytest.fail(
+                f"without {tool} the build did not end: it waits for a relay that is "
+                "not there instead of saying that the tool is missing"
+            )
+
+    said = output.decode()
+    assert process.returncode == 1, said
+    assert f"'{tool}' is required but not installed" in said
+    assert "Python feature" in said, "and the message says what the tool is for"
+    assert not started.exists(), "the CLI is not started"
+    assert sorted(path.name for path in temporary.glob(RELAY_FOLDERS)) == []
+
+
+# ---------------------------------------------------------------------------
+# what the documentation says
+# ---------------------------------------------------------------------------
+
+_DOCUMENT = "docs/devcontainer.md"
+_SECTION = "### The Python interpreter is verified or the build stops"
+_REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        pytest.param(
+            "the next build after it is `make build-no-cache PROFILE=<name>`",
+            id="what to run after a clean",
+        ),
+        pytest.param(
+            "the order between the two streams is not kept",
+            id="the order of the two streams",
+        ),
+        pytest.param(
+            "the plain log it writes in CI and not the terminal progress view",
+            id="the view of the CLI",
+        ),
+        pytest.param(
+            "A process the CLI leaves running with its output still open delays the "
+            "end of the build until it exits",
+            id="a process the CLI leaves running",
+        ),
+        pytest.param(
+            "`Dev Containers: Rebuild Container` in an editor builds the same image "
+            "without this check",
+            id="the rebuild of an editor",
+        ),
+    ],
+)
+def test_the_section_on_the_interpreter_says(phrase: str) -> None:
+    assert phrase in collapse(_section(_DOCUMENT, _SECTION))
+
+
+def test_the_step_that_runs_the_cli_points_to_the_refusal() -> None:
+    step = _item_starting(_DOCUMENT, "7. `devcontainer up --override-config")
+
+    assert f"(#{_anchor_of(_SECTION)})" in step
+    assert "propagates its exit code" not in step, (
+        "the exit code of the CLI is not always the one the build ends with"
+    )
+
+
+def test_the_readme_of_the_scripts_says_the_streams_are_not_kept_in_order() -> None:
+    assert "the order between the two streams is not kept" in collapse(
+        _text(_REMOTE_DOCKER_README)
     )

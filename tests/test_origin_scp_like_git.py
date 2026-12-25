@@ -60,6 +60,20 @@ _READINGS = {
     "a directory before the colon": Reading(
         "dir/{user}:{secret}@host:o/r.git", None, None
     ),
+    "a secret in a login before an ipv6 host": Reading(
+        "x@{user}:{secret}@[::1]:team/repo.git",
+        "x@{user}:{secret}@::1",
+        "team/repo.git",
+    ),
+    "a colon in the path before an ipv6 host": Reading(
+        "git@example.invalid:owner/a@[b]:c", "git@example.invalid:owner/a@b", "c"
+    ),
+    "an ipv6 host after a user name": Reading(
+        "git@[::1]:owner/a@[b]", "git@::1", "owner/a@[b]"
+    ),
+    "a slash before the colon and an ipv6 host": Reading(
+        "/srv/{user}:{secret}@[::1]/repo.git", None, None
+    ),
 }
 
 

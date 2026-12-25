@@ -306,6 +306,33 @@ CASES: tuple[Case, ...] = (
         "{user}:{secret}@[::1]:o/r.git",
         LOGIN,
     ),
+    # git ends the host after the `]` of the first `@[`, so a `:` before that `@[`
+    # stays in the login that ssh is given, secret included.
+    Case(
+        "a colon in a login that comes before an ipv6 host",
+        "x@{user}:{secret}@[::1]:o/r.git",
+        LOGIN,
+    ),
+    Case(
+        "a colon in the second part of a login before an ipv6 host",
+        "x@y:{user}:{secret}@[::1]:o/r.git",
+        LOGIN,
+    ),
+    Case(
+        "a colon in the path before an ipv6 host that follows an at sign",
+        "git@github.com:owner/a@[b]:c",
+        LOGIN,
+    ),
+    Case(
+        "an at sign and a bracket in the path after an ipv6 host",
+        "git@[::1]:owner/a@[b]",
+        ACCEPTED,
+    ),
+    Case(
+        "a path with a colon before an at sign and a bracket",
+        "/srv/{user}:{secret}@[::1]/repo.git",
+        ACCEPTED,
+    ),
     Case(
         "an scp-like address with an at sign in its path and no user name",
         "github.com:owner/a@b",

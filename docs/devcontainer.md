@@ -311,6 +311,9 @@ a container on this machine's engine or on a remote instance's.
     settings file after postCreate, and it never creates that file: doing so
     stops VS Code seeding it and leaves the container with no profiles or editor
     settings at all.
+  - The device of a mount is read with the `df` found on `PATH`, started by its
+    absolute path. A container with no `df` on `PATH` is refused with exit code
+    1 and a message that names `df` and the mount it could not read.
 - The hook names that script as `$HOME/.local/bin/resmon-disks.py`, not by a
   workspace-relative path, and `configure_resmon_disks` in postCreate links it
   there.

@@ -126,7 +126,8 @@ just allocated and confirms it with a version handshake, so a caller of
 `connect` alone ends with a working, mTLS-secured `tcp://` context, ready to
 build against by name (AC-FUNC-003). It leaves the docker CLI's active
 context as it was: that setting is the machine's, every terminal's plain
-`docker` follows it, and `make remote` is the one target that changes it.
+`docker` follows it, and only the switching targets (`make remote`,
+`make local`) change it.
 The `Makefile`'s `connect` target closes the second half: it
 resolves the instance, reads the engine's kind, and opens the forward
 through `python3 -m devcontainer_config.forwards`, whose ssm form drives
@@ -1922,7 +1923,8 @@ def _run_connect(args: argparse.Namespace) -> int:
     handshake (`handshake`) -- the calls `start` alone never makes, which is
     the gap this task closes (AC-FUNC-003). The docker CLI's active context
     is left as it was: the handshake names the context it probes, and the
-    active context is the machine's, which `make remote` alone changes.
+    active context is the machine's, which only the switching targets
+    (`make remote`, `make local`) change.
     Refuses before doing anything at all --
     before even checking whether the SSM agent is online -- unless the
     caller opted into `DEVCONTAINER_TRANSPORT=ssm`

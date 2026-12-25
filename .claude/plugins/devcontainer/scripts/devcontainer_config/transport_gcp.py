@@ -59,7 +59,8 @@ its legacy refusal or its context argv builders. The port comes from
 `transport.allocate_local_port` (the same record-is-the-context rule, so
 the context stays stable across reconnects), the tunnel child is spawned (the
 docker CLI's active context stays as it was, which is the machine's and which
-`make remote` alone changes), the readiness poll waits
+only the switching targets (`make remote`, `make local`) change), the readiness
+poll waits
 -- bounded by `GCP_TUNNEL_CONNECT_TIMEOUT` (default 60 seconds, read through
 `hostprobe.read_positive_seconds`), paced by a bounded selector wait like
 `transport_ssh`'s, never a bare sleep -- for the local port to accept a
@@ -1252,7 +1253,8 @@ def _run_connect(args: argparse.Namespace) -> int:
     `devcontainer_config.forwards` polls for -- only after the port accepts a
     connection and the context is usable, never before -- and supervises
     until SIGINT/SIGTERM or child death. The docker CLI's active context is
-    left as it was: it is the machine's, and `make remote` alone changes it.
+    left as it was: it is the machine's, and only the switching targets
+    (`make remote`, `make local`) change it.
 
     The SIGTERM trap and the stop backstop are installed here, around the
     WHOLE spawn-retry-supervise flow, not only inside the supervise loop:

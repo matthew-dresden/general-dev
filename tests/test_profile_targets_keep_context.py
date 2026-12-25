@@ -157,6 +157,10 @@ def test_the_shell_scan_reads_every_spelling_of_the_switch(spelling: str) -> Non
         'run(("docker", "context",\n "use", name))',
         'subprocess.run("docker context use engine", shell=True)',
         'subprocess.run(f"docker context use {name}", shell=True)',
+        'subprocess.run("cd x && docker context use y", shell=True)',
+        'subprocess.run("sudo docker context use y", shell=True)',
+        'subprocess.run(f"cd {path} && docker context use {name}", shell=True)',
+        'subprocess.run("true || docker context use y", shell=True)',
     ],
 )
 def test_the_python_scan_reads_every_spelling_of_the_switch(spelling: str) -> None:
@@ -177,7 +181,12 @@ def test_the_shell_scan_ignores_what_does_not_switch_the_context(text: str) -> N
 
 
 @pytest.mark.parametrize(
-    "text", [*_NOT_A_SWITCH, 'remedy="Select a context: docker context use <name>"']
+    "text",
+    [
+        *_NOT_A_SWITCH,
+        'remedy="Select a context: docker context use <name>"',
+        'hint = "to switch, run docker context use <name>"',
+    ],
 )
 def test_the_python_scan_ignores_what_does_not_switch_the_context(text: str) -> None:
     """A message that tells a person to run the command is not a run of it: only a

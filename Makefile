@@ -705,6 +705,7 @@ connect-start:
 		rd_require_cmd docker "Install the docker CLI: https://docs.docker.com/engine/install/"; \
 		docker context use "$$ctx" > /dev/null || { \
 			printf '\033[0;31m[ERROR]\033[0m the forward is open, but docker context %s could not be made the active one\n' "$$ctx" >&2; \
+			printf '        docker context use %s\n' "$$ctx" >&2; \
 			exit 1; \
 		}; \
 	fi

@@ -74,7 +74,12 @@ Each module has one job. The import name is `gd_kit`.
   message names the tool, and the caller words the failure for the command that
   could not run. The look-up reads `PATH` at every call and keeps nothing, so a
   tool installed after the process started is found. `run_git` starts git by the
-  path it finds.
+  path it finds. Two scripts cannot import the kit, the hook
+  `.claude/hooks/deny_bypass.py` (a bare `python3` with no `PYTHONPATH`) and
+  `.devcontainer/resmon-disks.py` (a program of its own inside the container),
+  so each keeps its own few lines of the same look-up, and
+  `tests/test_executables.py` puts one table of `PATH` set-ups to all three so a
+  copy cannot drift.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

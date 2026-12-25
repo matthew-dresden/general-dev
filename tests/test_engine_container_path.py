@@ -792,6 +792,17 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
     assert "aws sso login" in ssm_branch, (
         "the sso remedy belongs to the ssm branch alone"
     )
+    stopped_remedy = next(
+        line for line in ssm_branch.splitlines() if "If the instance is stopped" in line
+    )
+    assert "make connect-refresh INSTANCE=${INSTANCE}" in stopped_remedy, (
+        "a stopped instance is sent to the target that reopens the forward, "
+        "naming the instance this run addresses"
+    )
+    assert "make remote" not in ssm_branch, (
+        "make remote also makes the engine the machine's active docker context, "
+        "which reopening a forward does not need"
+    )
 
     # The Windows guidance is keyed on a unix-path docker_addr inside rdc_up.
     assert 'case "${ENGINE_DOCKER_ADDR:-}" in' in body

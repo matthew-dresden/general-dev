@@ -44,6 +44,14 @@ from types import ModuleType
 from typing import cast
 
 import pytest
+from executable_support import (
+    Answer,
+    StandInTool,
+    empty_path,
+    only_on_path,
+    recorded_lookups,
+    started_commands,
+)
 from gitfixtures import commit_text, generated_root, init_repo
 
 
@@ -617,6 +625,122 @@ def test_check_ignore_raises_when_git_is_not_installed(
 
     with pytest.raises(deny_bypass.DenyBypassError, match="git is not installed"):
         deny_bypass._check_ignore("shell.env")
+
+
+def _bash_event(command: str) -> str:
+    return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+def test_main_denies_an_ignored_path_asking_the_git_found_by_its_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`git check-ignore` answers 0 for an ignored path: the forced add is denied."""
+    deny_bypass = _import_deny_bypass()
+    git = StandInTool(tmp_path, "git", Answer(exit_code=0))
+    only_on_path(monkeypatch, git.directory)
+    started = started_commands(monkeypatch)
+
+    exit_code = deny_bypass.main(stdin_text=_bash_event("git add -f secret.env"))
+
+    arguments = ["check-ignore", "-q", "--", "secret.env"]
+    assert exit_code == 2
+    assert "git-add-force-ignored" in capsys.readouterr().err
+    assert started == [[str(git.path), *arguments]]
+    assert git.calls == [arguments]
+
+
+def test_main_allows_a_forced_add_of_a_path_the_git_found_on_path_does_not_ignore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`git check-ignore` answers 1 for a path that is not ignored: the add passes."""
+    deny_bypass = _import_deny_bypass()
+    git = StandInTool(tmp_path, "git", Answer(exit_code=1))
+    only_on_path(monkeypatch, git.directory)
+    started = started_commands(monkeypatch)
+
+    exit_code = deny_bypass.main(stdin_text=_bash_event("git add -f tracked.txt"))
+
+    arguments = ["check-ignore", "-q", "--", "tracked.txt"]
+    assert exit_code == 0
+    assert capsys.readouterr().err == ""
+    assert started == [[str(git.path), *arguments]]
+
+
+def test_main_denies_a_forced_add_when_git_is_not_on_path_and_starts_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The hook cannot tell whether the path is ignored, so it refuses the call, by the
+    way it refuses every other thing it cannot judge: exit 2 and the reason on
+    stderr."""
+    deny_bypass = _import_deny_bypass()
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+
+    exit_code = deny_bypass.main(stdin_text=_bash_event("git add -f secret.env"))
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert "git-add-force-ignored" in err
+    assert "git is not installed" in err
+    assert "none was found on PATH" in err
+    assert "deny_bypass.py needs the git binary" in err
+    assert started == []
+
+
+def test_a_command_that_needs_no_git_is_allowed_when_git_is_not_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The look-up happens at the call that needs git, not for every tool call."""
+    deny_bypass = _import_deny_bypass()
+    empty_path(monkeypatch, tmp_path)
+    lookups = recorded_lookups(monkeypatch)
+    started = started_commands(monkeypatch)
+
+    assert deny_bypass.main(stdin_text=_bash_event("ls -la")) == 0
+    assert deny_bypass.main(stdin_text=_bash_event("git add notes.txt")) == 0
+    assert lookups == []
+    assert started == []
+
+
+def test_importing_the_hook_looks_nothing_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    lookups = recorded_lookups(monkeypatch)
+
+    _import_deny_bypass()
+
+    assert lookups == []
+
+
+def test_git_is_looked_up_once_for_a_command_that_checks_several_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deny_bypass = _import_deny_bypass()
+    git = StandInTool(tmp_path, "git", Answer(exit_code=1))
+    only_on_path(monkeypatch, git.directory)
+    lookups = recorded_lookups(monkeypatch)
+
+    exit_code = deny_bypass.main(
+        stdin_text=_bash_event("git add -f one.txt two.txt three.txt")
+    )
+
+    assert exit_code == 0
+    assert [call[-1] for call in git.calls] == ["one.txt", "two.txt", "three.txt"]
+    assert lookups == ["git"]
+
+
+def test_a_second_invocation_looks_git_up_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing survives an invocation: a git installed after the first call is found by
+    the second."""
+    deny_bypass = _import_deny_bypass()
+    empty = empty_path(monkeypatch, tmp_path)
+    event = _bash_event("git add -f late.txt")
+    assert deny_bypass.main(stdin_text=event) == 2
+
+    git = StandInTool(tmp_path, "git", Answer(exit_code=1))
+    only_on_path(monkeypatch, empty, git.directory)
+
+    assert deny_bypass.main(stdin_text=event) == 0
 
 
 def test_main_denies_forced_add_of_gitignored_path_with_default_is_ignored(

@@ -19,6 +19,7 @@ prepend import mode makes importable by name.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import uuid
@@ -131,6 +132,23 @@ def empty_path(monkeypatch: pytest.MonkeyPatch, root: Path) -> Path:
     directory.mkdir()
     only_on_path(monkeypatch, directory)
     return directory
+
+
+def recorded_lookups(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The name of every tool looked up with `shutil.which` from now on.
+
+    The look-up still happens. A test reads the list to say how many look-ups a piece of
+    code made, and when: none at import, none for a command that starts nothing.
+    """
+    names: list[str] = []
+    real_which = shutil.which
+
+    def recording_which(cmd: str, *args: Any, **kwargs: Any) -> str | None:
+        names.append(cmd)
+        return real_which(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", recording_which)
+    return names
 
 
 def started_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:

@@ -31,6 +31,12 @@ global npm tools sit when the node feature's PATH is not set for an exec. The PA
 the stand-in login shell is `login-bin` alone, so a bundle's command is absent to the
 probe unless a case installs it, whatever the machine running the suite carries.
 
+An interactive login, `-lic`, which is how a person's terminal and the environment probe
+of VS Code start the shell, is handed to the real `bash` or `zsh` that `login_shell`
+names, over the startup files in the container's home folder. `install_startup` writes
+those files as postCreate leaves them, the startup block of `hostcreds` included, so a
+case that reads a variable there reads what the real block exports under a real shell.
+
 `FakeMac` answers the four commands that run on the Mac: `git credential fill`, `gh auth
 token`, `security find-generic-password` and `aws configure export-credentials`. Each
 answer is a sentinel, a value generated for the run, so a test can plant a value and
@@ -51,6 +57,7 @@ import base64
 import importlib
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -65,8 +72,10 @@ from types import ModuleType
 from typing import Protocol
 
 import pytest
+from devcontainer_config import hostcreds
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.profile_state import ContainerRunner
+from devcontainer_config.repo import find_root
 from gd_kit.profile import Profile
 from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
@@ -81,6 +90,10 @@ _TIMEOUT_ENV_VAR = "PROFILE_PUSH_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 PROJECT = "demo-project"
+# The templates the repository ships, one for each provider a profile may name.
+SHIPPED_TEMPLATES = (
+    find_root(Path(__file__).resolve().parent) / ".devcontainer" / "claude-providers"
+)
 GITHUB_HOST = "github.com"
 GH_HOSTS = ".config/gh/hosts.yml"
 EXPIRY = "2099-01-01T00:00:00+00:00"
@@ -236,9 +249,18 @@ printf '%s:x:1000:1000::/home/%s:@SHELL@\\n' "$2" "$2"
 # A login shell: given `-lc` and a script, as every shell is, it runs the script with
 # the PATH a login sets up, which here is the folder of the commands installed for a
 # login shell. A login prints what the profile scripts print (a message of the day, a
-# notice), which LOGIN_BANNER is.
+# notice), which LOGIN_BANNER is. Given `-lic`, which is what a person's terminal and
+# the environment probe of VS Code start, it is the real shell
+# `FakeContainer.login_shell` names, run with the home folder's own startup files, so
+# what a case plants there is what the shell reads.
 _LOGIN_SHELL_STUB = """#!/bin/sh
-[ "$1" = -lc ] || { echo "login shell stand-in: expected -lc" >&2; exit 2; }
+case "$1" in
+-lc) ;;
+-lic)
+  [ -n @REAL_SHELL@ ] || { echo "login shell stand-in: no real shell" >&2; exit 2; }
+  exec @REAL_SHELL@ "$@" ;;
+*) echo "login shell stand-in: expected -lc or -lic" >&2; exit 2 ;;
+esac
 script=$2
 shift 2
 [ -z "$LOGIN_BANNER" ] || printf '%s\\n' "$LOGIN_BANNER"
@@ -256,6 +278,9 @@ class Finding(Protocol):
 
     @property
     def problem(self) -> str: ...
+
+    @property
+    def rebuild(self) -> bool: ...
 
 
 class PushReported(Protocol):
@@ -371,6 +396,22 @@ def profile_of(*edits: Edit, name: str = "demo") -> Profile:
         changed(fixture_document(), *edits), name=name
     )
     return parsed
+
+
+def a_profile_using(provider: str) -> Profile:
+    """A valid profile whose Claude provider is `provider`, with the secret it needs.
+
+    A provider that reads a key gets that secret from the keychain and the fixture's
+    other secrets are dropped, and `bedrock` gets the AWS profile the fixture exports.
+    """
+    needed = profile_module("model").PROVIDER_SECRETS.get(provider)
+    claude: dict[str, object] = {"provider": provider}
+    if provider == "bedrock":
+        claude["bedrock"] = {"aws_profile": "example-dev", "region": "us-east-1"}
+    return profile_of(
+        (("claude",), claude),
+        (("secrets",), {} if needed is None else {needed: {"source": "keychain"}}),
+    )
 
 
 class FakeGitHub:
@@ -507,12 +548,18 @@ class ContainerCall:
     root: bool
     returncode: int
     stdout: str
+    stderr: str = ""
 
 
 @dataclass
 class FakeContainer:
     """A container in a folder: every command runs for real against a home and an `/etc`
-    in it."""
+    in it.
+
+    `login_shell` names a real shell, `bash` or `zsh`, that the stand-in login shell
+    hands a `-lic` to, so a case that installs the startup files of the container user
+    (`install_startup`) runs the shell that reads them. Without it a `-lic` fails.
+    """
 
     root: Path
     gh_tokens: Mapping[str, str] = field(default_factory=dict)
@@ -522,6 +569,7 @@ class FakeContainer:
     login_commands: Sequence[str] = ()
     exec_commands: Sequence[str] = ()
     login_banner: str = ""
+    login_shell: str | None = None
     calls: list[ContainerCall] = field(default_factory=list)
     github: FakeGitHub = field(init=False)
 
@@ -541,12 +589,26 @@ class FakeContainer:
         self._install("getent", _GETENT_STUB.replace("@SHELL@", str(login_shell)))
         self._install(
             login_shell.name,
-            _LOGIN_SHELL_STUB.replace("@LOGIN_BIN@", str(self.login_bin)),
+            _LOGIN_SHELL_STUB.replace("@LOGIN_BIN@", str(self.login_bin)).replace(
+                "@REAL_SHELL@", shlex.quote(self._real_shell())
+            ),
         )
         for name in self.exec_commands:
             self._install(name, _COMMAND_STUB)
         for name in self.login_commands:
             self._install(name, _COMMAND_STUB, folder=self.login_bin)
+
+    def _real_shell(self) -> str:
+        """The path of the real shell `login_shell` names, and the empty text for none.
+
+        A shell that is not on this machine is a failure of the case and not a skipped
+        one, as `make test` checks zsh before it runs.
+        """
+        if self.login_shell is None:
+            return ""
+        found = shutil.which(self.login_shell)
+        assert found is not None, f"{self.login_shell!r} is not on PATH"
+        return found
 
     def _install(self, name: str, text: str, *, folder: Path | None = None) -> None:
         """An executable `name` holding `text`, in `folder` or else in the exec PATH's
@@ -639,7 +701,9 @@ class FakeContainer:
                 ),
             )
         self.calls.append(
-            ContainerCall(command, stdin, root, done.returncode, done.stdout)
+            ContainerCall(
+                command, stdin, root, done.returncode, done.stdout, done.stderr
+            )
         )
         return done
 
@@ -664,6 +728,9 @@ class FakeContainer:
 
     def output_text(self) -> str:
         return "\n".join(call.stdout for call in self.calls)
+
+    def error_text(self) -> str:
+        return "\n".join(call.stderr for call in self.calls)
 
 
 def with_gh_account(container: FakeContainer, name: str) -> str:
@@ -762,6 +829,7 @@ def a_container(
     holding: Sequence[str] | None = None,
     exec_only: Sequence[str] = (),
     login_banner: str = "",
+    login_shell: str | None = None,
 ) -> FakeContainer:
     """A container that knows the tokens `a_mac` answers with, and runs under `umask`.
 
@@ -775,7 +843,7 @@ def a_container(
     a container whose contents are not a set of bundles, such as one with a stray
     command. The commands of the bundles in `exec_only` are on the PATH of a plain exec
     and not on the login shell's, and a login that prints `login_banner` before it runs
-    what it was given.
+    what it was given. `login_shell` is the real shell a `-lic` runs under.
     """
     prefix = "gh-"
     tokens = {
@@ -793,7 +861,52 @@ def a_container(
         login_commands=commands_of(held) if holding is None else tuple(holding),
         exec_commands=commands_of(exec_only),
         login_banner=login_banner,
+        login_shell=login_shell,
     )
+
+
+# What a stock Ubuntu account starts with, which the container user is made from: the
+# profile of a login shell reads `.bashrc` for bash, and a `.bashrc` stops at its first
+# lines for a shell that is not interactive. These two texts stand in for the image's
+# own files, which no case here reads; what a case relies on is that the startup block
+# is appended after the guard, as `.devcontainer.postcreate.sh` appends it.
+_PROFILE_TEXT = """if [ -n "$BASH_VERSION" ]; then
+    if [ -f "$HOME/.bashrc" ]; then
+        . "$HOME/.bashrc"
+    fi
+fi
+"""
+_BASHRC_TEXT = """case $- in
+    *i*) ;;
+      *) return;;
+esac
+"""
+
+
+def install_startup(
+    container: FakeContainer, *, block: bool = True, noise: Sequence[str] = ()
+) -> None:
+    """The startup files of the container user as postCreate leaves them, for the shell
+    `container.login_shell` names.
+
+    `~/.bashrc` for bash, read through `~/.profile`, and `~/.zshenv` for zsh, each
+    ending with the startup block `hostcreds.render_startup_block` renders, which is
+    what the script appends to each. `block=False` leaves it out, as a container whose
+    postCreate never ran. Each line of `noise` is printed by the first file the login
+    shell reads, as a message of the day or a profile script does.
+
+    Raises:
+        ValueError: the container has no real login shell, or one that is neither.
+    """
+    text = hostcreds.render_startup_block() if block else ""
+    printed = "".join(f"echo {shlex.quote(line)}\n" for line in noise)
+    if container.login_shell == "bash":
+        container.write(".profile", printed + _PROFILE_TEXT, 0o644)
+        container.write(".bashrc", _BASHRC_TEXT + text, 0o644)
+    elif container.login_shell == "zsh":
+        container.write(".zshenv", printed + text, 0o644)
+    else:
+        raise ValueError(f"no startup files for the shell {container.login_shell}")
 
 
 def push_profile(
@@ -814,16 +927,20 @@ def push_profile(
     return report
 
 
-class TokenCheckAnswering:
-    """A container that answers the token check of `verify` with the status and the
-    output a case gives, and every other command as `inner` does.
+class CheckAnswering:
+    """A container that answers the check whose script goes by the name `script` with
+    the status and the output a case gives, and every other command as `inner` does.
 
     It is for a check that ends in a way no tool of the container can be made to end
-    in, such as with the status a missing tool leaves.
+    in, such as with the status a missing tool leaves. The script's name is `$0` of its
+    `sh -c`, the fourth word of the command.
     """
 
-    def __init__(self, inner: ContainerRunner, returncode: int, stdout: str) -> None:
+    def __init__(
+        self, inner: ContainerRunner, script: str, returncode: int, stdout: str
+    ) -> None:
         self.inner = inner
+        self.script = script
         self.returncode = returncode
         self.stdout = stdout
 
@@ -831,11 +948,68 @@ class TokenCheckAnswering:
         self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
     ) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)
-        if command[3:4] == (module("profile_tokens").SCRIPT_NAME,):
+        if command[3:4] == (self.script,):
             return subprocess.CompletedProcess(
                 command, self.returncode, self.stdout, ""
             )
         return self.inner(argv, stdin, root=root)
+
+
+class TokenCheckAnswering(CheckAnswering):
+    """`CheckAnswering` for the token check of `verify`."""
+
+    def __init__(self, inner: ContainerRunner, returncode: int, stdout: str) -> None:
+        super().__init__(
+            inner, module("profile_tokens").SCRIPT_NAME, returncode, stdout
+        )
+
+
+class ToolStandingIn:
+    """A container that runs the check whose script goes by the name `script` with the
+    command `tool` replaced by the script `text`, and every other command, another
+    check's use of the same tool included, as `inner` does."""
+
+    def __init__(self, inner: FakeContainer, script: str, tool: str, text: str) -> None:
+        self.inner = inner
+        self.script = script
+        self.tool = tool
+        self.text = text
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        if tuple(argv)[3:4] == (self.script,):
+            with self.inner.standing_in(self.tool, self.text):
+                return self.inner(argv, stdin, root=root)
+        return self.inner(argv, stdin, root=root)
+
+
+class ToolsOnPath:
+    """A container that runs the check whose script goes by the name `script` with the
+    PATH `folder`, and every other command as `inner` does."""
+
+    def __init__(self, inner: FakeContainer, script: str, folder: Path) -> None:
+        self.inner = inner
+        self.script = script
+        self.folder = folder
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        if tuple(argv)[3:4] != (self.script,):
+            return self.inner(argv, stdin, root=root)
+        kept = self.inner.environment
+        self.inner.environment = {**kept, "PATH": str(self.folder)}
+        try:
+            return self.inner(argv, stdin, root=root)
+        finally:
+            self.inner.environment = kept
+
+
+def a_failing_tool(status: int) -> str:
+    """A tool that complains and ends with `status`, as one does that cannot run its
+    program or read its input."""
+    return f"#!/bin/sh\necho 'the tool failed' >&2\nexit {status}\n"
 
 
 def verify_profile(

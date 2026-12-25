@@ -1659,12 +1659,16 @@ machine. The decision record says why those keys are not refused.
   refused too, which is what a password that holds an unencoded `/`, `?` or `#`
   leaves: no password goes in the URL, and those characters of a user name are
   written percent-encoded. An address with no scheme and a `:` before its first
-  `@` (`<user>:<password>@<host>:<path>`) is refused as well, since git reads an
-  address with no scheme as a host and a path split at its first `:`: with a
-  stand-in `ssh`, git connects to the host `<user>` for
+  `@` (`<user>:<password>@<host>:<path>`), or before its first `@[`
+  (`x@<user>:<password>@[::1]:<path>`), is refused as well. git reads an address
+  with no scheme as a host and a path on it, and the host ends at the first `:`
+  after the `]` of the first `@[` when the address has one, and at its first `:`
+  otherwise. With a stand-in `ssh`, git connects to the host `<user>` for
   `<user>:<password>@<host>:<path>` and asks it for the path
-  `<password>@<host>:<path>`, so a password written that way travels in a path
-  to a host that was never meant. The text before the first `@`, up to its first
+  `<password>@<host>:<path>`, and it connects to the host `::1` with the login
+  `x@<user>:<password>` for the second, so a password written that way travels
+  in a path to a host that was never meant, or in a login. The text before the
+  first `@[`, or before the first `@` when there is no `@[`, up to its first
   `/`, is what is read, because an address with a `/` before its first `:` is a
   path of this machine and no host is contacted. An address such as
   `<host>:<dir>/a@b`, which is a path on a host that holds an `@`, has a `:`

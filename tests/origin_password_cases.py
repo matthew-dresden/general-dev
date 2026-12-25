@@ -29,29 +29,35 @@ differs by locale is the defect, so both copies refuse the same set, a printable
 with an accent included.
 
 A login before the host of an address with no scheme: git reads an address with no
-scheme as scp-like when a `:` comes before any `/` of it. The text before that first `:`
-is the host, and what follows is the path of a repository on that host. So
+scheme as scp-like when a `:` comes before any `/` of it, as a host and the path of a
+repository on that host. The host ends at the first `:` that follows the `]` of the
+first `@[` when the address has one, and at its first `:` otherwise. So
 `<user>:<secret>@<host>:<path>` makes git start ssh for a host named `<user>`, with
 `<secret>@<host>:<path>` as the path of the repository, and the secret goes to a host
-that was never meant to have it. Probed with git 2.50.1 and a stand-in ssh, which
-`tests/test_origin_scp_like_git.py` keeps:
+that was never meant to have it, and `x@<user>:<secret>@[::1]:<path>` makes git start
+ssh for the host `::1` with the login `x@<user>:<secret>`. Probed with git 2.50.1 and a
+stand-in ssh, which `tests/test_origin_scp_like_git.py` keeps:
 `<user>:<secret>@example.invalid:team/repo.git` reached ssh as host `<user>`, with the
 remote command `git-upload-pack '<secret>@example.invalid:team/repo.git'`, while
 `git@example.invalid:team/repo.git` reached host `git@example.invalid`, and an address
 with a `/` before its first `:` (`/srv/<user>:<secret>@host/repo.git`) is a path on this
 machine and started no ssh at all. So an address with no scheme is refused when a `:`
-comes before its first `@` and before any `/`, and its message says to write the URL
-with a scheme and no password. `git@<host>:<path>` and an address with no `@` are not
-refused. One address that is not a login has the same shape, `<host>:<dir>/a@b`, a path
-that holds an `@`: it is refused too, which is the one false positive of the rule, and
-writing the address with a scheme (`ssh://<host>/<dir>/a@b`) avoids it.
+comes before its first `@[`, or before its first `@` when it has no `@[`, and before any
+`/`, and its message says to write the URL with a scheme and no password.
+`git@<host>:<path>`, `git@[::1]:<path>` and an address with no `@` are not refused. Two
+addresses that are not a login have the same shape: `<host>:<dir>/a@b`, a path that
+holds an `@`, and `<user>@<host>:<dir>/a@[b]:c`. They are refused too, which is the one
+false positive of the rule, and writing the address with a scheme
+(`ssh://<host>/<dir>/a@b`) avoids it.
 
 What a message shows: a token can be written in the user-info, the query string or the
 fragment of a URL, so a message that names origin shows its scheme, its host and port,
 and its path, and nothing else (`Remote.display` and `rdc_url_shown`). What git is given
 keeps the query string and the fragment, and loses the user-info of an http or https
-URL (`Remote.url` and `rdc_url_without_userinfo`). An address with no scheme has no
-query string and no fragment, so it is shown whole.
+URL (`Remote.url` and `rdc_url_without_userinfo`). An address with no scheme is a path
+or an scp-like `<user>@<host>:<path>`, which have no query string and no fragment, and
+it is shown as it was written, whatever it holds: a user name before its `@`, and a
+`?` or a `#` in its path. The rules above leave it no password.
 
 A template holds `{user}` and `{secret}`, each made for the run, so a case can say that
 no part of the user-info is in any output without a literal credential written in this
@@ -142,9 +148,10 @@ OPTION_REFUSAL = (
 )
 LOGIN_REFUSAL = (
     f"ERROR: the URL of origin {Refusal.LOGIN.value}\n"
-    "git reads an address with no scheme as a host and a path split at its first ':', "
-    "so what stands before that ':' is taken for the host and the rest, a password "
-    f"included, for a path on it. Write it with a scheme and no password:  {FIX}"
+    "git reads an address with no scheme as a host and a path, so a password written "
+    "before its '@' is taken for a path on the host that the user name names, or for "
+    "part of the login when an '@[' follows. Write it with a scheme and no password:  "
+    f"{FIX}"
 )
 MESSAGES: dict[Refusal, str] = {
     PASSWORD: PASSWORD_REFUSAL,

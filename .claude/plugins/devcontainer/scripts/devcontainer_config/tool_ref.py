@@ -62,8 +62,8 @@ message names the fix and none of the URL. So is a URL that starts with `-`, whi
 would read as an option, a URL that holds a character that is not printable ASCII
 (white space and a control character among them), one whose port is not a number, which
 is what a password that holds an unencoded `/`, `?` or `#` leaves, and an address with
-no scheme and a `:` before its first `@`, which git reads as a host and a path on it
-with the password in the path. The user name
+no scheme and a `:` before its first `@` or its first `@[`, which git reads as a host
+and a path on it with the password in the path or in the login. The user name
 is the one part of the user-info that is left, and it is put in no argument of any
 process and in no message: git is given the URL with no user-info, and for an http or
 https URL the user name is written to a git config file that names it for that host.
@@ -251,15 +251,17 @@ _PORT_REFUSAL = _message(
     f"those characters of a user name percent-encoded:  {_SET_ORIGIN}",
 )
 
-# What an address with no scheme and a ':' before its first '@' is told. git splits such
-# an address at its first ':', into a host and a path on it, so a password that is
-# written before the '@' is read as part of a path on the host that the user name names.
-# Nothing of the address is shown, since what stands before the '@' can be a token.
+# What an address with no scheme and a ':' before its first '@' or its first '@[' is
+# told. git reads such an address as a host and a path on it, and the host ends at the
+# first ':' after the ']' of the first '@[', or at the first ':' when there is none, so
+# a password that is written before the '@' is read as part of a path on the host that
+# the user name names, or as part of the login when an '@[' follows. Nothing of the
+# address is shown, since what stands before the '@' can be a token.
 _LOGIN_REFUSAL = _message(
     "the URL of origin is not usable: it has no scheme and a ':' before its '@'",
-    "git reads an address with no scheme as a host and a path split at its first ':', "
-    "so what stands before that ':' is taken for the host and the rest, a password "
-    "included, for a path on it. Write it with a scheme and no password:  "
+    "git reads an address with no scheme as a host and a path, so a password written "
+    "before its '@' is taken for a path on the host that the user name names, or for "
+    "part of the login when an '@[' follows. Write it with a scheme and no password:  "
     f"{_SET_ORIGIN}",
 )
 
@@ -351,18 +353,23 @@ def _port_of(hostport: str) -> str:
 
 
 def _login_before_the_host(url: str) -> bool:
-    """Whether `url` is an address with no scheme whose text before its first `@`, up to
-    the first `/` of it, holds a `:`.
+    """Whether `url` is an address with no scheme whose text before its first `@[`, or
+    before its first `@` when it has no `@[`, up to the first `/` of it, holds a `:`.
 
-    git reads an address with no scheme as a host and a path split at its first `:`,
-    unless a `/` comes before that `:`, which makes it a path of this machine. So a `:`
-    before the `@` ends the host there, and a password written as `user:password@` is
-    read as the host `user` and a path that holds the password.
+    git reads an address with no scheme as a host and a path on it, unless a `/` comes
+    before its first `:`, which makes it a path of this machine. The host ends at the
+    first `:` after the `]` of the first `@[` when the address has one, and at its first
+    `:` otherwise. So a `:` before the first `@` ends the host there, and a password
+    written as `user:password@` is read as the host `user` and a path that holds the
+    password, and a `:` before an `@[` stays in the login that ssh is given.
     `rdc_refuse_login_without_scheme` of `container.sh` reads it the same way.
     """
-    if _SCHEME_AND_SLASHES.match(url) or "@" not in url:
+    if _SCHEME_AND_SLASHES.match(url):
         return False
-    return ":" in url.partition("@")[0].partition("/")[0]
+    anchor = "@[" if "@[" in url else "@"
+    if anchor not in url:
+        return False
+    return ":" in url.partition(anchor)[0].partition("/")[0]
 
 
 def parse_origin(text: str) -> Remote:
@@ -390,8 +397,9 @@ def parse_origin(text: str) -> Remote:
     nothing. A password that holds an unencoded `/`, `?` or `#` ends the authority
     there, and what follows the `:` of what is left reads as a port that is not a
     number. An address with no scheme has no password syntax and no port, and is
-    refused when a `:` stands before its first `@` (`_login_before_the_host`), since
-    git reads what stands before that `:` as the host and the rest as a path on it.
+    refused when a `:` stands before its first `@[`, or before its first `@` when it has
+    no `@[` (`_login_before_the_host`), since git reads what stands before that `:` as
+    the host and the rest as a path on it, or as part of the login before an `@[`.
     `rdc_refuse_origin` of `container.sh` is the same rule for the shell, and
     `tests/test_origin_password.py` holds both to one table of cases.
 
@@ -399,8 +407,9 @@ def parse_origin(text: str) -> Remote:
         ToolRefError: the text is empty, starts with `-` (which git would read as an
             option), holds a character that is not printable ASCII, is not a URL that
             can be read, holds a password, has a port that is not a number, has no
-            scheme and a `:` before its first `@`, or names an http or https user
-            whose name decodes to a control character or to text that is not UTF-8.
+            scheme and a `:` before its first `@` or `@[`, or names an http or https
+            user whose name decodes to a control character or to text that is not
+            UTF-8.
     """
     url = text
     if not url:

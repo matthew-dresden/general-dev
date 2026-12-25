@@ -1,13 +1,15 @@
 """What git does with an address that has no scheme, which is why `<user>:<secret>@host`
 is refused.
 
-git reads an address with no scheme as scp-like when a `:` comes before any `/`: the
-text before that first `:` is the host, and what follows is the path of the repository
-on it. So `<user>:<secret>@<host>:<path>` makes git start ssh for a host named
-`<user>`, with the secret, the host and the path of the address as the path of a
-repository there, which sends a secret to a host that was never meant to have it.
-An address with a `/` before its first `:` is a path on this machine and starts no ssh
-at all.
+git reads an address with no scheme as scp-like when a `:` comes before any `/`: a host,
+and the path of the repository on it. The host ends at the first `:` after the `]` of
+the first `@[` when the address has one, and at its first `:` otherwise. So
+`<user>:<secret>@<host>:<path>` makes git start ssh for a host named `<user>`, with the
+secret, the host and the path of the address as the path of a repository there, which
+sends a secret to a host that was never meant to have it, and
+`x@<user>:<secret>@[::1]:<path>` makes it start ssh for the host `::1` with the login
+`x@<user>:<secret>`. An address with a `/` before its first `:` is a path on this
+machine and starts no ssh at all.
 
 These cases run the git on this machine with a stand-in ssh that records what git hands
 it and fails, so no network is used. They are the evidence for the rule that the table
@@ -39,8 +41,8 @@ class Reading(NamedTuple):
     path: str | None
 
 
-# `{user}` and `{secret}` are made for the run. The host that ssh is started for is
-# where a secret that sits before the first `:` ends up.
+# `{user}` and `{secret}` are made for the run. The host that ssh is started for, and
+# the login it is given, are where a secret that sits before the first `:` ends up.
 _READINGS = {
     "a secret before the first colon": Reading(
         "{user}:{secret}@example.invalid:team/repo.git",
@@ -118,7 +120,7 @@ def _ssh_calls(tmp_path: Path, address: str) -> list[list[str]]:
 
 
 @pytest.mark.parametrize("name", _READINGS)
-def test_git_reads_an_address_with_no_scheme_as_a_host_and_a_path_at_its_first_colon(
+def test_git_reads_an_address_with_no_scheme_as_a_host_and_a_path_the_way_the_rule_says(
     tmp_path: Path, name: str
 ) -> None:
     reading = _READINGS[name]

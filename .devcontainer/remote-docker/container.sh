@@ -1139,32 +1139,37 @@ rdc_refuse_port_in_origin() {
 }
 
 # The rule for an address with no scheme that has a ':' before its first '@', as in
-# `user:password@host:path`. git reads an address with no scheme as a host and a path split at its
-# first ':', unless a '/' comes before that ':', which makes it a path of this machine, so what stands
-# before the ':' is taken for the host and the rest, a password included, for a path on it. The text
-# before the first '@', up to its first '/', is what is read. An address such as `host:dir/a@b`, a
-# path on a host with an '@' in it, is refused too, since it cannot be told from the first; it is
-# written `ssh://host/dir/a@b`. An address with a scheme has its own rules for a password, above.
-# Nothing of the address is printed, since what stands before the '@' can be a token.
+# `user:password@host:path`, or before its first '@[', as in `user:password@[::1]:path`. git reads an
+# address with no scheme as a host and a path on it, unless a '/' comes before its first ':', which
+# makes it a path of this machine. The host ends at the first ':' that follows the ']' of the first
+# '@[' when the address has one, and at its first ':' otherwise. So a ':' before the first '@' ends
+# the host there and the rest, a password included, is a path on the host that the user name names,
+# and a ':' before an '@[' stays in the login that ssh is given. The text before the first '@[', or
+# before the first '@' when there is no '@[', up to its first '/', is what is read. An address such as
+# `host:dir/a@b`, a path on a host with an '@' in it, is refused too when it has a ':' before an
+# '@', since it cannot be told from the first; it is written `ssh://host/dir/a@b`. An address with a
+# scheme has its own rules for a password, above. Nothing of the address is printed, since what
+# stands before the '@' can be a token.
 rdc_refuse_login_without_scheme() {
-  local head
+  local head anchor="@"
   if rdc_url_scheme "$1" > /dev/null; then
     return 0
   fi
   case "$1" in
+    *"@["*) anchor="@[" ;;
     *@*) ;;
     *) return 0 ;;
   esac
-  head="${1%%@*}"
+  head="${1%%"$anchor"*}"
   head="${head%%/*}"
   case "$head" in
     *:*) ;;
     *) return 0 ;;
   esac
   rd_fail "The URL of origin is not usable: it has no scheme and a ':' before its '@'" \
-    "git reads an address with no scheme as a host and a path split at its first ':', so what" \
-    "stands before that ':' is taken for the host and the rest, a password included, for a path" \
-    "on it. No part of the address is printed here, since what stands before the '@' can be a token." \
+    "git reads an address with no scheme as a host and a path, so a password written before its '@'" \
+    "is taken for a path on the host that the user name names, or for part of the login when an '@['" \
+    "follows. No part of the address is printed here, since what stands before the '@' can be a token." \
     "" \
     "Write it with a scheme and no password:" \
     "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"

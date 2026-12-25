@@ -27,6 +27,13 @@ space or non-printable in a way that does not depend on the locale, and a rule t
 differs by locale is the defect, so both copies refuse the same set, a printable letter
 with an accent included.
 
+What a message shows: a token can be written in the user-info, the query string or the
+fragment of a URL, so a message that names origin shows its scheme, its host and port,
+and its path, and nothing else (`Remote.display` and `rdc_url_shown`). What git is given
+keeps the query string and the fragment, and loses the user-info of an http or https
+URL (`Remote.url` and `rdc_url_without_userinfo`). An address with no scheme has no
+query string and no fragment, so it is shown whole.
+
 A template holds `{user}` and `{secret}`, each made for the run, so a case can say that
 no part of the user-info is in any output without a literal credential written in this
 file.
@@ -325,6 +332,45 @@ CASES: tuple[Case, ...] = (
         "a password and a fragment that holds an at sign",
         "https://{user}:{secret}@github.com#a@evil.example.invalid",
         PASSWORD,
+    ),
+    # A token can be written in the query string or the fragment of a URL as well as in
+    # its user-info, so a message shows an address as its scheme, its host and port, and
+    # its path, and nothing after them. What git is given keeps the query string and the
+    # fragment (`tests/test_origin_password_shown.py`).
+    Case(
+        "a token in the query",
+        "https://github.com/owner/repo.git?token={secret}",
+        ACCEPTED,
+    ),
+    Case(
+        "a token in the fragment",
+        "https://github.com/owner/repo.git#{secret}",
+        ACCEPTED,
+    ),
+    Case(
+        "a token in the query and in the fragment",
+        "ssh://git@github.com/owner/repo.git?t={secret}#{user}",
+        ACCEPTED,
+    ),
+    Case(
+        "a user name and a token in the query",
+        "https://{user}@github.com:8443/owner/repo.git?token={secret}",
+        ACCEPTED,
+    ),
+    Case(
+        "a token in the query of a file url",
+        "file:///srv/git/repo.git?token={secret}",
+        ACCEPTED,
+    ),
+    Case(
+        "a password and a token in the query",
+        "https://{user}:{secret}@github.com/owner/repo.git?token={secret}",
+        PASSWORD,
+    ),
+    Case(
+        "a port that is not a number and a token in the query",
+        "https://github.com:abc/owner/repo.git?token={secret}",
+        PORT,
     ),
     # A value that starts with '-' is read by git as an option and not as an address, so
     # it is refused before anything else of it is read, whatever else it holds.

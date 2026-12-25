@@ -117,6 +117,8 @@ class RemoteBuild:
         tool_ref: str | None = None,
         tool_kind: str = "tag",
         refusal: str | None = None,
+        credential_helper: str | None = None,
+        shell: str = "bash",
         **env: str,
     ) -> None:
         if signed_with is not None and not unpushed_commit:
@@ -186,7 +188,8 @@ class RemoteBuild:
             self.root,
             "config",
             "credential.helper",
-            f"!f() {{ echo username=builder; echo password={self.secret}; }}; f",
+            credential_helper
+            or f"!f() {{ echo username=builder; echo password={self.secret}; }}; f",
         )
         documents = (
             valid_documents(PROFILE)
@@ -197,7 +200,7 @@ class RemoteBuild:
         environment = remote_environment(
             tmp_path, self.kit, profiles, kind, self.python, **env
         )
-        self.done = container_sh(self.root, "build", environment)
+        self.done = container_sh(self.root, "build", environment, shell)
 
     def runs(self) -> list[Call]:
         """Every `docker run` the build made."""

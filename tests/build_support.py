@@ -689,8 +689,13 @@ def remote_environment(
 
 
 def container_sh(
-    root: Path, command: str, environment: Mapping[str, str]
+    root: Path,
+    command: str,
+    environment: Mapping[str, str],
+    shell: str = "bash",
 ) -> subprocess.CompletedProcess[str]:
-    """`container.sh <command>` of the checkout `root`, run as `make` would run it."""
+    """`container.sh <command>` of the checkout `root`, run as `make` would run it, by
+    `shell`, which is the first bash on the PATH of `environment` unless a case names
+    another."""
     script = root / ".devcontainer" / "remote-docker" / "container.sh"
-    return run(["bash", str(script), command], environment, cwd=root)
+    return run([shell, str(script), command], environment, cwd=root)

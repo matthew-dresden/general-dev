@@ -30,12 +30,14 @@ import os
 import pty
 import re
 import subprocess
+import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 from build_support import LOCAL_CONTEXT, PROFILE, Build, command_status
 from devcontainer_config.hostprobe import read_positive_seconds
-from docker_stub import command_timeout
+from docker_stub import Call, command_timeout, run
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _MAKEFILE = _REPO_ROOT / "Makefile"
@@ -201,32 +203,36 @@ def test_the_shell_notice_explains_itself_in_prose() -> None:
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
-def _in_a_terminal(
-    build: Build, target: str = "exec", **env: str
+def _run_in_a_terminal(
+    argv: Sequence[str], environment: Mapping[str, str], cwd: Path
 ) -> subprocess.CompletedProcess[str]:
-    """`make <target> PROFILE=<profile>` over the checkout with a terminal as standard
-    input.
+    """`argv` with a terminal as standard input.
 
     The slave end of a pseudo-terminal is the process's standard input, so `[ -t 0 ]`
     holds in it as it does in a person's session. Standard output and error are pipes,
     which is how every other case in this module reads them.
     """
-    argv, environment = build.invocation(target, env=env)
     master, slave = pty.openpty()
     try:
         return subprocess.run(
-            argv,
+            list(argv),
             stdin=slave,
             capture_output=True,
             text=True,
-            env=environment,
-            cwd=build.root,
+            env=dict(environment),
+            cwd=cwd,
             check=False,
             timeout=command_timeout(),
         )
     finally:
         os.close(slave)
         os.close(master)
+
+
+def _in_a_terminal(build: Build, **env: str) -> subprocess.CompletedProcess[str]:
+    """`make exec PROFILE=<profile>` over the checkout, in a terminal."""
+    argv, environment = build.invocation("exec", env=env)
+    return _run_in_a_terminal(argv, environment, build.root)
 
 
 def _message_lines(stderr: str) -> list[str]:
@@ -359,3 +365,305 @@ def test_every_docker_exec_of_container_sh_names_the_user_it_runs_as() -> None:
         (number, line) for number, line in calls if '-u "$CONTAINER_USER"' not in line
     ]
     assert without == [], f"docker exec without -u in container.sh: {without}"
+
+
+# ---------------------------------------------------------------------------
+# the command form: one command line, run by the container's shell, no terminal
+# ---------------------------------------------------------------------------
+
+
+def _exec_call(build: Build) -> Call:
+    """The one `docker exec` the run made."""
+    opened = [call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)]
+    assert len(opened) == 1, f"the run made {len(opened)} docker exec calls"
+    return opened[0]
+
+
+def _with_command(
+    build: Build,
+    command: str,
+    *,
+    stdin: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """`make exec PROFILE=<profile> CMD=<command>` over the checkout, the command given
+    as one word of the make command line and standard input closed unless `stdin`."""
+    argv, environment = build.invocation("exec", env=env)
+    return run(argv + [f"CMD={command}"], environment, cwd=build.root, stdin=stdin)
+
+
+def _a_running_container(tmp_path: Path) -> Build:
+    build = Build(tmp_path)
+    build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
+    return build
+
+
+def test_cmd_is_one_argument_to_the_container_shell_as_the_container_user(
+    tmp_path: Path,
+) -> None:
+    build = _a_running_container(tmp_path)
+
+    done = _with_command(
+        build,
+        "echo one  two",
+        env={"CONTAINER_SHELL": "/usr/bin/the-shell", "CONTAINER_USER": "the-user"},
+    )
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _exec_call(build).argv == (
+        "exec",
+        "-i",
+        "-u",
+        "the-user",
+        CONTAINER,
+        "/usr/bin/the-shell",
+        "-lc",
+        "echo one  two",
+    )
+
+
+def test_cmd_runs_as_vscode_in_the_container_of_the_profile(tmp_path: Path) -> None:
+    build = _a_running_container(tmp_path)
+
+    done = _with_command(build, "id -un")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _exec_call(build).argv[:5] == ("exec", "-i", "-u", "vscode", CONTAINER)
+
+
+# What the shell inside the container is to be given, and what a real shell prints for
+# it. Each string is one a layer between the person and that shell could change: make
+# reads `$`, `#` and `%`, the host shell reads quotes, `;`, `&&`, backticks and a glob,
+# and an option parser reads a leading dash.
+_AS_TYPED = [
+    pytest.param("printf '%s|' one 'two  words'", "one|two  words|", id="spaces"),
+    pytest.param("printf '%s' \"it's\" 'say \"hi\"'", 'it\'ssay "hi"', id="quotes"),
+    pytest.param(
+        "printf '%s' \"$GD_EXEC_PROBE\"", "from-the-inner-shell", id="variable"
+    ),
+    pytest.param("printf '%s' \"$(printf nested)\"", "nested", id="substitution"),
+    pytest.param("printf '%s' `printf ticked`", "ticked", id="backticks"),
+    pytest.param("printf a; printf b", "ab", id="semicolon"),
+    pytest.param("printf a && printf b", "ab", id="and"),
+    pytest.param("printf '%s|' *", "alpha|beta|", id="glob"),
+    pytest.param(
+        "-no-such-command 2>/dev/null; printf dash", "dash", id="leading-dash"
+    ),
+    pytest.param("printf '%s' 'back\\slash'", "back\\slash", id="backslash"),
+    pytest.param("printf a\nprintf b", "ab", id="newline"),
+    pytest.param("printf '%s' '$$'", "$$", id="double-dollar"),
+    pytest.param("printf a # not a make comment", "a", id="hash"),
+    pytest.param("printf '%s=%d' name 7", "name=7", id="percent-and-equals"),
+]
+
+
+@pytest.mark.parametrize(("command", "printed"), _AS_TYPED)
+def test_cmd_reaches_the_container_shell_byte_for_byte(
+    tmp_path: Path, command: str, printed: str
+) -> None:
+    """The recorded argument is the string as typed, so no layer split or read it, and a
+    real shell given that argument prints what the string says."""
+    build = _a_running_container(tmp_path)
+    here = tmp_path / "files"
+    here.mkdir()
+    for name in ("alpha", "beta"):
+        (here / name).write_text(name, encoding="utf-8")
+
+    done = _with_command(build, command)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    given = _exec_call(build).argv
+    assert given[-2:] == ("-lc", command)
+    shell = subprocess.run(
+        ["/bin/sh", "-c", given[-1]],
+        capture_output=True,
+        text=True,
+        cwd=here,
+        env={"PATH": os.environ["PATH"], "GD_EXEC_PROBE": "from-the-inner-shell"},
+        check=False,
+        timeout=command_timeout(),
+    )
+    assert shell.stdout == printed, shell.stderr
+
+
+def test_cmd_allocates_no_terminal_and_keeps_standard_input_open(
+    tmp_path: Path,
+) -> None:
+    build = _a_running_container(tmp_path)
+
+    _with_command(build, "cat")
+
+    flags = _exec_call(build).argv[1 : _exec_call(build).argv.index(CONTAINER)]
+    assert "-i" in flags
+    assert not {"-t", "-it", "-ti", "--tty"} & set(flags)
+
+
+def test_cmd_passes_standard_input_through_to_the_command(tmp_path: Path) -> None:
+    build = _a_running_container(tmp_path)
+    payload = "first line\nsecond line, no end"
+
+    done = _with_command(build, "cat", stdin=payload)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _exec_call(build).stdin == payload
+
+
+def test_cmd_given_on_the_command_line_is_used_over_the_environment(
+    tmp_path: Path,
+) -> None:
+    build = _a_running_container(tmp_path)
+
+    done = _with_command(build, "echo given", env={"CMD": "echo ambient"})
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _exec_call(build).argv[-1] == "echo given"
+
+
+@pytest.mark.parametrize("name", ["CMD", "RDC_EXEC_COMMAND"])
+def test_cmd_only_in_the_environment_is_ignored_and_the_shell_is_opened(
+    tmp_path: Path, name: str
+) -> None:
+    """A CI job that exports `CMD` for its own reasons must not turn the interactive
+    target into a command run."""
+    build = _a_running_container(tmp_path)
+
+    done = _in_a_terminal(build, **{name: "echo ambient"})
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _exec_call(build).argv[:5] == ("exec", "-it", "-u", "vscode", CONTAINER)
+    assert "-lc" not in _exec_call(build).argv
+
+
+def test_the_exec_recipe_never_puts_cmd_in_a_shell_line() -> None:
+    """The string travels in the environment of the recipe. Written into the recipe, it
+    would be read again by the shell make starts."""
+    assert "CMD" not in _recipe("exec")
+
+
+@pytest.mark.parametrize("status", [1, 2, 7, 126, 127])
+def test_a_failing_command_shows_the_status_it_exited_with(
+    tmp_path: Path, status: int
+) -> None:
+    build = _a_running_container(tmp_path)
+    build.kit.docker.answer("exec", returncode=status)
+
+    done = _with_command(build, "exit-with-the-status")
+
+    assert command_status(done) == status, done.stderr[-600:]
+
+
+def test_a_successful_command_exits_zero_and_prints_nothing_of_its_own(
+    tmp_path: Path,
+) -> None:
+    build = _a_running_container(tmp_path)
+
+    done = _with_command(build, "true")
+
+    assert done.returncode == 0
+    assert (done.stdout, done.stderr) == ("", "")
+
+
+def test_the_output_of_the_command_comes_through_as_it_was_written(
+    tmp_path: Path,
+) -> None:
+    build = _a_running_container(tmp_path)
+    build.kit.docker.answer("exec", stdout="no newline at the end", stderr="to err\n")
+
+    done = _with_command(build, "noisy")
+
+    assert done.returncode == 0
+    assert done.stdout == "no newline at the end"
+    assert done.stderr == "to err\n"
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n"])
+def test_an_empty_cmd_is_refused_before_the_engine_is_asked(
+    tmp_path: Path, blank: str
+) -> None:
+    build = _a_running_container(tmp_path)
+
+    done = _with_command(build, blank)
+
+    assert command_status(done) == 1, done.stderr[-600:]
+    (message,) = _message_lines(done.stderr)
+    assert "CMD is empty" in message
+    assert f"make exec PROFILE={PROFILE} CMD='" in message
+    assert build.kit.docker.calls() == []
+
+
+def test_cmd_without_a_profile_is_refused_by_the_profile_selection(
+    tmp_path: Path,
+) -> None:
+    build = _a_running_container(tmp_path)
+    argv, environment = build.invocation("exec")
+    without = [word for word in argv if not word.startswith("PROFILE=")]
+    assert len(without) == len(argv) - 1
+
+    done = run(without + ["CMD=id -un"], environment, cwd=build.root)
+
+    assert command_status(done) == 1, done.stderr[-600:]
+    assert "PROFILE is not set" in done.stderr
+    assert build.kit.docker.calls() == []
+
+
+def test_a_profile_with_no_container_gets_the_same_message_in_both_forms(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+
+    shell = _in_a_terminal(build)
+    command = _with_command(build, "id -un")
+
+    assert command_status(command) == command_status(shell) == 1
+    assert f"No container for profile '{PROFILE}' exists" in command.stderr
+    assert command.stderr == shell.stderr
+    assert [
+        call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)
+    ] == []
+
+
+# A `docker` that notes the context an `exec` is aimed at and then hands the call to the
+# kit's own stand-in, which records it and answers.
+_CONTEXT_NOTING_DOCKER = """#!{interpreter}
+import os
+import sys
+
+if sys.argv[1:2] == ["exec"]:
+    with open({log!r}, "a") as noted:
+        noted.write(os.environ.get("DOCKER_CONTEXT", "") + "\\n")
+os.execv({real!r} + "/docker", ["docker", *sys.argv[1:]])
+"""
+
+
+def test_both_forms_aim_the_exec_at_the_engine_of_the_profile(tmp_path: Path) -> None:
+    """The exec is a plain `docker exec`, so the engine it reaches is the one
+    DOCKER_CONTEXT names: the form of the target does not change it."""
+    build = _a_running_container(tmp_path)
+    folder = tmp_path / "context-bin"
+    folder.mkdir()
+    seen = tmp_path / "exec-context.log"
+    stand_in = folder / "docker"
+    stand_in.write_text(
+        _CONTEXT_NOTING_DOCKER.format(
+            interpreter=sys.executable, log=str(seen), real=str(build.kit.bin_dir)
+        ),
+        encoding="utf-8",
+    )
+    stand_in.chmod(0o755)
+    argv, environment = build.invocation("exec", ahead=folder)
+
+    shell = _run_in_a_terminal(argv, environment, build.root)
+    command = run([*argv, "CMD=id -un"], environment, cwd=build.root)
+
+    assert shell.returncode == command.returncode == 0, command.stderr[-600:]
+    assert seen.read_text(encoding="utf-8").splitlines() == [LOCAL_CONTEXT] * 2
+
+
+def test_exec_help_names_the_command_form() -> None:
+    text = _makefile_text()
+    row = re.search(r'row "make exec"\s+"both"\s+"([^"]*)"', text)
+    assert row is not None, "the help has no row for make exec"
+    assert "CMD=" in row.group(1)
+    option = re.search(r'row "CMD=[^"]*"\s+""\s+"([^"]*)"', text)
+    assert option is not None, "the help OPTIONS section has no row for CMD"
+    assert "command line" in option.group(1)

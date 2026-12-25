@@ -119,14 +119,23 @@ repository's configuration, in the user's or the system's, or through
 environment of the process. Both commands ask git which directory it runs, with
 `git rev-parse --git-path hooks`, and when that is not `.git/hooks` they print
 one note after their usual output. It names the directory, says where the
-setting comes from, says that the installed hooks run only if the hooks of that
-directory run them, and gives the three ways out: point `core.hooksPath` at
-`.git/hooks`, unset it, or make the hooks of that directory run the installed
-ones. Whether a directory runs them cannot be told from its files, so the note
-states what git does and passes no verdict. It changes no exit status: `install`
-still writes the hooks and exits 0, and `check` still exits by match or drift. A
-git that cannot answer is an error that names what git said, and `install` then
-writes nothing.
+setting comes from when it is set, says that the hooks installed in any other
+directory run only if the hooks of that directory run them, and gives the ways
+out: point `core.hooksPath` at `.git/hooks`, unset it, or make the hooks of that
+directory run the installed ones. Whether a directory runs them cannot be told
+from its files, so the note states what git does and passes no verdict.
+
+In a linked worktree or a submodule `.git` is a file, so there is no
+`.git/hooks` for `install` to write to, and git runs the hooks of the repository
+that holds the worktree, with `core.hooksPath` unset unless a configuration it
+shares sets it. The note then names that directory alone and offers only the
+ways out that apply: unsetting the setting when it is set, and making the hooks
+of that directory run the installed ones.
+
+The note changes no exit status: `install` writes the hooks and exits 0 where
+`.git` is a directory, and `check` still exits by match or drift. A git that
+cannot answer is an error that names what git said, and `install` then writes
+nothing.
 
 A scan of a range whose base is the empty tree, which is what a first push with
 no remote-tracking ref scans, is headed as the full history and hints at

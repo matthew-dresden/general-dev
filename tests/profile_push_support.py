@@ -884,7 +884,11 @@ esac
 
 
 def install_startup(
-    container: FakeContainer, *, block: bool = True, noise: Sequence[str] = ()
+    container: FakeContainer,
+    *,
+    block: bool = True,
+    noise: Sequence[str] = (),
+    after: Sequence[str] = (),
 ) -> None:
     """The startup files of the container user as postCreate leaves them, for the shell
     `container.login_shell` names.
@@ -893,12 +897,16 @@ def install_startup(
     ending with the startup block `hostcreds.render_startup_block` renders, which is
     what the script appends to each. `block=False` leaves it out, as a container whose
     postCreate never ran. Each line of `noise` is printed by the first file the login
-    shell reads, as a message of the day or a profile script does.
+    shell reads, as a message of the day or a profile script does. Each line of `after`
+    is shell as it is written, run after the block, so a variable in it expands to what
+    the block exported, as in a startup script that echoes its environment.
 
     Raises:
         ValueError: the container has no real login shell, or one that is neither.
     """
-    text = hostcreds.render_startup_block() if block else ""
+    text = (hostcreds.render_startup_block() if block else "") + "".join(
+        f"{line}\n" for line in after
+    )
     printed = "".join(f"echo {shlex.quote(line)}\n" for line in noise)
     if container.login_shell == "bash":
         container.write(".profile", printed + _PROFILE_TEXT, 0o644)

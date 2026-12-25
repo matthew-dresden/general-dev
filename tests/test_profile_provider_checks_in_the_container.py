@@ -25,7 +25,7 @@ import logging
 import re
 import shutil
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -166,14 +166,16 @@ def _world(
     shell: str = "bash",
     block: bool = True,
     noise: Sequence[str] = (),
+    after: Sequence[str] = (),
     environment: dict[str, str] | None = None,
 ) -> World:
     """`provider`'s profile, pushed into a container whose startup files are those of
-    `shell`, with the startup block unless `block` is False."""
+    `shell`, with the startup block unless `block` is False, and the shell of `after`
+    run once the block has exported what it exports."""
     key = sentinel("provider-key")
     mac, values = a_mac(with_any_service=key)
     container = a_container(root, values, login_shell=shell, environment=environment)
-    install_startup(container, block=block, noise=noise)
+    install_startup(container, block=block, noise=noise, after=after)
     profile = a_profile_using(provider)
     push_profile(profile, container, mac, templates_dir=SHIPPED_TEMPLATES)
     return World(profile, container, mac, key)
@@ -270,6 +272,29 @@ def test_a_key_that_only_a_shell_that_is_not_a_login_one_has_is_a_finding(
     report = _verify(world)
 
     assert _outcome(report, _key_item(variable)) == _not_set(variable, "zai")
+
+
+def test_a_bash_older_than_4_is_refused_and_the_message_says_which_one_was_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer of the key check travels on a descriptor the login shell is handed,
+    and bash 3.2, the one that macOS ships, closes it under `-lic`, so every case of
+    `bash` here would fail with a message about the check and not about the machine."""
+    folder = tmp_path / "old-bash"
+    folder.mkdir()
+    old = folder / "bash"
+    old.write_text("#!/bin/sh\nprintf '3\\n'\n", encoding="utf-8")
+    old.chmod(0o755)
+    _, values = a_mac()
+    monkeypatch.setenv("PATH", str(folder))
+
+    with pytest.raises(AssertionError) as raised:
+        a_container(tmp_path / "root", values, login_shell="bash")
+
+    said = str(raised.value)
+    assert str(old) in said, "the message does not say which bash it found"
+    assert "3" in said
+    assert "first on PATH" in said
 
 
 def test_the_login_shell_the_check_starts_is_an_interactive_one(
@@ -414,6 +439,67 @@ def test_a_key_whose_file_check_failed_is_not_a_second_finding(
     )
 
 
+def test_a_file_that_is_not_the_keys_own_leaves_the_key_finding_in_the_report(
+    tmp_path: Path,
+) -> None:
+    """The check of a fragment is left out only when the file check of that same
+    fragment failed. A different file that is gone does not hide it."""
+    world = _world(tmp_path, "zai", block=False)
+    world.container.path(".git-credentials").unlink()
+
+    report = _verify(world)
+
+    items = [found.item for found in report.findings]
+    assert module("profile_checks").ITEM_GIT_CREDENTIALS in items, items
+    assert _key_item("ZAI_API_KEY") in items, items
+
+
+def test_a_file_that_is_not_the_sessions_own_leaves_the_session_finding_in_the_report(
+    tmp_path: Path,
+) -> None:
+    world = _bedrock_world(tmp_path)
+    _ends_at(world, _now() - 3600)
+    world.container.path(".git-credentials").unlink()
+
+    report = _verify(world)
+
+    items = [found.item for found in report.findings]
+    assert module("profile_checks").ITEM_GIT_CREDENTIALS in items, items
+    assert _session_item() in items, items
+
+
+def test_the_providers_that_read_a_key_are_the_three_the_page_names() -> None:
+    """The cases of a key provider are built from the table of the code, so a table that
+    came out empty would leave them with nothing to run and nothing to fail."""
+    assert sorted(KEY_PROVIDERS) == ["anthropic-api-key", "openrouter", "zai"]
+
+
+@pytest.mark.parametrize("ending", ["", "exit 3"], ids=["the shell goes on", "it ends"])
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_key_that_a_startup_script_prints_itself_reaches_no_finding(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, shell: str, ending: str
+) -> None:
+    """A startup script that echoes its environment puts the key on the shell's standard
+    output and on its standard error. Neither is read, and a shell that ends there is a
+    check that could not run, whose sentence holds no word of what the shell said."""
+    world = _world(
+        tmp_path,
+        "zai",
+        shell=shell,
+        after=['echo "$ZAI_API_KEY"', 'echo "$ZAI_API_KEY" >&2', ending],
+    )
+    caplog.set_level(logging.DEBUG)
+
+    report = _verify(world)
+
+    outcome = _outcome(report, _key_item("ZAI_API_KEY"))
+    assert outcome == (SHELL_DID_NOT_RUN if ending else None)
+    heard = "\n".join(
+        [*report.lines(), *report.remedy_lines(NAME), repr(report), caplog.text]
+    )
+    assert not said_in({"the key": world.key}, heard)
+
+
 # What a script ends with and prints, and the sentence of it: every way a check can end
 # in a finding other than the one its question is asked for.
 KEY_COULD_NOT_BE_CHECKED = [
@@ -437,6 +523,12 @@ SESSION_COULD_NOT_BE_CHECKED = [
     (0, "soon\n", NOT_UNDERSTOOD),
     (7, "", "could not be checked (the check exited 7)"),
     (7, "epoch 100\nnow 50\n", "could not be checked (the check exited 7)"),
+    # The one word that passes a fragment with no expiry is that word, whole, and
+    # nothing else with it.
+    (0, "static", NOT_UNDERSTOOD),
+    (0, "static\nepoch 100\nnow 50\n", NOT_UNDERSTOOD),
+    (58, "", "could not be checked (the check exited 58)"),
+    (58, "static\n", "could not be checked (the check exited 58)"),
 ]
 
 
@@ -757,9 +849,13 @@ def test_the_two_words_the_check_understands_are_set_and_unset(
 # ---------------------------------------------------------------------------
 
 
-def _bedrock_world(root: Path) -> World:
+def _bedrock_world(root: Path, shell: str | None = None) -> World:
+    """A Bedrock profile pushed into a container, whose startup files are those of
+    `shell` when a case names one."""
     mac, values = a_mac()
-    container = a_container(root, values)
+    container = a_container(root, values, login_shell=shell)
+    if shell is not None:
+        install_startup(container)
     profile = a_profile_using("bedrock")
     push_profile(profile, container, mac, templates_dir=SHIPPED_TEMPLATES)
     return World(profile, container, mac, values["aws-secret"])
@@ -769,9 +865,10 @@ def _iso(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, tz=UTC).isoformat()
 
 
-def _fragment(profile: Profile, expires_at: str | None) -> str:
+def _fragment(profile: Profile, expires_at: str | None, *, token: bool = True) -> str:
     """The fragment the renderer writes for the session of the profile's exported AWS
-    profile, which ends at `expires_at`, or never when that is None."""
+    profile, which ends at `expires_at`, or never when that is None, with a session
+    token unless `token` is False."""
     (spec,) = (
         spec
         for spec in hostcreds.specs_from_profile(profile, "demo-project")
@@ -780,12 +877,19 @@ def _fragment(profile: Profile, expires_at: str | None) -> str:
     document = {
         "AccessKeyId": sentinel("session-key"),
         "SecretAccessKey": sentinel("session-secret"),
-        "SessionToken": sentinel("session-token"),
     }
+    if token:
+        document["SessionToken"] = sentinel("session-token")
     if expires_at is not None:
         document["Expiration"] = expires_at
     credential = hostcreds.ResolvedCredential(spec, json.dumps(document), expires_at)
     return hostcreds.render_env_fragment(credential, profile.name)
+
+
+def _static_key_fragment(profile: Profile) -> str:
+    """The fragment of a long-lived access key, which has no `Expiration` and no session
+    token: the renderer writes the exports with no guard around them."""
+    return _fragment(profile, None, token=False)
 
 
 def _ends_at(world: World, epoch: int) -> None:
@@ -871,12 +975,13 @@ def test_a_session_that_ends_in_the_far_future_is_unexpired(tmp_path: Path) -> N
     [(-2, False), (-1, False), (0, True), (1, True), (2, True)],
     ids=["two before", "one before", "at the epoch", "one after", "two after"],
 )
-def test_the_session_ends_at_its_epoch_as_the_fragments_own_guard_ends_it(
+def test_a_session_is_unexpired_before_its_epoch_and_expired_from_it_on(
     tmp_path: Path, offset: int, expired: bool
 ) -> None:
-    """The guard runs the exports while the clock is strictly below the epoch, so at the
-    epoch the session has ended. The clock is a stand-in `date`, so the second is
-    exact."""
+    """The fragment's guard runs its exports while the clock is strictly below the
+    epoch, so the check says the session has ended at the epoch and after it. The
+    clock is a stand-in `date`, so the second is exact. The fragment is read here and
+    not sourced."""
     world = _bedrock_world(tmp_path)
     epoch = _now() + 10_000
     _ends_at(world, epoch)
@@ -916,14 +1021,149 @@ def test_the_container_clock_decides_and_this_machines_does_not(
     assert outcome == (EXPIRED if expired else None)
 
 
-def test_a_fragment_with_no_expiry_line_could_not_be_checked(tmp_path: Path) -> None:
-    """A static access key has no expiry, and its fragment has no guard, which is also
-    what a fragment that lost its guard looks like. The check cannot tell the two apart,
-    so it does not call either a pass."""
-    world = _bedrock_world(tmp_path)
-    world.container.write(FRAGMENT, _fragment(world.profile, None))
+ACCESS = f"export {hostcreds.AWS_ACCESS_KEY_ID_VAR}="
+SECRET = f"export {hostcreds.AWS_SECRET_ACCESS_KEY_VAR}="
+RAW_DOCUMENT = f"export {hostcreds.AWS_EXPORT_NAME_PREFIX}"
 
-    assert _session(world) == NO_EXPIRY_LINE
+
+def _without_lines(text: str, start: str) -> str:
+    return "".join(
+        line for line in text.splitlines(keepends=True) if not line.startswith(start)
+    )
+
+
+def _cut_after(text: str, marker: str, extra: int) -> str:
+    """`text` up to `extra` characters past the end of the first `marker`, which is
+    before the end of it when `extra` is negative."""
+    return text[: text.index(marker) + len(marker) + extra]
+
+
+def _with_an_empty_secret(profile: Profile) -> str:
+    text = _static_key_fragment(profile)
+    line = next(line for line in text.splitlines() if line.startswith(SECRET))
+    return text.replace(line, f"{SECRET}''")
+
+
+# What a fragment with no expiry line can be besides the fragment of a long-lived key,
+# each built from the real renderer's text and damaged in one way.
+NOT_A_LONG_LIVED_KEY: dict[str, Callable[[Profile], str]] = {
+    "a session token and no guard": lambda profile: _fragment(profile, None),
+    "no secret line": lambda profile: _without_lines(
+        _static_key_fragment(profile), SECRET
+    ),
+    "no access key line": lambda profile: _without_lines(
+        _static_key_fragment(profile), ACCESS
+    ),
+    "an access key line that is indented": lambda profile: _static_key_fragment(
+        profile
+    ).replace(ACCESS, f"  {ACCESS}"),
+    "an empty secret": lambda profile: _with_an_empty_secret(profile),
+    "a line that opens an if": lambda profile: (
+        _static_key_fragment(profile)
+        + 'if [ "$(date +%s)" -lt 5000000000 ] && true; then\n'
+    ),
+    "an indented line that opens an if": lambda profile: (
+        _static_key_fragment(profile) + '  if [ "$(date +%s)" -lt 5000000000 ]; then\n'
+    ),
+    "an else and a fi": lambda profile: _static_key_fragment(profile) + "else\nfi\n",
+    "a guard that lost its line": lambda profile: _without_lines(
+        _fragment(profile, _iso(_now() + 10_000)), "if [ "
+    ),
+    "a file with nothing in it": lambda profile: "",
+    "cut inside the access key": lambda profile: _cut_after(
+        _static_key_fragment(profile), f"{ACCESS}'", 3
+    ),
+    "cut inside the name of the secret line": lambda profile: _cut_after(
+        _static_key_fragment(profile), SECRET, -5
+    ),
+    "cut after the quote that opens the secret": lambda profile: _cut_after(
+        _static_key_fragment(profile), f"{SECRET}'", 0
+    ),
+    "cut inside the secret": lambda profile: _cut_after(
+        _static_key_fragment(profile), f"{SECRET}'", 3
+    ),
+    "cut inside the line of the whole document": lambda profile: _cut_after(
+        _static_key_fragment(profile), RAW_DOCUMENT, 40
+    ),
+    "cut after the quote that opens the whole document": lambda profile: _cut_after(
+        _static_key_fragment(profile), "='{", -1
+    ),
+}
+
+
+def _run_session_check(world: World) -> str | None:
+    """What the session check says of the fragment as it is, without the file check
+    that comes before it."""
+    (check,) = module("profile_provider").provider_checks(world.profile)
+    answer: str | None = check.run(world.container)
+    return answer
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_long_lived_key_has_no_end_so_the_session_check_passes(
+    tmp_path: Path, shell: str
+) -> None:
+    """The fragment of a long-lived access key exports the key and its secret, and
+    nothing stops them, since the key has no end. The login shell exports them, and
+    there is nothing to compare with the clock."""
+    world = _bedrock_world(tmp_path, shell)
+    text = _static_key_fragment(world.profile)
+    world.container.write(FRAGMENT, text)
+    path = shutil.which(shell)
+    assert path is not None
+    exported = world.container(
+        [
+            path,
+            "-lic",
+            '[ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]'
+            ' && [ -z "${AWS_SESSION_TOKEN:-}" ]',
+        ]
+    )
+    assert exported.returncode == 0, "the login shell does not export the key"
+
+    report = _verify(world)
+
+    assert _outcome(report, _session_item()) is None
+    assert f"PASS {_session_item()}" in report.lines()
+    held = {
+        name: found[1]
+        for name in (ACCESS, SECRET)
+        if (found := re.search(rf"^{re.escape(name)}'([^']+)'$", text, re.MULTILINE))
+    }
+    assert len(held) == 2
+    assert not said_in(held, "\n".join([*report.lines(), repr(report)]))
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_session_token_that_nothing_ends_is_not_a_long_lived_key(
+    tmp_path: Path, shell: str
+) -> None:
+    """A session token is a credential that ends, so a fragment that exports one with no
+    guard around it lost something, and the login shell exports it for as long as the
+    file is there."""
+    world = _bedrock_world(tmp_path, shell)
+    world.container.write(FRAGMENT, _fragment(world.profile, None))
+    path = shutil.which(shell)
+    assert path is not None
+    exported = world.container(
+        [path, "-lic", '[ -n "${AWS_SESSION_TOKEN:-}" ]'],
+    )
+    assert exported.returncode == 0, "the case does not export a session token"
+
+    assert _run_session_check(world) == NO_EXPIRY_LINE
+
+
+@pytest.mark.parametrize("case", list(NOT_A_LONG_LIVED_KEY))
+def test_a_fragment_with_no_expiry_line_that_is_not_a_long_lived_key_is_not_a_pass(
+    tmp_path: Path, case: str
+) -> None:
+    """The shape the renderer writes for a long-lived key is the one fragment with no
+    expiry line that passes. A fragment that lost its guard, lost a line, or was cut
+    short looks like it in part and is not it."""
+    world = _bedrock_world(tmp_path)
+    world.container.write(FRAGMENT, NOT_A_LONG_LIVED_KEY[case](world.profile))
+
+    assert _run_session_check(world) == NO_EXPIRY_LINE
 
 
 def test_a_fragment_with_only_its_marker_has_no_expiry_line(tmp_path: Path) -> None:
@@ -1168,6 +1408,18 @@ def test_the_two_lines_the_session_check_understands_are_the_epoch_and_the_clock
 
     assert unexpired is None
     assert expired == EXPIRED
+
+
+def test_a_fragment_with_no_expiry_passes_on_the_word_static_and_nothing_else(
+    tmp_path: Path,
+) -> None:
+    world = _bedrock_world(tmp_path)
+
+    passes = _session(
+        world, CheckAnswering(world.container, SESSION_SCRIPT, 0, "static\n")
+    )
+
+    assert passes is None
 
 
 def test_no_value_of_the_session_reaches_a_line_a_log_a_command_line_or_an_answer(

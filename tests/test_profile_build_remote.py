@@ -13,6 +13,7 @@ credential or of `shell.env` is on a command line.
 from __future__ import annotations
 
 import json
+import os
 import re
 import uuid
 from pathlib import Path
@@ -41,6 +42,7 @@ from docker_stub import Call, StubKit
 from gitfixtures import commit_text
 from profile_select_support import git, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInPython
+from seed_clone_support import real_git_clone
 from signed_commit_support import (
     OUTPUT_SETTINGS,
     commit_signed,
@@ -104,6 +106,7 @@ class RemoteBuild:
         shell_env: bool = True,
         seed_fails: bool = False,
         clone_fails: bool = False,
+        real_clone: bool = False,
         origin_url: str = ORIGIN,
         tool_ref: str | None = None,
         tool_kind: str = "tag",
@@ -191,6 +194,13 @@ class RemoteBuild:
         environment = remote_environment(
             tmp_path, self.kit, profiles, kind, self.python, **env
         )
+        if real_clone:
+            front = real_git_clone(
+                tmp_path / "real-clone-bin",
+                self.kit.docker.executable,
+                tmp_path / "real-clone-home",
+            )
+            environment["PATH"] = os.pathsep.join([str(front), environment["PATH"]])
         self.done = container_sh(self.root, "build", environment, shell)
 
     def runs(self) -> list[Call]:

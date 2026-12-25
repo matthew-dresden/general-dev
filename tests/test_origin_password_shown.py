@@ -18,6 +18,7 @@ and in the fragment.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import uuid
@@ -27,10 +28,12 @@ from typing import NamedTuple
 
 import pytest
 from build_support import Build
+from docker_stub import StubKit, run
 from gd_kit.runner import subprocess_runner
 from origin_password_cases import ACCEPTED, CASES, Case, made_for_the_run
 from origin_shell_support import SHELLS, run_function, text
 from profile_select_support import git
+from seed_clone_support import real_git_clone
 from test_container_lifecycle import a_container
 from test_profile_build_pinned import REF, _clone
 from test_profile_build_remote import ORIGIN, RemoteBuild
@@ -193,6 +196,72 @@ def test_a_failed_remote_clone_prints_origin_without_a_token(tmp_path: Path) -> 
         build.done.stderr
     )
     _no_token(build.done.stdout + build.done.stderr, tokened)
+
+
+def _unreachable() -> tuple[str, Tokened]:
+    """An address on a port nothing listens on, as a message shows it, and the same
+    address as an origin that carries a user name, a query string and a fragment."""
+    shown_address = f"http://127.0.0.1:{unused_port()}/repo.git"
+    return shown_address, _tokened(shown_address, "http")
+
+
+def test_a_seed_that_runs_the_real_git_prints_the_address_git_was_given(
+    tmp_path: Path,
+) -> None:
+    """The stand-in lets git's own line through, query string and fragment included: the
+    case that follows can only fail if it does."""
+    kit = StubKit(tmp_path)
+    front = real_git_clone(tmp_path / "front", kit.docker.executable, tmp_path / "home")
+    _, tokened = _unreachable()
+    environment = kit.environment(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    environment["PATH"] = os.pathsep.join([str(front), environment["PATH"]])
+    docker = str(front / "docker")
+    script = f"set -e\ngit clone '{given_to_git(tokened.url)}' '{tmp_path / 'clone'}'\n"
+
+    seed = run(
+        [docker, "run", "--rm", "-i", "image", "sh", "-s"],
+        environment,
+        cwd=tmp_path,
+        stdin=script,
+    )
+    other = run([docker, "ps", "-aq"], environment, cwd=tmp_path)
+
+    assert seed.returncode != 0, seed.stderr
+    assert "fatal: unable to access" in seed.stderr, seed.stderr
+    assert tokened.secret in seed.stderr, seed.stderr
+    assert tokened.fragment in seed.stderr, seed.stderr
+    assert other.returncode == 0, other.stderr
+    assert kit.docker.lines() == ["ps -aq"], (
+        "only a call that is not a seed is the kit's"
+    )
+
+
+@_ON_EACH_SHELL
+def test_a_failed_clone_prints_the_line_git_says_without_a_token(
+    tmp_path: Path, shell: str
+) -> None:
+    """git names the address it was given, query string and fragment included, in the
+    line it prints when it cannot reach a host (`fatal: unable to access '<url>/'`),
+    and the output of the clone reaches the screen, so the build takes them out of it.
+    A real git clones an address on a port that nothing listens on, and its other lines
+    are kept."""
+    shown_address, tokened = _unreachable()
+
+    build = RemoteBuild(
+        tmp_path,
+        "ssh",
+        origin_url=tokened.url,
+        real_clone=True,
+        shell=shell,
+        CONTAINER_WORKSPACES_ROOT=str(tmp_path / "workspaces"),
+    )
+
+    assert build.done.returncode != 0
+    output = build.done.stdout + build.done.stderr
+    _no_token(output, tokened)
+    assert f"Cloning {shown_address} into the volume failed" in output, output
+    assert f"fatal: unable to access '{shown_address}/'" in output, output
+    assert "Cloning into" in output, "the other lines of git are kept"
 
 
 @pytest.mark.parametrize("target", ["build", "rebuild"])

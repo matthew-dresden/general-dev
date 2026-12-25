@@ -912,13 +912,14 @@ stop before it for a shell that is not interactive, so a login alone would not
 reach it.
 
 The variable is tested by a program the login shell starts, which writes one
-word to a descriptor opened before the shell started, while the shell's own
-output is discarded. So a message of the day or a word `set` in a startup script
-is never read as the answer, and the value is in no argument, no output and no
-log. A key that is set but empty fails as not set. A finding names the variable
-and the provider and never a value, a prefix or a length, and a session that has
-expired names the fragment and prints nothing of it but that. The two lines are
-for `zai` and for an AWS profile `example-dev`:
+word to a descriptor opened before the shell started, while the shell's standard
+output is discarded and its standard error is never read. So a message of the
+day or a word `set` in a startup script is never read as the answer, and the
+value is in no argument, no output and no log. A key that is set but empty fails
+as not set. A finding names the variable and the provider and never a value, a
+prefix or a length, and a session that has expired names the fragment and prints
+nothing of it but that. The two lines are for `zai` and for an AWS profile
+`example-dev`:
 
 - `FAIL login shell exports ZAI_API_KEY: ZAI_API_KEY is not set in the container
   user's login shell, which the zai provider reads as its key`
@@ -943,12 +944,19 @@ sentences, with the status the check ended with when it has one:
   `could not be checked (the check exited 56): awk failed in the container` and
   `could not be checked (the check exited 57): date failed in the container`
 
-A fragment of a long-lived access key carries no expiry line, since the key has
-no end, and it fails as `has no expiry line`: nothing in the container says that
-it has not ended. One `awk` reads the epoch from the fragment and prints
-nothing of the fragment but the digits of the one expiry line. An epoch of more
-digits than the year 9999 has, such as a count of milliseconds, is not read, and
-the comparison with the clock is made by the check and not by `awk`.
+A fragment with no expiry line passes only when it is the fragment of a
+long-lived access key, which has no end to compare with the clock. That is a
+fragment with `export AWS_ACCESS_KEY_ID=` and `export AWS_SECRET_ACCESS_KEY=` at
+the start of a line, every `export` line closed by its quote, no `export
+AWS_SESSION_TOKEN=` line, and no `if`, `else` or `fi` line. The pass says
+nothing of whether the key is valid. Any other fragment with no expiry line,
+such as one with a session token, one without its secret line, one cut short or
+one that lost its guard, fails as `has no expiry line`: nothing in the container
+says that it has not ended. One `awk` reads the epoch from the fragment and
+prints nothing of the fragment but the digits of the one expiry line, and ends
+with a status of its own for a long-lived key. An epoch of more digits than the
+year 9999 has, such as a count of milliseconds, is not read, and the comparison
+with the clock is made by the check and not by `awk`.
 
 Neither check runs for a file whose own check failed. A fragment that is
 missing, empty or of the wrong mode is one finding, with the remedy of the file,
@@ -973,10 +981,13 @@ proof ends:
   provider checks read.
 - The provider checks prove that the login shell exports the variable the
   provider reads, set and not empty, or that the clock of the container is
-  before the expiry of the exported session. They do not prove that the value is
-  a valid key or that the session is accepted, that a shell opened another way,
-  such as a plain `docker exec`, exports the variable, or, for a session, that
-  the clock of the container is right.
+  before the expiry of the exported session, or that the fragment has the shape
+  of a long-lived key, which is not compared with any clock. They do not prove
+  that the value is a valid key or that the session is accepted, that a shell
+  opened another way, such as a plain `docker exec`, exports the variable, or,
+  for a session, that the clock of the container is right. A clock behind real
+  time reads an ended session as unexpired, and the guard of the fragment reads
+  it the same way.
 - The include check proves the identity include is in `~/.gitconfig` and is the
   last thing in it. It does not prove that git applies it in a given
   repository, or that nothing overrides it.

@@ -541,6 +541,22 @@ class FakeMac:
         return "\n".join(" ".join(call.argv) for call in self.calls)
 
 
+def _bash_major_version(path: str) -> int:
+    """The major version of the bash at `path`, as that bash says it itself.
+
+    Raises:
+        AssertionError: the bash says something that is not a number.
+    """
+    said = subprocess.run(
+        [path, "-c", 'printf "%s" "${BASH_VERSINFO[0]}"'],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    assert said.isdigit(), f"the bash at {path} did not say its version: {said!r}"
+    return int(said)
+
+
 @dataclass(frozen=True)
 class ContainerCall:
     argv: tuple[str, ...]
@@ -602,12 +618,20 @@ class FakeContainer:
         """The path of the real shell `login_shell` names, and the empty text for none.
 
         A shell that is not on this machine is a failure of the case and not a skipped
-        one, as `make test` checks zsh before it runs.
+        one, as `make test` checks zsh before it runs. So is a bash older than 4: the
+        key check's answer travels on a descriptor that bash 3.2, the one macOS ships,
+        closes under `-lic`.
         """
         if self.login_shell is None:
             return ""
         found = shutil.which(self.login_shell)
         assert found is not None, f"{self.login_shell!r} is not on PATH"
+        if self.login_shell == "bash":
+            major = _bash_major_version(found)
+            assert major >= 4, (
+                f"the bash found is {found}, version {major}, and the login shell "
+                "cases need bash 4 or newer: put a newer bash first on PATH"
+            )
         return found
 
     def _install(self, name: str, text: str, *, folder: Path | None = None) -> None:

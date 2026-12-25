@@ -15,7 +15,9 @@ checks of the files, since a file that those report is one finding and not two:
   the epoch at which its exports stop (`hostcreds.EXPIRY_GUARD_BEFORE`), and past it a
   login prints one notice and exports nothing. The check reads that epoch out of the
   fragment and compares it with the container's own clock, so nothing of the fragment
-  but one number leaves it and no clock of this machine is used.
+  but one number leaves it and no clock of this machine is used. The fragment of a
+  long-lived access key has no epoch, since the key has no end, and passes as that
+  shape and no other: both exports of the key, no session token and no guard.
 
 The login shell is the shell of the container user's `passwd` entry, started as a login
 and as an interactive shell (`-lic`), which is how `userEnvProbe` in `devcontainer.json`
@@ -29,7 +31,9 @@ The program that asks the question is run by the login shell, and the answer doe
 travel through what the shell prints. The shell's standard output is discarded, and the
 program writes its one word to a descriptor the script opened before the shell started,
 so a message of the day, a notice or a word `set` in a startup script is never read as
-the answer. The variable is tested by a child `sh` that the login shell starts with the
+the answer. The shell's standard error is not read either. A login shell that closes or
+reuses that descriptor, as bash 3.2 does under `-lic`, ends as a check that could not
+run. The variable is tested by a child `sh` that the login shell starts with the
 test `[ -n "$value" ]`, which is what `printenv` would see as a child of the shell and
 puts nothing of the value on any command line or in any output. An answer that is not
 exactly one of the two words, a shell that did not run the program to its end and a tool
@@ -39,7 +43,8 @@ its own, and none of them is a pass.
 The tools are looked for first, so a missing tool is told from a failing one, and every
 status of a script is its own number, so no other failure can read as one of them. Both
 checks fail closed: a pass needs the word `set`, or an epoch and a clock that say the
-session has not ended, and nothing else reads as one. The container's runner gives each
+session has not ended, or the word `static` for a long-lived key, and nothing else reads
+as one. The container's runner gives each
 command the deadline `HOSTCREDS_COMMAND_TIMEOUT_SECONDS` sets, so these add none.
 
 `provider_checks` is `verify`'s alone, like the probe of the bundles and the token
@@ -152,12 +157,31 @@ if [ -n "$value" ]; then echo @SET@; else echo @UNSET@; fi
     .replace("@UNSET@", _UNSET)
 )
 
+# What `awk` ends with for the one fragment that has no expiry line and is not damaged:
+# the fragment of a long-lived key, which the script turns into the word `static`. It is
+# not a status of the script, so no other failure can read as it.
+_STATIC_KEY_AWK_STATUS = 58
+_STATIC = "static"
+
+# The start of the export lines the renderer writes for a long-lived key, and the one it
+# writes for a session token. A line is a value in single quotes after the first two, so
+# it has at least one character between its quotes.
+_ACCESS_KEY_EXPORT = f"export {hostcreds.AWS_ACCESS_KEY_ID_VAR}='"
+_SECRET_KEY_EXPORT = f"export {hostcreds.AWS_SECRET_ACCESS_KEY_VAR}='"
+_SESSION_TOKEN_EXPORT = f"export {hostcreds.AWS_SESSION_TOKEN_VAR}="
+
 # The awk program that reads the fragment. `before` and `after` are the halves of the
 # guard line around its epoch, `digits` is the most digits an epoch has. A line is the
 # guard when it is those two halves around something. It prints the something when
 # there is exactly one such line and it is digits only, and ends with the status of the
 # case otherwise. Nothing but the epoch is printed, so no other line of the fragment
 # leaves it. No part of it is an interval expression, which not every `awk` has.
+#
+# A fragment with no guard line is one of a long-lived key, which has no end, when it
+# has the two exports of the key at the start of a line, closed by their quotes, and
+# nothing else the fragment of a session has: no session token, and no line that opens,
+# splits or closes an `if`. A fragment that lost its guard, lost a line or was cut short
+# is none of these and keeps the status of a fragment with no guard.
 _GUARD_AWK = (
     (
         r"""{
@@ -168,24 +192,46 @@ _GUARD_AWK = (
     found++
     body = substr($0, length(before) + 1, size - length(before) - length(after))
   }
+  if (size >= length(access) + 2 && substr($0, 1, length(access)) == access)
+    has_access = 1
+  if (size >= length(secret) + 2 && substr($0, 1, length(secret)) == secret)
+    has_secret = 1
+  if (substr($0, 1, 7) == "export ") {
+    quoted = index($0, "='")
+    if (quoted == 0 || size < quoted + 3 || substr($0, size, 1) != "'")
+      open_line = 1
+  }
+  stripped = $0
+  sub(/^[[:space:]]+/, "", stripped)
+  if (substr(stripped, 1, length(token)) == token)
+    has_token = 1
+  if (stripped == "else" || stripped == "fi" || substr(stripped, 1, 3) == "if ")
+    has_flow = 1
 }
 END {
-  if (found == 0) exit @NO_GUARD@
+  if (found == 0) {
+    if (has_access && has_secret && !has_token && !open_line && !has_flow)
+      exit @STATIC@
+    exit @NO_GUARD@
+  }
   if (found > 1) exit @SEVERAL@
   if (body !~ /^[0-9]+$/ || length(body) > digits + 0) exit @BAD_EPOCH@
   print body
 }
 """
     )
+    .replace("@STATIC@", str(_STATIC_KEY_AWK_STATUS))
     .replace("@NO_GUARD@", str(NO_GUARD_STATUS))
     .replace("@SEVERAL@", str(SEVERAL_GUARDS_STATUS))
     .replace("@BAD_EPOCH@", str(BAD_EPOCH_STATUS))
 )
 
 # Arguments: the path of the fragment from the home folder, the two halves of the guard
-# line, the awk program and the most digits of an epoch. It prints two lines, the epoch
-# the fragment holds and the container's clock, each a number of seconds, and the
-# comparison is made by the check.
+# line, the awk program, the most digits of an epoch, and the starts of the two exports
+# of a key and of the export of a session token. It prints two lines, the epoch the
+# fragment holds and the container's clock, each a number of seconds, and the comparison
+# is made by the check; or the word `static` for the fragment of a long-lived key, which
+# has no epoch to compare.
 _SESSION_SCRIPT = (
     (
         r"""set -u
@@ -196,9 +242,11 @@ for tool in @TOOLS@; do
   command -v "$tool" > /dev/null 2>&1 || exit @TOOL_MISSING@
 done
 { [ -f "$target" ] && [ -r "$target" ]; } || exit @NOT_READABLE@
-epoch="$(awk -v before="$2" -v after="$3" -v digits="$5" "$4" "$target")"
+epoch="$(awk -v before="$2" -v after="$3" -v digits="$5" \
+  -v access="$6" -v secret="$7" -v token="$8" "$4" "$target")"
 case "$?" in
   0) ;;
+  @STATIC@) printf '@WORD@\n'; exit 0 ;;
   @NO_GUARD@) exit @NO_GUARD@ ;;
   @SEVERAL@) exit @SEVERAL@ ;;
   @BAD_EPOCH@) exit @BAD_EPOCH@ ;;
@@ -211,6 +259,8 @@ printf 'epoch %s\nnow %s\n' "$epoch" "$now"
     .replace("@TOOLS@", " ".join(_SESSION_TOOLS))
     .replace("@TOOL_MISSING@", str(SESSION_TOOL_MISSING_STATUS))
     .replace("@NOT_READABLE@", str(NOT_READABLE_STATUS))
+    .replace("@STATIC@", str(_STATIC_KEY_AWK_STATUS))
+    .replace("@WORD@", _STATIC)
     .replace("@NO_GUARD@", str(NO_GUARD_STATUS))
     .replace("@SEVERAL@", str(SEVERAL_GUARDS_STATUS))
     .replace("@BAD_EPOCH@", str(BAD_EPOCH_STATUS))
@@ -332,10 +382,16 @@ class SessionUnexpiredCheck:
                 hostcreds.EXPIRY_GUARD_AFTER,
                 _GUARD_AWK,
                 str(_EPOCH_DIGITS),
+                _ACCESS_KEY_EXPORT,
+                _SECRET_KEY_EXPORT,
+                _SESSION_TOKEN_EXPORT,
             ]
         )
         if done.returncode != 0:
             return self._could_not_run(done.returncode)
+        if done.stdout == f"{_STATIC}\n":
+            # The fragment of a long-lived key has no end to compare with the clock.
+            return None
         answer = _EPOCH_AND_CLOCK.fullmatch(done.stdout)
         if answer is None:
             return NOT_UNDERSTOOD

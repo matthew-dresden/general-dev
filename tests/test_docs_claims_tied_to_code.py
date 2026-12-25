@@ -18,7 +18,8 @@ Makefile, and holds the document to it, so the sentence and the code cannot part
   accept an unsaved profile, the advice for a bare repository, and the line for an
   unreadable folder;
 - the instance type the scaffold of an EC2 engine writes, which the sizing text names
-  and quotes no price or ranking for.
+  and quotes no price or ranking for, and the troubleshooting entry for a forward that
+  ended on inactivity.
 """
 
 from __future__ import annotations
@@ -56,6 +57,7 @@ _ENVIRONMENT_SETUP = "docs/environment-setup.md"
 _PROFILES = "docs/profiles.md"
 _DEVCONTAINER = "docs/devcontainer.md"
 _CONTAINER_SH = ".devcontainer/remote-docker/container.sh"
+_REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
 _REMOTE_INSTANCES = "remote-instances/README.md"
 _HELP_SNAPSHOT = "tests/data/make-help.txt"
 
@@ -644,3 +646,59 @@ def test_the_sizing_section_states_the_measured_build_and_no_size_that_fails() -
     assert not re.search(r"\bOOM\b", section), (
         "the Sizing section says a size runs out of memory, which no record measures"
     )
+
+
+# ---------------------------------------------------------------------------
+# What the troubleshooting entry says about a forward that ended on inactivity
+# ---------------------------------------------------------------------------
+
+_INACTIVITY_MESSAGE = "session timed out due to inactivity"
+_UNREACHABLE_ENTRY = "- **A remote target reports the engine unreachable"
+_REFRESH = "make connect-refresh INSTANCE=<name>"
+
+
+def _troubleshooting_entry(relative: str, opening: str) -> str:
+    """The one top-level item of the Troubleshooting section that opens with
+    `opening`, with its nested items."""
+    entries = [
+        block
+        for block in blocks(_section_source(relative, "Troubleshooting"))
+        if block.startswith(opening)
+    ]
+    assert len(entries) == 1, f"{relative} has {len(entries)} entries of {opening!r}"
+    return entries[0]
+
+
+def test_the_entry_for_an_unreachable_engine_says_an_idle_forward_ended() -> None:
+    entry = _troubleshooting_entry(_ENVIRONMENT_SETUP, _UNREACHABLE_ENTRY)
+
+    assert f'"{_INACTIVITY_MESSAGE}"' in entry
+    assert "`make verify-container`" in entry
+    assert "The instance is not at fault" in entry
+    assert _REFRESH in entry
+
+
+def test_the_entry_names_the_aws_preference_that_sets_the_idle_limit() -> None:
+    entry = _troubleshooting_entry(_ENVIRONMENT_SETUP, _UNREACHABLE_ENTRY)
+
+    assert (
+        "https://docs.aws.amazon.com/systems-manager/latest/userguide/"
+        "session-preferences-timeout.html" in entry
+    )
+    assert not re.search(r"\b\d+ minutes\b", entry), (
+        "the entry states a duration, which AWS documents and an account may change"
+    )
+
+
+def test_the_remote_docker_troubleshooting_list_sends_an_idle_end_to_the_entry() -> (
+    None
+):
+    entries = [
+        block
+        for block in blocks(_section_source(_REMOTE_DOCKER_README, "Troubleshooting"))
+        if _INACTIVITY_MESSAGE in block
+    ]
+
+    assert len(entries) == 1, f"{_REMOTE_DOCKER_README} has {len(entries)} such entries"
+    assert _REFRESH in entries[0]
+    assert "(../../docs/environment-setup.md#troubleshooting)" in entries[0]

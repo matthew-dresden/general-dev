@@ -1186,19 +1186,21 @@ rdc_refuse_login_without_scheme() {
     "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
 }
 
-# The rule for an address with no scheme that has an '@' between its first '[' and the ']' that
-# follows. git reads an address as scp-like when a ':' comes before any '/' of it. A host that
-# starts with '[', at the start of the address or after an '@', ends after its ']', and git hands
-# what stood between the brackets to ssh as the host argument, with the brackets off, whatever it
-# holds. So `x@[user:password@host]:path` and `[x@user:password@host]:path` make ssh start with the
-# host argument `x@user:password@host`, which is a login that carries the password. A host in
-# brackets is an IPv6 literal, which holds no '@', so no address that works is refused. The text
-# between the first '[' and the next ']' is read wherever that '[' stands, so an address such as
-# `host:dir/[a@b]`, a path with an '@' between brackets, is refused too, since it cannot be told from
-# the others; it is written `ssh://host/dir/[a@b]`. An address with a '/' before its first ':' is a
-# path of this machine and reaches no host, and so is one with no ':' at all, and a '[' with no ']'
-# after it is a bracket of a path. Nothing of the address is printed, since what stands between the
-# brackets can be a token.
+# The rule for an address with no scheme that has an '@' between a '[' and the ']' that follows
+# it. git reads an address as scp-like when a ':' comes before any '/' of it. A host that starts
+# with '[', at the start of the address or after the first '@' that has a '[' right behind it, ends
+# after its ']', and git hands what stood between the brackets to ssh as the host argument, with the
+# brackets off, whatever it holds, and with whatever stood before that '@' in front of it. So
+# `x@[user:password@host]:path` and `[x@user:password@host]:path` make ssh start with the host
+# argument `x@user:password@host`, which is a login that carries the password. A host in brackets
+# is an IPv6 literal, which holds no '@', so no address that works is refused. Every '[' is read, up
+# to the next ']', wherever it stands, since another pair of brackets before the host in brackets,
+# as in `x[]@[user:password@host]:path`, changes nothing of what git hands to ssh. So an address
+# such as `host:dir/[a@b]`, a path with an '@' between brackets, is refused too, since it cannot be
+# told from the others; it is written `ssh://host/dir/[a@b]`. An address with a '/' before its first
+# ':' is a path of this machine and reaches no host, and so is one with no ':' at all, and a '['
+# with no ']' after it is a bracket of a path. Nothing of the address is printed, since what stands
+# between the brackets can be a token.
 rdc_refuse_login_in_brackets() {
   local before rest inside
   if rdc_url_scheme "$1" > /dev/null; then
@@ -1209,17 +1211,20 @@ rdc_refuse_login_in_brackets() {
   case "$before" in
     */*) return 0 ;;
   esac
-  case "$1" in
-    *\[*) ;;
-    *) return 0 ;;
-  esac
-  rest="${1#*\[}"
-  inside="${rest%%\]*}"
-  [ "$inside" != "$rest" ] || return 0
-  case "$inside" in
-    *@*) ;;
-    *) return 0 ;;
-  esac
+  rest="$1"
+  while :; do
+    case "$rest" in
+      *\[*) ;;
+      *) return 0 ;;
+    esac
+    rest="${rest#*\[}"
+    inside="${rest%%\]*}"
+    [ "$inside" != "$rest" ] || return 0
+    case "$inside" in
+      *@*) break ;;
+    esac
+    rest="${rest#*\]}"
+  done
   rd_fail "The URL of origin is not usable: it has no scheme and an '@' between '[' and ']'" \
     "git hands what stands between '[' and ']' of an address with no scheme to ssh as the host, as it" \
     "is, so a user name or a password written there is sent as the login. A host in brackets is an" \

@@ -64,7 +64,7 @@ would read as an option, a URL that holds a character that is not printable ASCI
 is what a password that holds an unencoded `/`, `?` or `#` leaves, an address with
 no scheme and a `:` before its first `@` or its first `@[`, which git reads as a host
 and a path on it with the password in the path or in the login, and an address with no
-scheme that holds an `@` between its first `[` and the next `]`, which git hands to ssh
+scheme that holds an `@` between a `[` and the next `]`, which git hands to ssh
 as a host argument with a login in it. The user name is the one part of the user-info
 that is left, and it is put in no argument of any process and in no message: git is
 given the URL with no user-info, and for an http or https URL the user name is written
@@ -266,7 +266,7 @@ _LOGIN_REFUSAL = _message(
     f"{_SET_ORIGIN}",
 )
 
-# What an address with no scheme and an '@' between its first '[' and the ']' after it
+# What an address with no scheme and an '@' between a '[' and the ']' after it
 # is told. git ends a host that starts with '[' after its ']' and hands what stood
 # between the brackets to ssh as the host argument, whatever it holds, so a user name or
 # a password written there is sent as the login, and a host in brackets is an IPv6
@@ -389,26 +389,34 @@ def _login_before_the_host(url: str) -> bool:
 
 def _login_in_brackets(url: str) -> bool:
     """Whether `url` is an address with no scheme that git reads as a host and a path on
-    it, and whose text between its first `[` and the next `]` holds an `@`.
+    it, and that holds an `@` between a `[` and the next `]`.
 
     git reads an address with no scheme as a host and a path unless a `/` comes before
     its first `:`, which makes it a path of this machine, and an address with no `:` is
-    one too. A host that starts with `[`, at the start of the address or after an `@`,
-    ends after its `]`, and what stood between the brackets goes to ssh as the host
-    argument, with the brackets off. So `x@[user:password@host]:path` and
+    one too. A host that starts with `[`, at the start of the address or after the first
+    `@` that has a `[` right behind it, ends after its `]`, and what stood between the
+    brackets goes to ssh as the host argument, with the brackets off and with whatever
+    stood before that `@` in front of it. So `x@[user:password@host]:path` and
     `[x@user:password@host]:path` give ssh the host argument `x@user:password@host`, a
     login that carries the password. A host in brackets is an IPv6 literal, which holds
-    no `@`. A `[` that no `]` follows is a bracket of a path. The text between the first
-    `[` and the next `]` is read wherever that `[` stands.
-    `rdc_refuse_login_in_brackets` of `container.sh` reads it the same way.
+    no `@`. Every `[` is read, up to the next `]`, wherever it stands, since another
+    pair of brackets before the host in brackets, as in `x[]@[user:password@host]:path`,
+    changes nothing of what git hands to ssh. A `[` that no `]` follows is a bracket of
+    a path. `rdc_refuse_login_in_brackets` of `container.sh` reads it the same way.
     """
     if _SCHEME_AND_SLASHES.match(url):
         return False
     before, colon, _ = url.partition(":")
     if not colon or "/" in before:
         return False
-    inside, closed, _ = url.partition("[")[2].partition("]")
-    return bool(closed) and "@" in inside
+    rest = url
+    while "[" in rest:
+        inside, closed, rest = rest.partition("[")[2].partition("]")
+        if not closed:
+            return False
+        if "@" in inside:
+            return True
+    return False
 
 
 def parse_origin(text: str) -> Remote:
@@ -439,7 +447,7 @@ def parse_origin(text: str) -> Remote:
     refused when a `:` stands before its first `@[`, or before its first `@` when it has
     no `@[` (`_login_before_the_host`), since git reads what stands before that `:` as
     the host and the rest as a path on it, or as part of the login before an `@[`. It is
-    refused too when it holds an `@` between its first `[` and the next `]`
+    refused too when it holds an `@` between a `[` and the next `]`
     (`_login_in_brackets`), since git hands what stands between the brackets to ssh as
     the host, so a user name or a password written there is the login.
     `rdc_refuse_origin` of `container.sh` is the same rule for the shell, and
@@ -450,7 +458,7 @@ def parse_origin(text: str) -> Remote:
             option), holds a character that is not printable ASCII, is not a URL that
             can be read, holds a password, has a port that is not a number, has no
             scheme and a `:` before its first `@` or `@[`, has no scheme and an `@`
-            between its first `[` and the next `]`, or names an http or https user whose
+            a `[` and the next `]`, or names an http or https user whose
             name decodes to a control character or to text that is not UTF-8.
     """
     url = text

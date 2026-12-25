@@ -1691,14 +1691,17 @@ machine. The decision record says why those keys are not refused.
   and the fix and prints no part of the address. An scp-like address with no `:`
   before its `@`, `git@<host>:<owner>/<repo>.git`, is not refused by this rule.
   An address with no scheme is refused too when a `:` comes before any `/` of
-  it and the text between its first `[` and the next `]` holds an `@`
+  it and an `@` stands between a `[` and the next `]`
   (`x@[<user>:<password>@<host>]:<path>`, `[x@<user>:<password>@<host>]:<path>`
   and `[x@<user>:<password>@::1]:<path>`). git ends a host that starts with
-  `[`, at the start of the address or after an `@`, after its `]`, and gives
-  ssh what stood between the brackets as the host argument, with the brackets
-  off. With a stand-in `ssh`, the first two reach it as the host
+  `[`, at the start of the address or after the first `@` that has a `[` right
+  behind it, after its `]`, and gives ssh what stood between the brackets as
+  the host argument, with the brackets off and whatever stood before that `@`
+  in front of it. With a stand-in `ssh`, the first two reach it as the host
   `x@<user>:<password>@<host>` and the third as `x@<user>:<password>@::1`, a
-  login that carries the password. That message has its own heading, since
+  login that carries the password, and `x[]@[<user>:<password>@<host>]:<path>`
+  reaches it as `x[]@<user>:<password>@<host>`, so every `[` is read, wherever
+  it stands. That message has its own heading, since
   `[x@<host>]:<path>` holds no password, and it too names the fix and prints no
   part of the address. A host in brackets is an IPv6 literal and holds no `@`,
   so `git@[::1]:<path>`, `<user>@[fe80::1]:<path>`, `[::1]:<path>`,

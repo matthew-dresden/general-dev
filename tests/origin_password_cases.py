@@ -4,8 +4,8 @@ to.
 A URL of origin is refused when it starts with `-`, which git would read as an option,
 holds a character that is not printable ASCII, holds a password, has a port that is not
 a number, has no scheme and a `:` before its `@`, or has no scheme and an `@` between
-its first `[` and the next `]` (`docs/devcontainer.md`, A pinned `tool_ref`), checked
-in that order, so a URL that is refused for two reasons is told the first. The rule is
+a `[` and the next `]` (`docs/devcontainer.md`, A pinned `tool_ref`), checked in that
+order, so a URL that is refused for two reasons is told the first. The rule is
 written once for each language: `tool_ref.parse_origin`, which the resolver calls, and
 `rdc_refuse_origin` of `.devcontainer/remote-docker/container.sh`, which every command
 that reads origin calls. A rule that is written twice can drift, so each case here is
@@ -54,20 +54,23 @@ on the host `b`. Writing the first with a scheme (`ssh://<host>/<dir>/a@b`) avoi
 refusal.
 
 An `@` between brackets: git ends a host that starts with `[`, at the start of the
-address or after an `@`, after its `]`, and hands what stood between the brackets to
-ssh as the host argument, with the brackets off and whatever they held. Probed the same
-way, `x@[<user>:<secret>@h]:<path>` and `[x@<user>:<secret>@h]:<path>` gave ssh the
-host argument `x@<user>:<secret>@h`, and `[x@<user>:<secret>@::1]:<path>` gave
-`x@<user>:<secret>@::1`, a login that carries the secret. So an address with no scheme
-is refused when a `:` comes before any `/` of it and the text between its first `[` and
-the next `]` holds an `@`, under its own heading, since `[x@y]:<path>` holds no secret
-and the login heading would be false of it. The message says to write the URL with a
-scheme and no password. A host in brackets is an IPv6 literal, which holds no `@`, so
-what stays accepted is `git@[::1]:<path>`, `user@[fe80::1]:<path>`, `[::1]:<path>`, an
-`@` after the brackets (`a@[b]:c@d`), a `[` that no `]` follows (`<host>:<dir>/re[po`),
-and a path of this machine, which reaches no host: an address with a `/` before its
-first `:` or with no `:` at all (`/srv/[a@b]/repo.git`). The false positive of this
-rule is `<host>:<dir>/[a@b]`, a path on a host that holds an `@` between brackets.
+address or after the first `@` that has a `[` right behind it, after its `]`, and hands
+what stood between the brackets to ssh as the host argument, with the brackets off and
+whatever they held, and with whatever stood before that `@` in front of it. Probed the
+same way, `x@[<user>:<secret>@h]:<path>` and `[x@<user>:<secret>@h]:<path>` gave ssh
+the host argument `x@<user>:<secret>@h`, `[x@<user>:<secret>@::1]:<path>` gave
+`x@<user>:<secret>@::1`, and `x[]@[<user>:<secret>@h]:<path>` gave
+`x[]@<user>:<secret>@h`, a login that carries the secret. So an address with no scheme
+is refused when a `:` comes before any `/` of it and an `@` stands between a `[` and
+the next `]`, wherever that `[` stands, under its own heading, since `[x@y]:<path>`
+holds no secret and the login heading would be false of it. The message says to write
+the URL with a scheme and no password. A host in brackets is an IPv6 literal, which
+holds no `@`, so what stays accepted is `git@[::1]:<path>`, `user@[fe80::1]:<path>`,
+`[::1]:<path>`, an `@` after the brackets (`a@[b]:c@d`), a `[` that no `]` follows
+(`<host>:<dir>/re[po`), and a path of this machine, which reaches no host: an address
+with a `/` before its first `:` or with no `:` at all (`/srv/[a@b]/repo.git`). The
+false positive of this rule is `<host>:<dir>/[a@b]`, a path on a host that holds an `@`
+between brackets.
 
 What a message shows: a token can be written in the user-info, the query string or the
 fragment of a URL, so a message that names origin shows its scheme, its host and port,

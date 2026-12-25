@@ -1308,8 +1308,9 @@ ENGINE=acme make status
   `make connect-start INSTANCE=<name>` opens it as a background daemon and
   returns once docker answers through it (the engine's own kind picks the
   transport, per the ssh engine path above, so an ssh engine needs no variable).
-- `make connect-start` and `make connect-refresh` never change the active
-  docker context, so what other terminals see stays as it was;
+- `make connect-start` leaves the active docker context alone unless
+  `make remote` asks for the switch, and `make connect-refresh` never changes it,
+  so what other terminals see stays as it was;
   `make connect-start ENGINE=<name>` opens the same forward for a terminal that
   names its engine with `ENGINE`.
 - The forward daemon's lifecycle has its own targets:

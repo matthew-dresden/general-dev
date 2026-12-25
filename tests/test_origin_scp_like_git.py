@@ -76,6 +76,34 @@ _READINGS = {
     "a slash before the colon and an ipv6 host": Reading(
         "/srv/{user}:{secret}@[::1]/repo.git", None, None
     ),
+    # git strips the brackets of a host in brackets that starts the address or follows
+    # its first `@`, and hands what was inside to ssh as the host, an `@` and a secret
+    # included.
+    "a secret inside a host in brackets that follows a user name": Reading(
+        "x@[{user}:{secret}@h]:path", "x@{user}:{secret}@h", "path"
+    ),
+    "a secret inside a host in brackets": Reading(
+        "[x@{user}:{secret}@h]:path", "x@{user}:{secret}@h", "path"
+    ),
+    "a secret inside an ipv6 host in brackets": Reading(
+        "[x@{user}:{secret}@::1]:path", "x@{user}:{secret}@::1", "path"
+    ),
+    "a user name inside a host in brackets": Reading("[x@y]:path", "x@y", "path"),
+    "a path that holds an at sign between brackets": Reading(
+        "git@example.invalid:owner/[a@b]", "git@example.invalid", "owner/[a@b]"
+    ),
+    "an ipv6 host after a user name with a scope": Reading(
+        "user@[fe80::1]:repo", "user@fe80::1", "repo"
+    ),
+    "an at sign in the path after an ipv6 host": Reading("a@[b]:c@d", "a@b", "c@d"),
+    "an ipv6 host and no user name": Reading("[::1]:repo", "::1", "repo"),
+    "a bracket that is not closed": Reading("/srv/git/re[po.git", None, None),
+    "a bracket that is not closed in the path of a host": Reading(
+        "git@example.invalid:dir/re[po.git", "git@example.invalid", "dir/re[po.git"
+    ),
+    "a path of this machine with an at sign between brackets": Reading(
+        "/srv/[a@b]/repo.git", None, None
+    ),
 }
 
 

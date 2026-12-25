@@ -31,6 +31,7 @@ from build_support import TOOL_RESOLVE, Build, engine_changes
 from conftest import _function_body
 from docker_stub import command_timeout
 from origin_password_cases import (
+    BRACKETS,
     CASES,
     FIX,
     INSTEAD_OF,
@@ -300,7 +301,7 @@ def test_a_remote_build_refuses_a_password_in_origin_before_anything_is_made(
 _UNSAFE_ROWS = [
     case
     for case in CASES
-    if case.refusal in (LOGIN, OPTION, UNUSABLE, PORT)
+    if case.refusal in (LOGIN, BRACKETS, OPTION, UNUSABLE, PORT)
     and not case.template.endswith("\n")
 ]
 _UNSAFE_HTTPS_ROWS = [

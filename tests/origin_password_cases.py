@@ -109,15 +109,17 @@ class Refusal(enum.Enum):
     PORT = "is not usable: the port of its authority is not a number"
     OPTION = "is not usable: it starts with '-', which git would read as an option"
     LOGIN = "is not usable: it has no scheme and a ':' before its '@'"
+    BRACKETS = "is not usable: it has no scheme and an '@' between '[' and ']'"
 
 
-ACCEPTED, PASSWORD, UNUSABLE, PORT, OPTION, LOGIN = (
+ACCEPTED, PASSWORD, UNUSABLE, PORT, OPTION, LOGIN, BRACKETS = (
     Refusal.NONE,
     Refusal.PASSWORD,
     Refusal.UNUSABLE,
     Refusal.PORT,
     Refusal.OPTION,
     Refusal.LOGIN,
+    Refusal.BRACKETS,
 )
 
 # The problem of the password refusal, which the paths of a build assert on their own.
@@ -153,12 +155,20 @@ LOGIN_REFUSAL = (
     "part of the login when an '@[' follows. Write it with a scheme and no password:  "
     f"{FIX}"
 )
+BRACKETS_REFUSAL = (
+    f"ERROR: the URL of origin {Refusal.BRACKETS.value}\n"
+    "git hands what stands between '[' and ']' of an address with no scheme to ssh as "
+    "the host, as it is, so a user name or a password written there is sent as the "
+    "login. A host in brackets is an IPv6 literal, which holds no '@'. Write it with a "
+    f"scheme and no password:  {FIX}"
+)
 MESSAGES: dict[Refusal, str] = {
     PASSWORD: PASSWORD_REFUSAL,
     UNUSABLE: UNUSABLE_REFUSAL,
     PORT: PORT_REFUSAL,
     OPTION: OPTION_REFUSAL,
     LOGIN: LOGIN_REFUSAL,
+    BRACKETS: BRACKETS_REFUSAL,
 }
 
 
@@ -338,6 +348,51 @@ CASES: tuple[Case, ...] = (
     Case(
         "a path with a colon before an at sign and a bracket",
         "/srv/{user}:{secret}@[::1]/repo.git",
+        ACCEPTED,
+    ),
+    # git takes what stands between the `[` and the `]` of a host in brackets, as it is,
+    # for the host that ssh is started for, and a host that starts the address or
+    # follows the first `@` is read that way. An IPv6 literal holds no `@`, so an `@`
+    # between the brackets is a login, and ssh takes what stands before the last `@` of
+    # it for the user name, secret included.
+    Case(
+        "a login with a colon inside a host in brackets that follows a user name",
+        "x@[{user}:{secret}@h]:o/r.git",
+        BRACKETS,
+    ),
+    Case(
+        "a login with a colon inside a host in brackets",
+        "[x@{user}:{secret}@h]:o/r.git",
+        BRACKETS,
+    ),
+    Case(
+        "a login with a colon inside an ipv6 host in brackets",
+        "[x@{user}:{secret}@::1]:o/r.git",
+        BRACKETS,
+    ),
+    Case("a user name and a host in brackets", "[x@y]:o/r.git", BRACKETS),
+    # The one false positive of the rule: a path on a host that holds an `@` between
+    # brackets, which git does not read as a host in brackets.
+    Case(
+        "a path on a host that holds an at sign between brackets",
+        "git@github.com:owner/[a@b]",
+        BRACKETS,
+    ),
+    # What stays accepted: an IPv6 host with or without a user name (`git@[::1]:repo`
+    # above and the rows below), an `@` after the brackets, a bracket that is not
+    # closed, and a path of this machine, which no host reads.
+    Case("an ipv6 host after a user name", "user@[fe80::1]:repo", ACCEPTED),
+    Case("an at sign in the path after an ipv6 host", "a@[b]:c@d", ACCEPTED),
+    Case("an ipv6 host and no user name", "[::1]:o/r.git", ACCEPTED),
+    Case("a path with a bracket that is not closed", "/srv/git/re[po.git", ACCEPTED),
+    Case(
+        "a path on a host with a bracket that is not closed",
+        "git@github.com:dir/re[po.git",
+        ACCEPTED,
+    ),
+    Case(
+        "a local path with an at sign between brackets",
+        "/srv/[a@b]/repo.git",
         ACCEPTED,
     ),
     Case(

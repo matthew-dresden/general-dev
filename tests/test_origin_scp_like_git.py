@@ -111,6 +111,13 @@ _READINGS = {
     "a path of this machine with an at sign between brackets": Reading(
         "/srv/[a@b]/repo.git", None, None
     ),
+    "a slash before the colon and an at sign between brackets": Reading(
+        "/srv/[a@b]:path", None, None
+    ),
+    "an at sign between brackets and no colon": Reading("[x@y]", None, None),
+    "an at sign after a bracket that is not closed in the path of a host": Reading(
+        "git@example.invalid:dir/re[p@o", "git@example.invalid", "dir/re[p@o"
+    ),
 }
 
 

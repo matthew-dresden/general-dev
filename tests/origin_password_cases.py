@@ -430,6 +430,21 @@ CASES: tuple[Case, ...] = (
         ACCEPTED,
     ),
     Case(
+        "a local path with an at sign between brackets and a colon after a slash",
+        "/srv/[a@b]:o/r.git",
+        ACCEPTED,
+    ),
+    Case(
+        "a local path with an at sign between brackets and no colon",
+        "[x@y]",
+        ACCEPTED,
+    ),
+    Case(
+        "a path on a host with an at sign after a bracket that is not closed",
+        "git@github.com:dir/re[p@o",
+        ACCEPTED,
+    ),
+    Case(
         "an scp-like address with an at sign in its path and no user name",
         "github.com:owner/a@b",
         LOGIN,

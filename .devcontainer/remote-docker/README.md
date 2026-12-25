@@ -719,9 +719,11 @@ Two rules keep it honest, and both matter when editing these scripts:
   `make connect-refresh INSTANCE=<name>`.
 - **The azure relay answers 404, no listener:** the VM-side listener stops
   itself when idle, because azure bills listener-hours while a connected
-  listener exists. `make connect-start INSTANCE=<name>` starts it first (through
-  one `az vm run-command invoke`) and then opens the forward; run that rather
-  than retrying the call that surfaced the 404.
+  listener exists. `make connect-refresh INSTANCE=<name>` re-runs the recorded
+  command, which starts the listener first (through one `az vm run-command
+  invoke`); run that rather than retrying the call that surfaced the 404.
+  `make connect-start INSTANCE=<name>` does the same only when no forward is
+  open, and leaves one that is already open alone.
 - **The azure listener refuses to start:** read why with the same channel the
   start used: `az vm run-command invoke -g <resource-group> --vm-name <vm-name>
   --command-id RunShellScript --scripts "journalctl -u gd-relay -n 50

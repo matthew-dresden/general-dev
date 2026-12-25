@@ -1481,11 +1481,13 @@ that means.
   - Cause: the VM-side listener is not running. It stops itself after an idle
     stretch, because azure bills listener-hours while a connected listener
     exists.
-  - Fix: `make connect-start INSTANCE=<name>` starts the listener first (through
-    one `az vm run-command invoke`), so run that rather than retrying whatever
-    call surfaced the 404.
-  - `make connect-refresh INSTANCE=<name>` re-runs the recorded daemon command,
-    and that command starts the unit the same way.
+  - Fix: `make connect-refresh INSTANCE=<name>` re-runs the recorded daemon
+    command, and that command starts the listener first (through one
+    `az vm run-command invoke`), so run it rather than retrying whatever call
+    surfaced the 404.
+  - `make connect-start INSTANCE=<name>` starts the unit the same way when no
+    forward is open, and leaves a forward that is already open alone, which is
+    the usual state when a 404 surfaces in the middle of a session.
 
 - **The azure listener refuses to start.**
   - Symptom: the run-command that `make connect-start` issues returns and the

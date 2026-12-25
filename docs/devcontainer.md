@@ -1907,7 +1907,8 @@ Azure Relay hybrid connection in place of the tunnel.
   waits behind it deliberately rather than letting the first docker call die on
   a 404 no-listener answer.
 - The one-shot `verify` never starts the listener: a 404 there is diagnosed with
-  the `make connect-start` remedy, which is the command that starts it.
+  the `make connect-refresh` remedy, which re-runs the daemon's recorded command,
+  listener start included.
 - Everything past the relay pipe is the shared machinery: the context is created
   or updated by the same `transport.ensure_context`, carries the same client
   certificate, dials `tcp://127.0.0.1:<port>` with the same SAN requirement, and

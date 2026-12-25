@@ -716,8 +716,10 @@ Two rules keep it honest, and both matter when editing these scripts:
   `make connect-refresh INSTANCE=<name>`.
 - **An EC2 forward ended with "session timed out due to inactivity", and
   `make verify-container PROFILE=<name>` reports the engine unreachable:** run
-  `make connect-refresh INSTANCE=<name>`. The cause is in the
-  [troubleshooting entry for an unreachable remote engine](../../docs/environment-setup.md#troubleshooting).
+  `make connect-refresh INSTANCE=<name>`. The cause is in the entry "A remote
+  target reports the engine unreachable" of the
+  [Troubleshooting](../../docs/environment-setup.md#troubleshooting) section of
+  the runbook.
 - **An azure connect fails with 401:** the sender's Entra token expired (it
   lives roughly an hour). Run `az login`, then
   `make connect-refresh INSTANCE=<name>`.

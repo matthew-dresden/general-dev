@@ -49,7 +49,8 @@ CREDENTIALS = ".git-credentials"
 HOSTS = ".config/gh/hosts.yml"
 CREDENTIALS_ITEM = "no undeclared token in ~/.git-credentials"
 HOSTS_ITEM = "no undeclared token in ~/.config/gh/hosts.yml"
-ITEMS = (CREDENTIALS_ITEM, HOSTS_ITEM)
+OTHER_HOSTS_ITEM = "no undeclared token in another host of ~/.config/gh/hosts.yml"
+ITEMS = (CREDENTIALS_ITEM, HOSTS_ITEM, OTHER_HOSTS_ITEM)
 
 UNDECLARED = "is in the container and the profile does not declare it"
 # What a check that cannot run says, and the exit status of each way it cannot.
@@ -138,7 +139,7 @@ def _pushed_once(
     """A container the fixture profile was pushed into: the credentials of the two
     accounts it declares, and `hosts.yml` signed in as both."""
     profile = profile_of()
-    mac, values = a_mac()
+    mac, values = a_mac(token_prefix="gho_")
     container = a_container(tmp_path_factory.mktemp("container"), values)
     push_profile(profile, container, mac)
     return profile, container
@@ -245,19 +246,22 @@ def test_a_token_in_the_path_of_a_declared_line_is_reported_by_prefix(
     assert _outcome(report, CREDENTIALS_ITEM) == _problem("ghr_")
 
 
-def test_blank_lines_beside_declared_accounts_are_no_finding(
+def test_blank_lines_inside_the_block_of_github_com_do_not_end_the_block(
     pushed: tuple[Profile, FakeContainer],
 ) -> None:
+    """A blank line that ended the block would leave the lines after it to the other
+    hosts, whose tokens are all findings, and the pushed container holds a token in
+    every one of them."""
     profile, container = pushed
+    lines = container.read(HOSTS).splitlines()
+    assert len(lines) > 4, "the pushed file is too short to hold blank lines"
     container.write(
-        CREDENTIALS,
-        "\n"
-        + _credential_lines(("personal-user", a_github_token("ghp_")))
-        + "\n\n"
-        + _credential_lines(("work-user", a_github_token("ghp_"))),
+        HOSTS, lines[0] + "\n" + "".join(f"\n{line}\n\n" for line in lines[1:])
     )
 
-    assert _outcome(verify_profile(profile, container), CREDENTIALS_ITEM) is None
+    report = verify_profile(profile, container)
+
+    assert [_outcome(report, item) for item in ITEMS] == [None] * len(ITEMS)
 
 
 @pytest.mark.parametrize("where", ["credentials", "hosts"])
@@ -525,22 +529,82 @@ def test_a_profile_that_does_not_sign_gh_in_declares_no_account_in_hosts_yml(
     assert _outcome(verify_profile(profile, container), HOSTS_ITEM) == _problem("gho_")
 
 
-def test_a_block_of_another_host_is_not_read(
+def _block_of(host: str, *, account: str, prefix: str) -> str:
+    """The block of `host` in a `hosts.yml`, signed in as `account` with tokens of the
+    kind `prefix` names."""
+    return (
+        f"{host}:\n"
+        "    users:\n"
+        f"        {account}:\n            oauth_token: {a_github_token(prefix)}\n"
+        f"    oauth_token: {a_github_token(prefix)}\n"
+        f"    user: {account}\n"
+    )
+
+
+@pytest.mark.parametrize("position", ["after", "before"])
+@pytest.mark.parametrize("prefix", PREFIXES)
+def test_a_token_in_the_block_of_another_host_is_reported_by_prefix(
+    pushed: tuple[Profile, FakeContainer], prefix: str, position: str
+) -> None:
+    """A profile declares accounts for `github.com` only, so nothing in the block of
+    another host is declared, not even an account that has the name of one that is."""
+    profile, container = pushed
+    other = _block_of("ghe.example.invalid", account="personal-user", prefix=prefix)
+    own = container.read(HOSTS)
+    container.write(HOSTS, own + other if position == "after" else other + own)
+
+    report = verify_profile(profile, container)
+
+    assert _outcome(report, OTHER_HOSTS_ITEM) == _problem(prefix)
+    assert _outcome(report, HOSTS_ITEM) is None
+
+
+def test_a_block_of_another_host_that_holds_no_token_is_no_finding(
     pushed: tuple[Profile, FakeContainer],
 ) -> None:
-    """`hosts.yml` is read for `github.com`, as the accounts are, and a push signs `gh`
-    in and out for that host only."""
     profile, container = pushed
     other = (
-        "ghe.example.invalid:\n"
-        "    users:\n"
-        f"        someone:\n            oauth_token: {a_github_token('ghp_')}\n"
-        f"    oauth_token: {a_github_token('ghp_')}\n"
-        "    user: someone\n"
+        "ghe.example.invalid:\n    users:\n        someone:\n"
+        f"            oauth_token: {a_token('', 36)}\n    user: someone\n"
     )
     _append(container, HOSTS, other)
 
-    assert _outcome(verify_profile(profile, container), HOSTS_ITEM) is None
+    report = verify_profile(profile, container)
+
+    assert [_outcome(report, item) for item in ITEMS] == [None] * len(ITEMS)
+
+
+def test_a_token_that_is_the_name_of_a_host_is_reported_by_prefix(
+    pushed: tuple[Profile, FakeContainer],
+) -> None:
+    profile, container = pushed
+    _append(container, HOSTS, f"{a_github_token('ghr_')}:\n    user: someone\n")
+
+    report = verify_profile(profile, container)
+
+    assert _outcome(report, OTHER_HOSTS_ITEM) == _problem("ghr_")
+
+
+@pytest.mark.parametrize(
+    ("where", "item", "prefix"),
+    [("inside", HOSTS_ITEM, "ghp_"), ("outside", OTHER_HOSTS_ITEM, "ghs_")],
+)
+def test_a_token_in_a_comment_is_reported_where_the_comment_stands(
+    pushed: tuple[Profile, FakeContainer], where: str, item: str, prefix: str
+) -> None:
+    profile, container = pushed
+    lines = container.read(HOSTS).splitlines()
+    comment = f"# {a_github_token(prefix)}"
+    held = (
+        [lines[0], f"    {comment}", *lines[1:]]
+        if where == "inside"
+        else [comment, *lines]
+    )
+    container.write(HOSTS, "\n".join(held) + "\n")
+
+    report = verify_profile(profile, container)
+
+    assert _outcome(report, item) == _problem(prefix)
 
 
 # ---------------------------------------------------------------------------
@@ -591,6 +655,7 @@ def test_each_file_has_a_finding_of_its_own(
 
     assert _outcome(report, CREDENTIALS_ITEM) == _problem("ghs_")
     assert _outcome(report, HOSTS_ITEM) == _problem("ghr_")
+    assert _outcome(report, OTHER_HOSTS_ITEM) is None
 
 
 # ---------------------------------------------------------------------------
@@ -953,6 +1018,38 @@ def test_the_command_says_a_push_fixes_a_token_it_reports(
     ) in err.splitlines()
 
 
+def test_the_command_sends_a_token_of_another_host_to_a_rebuild_and_not_to_a_push(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A push runs `gh` for `github.com` only, so the block of another host is left as
+    it is and only a rebuild is sure to clear what is in it."""
+    world = machines(tmp_path)
+    profile = profile_on_disk(tmp_path)
+    run_profile_command(monkeypatch, capsys, world.wire, PUSH, profile_file=profile)
+    _plant(world.container, "hosts", a_github_token("ghs_"))
+    _append(
+        world.container,
+        HOSTS,
+        _block_of("ghe.example.invalid", account="someone", prefix="ghp_"),
+    )
+
+    code, _, err = run_profile_command(
+        monkeypatch, capsys, world.wire, VERIFY, profile_file=profile
+    )
+
+    assert code == 1
+    lines = err.splitlines()
+    assert (
+        f"For {HOSTS_ITEM}, gh.accounts stranger: push the profile again, then check "
+        "again:"
+    ) in lines
+    assert (
+        f"For {OTHER_HOSTS_ITEM}: only a rebuild applies it, then check again:"
+    ) in lines
+
+
 @pytest.mark.parametrize("where", ["credentials", "hosts"])
 def test_a_push_removes_what_the_verification_reports(
     tmp_path: Path, where: str
@@ -967,8 +1064,7 @@ def test_a_push_removes_what_the_verification_reports(
     push_profile(profile, container, mac)
 
     report = verify_profile(profile, container)
-    assert _outcome(report, CREDENTIALS_ITEM) is None
-    assert _outcome(report, HOSTS_ITEM) is None
+    assert [_outcome(report, item) for item in ITEMS] == [None] * len(ITEMS)
     assert report.ok, report.lines()
 
 

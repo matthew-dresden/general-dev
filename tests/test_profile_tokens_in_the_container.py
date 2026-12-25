@@ -31,9 +31,7 @@ from profile_push_support import (
     TokenCheckAnswering,
     VerifyReported,
     a_container,
-    a_github_token,
     a_mac,
-    a_token,
     module,
     profile_of,
     push_profile,
@@ -42,6 +40,7 @@ from profile_push_support import (
 )
 from profile_support import TEMPLATES
 from push_wire_support import machines, profile_on_disk, run_profile_command
+from token_samples_support import a_github_token, a_token
 
 PREFIXES = ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_")
 

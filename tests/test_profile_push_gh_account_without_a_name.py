@@ -27,7 +27,6 @@ from profile_push_support import (
     FakeContainer,
     FakeMac,
     a_container,
-    a_github_token,
     a_mac,
     module,
     profile_of,
@@ -36,6 +35,7 @@ from profile_push_support import (
     with_gh_account,
 )
 from push_wire_support import machines, profile_on_disk, run_profile_command
+from token_samples_support import a_github_token
 
 PUSH = "profile-push"
 VERIFY = "profile-verify"

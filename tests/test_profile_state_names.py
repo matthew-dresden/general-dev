@@ -31,9 +31,7 @@ from profile_push_support import (
     GH_HOSTS,
     FakeContainer,
     a_container,
-    a_github_token,
     a_mac,
-    a_token,
     module,
     profile_of,
     push_profile,
@@ -42,6 +40,7 @@ from profile_push_support import (
     with_gh_account,
 )
 from profile_support import TEMPLATES
+from token_samples_support import a_github_token, a_token
 
 UNRECOGNIZED = "(unrecognized)"
 UNDECLARED_SECTION = "git.accounts"

@@ -75,6 +75,7 @@ from gd_kit.profile.bundles import (
     TOOL_REF_ENV,
 )
 from profile_support import TEMPLATES, changed, fixture_document, profile_module
+from token_samples_support import a_github_token
 
 _TIMEOUT_ENV_VAR = "PROFILE_PUSH_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -304,23 +305,6 @@ def module(name: str) -> ModuleType:
 def sentinel(label: str) -> str:
     """A value generated for this run, which no source file holds."""
     return f"sentinel-{label}-{uuid.uuid4().hex}"
-
-
-def a_token(prefix: str, length: int) -> str:
-    """`prefix` and `length` more characters, generated for this run: the shape of a
-    token, which no source file holds and the repository's own scan never meets."""
-    body = ""
-    while len(body) < length:
-        body += uuid.uuid4().hex
-    return prefix + body[:length]
-
-
-def a_github_token(prefix: str) -> str:
-    """A token of the kind `prefix` names, in the length GitHub gives that kind: 22
-    characters, an underscore and 59 for a fine-grained one, and 36 for every other."""
-    if prefix == "github_pat_":
-        return a_token(prefix, 22) + "_" + a_token("", 59)
-    return a_token(prefix, 36)
 
 
 # The shortest part of a value's random tail that counts as the value being said. A

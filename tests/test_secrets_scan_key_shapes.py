@@ -32,7 +32,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from profile_push_support import a_github_token
+from token_samples_support import a_github_token
 
 _SHAPES = {
     "anthropic-key": "Anthropic API key",

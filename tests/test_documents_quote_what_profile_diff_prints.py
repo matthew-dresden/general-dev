@@ -40,12 +40,12 @@ from profile_push_support import (
     TokenCheckAnswering,
     a_container,
     a_mac,
-    a_token,
     profile_of,
     push_profile,
     verify_profile,
     with_gh_account,
 )
+from token_samples_support import a_token
 
 _ROOT = find_root(Path(__file__).resolve().parent)
 

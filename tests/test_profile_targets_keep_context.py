@@ -26,8 +26,9 @@ What the stand-in does not reach: it runs a profile whose engine is the local on
 the branches of `rdc_up` that open a remote engine's forward are not run here. They
 are covered by the scan above and by the pins on `rdc_up` in
 `test_engine_container_path.py`, which read its text. The scan reads every spelling of
-the command (see `_SWITCH_IN_SHELL` and `_SWITCH_IN_PYTHON`), but not one built at run
-time from pieces.
+the command (see `_SWITCH_IN_SHELL` and `_SWITCH_IN_PYTHON`), a shell string that has a
+prefix on its line included, but not one built at run time from pieces and not one on a
+later line of a multi-line shell script held in a Python string.
 """
 
 from __future__ import annotations
@@ -67,10 +68,15 @@ SOURCE_FOLDERS = (
 _SWITCH_IN_SHELL = re.compile(
     r"""(?<![\w-])["']?context["']?\s+["']?use["']?(?![\w-])"""
 )
-# In Python, an argv holding the words, or a string that is itself the command. A
-# message that tells a person to run it, such as a remedy, is neither.
+# In Python, an argv holding the words, or a string that is itself the command, bare or
+# after what a shell reads as a command boundary or a command prefix on its line:
+# `"cd x && docker context use y"`, `"sudo docker context use y"`. A message that tells
+# a person to run it, such as a remedy, is neither.
+_COMMAND_BOUNDARY = r"(?:&&|\|\||[;|(`]|\b(?:sudo|exec|env|command|nohup|time)\b)"
+_SHELL_PREFIX = rf"""(?:[^"'\n]*{_COMMAND_BOUNDARY}\s*)?"""
 _SWITCH_IN_PYTHON = re.compile(
-    r"""["']docker\s+context\s+use\b|["']context["']\s*,\s*["']use["']"""
+    rf"""["']{_SHELL_PREFIX}docker\s+context\s+use\b"""
+    r"""|["']context["']\s*,\s*["']use["']"""
 )
 _TARGET_LINE = re.compile(r"^([A-Za-z0-9_.-]+):(?!=)")
 

@@ -33,7 +33,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from build_support import PROFILE, Build, command_status
+from build_support import LOCAL_CONTEXT, PROFILE, Build, command_status
 from devcontainer_config.hostprobe import read_positive_seconds
 from docker_stub import command_timeout
 
@@ -44,6 +44,11 @@ _CONFIG_ENV = _REPO_ROOT / ".devcontainer" / "remote-docker" / "config.env"
 _UNADVERTISED = _REPO_ROOT / "tests" / "data" / "help-unadvertised.txt"
 
 CONTAINER = "cid123"
+
+# The labels a container of the project, and of one profile, carries: what the target
+# selects the container by.
+_PROJECT_FILTER = "label=devcontainer.project=general-dev"
+_PROFILE_FILTER_PREFIX = "label=devcontainer.profile="
 
 _TIMEOUT_ENV_VAR = "MAKE_SHELL_NOTICE_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -278,6 +283,28 @@ def test_a_shell_that_cannot_start_in_a_terminal_still_gets_the_shell_banner(
         f"    CONTAINER_SHELL=/bin/bash make exec PROFILE={PROFILE}",
     ]
     assert "not a terminal" not in done.stderr
+
+
+def test_exec_finds_its_container_by_the_project_and_profile_labels(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
+
+    done = _in_a_terminal(build)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    first_ps = [call for call in build.kit.docker.calls() if "ps" in call.argv][0]
+    assert first_ps.argv == (
+        "--context",
+        LOCAL_CONTEXT,
+        "ps",
+        "-aq",
+        "--filter",
+        _PROJECT_FILTER,
+        "--filter",
+        f"{_PROFILE_FILTER_PREFIX}{PROFILE}",
+    )
 
 
 def test_exec_opens_the_shell_as_the_container_user(tmp_path: Path) -> None:

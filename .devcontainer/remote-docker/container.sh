@@ -1921,6 +1921,10 @@ rdc_exec_shell() {
   # command in a container and capture its output.
   local id
   id="$(rdc_require_container)" || exit $?
+  # A shell needs a terminal on standard input. Without one, docker refuses to attach and the
+  # banner below would blame the shell and offer another one, a remedy that cannot help, so the
+  # cause is said here, with the two ways on, before docker is asked.
+  [ -t 0 ] || rd_die "$(rdc_make exec) opens a shell and standard input is not a terminal; run it from a terminal, or run one command without one:  ${RD_BOLD}$(rdc_make exec) CMD='<command>'${RD_RESET}"
   # As the container user, as every other call into the container is (rdc_exec_probe): the image's
   # own default user is root, whose shell would write root-owned files into volumes the container
   # user owns, such as the Claude login this is the way to make.

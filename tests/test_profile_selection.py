@@ -597,7 +597,9 @@ def _one_container(kit: StubKit, state: str = "exited") -> None:
     kit.docker.answer("inspect", "id-1", "{{.Config.Image}}", stdout="image:1\n")
 
 
-@pytest.mark.parametrize("target", ["start", "stop", "restart", "exec", "clean"])
+# `exec` opens a shell, which needs a terminal on standard input, so its selection is
+# read by `tests/test_make_exec.py` in a pseudo-terminal.
+@pytest.mark.parametrize("target", ["start", "stop", "restart", "clean"])
 def test_container_selection_filters_on_project_and_profile_labels(
     tmp_path: Path, target: str
 ) -> None:

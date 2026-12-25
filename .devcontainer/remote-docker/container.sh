@@ -955,6 +955,29 @@ rdc_url_shown() {
   printf '%s' "${clean%%[?#]*}"
 }
 
+# `text` with every copy of `needle` in it replaced by `with`, as plain text: no character of either
+# is a pattern. A `needle` that is empty is not found, so the loop ends.
+rdc_replace_all() {
+  local text="$1" needle="$2" with="$3" kept=""
+  while [ "${text#*"$needle"}" != "$text" ]; do
+    kept="${kept}${text%%"$needle"*}${with}"
+    text="${text#*"$needle"}"
+  done
+  printf '%s%s' "$kept" "$text"
+}
+
+# What git printed while it worked on an address, line by line, with every copy of the address that git
+# was given (`given`) replaced by what a message says of it (`shown`, rdc_url_shown). git names the
+# address it was given in some of its lines, as `fatal: unable to access '<address>/': ...` does, and
+# the address holds the query string and the fragment that no message may print. What git is given
+# stays as it is, and its other lines and its exit status are not touched.
+rdc_say_without_address() {
+  local given="$1" shown="$2" line
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$(rdc_replace_all "$line" "$given" "$shown")"
+  done
+}
+
 # The host of an address, with its port when it names one, as the credential helper and the store
 # file of git name it: what the authority of a URL holds after its user-info, or the host of an
 # scp-like address (`user@host:path`), which has no port.
@@ -1389,7 +1412,9 @@ rdc_origin_checkout_steps() {
 # A build clones origin when the engine is remote, as the machine it runs on cannot read this
 # checkout, and when the profile pins a tool_ref, which is read from origin on every engine. The
 # clone runs on the engine and cannot prompt, so the credential for origin is this machine's, and it
-# reaches the seed container as the standard input of the run, not as an argument.
+# reaches the seed container as the standard input of the run, not as an argument. What the clone
+# prints reaches the screen through rdc_say_without_address, which says the address as a message
+# does, since git names the address it was given in its own lines.
 rdc_seed_clone_from_origin() {
   local volume="$1" url="$2" ref kind commit host creds git_user git_secret shown
   [ -n "$url" ] || rdc_refuse_no_origin
@@ -1421,7 +1446,7 @@ rdc_seed_clone_from_origin() {
   esc_workspace="$(rdc_sh_escape "$CONTAINER_WORKSPACE")"
   esc_root="$(rdc_sh_escape "$CONTAINER_WORKSPACES_ROOT")"
   checkout_steps="$(rdc_origin_checkout_steps "$esc_ref" "$esc_url" "$esc_workspace" "$kind" "$esc_commit")"
-  docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}" "$CLONE_IMAGE" sh -s <<SEED || {
+  docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}" "$CLONE_IMAGE" sh -s 2>&1 <<SEED | rdc_say_without_address "$url" "$shown" >&2 || {
 set -e
 umask 077
 printf 'https://%s:%s@%s\n' '${esc_user}' '${esc_secret}' '${esc_host}' > /root/.git-credentials

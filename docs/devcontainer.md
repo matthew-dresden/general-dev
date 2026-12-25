@@ -1682,14 +1682,21 @@ machine. The decision record says why those keys are not refused.
   name, and it fails at authentication. A token can also be written in the
   query string or the fragment of the URL, so every message shows the URL as its
   scheme, its host and port, and its path, and nothing else, and that holds for
-  a remote build that pins nothing too. An address with no scheme has neither a
-  query string nor a fragment and is shown as it is. What git is given is the
+  a remote build that pins nothing too. An address with no scheme, a path of
+  this machine or an scp-like `<user>@<host>:<path>`, is printed as it was
+  written, since git reads a `?` or a `#` in it as part of the path and the
+  rules above leave it no place for a password. `//<user>:<secret>@h.invalid/x`
+  and `/srv/<user>:<secret>@h.invalid/x` are local paths to git, so
+  `tool-resolve` prints them whole, and `git@<host>:<path>?token=<secret>` also
+  prints its token. A token never belongs in an address of that kind
+  either. What git is given is the
   address as it was written without the user-info of an http or https URL, so a
   query string still reaches the host that asked for it, and the line git prints
-  when it cannot reach a host names that address, so the resolver takes the user
-  name, the query string and the fragment out of it. The message that git
-  prints when a clone fails inside the seed is git's own, shown in the output of
-  the run, and it names the address git was given. A `:` after the user name
+  when it cannot reach a host names that address. The resolver takes the user
+  name, the query string and the fragment out of that line. The seed prints what
+  its clone says with every copy of the address git was given replaced by the
+  address a message shows, so the lines of git and its exit status are kept and
+  none of them holds a query string or a fragment. A `:` after the user name
   with nothing after it is no
   password, and git reads it as an empty one and asks no credential helper, so
   the build ends with `no git credentials`, which says to take that `:` out of

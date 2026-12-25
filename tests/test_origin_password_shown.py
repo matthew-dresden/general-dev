@@ -31,7 +31,7 @@ from build_support import Build
 from docker_stub import StubKit, run
 from gd_kit.runner import subprocess_runner
 from origin_password_cases import ACCEPTED, CASES, Case, made_for_the_run
-from origin_shell_support import SHELLS, run_function, text
+from origin_shell_support import SHELLS, run_call, run_function, text
 from profile_select_support import git
 from seed_clone_support import real_git_clone
 from test_container_lifecycle import a_container
@@ -262,6 +262,61 @@ def test_a_failed_clone_prints_the_line_git_says_without_a_token(
     assert f"Cloning {shown_address} into the volume failed" in output, output
     assert f"fatal: unable to access '{shown_address}/'" in output, output
     assert "Cloning into" in output, "the other lines of git are kept"
+
+
+# An address and what a message says of it, each made of characters that a pattern, a
+# replacement or a read would treat as their own.
+_GIVEN = "https://h.invalid/a*b[c-d]?e=f\\g&h#i"
+_SHOWN = "https://h.invalid/a&b\\0[x]*"
+
+# What git printed, and what is said of it: every copy of the address is the shown one,
+# and the rest of every line is as it was.
+_SAYINGS = {
+    "an address in a line of git": (
+        f"fatal: unable to access '{_GIVEN}/': refused\n",
+        f"fatal: unable to access '{_SHOWN}/': refused\n",
+    ),
+    "two copies in one line": (
+        f"{_GIVEN} then {_GIVEN}\n",
+        f"{_SHOWN} then {_SHOWN}\n",
+    ),
+    "a copy in each of two lines": (
+        f"{_GIVEN}\nbetween\n{_GIVEN}\n",
+        f"{_SHOWN}\nbetween\n{_SHOWN}\n",
+    ),
+    "a line with no address": (
+        "Cloning into 'x'...\n\n  indented \\ line  \n",
+        "Cloning into 'x'...\n\n  indented \\ line  \n",
+    ),
+    "a last line with no line end": (f"first\n{_GIVEN}", f"first\n{_SHOWN}\n"),
+    "a part of the address is not the address": (
+        f"{_GIVEN[:-1]} and {_GIVEN}x\n",
+        f"{_GIVEN[:-1]} and {_SHOWN}x\n",
+    ),
+}
+
+
+@_ON_EACH_SHELL
+@pytest.mark.parametrize("printed,said", _SAYINGS.values(), ids=_SAYINGS)
+def test_what_git_printed_is_said_with_the_address_as_a_message_shows_it(
+    printed: str, said: str, shell: str, tmp_path: Path
+) -> None:
+    """The address is found as text, whatever characters it holds, and every copy of
+    it is replaced, as text too."""
+    output = tmp_path / "printed.txt"
+    output.write_text(printed, encoding="utf-8")
+
+    done = run_call(
+        tmp_path,
+        'rdc_say_without_address "$1" "$2" < "$3"',
+        _GIVEN,
+        _SHOWN,
+        str(output),
+        shell=shell,
+    )
+
+    assert text(done) == (said, "")
+    assert done.returncode == 0
 
 
 @pytest.mark.parametrize("target", ["build", "rebuild"])

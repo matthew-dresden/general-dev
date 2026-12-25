@@ -36,9 +36,13 @@ CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 LIB_SH = _ROOT / ".devcontainer" / "remote-docker" / "lib.sh"
 
 # The functions of `container.sh` that take an address apart or refuse one: every
-# `rdc_url_*`, every `rdc_refuse_*`, and the one that names the host of an address.
+# `rdc_url_*`, every `rdc_refuse_*`, and the one that names the host of an address. The
+# two that say what git printed with the address taken out of it are here too, since
+# they read nothing but the text they are given.
 RULE_FUNCTIONS = re.compile(
-    r"^(rdc_(?:url|refuse)_\w+|rdc_remote_host)\(\)\s*\{", re.MULTILINE
+    r"^(rdc_(?:url|refuse)_\w+|rdc_remote_host|rdc_replace_all|"
+    r"rdc_say_without_address)\(\)\s*\{",
+    re.MULTILINE,
 )
 
 # The one entry of the rule: it applies every check in order.

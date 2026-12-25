@@ -39,10 +39,16 @@ from tool_ref_support import RELEASE, tool_ref_module, unused_port
 
 _ON_EACH_SHELL = pytest.mark.parametrize("shell", SHELLS.values(), ids=SHELLS)
 
+# How an address with a scheme starts. A path that holds a `://` further in, such as
+# `/srv/a://host/repo`, has no scheme and is shown whole.
+_STARTS_WITH_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+
 # The rows of the table that are an address with a scheme and that no rule refuses: what
 # a message prints of them is the part this file is about.
 _URL_ROWS = [
-    case for case in CASES if case.refusal is ACCEPTED and "://" in case.template
+    case
+    for case in CASES
+    if case.refusal is ACCEPTED and _STARTS_WITH_SCHEME.match(case.template)
 ]
 _IDS = [case.name for case in _URL_ROWS]
 
@@ -112,6 +118,7 @@ def test_the_shell_shows_scheme_host_port_and_path_of_every_url_of_the_table(
         "github.com:owner/repo.git",
         "/srv/git/repo.git",
         "../relative/repo",
+        "/srv/a://host/repo.git",
     ],
 )
 def test_an_address_with_no_scheme_has_no_query_and_is_shown_whole(

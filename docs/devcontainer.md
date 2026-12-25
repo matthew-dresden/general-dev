@@ -1636,9 +1636,18 @@ machine. The decision record says why those keys are not refused.
   able to supply that account's password, and git is given the name in a private
   file and not in the URL. A token never belongs in the URL, as the user name or
   as a password: a token written as the user name cannot be told from an account
-  name, and it fails at authentication. Every message, and the clone the seed
-  runs, shows the URL with no user-info, and that holds for a remote build that
-  pins nothing too. A `:` after the user name with nothing after it is no
+  name, and it fails at authentication. A token can also be written in the
+  query string or the fragment of the URL, so every message shows the URL as its
+  scheme, its host and port, and its path, and nothing else, and that holds for
+  a remote build that pins nothing too. An address with no scheme has neither a
+  query string nor a fragment and is shown as it is. What git is given is the
+  address as it was written without the user-info of an http or https URL, so a
+  query string still reaches the host that asked for it, and the line git prints
+  when it cannot reach a host names that address, so the resolver takes the user
+  name, the query string and the fragment out of it. The message that git
+  prints when a clone fails inside the seed is git's own, shown in the output of
+  the run, and it names the address git was given. A `:` after the user name
+  with nothing after it is no
   password, and git reads it as an empty one and asks no credential helper, so
   the build ends with `no git credentials`, which says to take that `:` out of
   the URL.

@@ -58,21 +58,26 @@ or a branch, so a name is never served from a remembered answer.
 
 The URL of origin may carry a user name and may not carry a password. A URL with a
 scheme whose user-info holds a password is refused before anything is made, and the
-message names the fix and none of the URL. So is a URL that holds a character that is
-not printable ASCII (white space and a control character among them), and one whose
-port is not a number, which is what a password that holds an unencoded `/`, `?` or `#`
-leaves. The user name is the one part of the
-user-info that is left, and it is put in no argument of any process and in no message:
-git is given the URL with no user-info, and for an http or https URL the user name is
-written to a git config file that names it for that host. The file is one that only this
-user can read, in a temporary folder that is removed when the call ends, and git is told
-the path of that file. Git asks the credential helpers of the machine for the password
-of a user it is told, and without the name no helper is asked. Git sends no login before
-it has a password for a user named that way, so a token as the user name fails at
-authentication, and a token never belongs in the URL. The user name of any other scheme
-is a login the transport needs, so it stays in the URL. Every message shows the URL with
-no user-info. Every git call goes through an injected `Runner`, so a case drives the
-real git against a bare repository or stands in for one command.
+message names the fix and none of the URL. So is a URL that starts with `-`, which git
+would read as an option, a URL that holds a character that is not printable ASCII
+(white space and a control character among them), and one whose port is not a number,
+which is what a password that holds an unencoded `/`, `?` or `#` leaves. The user name
+is the one part of the user-info that is left, and it is put in no argument of any
+process and in no message: git is given the URL with no user-info, and for an http or
+https URL the user name is written to a git config file that names it for that host.
+The file is one that only this user can read, in a temporary folder that is removed when
+the call ends, and git is told the path of that file. Git asks the credential helpers of
+the machine for the password of a user it is told, and without the name no helper is
+asked. Git sends no login before it has a password for a user named that way, so a token
+as the user name fails at authentication, and a token never belongs in the URL. The user
+name of any other scheme is a login the transport needs, so it stays in the URL. A token
+can also be written in the query string or the fragment of a URL, so every message shows
+a URL as its scheme, its host and port, and its path, and nothing else, while git is
+given the query string and the fragment as they were written. The line that git prints
+when it cannot reach a host names the URL it was given, so the user name, the query
+string and the fragment are taken out of it. Every git call goes through an injected
+`Runner`, so a case drives the real git against a bare repository or stands in for one
+command.
 """
 
 from __future__ import annotations
@@ -91,7 +96,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
-from urllib.parse import quote, unquote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from gd_kit import pathlook
 from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
@@ -122,6 +127,9 @@ _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _HEXADECIMAL = re.compile(r"[0-9a-fA-F]+")
 # A port is digits, or nothing: `host:` names none.
 _DIGITS = re.compile(r"[0-9]*")
+# How an address with a scheme starts: the scheme as it was written, and the `://` that
+# follows it. `rdc_url_scheme` of `container.sh` reads the same text.
+_SCHEME_AND_SLASHES = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 _OBJECT_FORMATS = {40: "sha1", 64: "sha256"}
 _SHOWN_DIGITS = 12
 
@@ -252,19 +260,24 @@ _NOT_UTF8_REFUSAL = _message(
 class Remote:
     """Origin's URL split by what may be done with each part of it.
 
-    `url` is what git is given, and holds no password, since a URL that has one is
-    refused; an http or https URL holds no user name either. `display` is what a message
-    says, and holds no user-info at all. `username_config` is the text of a git config
-    file that names the user of an http or https URL that has a user name, or None.
-    `login` is the user name as the URL spelled it, or empty: it stays in `url` only for
-    a scheme other than http and https. The two are kept out of the repr so no log shows
-    them.
+    `url` is what git is given: the address as it was written, with no password, since
+    a URL that has one is refused, and with no user name for an http or https URL.
+    `display` is what a message says: the scheme, the host and port, and the path of an
+    address with a scheme, and an address with no scheme as it is, so it holds no
+    user-info, no query string and no fragment, and any of the three can be a token.
+    `username_config` is the text of a git config file that names the user of an http or
+    https URL that has a user name, or None. `login` is the user name as the URL spelled
+    it, or empty: it stays in `url` only for a scheme other than http and https.
+    `query` and `fragment` are the text of those two parts of the URL, which git prints
+    in its own messages. The four are kept out of the repr so no log shows them.
     """
 
     url: str
     display: str
     username_config: str | None = field(default=None, repr=False)
     login: str = field(default="", repr=False)
+    query: str = field(default="", repr=False)
+    fragment: str = field(default="", repr=False)
 
     def without_login(self, text: str) -> str:
         """`text`, which git printed, with the user name of origin taken out of any URL
@@ -276,6 +289,18 @@ class Remote:
         for name in dict.fromkeys((self.login, quote(unquote(self.login), safe=""))):
             if name:
                 text = text.replace(f"//{name}@", "//")
+        return text
+
+    def without_query_and_fragment(self, text: str) -> str:
+        """`text`, which git printed, with the query string and the fragment of origin
+        taken out of any URL in it.
+
+        git names the URL it was given, query string and fragment included, in the line
+        it prints when it cannot reach a host.
+        """
+        for marker, part in (("?", self.query), ("#", self.fragment)):
+            if part:
+                text = text.replace(f"{marker}{part}", "")
         return text
 
 
@@ -321,6 +346,9 @@ def parse_origin(text: str) -> Remote:
     https it is taken out of the URL and given to git in a config file
     (`username_config`), decoded as git decodes it, so that git asks the credential
     helpers of the machine for the password of that user and the name is in no argument.
+    What a message says of the URL (`display`) is its scheme, its host and port, and its
+    path, so the query string and the fragment are left out of it as the user-info is,
+    and an address with no scheme is said as it is, since it has neither.
 
     The rule that refuses a URL is this function's, and the only one in Python. A
     character that is not printable ASCII (0x21 to 0x7E) is refused anywhere in it,
@@ -371,19 +399,35 @@ def parse_origin(text: str) -> Remote:
         raise ToolRefError(_PASSWORD_REFUSAL)
     if parts.scheme and not _DIGITS.fullmatch(_port_of(host)):
         raise ToolRefError(_PORT_REFUSAL)
-    if not at:
+    opening = _SCHEME_AND_SLASHES.match(url)
+    if opening is None:
         return Remote(url, url)
-    display = urlunsplit(parts._replace(netloc=host))
+    # The address is cut where its authority ends and put together again from the text
+    # of it, so every part that git is given, the query string and the fragment
+    # included, is exactly as it was written. Only the user-info is taken out, and the
+    # scheme is the lower-case one that git names a helper by.
+    after_authority = url[len(opening.group()) + len(parts.netloc) :]
+    display = f"{opening.group()}{host}{parts.path}"
+    if not at:
+        return Remote(url, display, query=parts.query, fragment=parts.fragment)
     if parts.scheme not in _CREDENTIAL_SCHEMES:
         login = f"{user}@{host}" if user else host
-        return Remote(urlunsplit(parts._replace(netloc=login)), display, login=user)
+        return Remote(
+            f"{parts.scheme}://{login}{after_authority}",
+            display,
+            login=user,
+            query=parts.query,
+            fragment=parts.fragment,
+        )
     return Remote(
-        display,
+        f"{parts.scheme}://{host}{after_authority}",
         display,
         username_config=_username_config(parts.scheme, host, _decoded(user))
         if user
         else None,
         login=user,
+        query=parts.query,
+        fragment=parts.fragment,
     )
 
 
@@ -534,10 +578,13 @@ class _Git:
         return done
 
     def _unreadable(self, done: subprocess.CompletedProcess[str]) -> ToolRefError:
+        remote = self._remote
+        said = remote.without_query_and_fragment(
+            remote.without_login(_first_line(done.stderr))
+        )
         return ToolRefError(
             _message(
-                f"cannot read origin ({self._remote.display}): "
-                f"{self._remote.without_login(_first_line(done.stderr))}",
+                f"cannot read origin ({remote.display}): {said}",
                 "Check the network and this machine's git credentials for origin.",
             )
         )

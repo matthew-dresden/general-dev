@@ -900,11 +900,12 @@ rdc_url_authority() {
   printf '%s' "${rest%%[/?#]*}"
 }
 
-# A URL without the user-info of its authority: what the build says of an address and what it clones,
-# since the user name in the address only picks the account, and the credential is this machine's,
-# passed on its own. A password is refused before this is reached (rdc_refuse_origin). The user-info
-# ends at the last '@' of the authority, so an '@' in the path or the query stays. An address that is
-# not a URL with a scheme has no authority and is printed as it is.
+# A URL without the user-info of its authority: what the build clones, as the address was written
+# otherwise (its query string and its fragment included), since the user name in the address only
+# picks the account, and the credential is this machine's, passed on its own. A password is refused
+# before this is reached (rdc_refuse_origin). The user-info ends at the last '@' of the authority, so
+# an '@' in the path or the query stays. An address that is not a URL with a scheme has no authority
+# and is given as it is.
 rdc_url_without_userinfo() {
   local url="$1" prefix authority
   authority="$(rdc_url_authority "$url")" || {
@@ -913,6 +914,22 @@ rdc_url_without_userinfo() {
   }
   prefix="$(rdc_url_scheme "$url")"
   printf '%s%s%s' "$prefix" "${authority##*@}" "${url#"$prefix$authority"}"
+}
+
+# What a message says of an address: its scheme, its host and port, and its path, and nothing else.
+# The user-info can be a token, and so can the query string and the fragment, so none of the three is
+# printed, while rdc_url_without_userinfo is what is cloned and keeps the query string and the
+# fragment. The path ends at the first '?' or '#', where the host and the scheme cannot hold one. An
+# address that is not a URL with a scheme, an scp-like one or a path, has no query string and no
+# fragment, so what follows its host is its path and it is printed as it is.
+rdc_url_shown() {
+  local clean
+  rdc_url_scheme "$1" > /dev/null || {
+    printf '%s' "$1"
+    return 0
+  }
+  clean="$(rdc_url_without_userinfo "$1")"
+  printf '%s' "${clean%%[?#]*}"
 }
 
 # The host of an address, with its port when it names one, as the credential helper and the store
@@ -1286,7 +1303,7 @@ rdc_origin_checkout_steps() {
 # clone runs on the engine and cannot prompt, so the credential for origin is this machine's, and it
 # reaches the seed container as the standard input of the run, not as an argument.
 rdc_seed_clone_from_origin() {
-  local volume="$1" url="$2" ref kind commit host creds git_user git_secret
+  local volume="$1" url="$2" ref kind commit host creds git_user git_secret shown
   [ -n "$url" ] || rdc_refuse_no_origin
   if [ -n "$TOOL_REF" ]; then
     ref="$TOOL_REF" kind="$RDC_TOOL_KIND" commit="$RDC_TOOL_COMMIT"
@@ -1297,12 +1314,14 @@ rdc_seed_clone_from_origin() {
   creds="$(rdc_origin_credentials "$url")"
   git_user="$(rdc_cred_user "$creds")"
   git_secret="$(rdc_cred_secret "$creds")"
-  # The address as it is said and cloned has no user-info: this machine's credential for the whole
-  # address is what the clone uses, and it is written to the store file and nowhere else.
+  # The address that is cloned has no user-info: this machine's credential for the whole address is
+  # what the clone uses, and it is written to the store file and nowhere else. What is said of it is
+  # its scheme, its host and port, and its path, since a token can be in its query string too.
+  shown="$(rdc_url_shown "$url")"
   url="$(rdc_url_without_userinfo "$url")"
 
   rdc_create_volume "$volume"
-  rd_log "cloning ${url} (${ref}) into ${volume}"
+  rd_log "cloning ${shown} (${ref}) into ${volume}"
   # Values are escaped for the heredoc below: it is expanded before the seed container's sh parses it, so a raw single quote in any of them would terminate the quoting around it and run as shell inside the seed container.
   local esc_user esc_secret esc_host esc_ref esc_commit esc_url esc_workspace esc_root checkout_steps
   esc_user="$(rdc_sh_escape "$git_user")"
@@ -1330,7 +1349,7 @@ SEED
       gone_heading="branch '${ref}' is not on origin after all"
       gone_fix="${RD_BOLD}git push -u origin ${ref}${RD_RESET}"
     fi
-    rd_fail "Cloning ${url} into the volume failed" \
+    rd_fail "Cloning ${shown} into the volume failed" \
       "git's own message is in the output above. On this engine it is one of three" \
       "things:" \
       "" \

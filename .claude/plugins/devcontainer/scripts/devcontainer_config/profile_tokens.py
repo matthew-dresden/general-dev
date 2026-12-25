@@ -2,11 +2,10 @@
 
 A container holds tokens on purpose: a push copies the token of each account the
 profile declares into `~/.git-credentials` and, when `github.gh` is true, into
-`hosts.yml`, and a build in CI copies the runner's token into the credentials of the
-account it signs in as. So a token is no finding by itself, whatever its prefix. A
-finding is a token in an entry the profile does not declare, which is the rule `verify`
-already applies to an account or a secret the profile does not declare, applied to the
-value in the entry:
+`hosts.yml`. So a token is no finding by itself, whatever its prefix. A finding is a
+token in an entry the profile does not declare, which is the rule `verify` already
+applies to an account or a secret the profile does not declare, applied to the value in
+the entry:
 
 - In `~/.git-credentials` an entry is a line. It is declared when it is
   `https://<user>:<password>@github.com`, with a path or without one, and `<user>` is

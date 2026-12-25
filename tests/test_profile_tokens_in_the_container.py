@@ -2,13 +2,11 @@
 kind and never by its value.
 
 A container's `~/.git-credentials` and `gh`'s `hosts.yml` hold tokens on purpose: a push
-copies the token of each account the profile declares into them, and a build in CI
-copies the runner's `ghs_` token into the credentials of the account it signs in as. So
-a token is not a finding. What is one is a token in an entry the profile does not
-declare: a credential line for an account that is not the profile's, or for another
-host, or with a token where the user name belongs, and the same in `hosts.yml` (an
-account the profile does not sign `gh` in as, or the account `gh` uses when that is not
-a declared one).
+copies the token of each account the profile declares into them. So a token is not a
+finding. What is one is a token in an entry the profile does not declare: a credential
+line for an account that is not the profile's, or for another host, or with a token
+where the user name belongs, and the same in `hosts.yml` (an account the profile does
+not sign `gh` in as, or the account `gh` uses when that is not a declared one).
 
 The check runs inside the container and answers with the prefixes it found, so the value
 never leaves it. These cases run the real script over a container in a folder

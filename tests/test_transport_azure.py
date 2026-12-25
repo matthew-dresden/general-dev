@@ -1660,8 +1660,6 @@ def _connect_runner(
             return _ok()
         if command[:3] == ("docker", "context", "update"):
             return _ok()
-        if command == ("docker", "context", "use", context):
-            return _ok()
         if command == _listener_start_command():
             return _ok()
         raise AssertionError(f"unexpected command: {command}")
@@ -1984,8 +1982,7 @@ def test_start_listener_refuses_a_record_without_the_addressing_keys(
 def test_main_connect_fails_before_binding_when_the_listener_start_fails(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failed listener start ends the connect: no context use, no acceptor, no
-    marker."""
+    """A failed listener start ends the connect: no acceptor, no marker."""
     transport_azure = _import_transport_azure()
     _issue_client_material(_NAME)
     _write_engine_address(_NAME)
@@ -1999,17 +1996,20 @@ def test_main_connect_fails_before_binding_when_the_listener_start_fails(
             return CommandResult(exit_code=1, stderr="is-active answered non-active")
         raise AssertionError(f"unexpected command: {command}")
 
+    def bind_not_expected(port: int) -> socket.socket:
+        raise AssertionError(
+            "a failed listener start ends the connect before the port is bound: the "
+            "daemon would serve a listener that is not up"
+        )
+
     runner = RecordingRunner(answer)
     monkeypatch.setattr(transport_azure.transport, "subprocess_command_runner", runner)
+    monkeypatch.setattr(transport_azure, "_bind_acceptor", bind_not_expected)
 
     exit_code = transport_azure.main(_connect_argv(_CONTEXT))
 
     assert exit_code == 1
     assert "Connected:" not in capsys.readouterr().out
-    assert not any(c[:3] == ("docker", "context", "use") for c in runner.commands), (
-        "a failed listener start ends the connect before the context is activated "
-        "and the port bound: the daemon would serve a listener that is not up"
-    )
 
 
 def _port_accepts(port: int) -> bool:
@@ -2030,8 +2030,6 @@ def _verify_runner(context: str) -> RecordingRunner:
         if command == _context_inspect_command(context):
             return _no_such_context_result(context)
         if command[:3] == ("docker", "context", "create"):
-            return _ok()
-        if command == ("docker", "context", "use", context):
             return _ok()
         if command == (
             "docker",
@@ -2101,8 +2099,6 @@ def test_main_verify_reports_a_failed_handshake_and_tears_everything_down(
         if command == _context_inspect_command(_CONTEXT):
             return _no_such_context_result(_CONTEXT)
         if command[:3] == ("docker", "context", "create"):
-            return _ok()
-        if command == ("docker", "context", "use", _CONTEXT):
             return _ok()
         if command[:4] == ("docker", "--context", _CONTEXT, "version"):
             return CommandResult(

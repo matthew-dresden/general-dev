@@ -298,8 +298,6 @@ def _docker_runner(
             return _ok()
         if command[:3] == ("docker", "context", "update"):
             return _ok()
-        if command == ("docker", "context", "use", context):
-            return _ok()
         if command == (
             "docker",
             "--context",

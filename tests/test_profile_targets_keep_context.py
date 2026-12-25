@@ -118,6 +118,58 @@ def test_an_acting_target_that_selects_no_container_has_no_switch_in_its_recipe(
     assert not _SWITCH_IN_SHELL.search(printed.stdout), printed.stdout
 
 
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "docker context use engine",
+        "docker  context  use engine",
+        "docker 'context' use engine",
+        'docker "context" use engine',
+        '"$BIN" context use engine',
+        "$docker context use engine",
+        '${DOCKER} context use "$ctx"',
+    ],
+)
+def test_the_shell_scan_reads_every_spelling_of_the_switch(spelling: str) -> None:
+    assert _SWITCH_IN_SHELL.search(spelling), spelling
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        'run(["docker", "context", "use", name])',
+        "run(['docker', 'context', 'use', name])",
+        'run(("docker", "context",\n "use", name))',
+        'subprocess.run("docker context use engine", shell=True)',
+        'subprocess.run(f"docker context use {name}", shell=True)',
+    ],
+)
+def test_the_python_scan_reads_every_spelling_of_the_switch(spelling: str) -> None:
+    assert _SWITCH_IN_PYTHON.search(spelling), spelling
+
+
+_NOT_A_SWITCH = [
+    "docker context show",
+    "docker context ls --format '{{.Name}}'",
+    "docker context inspect engine",
+    "the context used by the run",
+]
+
+
+@pytest.mark.parametrize("text", _NOT_A_SWITCH)
+def test_the_shell_scan_ignores_what_does_not_switch_the_context(text: str) -> None:
+    assert not _SWITCH_IN_SHELL.search(text), text
+
+
+@pytest.mark.parametrize(
+    "text", [*_NOT_A_SWITCH, 'remedy="Select a context: docker context use <name>"']
+)
+def test_the_python_scan_ignores_what_does_not_switch_the_context(text: str) -> None:
+    """A message that tells a person to run the command is not a run of it: only a
+    string that is itself the command, or an argv holding its words, counts."""
+    assert not _SWITCH_IN_PYTHON.search(text), text
+
+
 def test_no_source_a_profile_target_reaches_issues_docker_context_use() -> None:
     root = _root()
     sources = sorted(

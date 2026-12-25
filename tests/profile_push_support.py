@@ -523,7 +523,11 @@ class FakeMac:
             "SessionToken": token,
             "Expiration": EXPIRY,
         }
-        return subprocess.CompletedProcess(argv, 0, json.dumps(document) + "\n", "")
+        # The document as `aws configure export-credentials` prints it: indented, on
+        # several lines, which is the shape a fragment is rendered from in a container.
+        return subprocess.CompletedProcess(
+            argv, 0, json.dumps(document, indent=2) + "\n", ""
+        )
 
     def token_is_valid(self, user: str, github: FakeGitHub) -> bool:
         """True when the token this Mac holds for `user` is still valid on `github`."""
@@ -541,7 +545,7 @@ class FakeMac:
         return "\n".join(" ".join(call.argv) for call in self.calls)
 
 
-def _bash_major_version(path: str) -> int:
+def bash_major_version(path: str) -> int:
     """The major version of the bash at `path`, as that bash says it itself.
 
     Raises:
@@ -555,6 +559,15 @@ def _bash_major_version(path: str) -> int:
     ).stdout.strip()
     assert said.isdigit(), f"the bash at {path} did not say its version: {said!r}"
     return int(said)
+
+
+def bash_before_4() -> str | None:
+    """The path of the bash 3.2 that macOS ships, `/bin/bash`, when this machine has a
+    bash older than 4 there, and None otherwise, as on a machine where it is bash 5."""
+    shipped = Path("/bin/bash")
+    if shipped.is_file() and bash_major_version(str(shipped)) < 4:
+        return str(shipped)
+    return None
 
 
 @dataclass(frozen=True)
@@ -627,7 +640,7 @@ class FakeContainer:
         found = shutil.which(self.login_shell)
         assert found is not None, f"{self.login_shell!r} is not on PATH"
         if self.login_shell == "bash":
-            major = _bash_major_version(found)
+            major = bash_major_version(found)
             assert major >= 4, (
                 f"the bash found is {found}, version {major}, and the login shell "
                 "cases need bash 4 or newer: put a newer bash first on PATH"

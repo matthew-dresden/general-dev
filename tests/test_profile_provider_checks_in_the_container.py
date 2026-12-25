@@ -22,8 +22,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import shlex
 import shutil
+import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -46,6 +49,7 @@ from profile_push_support import (
     a_failing_tool,
     a_mac,
     a_profile_using,
+    bash_before_4,
     install_startup,
     module,
     profile_of,
@@ -865,31 +869,77 @@ def _iso(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, tz=UTC).isoformat()
 
 
-def _fragment(profile: Profile, expires_at: str | None, *, token: bool = True) -> str:
-    """The fragment the renderer writes for the session of the profile's exported AWS
-    profile, which ends at `expires_at`, or never when that is None, with a session
-    token unless `token` is False."""
+def _cli_output(
+    *,
+    version: bool = True,
+    token: bool = True,
+    expires_at: str | None = None,
+    key: str | None = None,
+    secret: str | None = None,
+    session: str | None = None,
+    pretty: bool = True,
+) -> str:
+    """What `aws configure export-credentials` prints, with generated values unless a
+    value is given: the document indented on several lines, as aws-cli 2 prints it, or
+    on one line when `pretty` is False. A static access key has neither a session token
+    nor an expiration, and `Version` is there unless `version` is False."""
+    document: dict[str, object] = {}
+    if version:
+        document["Version"] = 1
+    document["AccessKeyId"] = sentinel("session-key") if key is None else key
+    document["SecretAccessKey"] = (
+        sentinel("session-secret") if secret is None else secret
+    )
+    if token:
+        document["SessionToken"] = (
+            sentinel("session-token") if session is None else session
+        )
+    if expires_at is not None:
+        document["Expiration"] = expires_at
+    return json.dumps(document, indent=2 if pretty else None) + "\n"
+
+
+def _rendered(profile: Profile, printed: str) -> str:
+    """The fragment of the profile's exported AWS profile that a push writes when the
+    CLI prints `printed`: the output goes through the resolver and the renderer."""
     (spec,) = (
         spec
         for spec in hostcreds.specs_from_profile(profile, "demo-project")
         if spec.source == hostcreds.SOURCE_AWS_EXPORT
     )
-    document = {
-        "AccessKeyId": sentinel("session-key"),
-        "SecretAccessKey": sentinel("session-secret"),
-    }
-    if token:
-        document["SessionToken"] = sentinel("session-token")
-    if expires_at is not None:
-        document["Expiration"] = expires_at
-    credential = hostcreds.ResolvedCredential(spec, json.dumps(document), expires_at)
+
+    def runner(
+        argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(list(argv), 0, printed, "")
+
+    credential = hostcreds.resolve_aws_export(spec, runner)
     return hostcreds.render_env_fragment(credential, profile.name)
 
 
-def _static_key_fragment(profile: Profile) -> str:
+def _fragment(
+    profile: Profile,
+    expires_at: str | None,
+    *,
+    token: bool = True,
+    version: bool = True,
+    pretty: bool = True,
+) -> str:
+    """The fragment the renderer writes for the session of the profile's exported AWS
+    profile, which ends at `expires_at`, or never when that is None, with a session
+    token unless `token` is False, from the output of the CLI."""
+    return _rendered(
+        profile,
+        _cli_output(version=version, token=token, expires_at=expires_at, pretty=pretty),
+    )
+
+
+def _static_key_fragment(
+    profile: Profile, *, version: bool = True, pretty: bool = True
+) -> str:
     """The fragment of a long-lived access key, which has no `Expiration` and no session
     token: the renderer writes the exports with no guard around them."""
-    return _fragment(profile, None, token=False)
+    return _fragment(profile, None, token=False, version=version, pretty=pretty)
 
 
 def _ends_at(world: World, epoch: int) -> None:
@@ -1452,6 +1502,512 @@ def test_no_value_of_the_session_reaches_a_line_a_log_a_command_line_or_an_answe
         )
         assert not said_in(values, heard)
         assert [call for call in ran if call.argv[3:4] == (SESSION_SCRIPT,)]
+
+
+# ---------------------------------------------------------------------------
+# a fragment is understood only when all of it parses
+# ---------------------------------------------------------------------------
+
+# How the CLI can print the document of a long-lived key, as (indented, with Version):
+# on several lines as aws-cli 2 prints it, or on one line, each with and without
+# `Version`. The renderer exports the document whole, so the line that holds it is as
+# many lines as the CLI printed.
+CLI_SHAPES: dict[str, tuple[bool, bool]] = {
+    "indented, with Version": (True, True),
+    "indented, without Version": (True, False),
+    "on one line, with Version": (False, True),
+    "on one line, without Version": (False, False),
+}
+
+# The shells that read a fragment: the bash on PATH, zsh, and the bash 3.2 that macOS
+# ships where this machine has it. A file is read the same by a login shell or not.
+SOURCING_SHELLS = ["bash", "zsh", *(["bash-3"] if bash_before_4() else [])]
+
+# Values that the renderer has to quote for the shell, which every shell exports back
+# exactly: each of the characters that a quoted value can break out with, a value that
+# is the escape of a quote, and values with a newline in them.
+HOSTILE_VALUES = {
+    "a quote": "ab'cd",
+    "a dollar": "$HOME${x}$(id)",
+    "a backtick": "`id`x",
+    "an equals sign": "a=b==",
+    "a backslash": "back\\slash\\",
+    "a double quote": 'q"uote',
+    "spaces, a semicolon and a hash": "a b ; # c",
+    "only a quote": "'",
+    "two quotes": "''",
+    "the escape of a quote": "a'\\''b",
+    "a newline": "line\nbreak",
+    "a trailing newline": "end\n",
+}
+
+
+def _the_shell(name: str) -> str:
+    found = bash_before_4() if name == "bash-3" else shutil.which(name)
+    assert found is not None, f"{name!r} is not on this machine"
+    return found
+
+
+def _sourced_cleanly(
+    shell: str,
+    text: str,
+    folder: Path,
+    *,
+    exported: Mapping[str, str],
+    unset: Sequence[str] = (),
+) -> bool:
+    """True when `shell` sources `text` with status 0 and nothing on standard error, and
+    then exports exactly the values in `exported`, byte for byte, and none of `unset`.
+    The values are compared inside the shell, so none is printed."""
+    folder.mkdir(parents=True, exist_ok=True)
+    fragment = folder / "fragment.env"
+    fragment.write_text(text, encoding="utf-8")
+    errors = folder / "errors"
+    conditions = ['. "$1" 2> "$2"', '[ ! -s "$2" ]']
+    for name, value in exported.items():
+        expected = folder / f"expect-{name}"
+        expected.write_text(value, encoding="utf-8")
+        conditions.append(
+            f'printf %s "${{{name}:-}}" | cmp -s - {shlex.quote(str(expected))}'
+        )
+    conditions += [f'[ -z "${{{name}:-}}" ]' for name in unset]
+    done = subprocess.run(
+        [
+            _the_shell(shell),
+            "-c",
+            " && ".join(conditions),
+            "sourcing",
+            str(fragment),
+            str(errors),
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        env={"HOME": str(folder), "PATH": os.environ["PATH"]},
+        check=False,
+    )
+    return done.returncode == 0
+
+
+@dataclass(frozen=True)
+class RealFragment:
+    """A fragment the renderer wrote from the CLI's own output, the values a shell
+    exports from it, and the offsets at which a cut of it is itself a whole fragment."""
+
+    text: str
+    exported: Mapping[str, str]
+    unset: tuple[str, ...]
+    whole: frozenset[int]
+
+
+def _exports(key: str, secret: str, token: str | None = None) -> dict[str, str]:
+    exported = {
+        hostcreds.AWS_ACCESS_KEY_ID_VAR: key,
+        hostcreds.AWS_SECRET_ACCESS_KEY_VAR: secret,
+    }
+    if token is not None:
+        exported[hostcreds.AWS_SESSION_TOKEN_VAR] = token
+    return exported
+
+
+def _real_fragment(profile: Profile, kind: str) -> RealFragment:
+    """The indented document of a `kind` of credential, a long-lived key or a session
+    that ends well after this runs, rendered by the code a push runs."""
+    key, secret = sentinel("key"), sentinel("secret")
+    if kind == "long-lived key":
+        text = _rendered(profile, _cli_output(token=False, key=key, secret=secret))
+        # Cut after the exports of the key, a file of nothing else is whole too: the
+        # document that the renderer adds after them is not needed for a key to export.
+        after_the_secret = text.index("\n", text.index(SECRET)) + 1
+        return RealFragment(
+            text,
+            _exports(key, secret),
+            (hostcreds.AWS_SESSION_TOKEN_VAR,),
+            frozenset({after_the_secret, len(text)}),
+        )
+    token = sentinel("token")
+    text = _rendered(
+        profile,
+        _cli_output(
+            token=True,
+            key=key,
+            secret=secret,
+            session=token,
+            expires_at=_iso(_now() + 100_000),
+        ),
+    )
+    return RealFragment(text, _exports(key, secret, token), (), frozenset({len(text)}))
+
+
+class Home:
+    """A bedrock profile's session check run against a home folder on this machine, with
+    nothing between the check and the commands it runs: the cases that read a fragment
+    hundreds of times pay for the check and not for a container around it. The commands
+    are the real `sh`, `awk` and `date`."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.profile = a_profile_using("bedrock")
+        (root / ".hostcreds").mkdir(parents=True, exist_ok=True)
+        (self._check,) = module("profile_provider").provider_checks(self.profile)
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            list(argv),
+            input="" if stdin is None else stdin,
+            capture_output=True,
+            text=True,
+            env={"HOME": str(self.root), "PATH": os.environ["PATH"]},
+            check=False,
+        )
+
+    def says(self, text: str) -> str | None:
+        """What the session check says of a fragment holding `text`: None for a pass."""
+        (self.root / FRAGMENT).write_text(text, encoding="utf-8")
+        answer: str | None = self._check.run(self)
+        return answer
+
+
+@pytest.mark.parametrize("shape", list(CLI_SHAPES))
+def test_the_fragment_of_a_long_lived_key_that_the_cli_prints_passes(
+    tmp_path: Path, shape: str
+) -> None:
+    """The renderer exports the document the CLI printed under the name of the session,
+    on as many lines as the CLI printed it, and nothing else of the fragment depends on
+    that. The fragment of a long-lived key passes on every shape of the document."""
+    pretty, version = CLI_SHAPES[shape]
+    home = Home(tmp_path / "home")
+    text = _static_key_fragment(home.profile, version=version, pretty=pretty)
+    assert ("='{\n" in text) == pretty
+
+    assert home.says(text) is None
+
+
+@pytest.mark.parametrize("shape", list(CLI_SHAPES))
+def test_what_the_check_passes_for_a_long_lived_key_is_what_every_shell_exports(
+    tmp_path: Path, shape: str
+) -> None:
+    key, secret = sentinel("key"), sentinel("secret")
+    pretty, version = CLI_SHAPES[shape]
+    home = Home(tmp_path / "home")
+    text = _rendered(
+        home.profile,
+        _cli_output(
+            token=False, key=key, secret=secret, version=version, pretty=pretty
+        ),
+    )
+
+    assert home.says(text) is None
+    for shell in SOURCING_SHELLS:
+        assert _sourced_cleanly(
+            shell,
+            text,
+            tmp_path / "shell",
+            exported=_exports(key, secret),
+            unset=[hostcreds.AWS_SESSION_TOKEN_VAR],
+        ), f"{shell} does not export what the check passed"
+
+
+@pytest.mark.parametrize("kind", ["long-lived key", "session"])
+@pytest.mark.parametrize(
+    "value", list(HOSTILE_VALUES.values()), ids=list(HOSTILE_VALUES)
+)
+def test_a_value_that_has_to_be_quoted_passes_and_every_shell_exports_it_exactly(
+    tmp_path: Path, kind: str, value: str
+) -> None:
+    home = Home(tmp_path / "home")
+    token = None if kind == "long-lived key" else value + "T"
+    text = _rendered(
+        home.profile,
+        _cli_output(
+            token=token is not None,
+            key=value,
+            secret=value + value,
+            session=token,
+            expires_at=None if token is None else _iso(_now() + 100_000),
+        ),
+    )
+
+    assert home.says(text) is None
+    for shell in SOURCING_SHELLS:
+        assert _sourced_cleanly(
+            shell,
+            text,
+            tmp_path / "shell",
+            exported=_exports(value, value + value, token),
+            unset=[] if token is not None else [hostcreds.AWS_SESSION_TOKEN_VAR],
+        ), f"{shell} does not export what the check passed"
+
+
+CUT_CHUNKS = 6
+
+
+@pytest.mark.parametrize("chunk", range(CUT_CHUNKS))
+@pytest.mark.parametrize("kind", ["long-lived key", "session"])
+def test_a_cut_at_any_byte_of_a_real_fragment_passes_only_where_it_is_a_whole_file(
+    tmp_path: Path, kind: str, chunk: int
+) -> None:
+    """A fragment that was cut short is not a fragment, wherever it was cut: the cut
+    that stays a whole file is the one after the exports of a key and the whole text."""
+    home = Home(tmp_path / "home")
+    real = _real_fragment(home.profile, kind)
+    offsets = range(chunk, len(real.text) + 1, CUT_CHUNKS)
+    passed = [offset for offset in offsets if home.says(real.text[:offset]) is None]
+
+    assert passed == [offset for offset in offsets if offset in real.whole]
+
+
+def _boundaries(text: str) -> list[int]:
+    """The offsets at which a cut is the likeliest to read as a whole file: either side
+    of every quote and every newline, and through the word `export` and the character
+    after it."""
+    offsets = {0, len(text)}
+    for place, character in enumerate(text):
+        if character in "'\n":
+            offsets.update({place, place + 1})
+    for found in re.finditer("export", text):
+        offsets.update(range(found.start(), found.end() + 2))
+    return sorted(offset for offset in offsets if offset <= len(text))
+
+
+@pytest.mark.parametrize("kind", ["long-lived key", "session"])
+def test_a_cut_that_a_real_shell_does_not_source_cleanly_is_never_a_pass(
+    tmp_path: Path, kind: str
+) -> None:
+    """The oracle is every real shell on this machine: a cut that any of them reports
+    an error for, or that leaves a variable of the fragment not exported, is one the
+    check has to refuse. The cuts are the ones around quotes, newlines and `export`."""
+    home = Home(tmp_path / "home")
+    real = _real_fragment(home.profile, kind)
+    passed: set[int] = set()
+    unclean: set[int] = set()
+    offsets = _boundaries(real.text)
+    for offset in offsets:
+        cut = real.text[:offset]
+        if home.says(cut) is None:
+            passed.add(offset)
+        if not all(
+            _sourced_cleanly(
+                shell,
+                cut,
+                tmp_path / "shell",
+                exported=real.exported,
+                unset=real.unset,
+            )
+            for shell in SOURCING_SHELLS
+        ):
+            unclean.add(offset)
+
+    assert unclean, "no cut of the sample is one a shell dislikes"
+    assert not passed & unclean
+    assert passed <= real.whole
+
+
+# What a hand edit of a fragment can add: each line is one the renderer never writes,
+# and each leaves the key exported, a token exported, or the shell failing, in a way
+# that a pattern for a few lines does not see.
+HAND_EDITS: dict[str, Callable[[str], str]] = {
+    "an assignment that is not exported": lambda text: text + "AWS_SESSION_TOKEN='x'\n",
+    "an unset of the key": lambda text: text + "unset AWS_ACCESS_KEY_ID\n",
+    "an exit": lambda text: text + "exit 1\n",
+    "a return": lambda text: text + "return 1\n",
+    "a command that fails": lambda text: text + "false\n",
+    "a command with a substitution": lambda text: text + "echo $(date)\n",
+    "an export with two spaces": lambda text: text + "export  AWS_SESSION_TOKEN='x'\n",
+    "an export of two names": lambda text: (
+        text + "export FOO=1 AWS_SESSION_TOKEN='x'\n"
+    ),
+    "a declare": lambda text: text + "declare -x AWS_SESSION_TOKEN='x'\n",
+    "a command after a closed export": lambda text: text + "export FOO='x'; exit 1\n",
+    "a closed export that opens an if": lambda text: (
+        text + "export FOO='x' && if true; then\n"
+    ),
+    "a name that starts with a digit": lambda text: text + "export 1FOO='x'\n",
+    "a name with a dash": lambda text: text + "export FOO-BAR='x'\n",
+    "an export with no value": lambda text: text + "export FOO\n",
+    "an unquoted value": lambda text: text + "export FOO=bar\n",
+    "a double quoted value": lambda text: text + 'export FOO="bar"\n',
+    "an indented export": lambda text: text + "  export FOO='x'\n",
+    "an indented comment": lambda text: text + "  # x\n",
+    "a tab before a comment": lambda text: text + "\t# x\n",
+    "a line of spaces": lambda text: text + "  \n",
+    "a last line that is the start of the word export": lambda text: text + "exp",
+    "a last line that is the word export": lambda text: text + "export",
+    "a last line that is the word export and a space": lambda text: text + "export ",
+    "a last line that is the word export and a newline": lambda text: text + "export\n",
+    "no newline at the end": lambda text: text[:-1],
+    "line endings of a carriage return and a newline": lambda text: text.replace(
+        "\n", "\r\n"
+    ),
+    "a carriage return in a value": lambda text: text.replace(
+        f"{ACCESS}'", f"{ACCESS}'\r", 1
+    ),
+}
+
+
+def _notice_of(text: str) -> str:
+    """The line of a session's fragment that prints the notice, with its newline."""
+    return next(
+        line for line in text.splitlines(keepends=True) if line.startswith("  printf ")
+    )
+
+
+# What can be done to the guard of a session, which is one block the renderer writes.
+SESSION_EDITS: dict[str, Callable[[str], str]] = {
+    "no else": lambda text: text.replace("\nelse\n", "\n", 1),
+    "no fi": lambda text: text.removesuffix("fi\n"),
+    "an indented fi": lambda text: text.removesuffix("fi\n") + "  fi\n",
+    "no notice": lambda text: text.replace(_notice_of(text), ""),
+    "two notices": lambda text: text.removesuffix("fi\n") + _notice_of(text) + "fi\n",
+    "a notice that says something else": lambda text: text.replace(
+        " expired;", " gone;"
+    ),
+    "a notice of another profile": lambda text: text.replace(
+        f"PROFILE={NAME}", "PROFILE=other"
+    ),
+    "a command before the else": lambda text: text.replace(
+        "\nelse\n", "\n  exit 1\nelse\n"
+    ),
+    "a command after the notice": lambda text: (
+        text.removesuffix("fi\n") + "  return 1\nfi\n"
+    ),
+    "a blank line in the block": lambda text: text.replace("\nelse\n", "\n\nelse\n"),
+    "an export that is indented four spaces": lambda text: text.replace(
+        "\n  export AWS_ACCESS_KEY_ID", "\n    export AWS_ACCESS_KEY_ID"
+    ),
+}
+
+# What can be done to a fragment with no guard that is still a file of exports.
+STATIC_EDITS: dict[str, Callable[[str], str]] = {
+    "an export of a session token": lambda text: (
+        text + f"export {hostcreds.AWS_SESSION_TOKEN_VAR}='x'\n"
+    ),
+    "an export of the key with no value after it": lambda text: (
+        text + f"export {hostcreds.AWS_ACCESS_KEY_ID_VAR}=''\n"
+    ),
+    "an export of the secret with no value after it": lambda text: (
+        text + f"export {hostcreds.AWS_SECRET_ACCESS_KEY_VAR}=''\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", ["long-lived key", "session"])
+@pytest.mark.parametrize("edit", list(HAND_EDITS))
+def test_a_line_the_renderer_never_writes_is_a_fragment_that_is_not_understood(
+    tmp_path: Path, kind: str, edit: str
+) -> None:
+    home = Home(tmp_path / "home")
+
+    assert home.says(HAND_EDITS[edit](_real_fragment(home.profile, kind).text)) == (
+        NO_EXPIRY_LINE
+    )
+
+
+@pytest.mark.parametrize("edit", list(SESSION_EDITS))
+def test_a_guard_that_is_not_the_block_the_renderer_writes_is_not_understood(
+    tmp_path: Path, edit: str
+) -> None:
+    home = Home(tmp_path / "home")
+    text = _real_fragment(home.profile, "session").text
+    edited = SESSION_EDITS[edit](text)
+    assert edited != text, "the edit changed nothing"
+
+    assert home.says(edited) == NO_EXPIRY_LINE
+
+
+@pytest.mark.parametrize("edit", list(STATIC_EDITS))
+def test_a_fragment_with_no_guard_that_is_not_the_exports_of_a_key_is_not_a_pass(
+    tmp_path: Path, edit: str
+) -> None:
+    home = Home(tmp_path / "home")
+    text = _real_fragment(home.profile, "long-lived key").text
+
+    assert home.says(STATIC_EDITS[edit](text)) == NO_EXPIRY_LINE
+
+
+@pytest.mark.parametrize("kind", ["long-lived key", "session"])
+def test_comments_and_blank_lines_are_part_of_a_fragment_that_is_understood(
+    tmp_path: Path, kind: str
+) -> None:
+    """A comment with a quote in it is a comment, and a blank line is nothing: a person
+    who annotates the file has not damaged it."""
+    home = Home(tmp_path / "home")
+    real = _real_fragment(home.profile, kind)
+    text = "# a note\n\n" + real.text + "\n# it's a note with a quote\n\n"
+
+    assert home.says(text) is None
+    for shell in SOURCING_SHELLS:
+        assert _sourced_cleanly(
+            shell, text, tmp_path / "shell", exported=real.exported, unset=real.unset
+        ), f"{shell} does not export what the check passed"
+
+
+def test_a_notice_that_belongs_to_the_profile_is_the_one_the_check_looks_for(
+    tmp_path: Path,
+) -> None:
+    """The block is the one `render_env_fragment` writes for the profile that is being
+    checked, so the notice is the one that names its refresh command."""
+    home = Home(tmp_path / "home")
+    text = _real_fragment(home.profile, "session").text
+    assert f"PROFILE={NAME}" in text
+
+    assert home.says(text) is None
+
+
+# The words that the program which reads the fragment answers with, and what each is.
+AWK_ANSWERS = [
+    ("static\n", None),
+    ("several\n", SEVERAL_EXPIRY_LINES),
+    ("bad-epoch\n", BAD_EPOCH),
+    ("not-understood\n", NO_EXPIRY_LINE),
+    (f"guarded {FAR_FUTURE}\n", None),
+    ("guarded 5\n", EXPIRED),
+    ("guarded abc\n", NOT_UNDERSTOOD),
+    ("guarded\n", NOT_UNDERSTOOD),
+    ("guarded  5\n", NOT_UNDERSTOOD),
+    ("guarded 5 5\n", NOT_UNDERSTOOD),
+    ("static extra\n", NOT_UNDERSTOOD),
+    ("static static\n", NOT_UNDERSTOOD),
+    ("Static\n", NOT_UNDERSTOOD),
+    (" static\n", NOT_UNDERSTOOD),
+    ("several static\n", NOT_UNDERSTOOD),
+    ("0\n", NOT_UNDERSTOOD),
+    ("", NOT_UNDERSTOOD),
+]
+
+
+@pytest.mark.parametrize(("answer", "problem"), AWK_ANSWERS)
+def test_the_word_the_reader_of_the_fragment_prints_is_what_decides(
+    tmp_path: Path, answer: str, problem: str | None
+) -> None:
+    """The verdict is the word the program printed, and any other output is an answer
+    that is not understood: no status stands for a pass."""
+    world = _bedrock_world(tmp_path)
+    program = f"#!/bin/sh\nprintf '%s' {shlex.quote(answer)}\nexit 0\n"
+
+    outcome = _session(
+        world, ToolStandingIn(world.container, SESSION_SCRIPT, "awk", program)
+    )
+
+    assert outcome == problem
+
+
+@pytest.mark.parametrize("printed", ["", "static\n", "guarded 99999999999\n"])
+@pytest.mark.parametrize("status", [1, 2, 58, 255])
+def test_a_reader_of_the_fragment_that_fails_is_a_failure_whatever_it_printed(
+    tmp_path: Path, status: int, printed: str
+) -> None:
+    """A program that exits with a status has failed, and the word it printed before it
+    did is no answer: a status of 58 that no longer means anything is no pass."""
+    world = _bedrock_world(tmp_path)
+    program = f"#!/bin/sh\nprintf '%s' {shlex.quote(printed)}\nexit {status}\n"
+
+    outcome = _session(
+        world, ToolStandingIn(world.container, SESSION_SCRIPT, "awk", program)
+    )
+
+    assert outcome == AWK_FAILED
 
 
 # ---------------------------------------------------------------------------

@@ -49,12 +49,12 @@ what it knows to the kit.
   repository hands it its hostcreds and `shell.env` detectors, and
   `make lint-secrets` prints what it printed before.
 - The hooks are repository-agnostic: each execs a make target, so a repository
-  needs only `hooks-run` and `hooks-run-push`. A hook carrying the marker line
-  the earlier release wrote,
-  `# Written by devcontainer_config.githooks; do not hand-edit.`, is upgraded on
-  the next install instead of being refused as someone else's hook. Those two
-  whole lines, the earlier one and the current one, are the only markers
-  recognized, so another tool's hook is never overwritten.
+  needs only `hooks-run` and `hooks-run-push`. The kit recognizes only its own
+  marker line, as a whole line, so another tool's hook is never overwritten. A
+  repository whose hooks an earlier writer left behind passes that writer's
+  marker line to `install` with `--earlier-marker`, and a hook carrying it is
+  upgraded on the next install instead of being refused as someone else's hook
+  (see [the commands](../gd-kit.md#commands)). The kit names no consumer.
 
 ## Consequences
 

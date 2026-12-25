@@ -31,6 +31,7 @@ import pytest
 from conftest import _makefile_text
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from markdown_blocks import collapse
 from test_lint_python_and_workflows import _assignment, _lint_prerequisites, _Run
 from test_makefile_contract import _phony_targets, _target_recipe_body
 
@@ -110,7 +111,7 @@ def test_the_comment_above_the_skips_lists_exactly_the_skipped_rules() -> None:
 
 
 def _words(relative: str) -> str:
-    return " ".join((_ROOT / relative).read_text(encoding="utf-8").split())
+    return collapse((_ROOT / relative).read_text(encoding="utf-8"))
 
 
 def test_the_quality_skill_names_the_skips_that_remain() -> None:

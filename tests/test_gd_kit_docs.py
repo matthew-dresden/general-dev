@@ -124,6 +124,20 @@ def test_the_page_says_what_executables_resolves_and_what_it_raises() -> None:
     assert "`PATH`" in text
 
 
+def test_the_page_names_the_two_scripts_that_keep_their_own_copy_of_the_look_up() -> (
+    None
+):
+    entries = [
+        item for item in blocks(_text(_PAGE)) if item.startswith("- `executables`:")
+    ]
+    assert len(entries) == 1, "the page has no one entry for `executables`"
+    text = collapse(entries[0])
+
+    assert "`.claude/hooks/deny_bypass.py`" in text
+    assert "`.devcontainer/resmon-disks.py`" in text
+    assert "`tests/test_executables.py`" in text
+
+
 def test_the_page_tells_another_repository_how_to_pin_the_kit() -> None:
     page = _text(_PAGE)
 

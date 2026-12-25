@@ -655,6 +655,7 @@ def test_the_sizing_section_states_the_measured_build_and_no_size_that_fails() -
 _INACTIVITY_MESSAGE = "session timed out due to inactivity"
 _UNREACHABLE_ENTRY = "- **A remote target reports the engine unreachable"
 _REFRESH = "make connect-refresh INSTANCE=<name>"
+_VERIFY = "make verify-container PROFILE=<name>"
 
 
 def _troubleshooting_entry(relative: str, opening: str) -> str:
@@ -673,7 +674,7 @@ def test_the_entry_for_an_unreachable_engine_says_an_idle_forward_ended() -> Non
     entry = _troubleshooting_entry(_ENVIRONMENT_SETUP, _UNREACHABLE_ENTRY)
 
     assert f'"{_INACTIVITY_MESSAGE}"' in entry
-    assert "`make verify-container`" in entry
+    assert f"`{_VERIFY}` reports the engine unreachable" in entry
     assert "The instance is not at fault" in entry
     assert _REFRESH in entry
 
@@ -700,5 +701,6 @@ def test_the_remote_docker_troubleshooting_list_sends_an_idle_end_to_the_entry()
     ]
 
     assert len(entries) == 1, f"{_REMOTE_DOCKER_README} has {len(entries)} such entries"
+    assert f"`{_VERIFY}` reports the engine unreachable" in entries[0]
     assert _REFRESH in entries[0]
     assert "(../../docs/environment-setup.md#troubleshooting)" in entries[0]

@@ -33,6 +33,7 @@ from typing import Any, Protocol
 
 import pytest
 from devcontainer_config.repo import find_root
+from executable_support import empty_path
 from gitfixtures import commit_text, generated_root, init_repo, stage_bytes, stage_text
 from profile_push_support import a_mac
 from profile_select_support import profiles_repo
@@ -103,15 +104,6 @@ def _real_shell_env_example_text() -> str:
     return (find_root(Path(__file__).resolve().parent) / "shell.env.example").read_text(
         encoding="utf-8"
     )
-
-
-def _monkeypatch_subprocess_run_raises(
-    monkeypatch: pytest.MonkeyPatch, raised: BaseException
-) -> None:
-    def _raise(*_args: object, **_kwargs: object) -> None:
-        raise raised
-
-    monkeypatch.setattr(subprocess, "run", _raise)
 
 
 def test_shell_env_line_detector_flags_matching_line() -> None:
@@ -544,7 +536,7 @@ def test_shell_env_example_lines_raises_when_git_is_not_installed(
     binary must surface as SecretScanError, never as an empty (zero-exclusion)
     result standing in for it."""
     secrets = _import_secrets()
-    _monkeypatch_subprocess_run_raises(monkeypatch, FileNotFoundError())
+    empty_path(monkeypatch, tmp_path)
 
     with pytest.raises(_import_scan().SecretScanError, match="git is not installed"):
         secrets.shell_env_example_lines(tmp_path)

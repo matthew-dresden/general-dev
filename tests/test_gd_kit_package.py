@@ -23,6 +23,7 @@ from devcontainer_config.repo import find_root
 
 _EXPECTED_MODULES = (
     "conventional",
+    "executables",
     "gitcmd",
     "github_settings",
     "githooks",

@@ -3,8 +3,10 @@
 `run_git` turns a missing binary and a non-zero exit into an exception of the caller's
 own type, so the secret scanner reports `SecretScanError` and the hooks installer
 reports `GitHooksError` from the same code. The type is required, never defaulted, so a
-failure can never surface as an error the caller did not choose. Failures are driven by
-replacing `subprocess.run`; the success paths run real git in a temporary repository.
+failure can never surface as an error the caller did not choose. A missing binary is a
+`PATH` with no git on it and a stand-in git is a real executable on a `PATH` of the
+test's own; a non-zero exit is driven by replacing `subprocess.run`; the success paths
+run real git in a temporary repository.
 """
 
 from __future__ import annotations
@@ -16,6 +18,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from executable_support import (
+    Answer,
+    StandInTool,
+    empty_path,
+    only_on_path,
+    started_commands,
+)
+from gd_kit.executables import ExecutableNotFoundError
 from gd_kit.gitcmd import empty_tree_object_id, repository_root, run_git
 from gitfixtures import generated_root, init_repo
 
@@ -24,30 +34,11 @@ class _CallerError(Exception):
     """A caller-defined error type, so a test fails if the wrapper raises any other."""
 
 
-def _raise_from_run(monkeypatch: pytest.MonkeyPatch, raised: BaseException) -> None:
-    def _raise(*_args: object, **_kwargs: object) -> None:
-        raise raised
-
-    monkeypatch.setattr(subprocess, "run", _raise)
-
-
-@pytest.mark.parametrize(
-    "raised",
-    [
-        pytest.param(FileNotFoundError(), id="git-not-installed"),
-        pytest.param(
-            subprocess.CalledProcessError(
-                1, ["git"], output=b"", stderr=b"synthetic stderr"
-            ),
-            id="git-nonzero-exit",
-        ),
-    ],
-)
-def test_run_git_raises_the_caller_supplied_error_type(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, raised: BaseException
+def test_run_git_raises_the_caller_supplied_error_type_for_a_non_zero_exit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _raise_from_run(monkeypatch, raised)
-    not_installed_message = f"ERROR: synthetic not-installed message {uuid.uuid4().hex}"
+    git = StandInTool(tmp_path, "git", Answer(stderr="synthetic stderr", exit_code=1))
+    only_on_path(monkeypatch, git.directory)
 
     def _failure_message(stderr: str) -> str:
         return f"ERROR: synthetic failure message for stderr={stderr!r}"
@@ -56,17 +47,57 @@ def test_run_git_raises_the_caller_supplied_error_type(
         run_git(
             ["status"],
             root=tmp_path,
-            not_installed_message=lambda: not_installed_message,
+            not_installed_message=lambda: "ERROR: synthetic not-installed message",
             failure_message=_failure_message,
             error_type=_CallerError,
         )
 
-    expected = (
-        not_installed_message
-        if isinstance(raised, FileNotFoundError)
-        else _failure_message("synthetic stderr")
+    assert str(exc_info.value) == _failure_message("synthetic stderr")
+
+
+def test_run_git_with_no_git_on_path_raises_the_callers_error_and_starts_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+    not_installed_message = f"ERROR: synthetic not-installed message {uuid.uuid4().hex}"
+
+    with pytest.raises(_CallerError) as exc_info:
+        run_git(
+            ["status"],
+            root=tmp_path,
+            not_installed_message=lambda: not_installed_message,
+            failure_message=lambda stderr: f"ERROR: {stderr}",
+            error_type=_CallerError,
+        )
+
+    assert str(exc_info.value) == not_installed_message
+    assert isinstance(exc_info.value.__cause__, ExecutableNotFoundError)
+    assert "git" in str(exc_info.value.__cause__)
+    assert started == []
+
+
+def test_run_git_starts_the_git_it_found_on_path_by_its_absolute_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = generated_root(tmp_path)
+    git = StandInTool(tmp_path, "git", Answer(stdout="from the stand-in\n"))
+    only_on_path(monkeypatch, git.directory)
+    started = started_commands(monkeypatch)
+
+    stdout = run_git(
+        ["status"],
+        root=root,
+        config={"core.quotepath": "false"},
+        not_installed_message=lambda: "ERROR: git is not installed",
+        failure_message=lambda stderr: f"ERROR: {stderr}",
+        error_type=_CallerError,
     )
-    assert str(exc_info.value) == expected
+
+    arguments = ["-c", "core.quotepath=false", "-C", str(root), "status"]
+    assert stdout == b"from the stand-in\n"
+    assert started == [[str(git.path), *arguments]]
+    assert git.calls == [arguments]
 
 
 def test_run_git_requires_an_explicit_error_type(tmp_path: Path) -> None:
@@ -165,7 +196,7 @@ def test_run_git_still_raises_for_every_other_exit_code(tmp_path: Path) -> None:
 def test_empty_tree_object_id_forwards_the_caller_supplied_error_type(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _raise_from_run(monkeypatch, FileNotFoundError())
+    empty_path(monkeypatch, tmp_path)
     with pytest.raises(_CallerError, match="git is not installed"):
         empty_tree_object_id(tmp_path, error_type=_CallerError)
 
@@ -233,7 +264,7 @@ def test_repository_root_of_a_directory_outside_any_repository_is_the_callers_er
 def test_repository_root_forwards_the_caller_supplied_error_type_when_git_is_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _raise_from_run(monkeypatch, FileNotFoundError())
+    empty_path(monkeypatch, tmp_path)
 
     with pytest.raises(_CallerError, match="git is not installed"):
         repository_root(tmp_path, error_type=_CallerError)

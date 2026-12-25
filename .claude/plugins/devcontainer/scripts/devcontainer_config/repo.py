@@ -190,6 +190,11 @@ def repo_slug(root: Path) -> str:
             configured for `root`, if the rule for the URL of origin refuses it, if the
             configured URL has no final path segment, or if that final path segment is
             only `.git` and therefore trims down to an empty slug.
+        FileNotFoundError: if `root` is not a directory that exists. It is the error
+            the system raises for the directory, which it names, and it is not a
+            missing `git`, which is a `RepoError`. Every caller reads `root` from
+            `find_root`, which fails with a `RepoError` for a start that is not in a
+            repository, so `root` is a directory when it gets here.
     """
     timeout = _git_remote_timeout_seconds()
     git = _git_path("repo_slug", "read remote.origin.url")

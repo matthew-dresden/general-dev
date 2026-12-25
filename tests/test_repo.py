@@ -350,6 +350,22 @@ def test_find_root_does_not_run_a_git_the_working_directory_carries(
     assert carried.calls == []
 
 
+def test_repo_slug_of_a_root_that_does_not_exist_raises_the_error_that_names_it(
+    tmp_path: Path,
+) -> None:
+    """A directory that is not there is not a missing git: the error is the system's own
+    for the directory, and it names the directory."""
+    repo = _import_repo()
+    missing = tmp_path / f"missing-{uuid.uuid4().hex}"
+
+    with pytest.raises(FileNotFoundError) as raised:
+        repo.repo_slug(missing)
+
+    assert Path(raised.value.filename) == missing
+    assert str(missing) in str(raised.value)
+    assert "git is not installed" not in str(raised.value)
+
+
 def test_repo_slug_raises_when_no_origin_is_configured(tmp_path: Path) -> None:
     """AC-FUNC-003 / AC-TEST-002: a repository with no remote.origin.url configured."""
     repo = _import_repo()

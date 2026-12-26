@@ -88,10 +88,11 @@ from executable_support import (
     standard_input_is_a_pipe,
     started_commands,
     stream_identity,
+    tool_printing_bytes,
     tool_reporting_how_it_was_started,
 )
 from gd_kit.executables import ExecutableNotFoundError
-from gd_kit.launch import PROGRAM_NOT_FOUND
+from gd_kit.launch import PROGRAM_NOT_FOUND, LaunchError
 from refusal_support import (
     NEEDS_A_PERMISSION_REFUSAL,
     name_too_long,
@@ -1080,6 +1081,29 @@ def test_subprocess_command_runner_reports_binary_missing_for_either_missing_too
 
     assert result.binary_missing is True
     assert result.exit_code == 127
+
+
+def test_subprocess_command_runner_raises_for_output_that_is_not_utf8(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A program that prints a byte no UTF-8 text holds is not a missing program: the
+    error is the launcher's, not a `CommandResult` that says `binary_missing`."""
+    transport = _import_transport()
+    name = f"runner-tool-{uuid.uuid4().hex}"
+    only_on_path(monkeypatch, tool_printing_bytes(tmp_path, name, b"\xff"))
+
+    with pytest.raises(UnicodeDecodeError):
+        transport.subprocess_command_runner([name], None)
+
+
+def test_subprocess_command_runner_does_not_report_a_refused_command_as_a_missing_one(
+    tmp_path: Path,
+) -> None:
+    transport = _import_transport()
+    relative = f"./relative-{uuid.uuid4().hex}"
+
+    with pytest.raises(LaunchError):
+        transport.subprocess_command_runner([relative], None)
 
 
 def test_subprocess_command_runner_reports_a_timeout() -> None:

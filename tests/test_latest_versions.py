@@ -36,7 +36,9 @@ from build_support import (
     static_features,
 )
 from gd_kit.profile.bundles import BUNDLES
+from markdown_blocks import collapse
 from pins_support import LATEST, names_a_release, pin_problems, tag_of
+from python_version_support import python_version_text
 
 _ROOT = Path(__file__).resolve().parents[1]
 _DOCKERFILE = REPO_CONFIG_DIR / "Dockerfile"
@@ -111,8 +113,18 @@ def test_base_image_is_the_unversioned_ubuntu_tag_that_moves_to_each_lts() -> No
     )
 
 
+def _python_line() -> str:
+    """The interpreter line the repository pins, `.python-version` without its line
+    ending, which the Python feature of the core installs."""
+    return python_version_text().strip()
+
+
 def test_every_feature_of_the_core_is_at_latest_and_no_option_names_a_release() -> None:
-    assert pin_problems(static_features()) == []
+    """The one pin is the interpreter line of the Python feature."""
+    assert (
+        pin_problems(static_features(), allowed={"python": {"version": _python_line()}})
+        == []
+    )
 
 
 @pytest.mark.parametrize("name", BUNDLES)
@@ -143,8 +155,17 @@ def test_the_node_feature_names_where_each_package_manager_comes_from() -> None:
     assert node["installYarnUsingApt"] is False
 
 
-def test_python_is_the_latest_release() -> None:
-    assert _core_options("python")["version"] == LATEST
+def test_python_is_the_interpreter_line_that_python_version_names() -> None:
+    """The image installs the repository's own interpreter line and never `latest`: the
+    newest release can be one whose cosign files are not published yet, which the
+    feature installs without verifying and the build then refuses. One value is the
+    source, so a bump of either file fails this test until the other follows."""
+    version = _core_options("python")["version"]
+
+    assert version != LATEST, "the Python feature is not given `latest`"
+    assert version == _python_line(), (
+        "the version option of the Python feature is the line `.python-version` holds"
+    )
 
 
 def test_common_utils_feature_gets_no_version_because_its_manifest_has_none() -> None:
@@ -204,6 +225,20 @@ def test_the_page_says_base_is_latest_ubuntu_lts_and_every_version_is_latest() -
     assert "latest Ubuntu LTS" in section
     assert "arm64" in section and "x86_64" in section
     assert "latest at build time" in section
+
+
+def test_the_page_says_python_is_the_one_line_that_python_version_names() -> None:
+    """The page names the file and not the number, so a bump of the file leaves the
+    page true, and the section before its subsections names no version."""
+    section = _versions_section()
+    first_bullets = section.split("\n### ", 1)[0]
+
+    assert "the interpreter line that `.python-version` names" in collapse(
+        first_bullets
+    )
+    assert "The Python feature installs the `latest` release" not in section, (
+        "the page no longer says the Python feature is at latest"
+    )
 
 
 def test_page_records_the_npm_exception_once_with_evidence_and_a_revisit_note() -> None:
@@ -363,3 +398,48 @@ def test_every_pin_of_every_feature_is_found_in_the_order_the_features_are_given
         "tool-a",
         "tool-b",
     ]
+
+
+_PIN = {"tool": {"version": "3.14"}}
+
+
+def test_a_pin_the_caller_names_is_no_problem_when_the_option_holds_it() -> None:
+    features = {f"{_FEATURE}:latest": {"version": "3.14", "other": "latest"}}
+
+    assert pin_problems(features, allowed=_PIN) == []
+
+
+@pytest.mark.parametrize("value", ["latest", "3.13", "3.14.1", "", 3.14])
+def test_an_option_the_caller_pins_is_a_problem_holding_anything_else(
+    value: object,
+) -> None:
+    features = {f"{_FEATURE}:latest": {"version": value}}
+
+    problems = pin_problems(features, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert "the option version" in problems[0] and "pins '3.14'" in problems[0]
+
+
+def test_an_option_the_caller_pins_is_a_problem_when_the_feature_does_not_set_it() -> (
+    None
+):
+    problems = pin_problems({f"{_FEATURE}:latest": {}}, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert "the pinned option version is not set" in problems[0]
+
+
+def test_a_pin_allows_nothing_to_the_other_features_or_the_other_options() -> None:
+    features = {
+        f"{_FEATURE}:latest": {"version": "3.14", "helm": "v3.1.0"},
+        f"{_FEATURE}-two:latest": {"version": "3.14"},
+    }
+
+    problems = pin_problems(features, allowed=_PIN)
+
+    assert [problem for problem in problems if "the option helm" in problem] != []
+    assert [problem for problem in problems if "tool-two" in problem] != [], (
+        "the pin is for the one feature it names"
+    )
+    assert len(problems) == 2

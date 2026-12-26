@@ -266,6 +266,51 @@ def test_a_log_with_the_warning_line_is_refused_and_every_byte_of_it_was_printed
         )
 
 
+# Four lines of a real build: what the Python feature printed, in the log of the image
+# build of the repository's integration jobs, when the feature was asked for `latest`
+# and that resolved to a release whose cosign files were not published yet. Each line
+# keeps the step and the second BuildKit's plain progress put before it, and loses the
+# timestamp the CI job added. It is the one place a case holds the feature's own words,
+# so that the two constants of `lib.sh` are held to what a real build prints and not
+# only to what the cases above construct from them.
+_REAL_LOG = _ROOT / "tests" / "data" / "python-feature-unverified-install.txt"
+_BUILDKIT_PREFIX = re.compile(r"#\d+ \d+\.\d+ ")
+
+
+def _real_log() -> tuple[str, str]:
+    """The log of the real build, and the one line of it that says the interpreter was
+    installed without verification."""
+    text = _REAL_LOG.read_text(encoding="utf-8")
+    warned = [line for line in text.splitlines() if "WARNING:" in line]
+    assert len(warned) == 1, f"the real log holds {len(warned)} lines that warn"
+    assert all(_BUILDKIT_PREFIX.match(line) for line in text.splitlines()), (
+        "every line of the real log keeps the prefix BuildKit gave it"
+    )
+    return text, warned[0]
+
+
+def test_the_constants_find_the_one_line_a_real_build_printed(tmp_path: Path) -> None:
+    text, warned = _real_log()
+
+    assert _lines_found(tmp_path, text) == [warned], (
+        "the other lines of a real build that mention cosign are not the warning"
+    )
+
+
+def test_a_real_build_log_is_refused_quoting_its_line_and_printed_in_full(
+    tmp_path: Path,
+) -> None:
+    text, warned = _real_log()
+    build = Build(tmp_path)
+    _prints(build, Log(stderr=text))
+
+    done = _make(build)
+
+    message = _refused(done)
+    assert [line for line in message.split("\n") if warned in line] == [f"    {warned}"]
+    assert text in done.stderr, "what the CLI wrote was not changed"
+
+
 def _line_to_leave_alone(kind: str) -> str:
     """A line near the warning that the check must not count, by what it lacks."""
     prefix, marker = _constant(PREFIX_NAME), _constant(MARKER_NAME)
@@ -987,6 +1032,16 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
             "the layer that installed the interpreter is normally cached by the time "
             "a later step fails",
             id="when the layer is cached",
+        ),
+        pytest.param(
+            "The image installs the interpreter line that `.python-version` names and "
+            "not `latest`",
+            id="which interpreter the image installs",
+        ),
+        pytest.param(
+            "A release whose signature files are not published yet stops the build, "
+            "which is why `latest` is not used",
+            id="why latest is not used",
         ),
     ],
 )

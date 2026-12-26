@@ -1816,16 +1816,21 @@ the engine the profile names, as the container user. It has two forms.
   - `CMD` counts only when it is given on the command line of `make`, or in
     the `MAKEFLAGS` of a parent make, which carries the command line it was
     given. A `CMD` that is only in the environment, as a CI job may export for
-    its own reasons, is ignored and the target opens a shell.
+    its own reasons, is ignored and the target opens a shell. `unexport CMD`
+    also takes it out of the environment of the recipe of every target of this
+    Makefile; nothing in the repository reads one.
   - The container's `CONTAINER_SHELL` parses the line, once, as the argument of
     `-lc --`. Make does not evaluate it, so a `$(shell ...)`, `$(info ...)` or
     `$(error ...)` in it runs, prints and stops nothing on this machine, and
-    the shell that started `make` and docker do not read it again. Quotes, `$`,
-    backticks, `;`, `&&`, a glob, a backslash, a newline and a leading dash
-    mean what they mean when typed into that shell, and `$HOME` is written
-    `$HOME`, not `$$HOME`. The one change is that leading white space (spaces
-    and tabs) is lost, as it is from the value of any variable of `make`;
-    white space at the end is kept.
+    the shell that started `make` and docker do not read it again. This holds
+    for this Makefile alone: a parent `make` that does not `unexport CMD`
+    expands the `$(...)` in a `CMD` it is given, on its command line or in its
+    `MAKEFLAGS`, before this one starts, so the text of `CMD` is input to that
+    parent `make` as well. Quotes, `$`, backticks, `;`, `&&`, a glob, a
+    backslash, a newline and a leading dash mean what they mean when typed into
+    that shell, and `$HOME` is written `$HOME`, not `$$HOME`. The one change is
+    that leading white space (spaces and tabs) is lost, as it is from the value
+    of any variable of `make`; white space at the end is kept.
   - The line is part of the command line of `make` and of `docker exec` on this
     machine, so it is in the process list while they run and in the history of
     the shell it was typed into. No secret belongs in `CMD`; a credential is

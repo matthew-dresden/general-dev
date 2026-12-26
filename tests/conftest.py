@@ -27,6 +27,10 @@ Makefile's assignment syntax would have had to be fixed in two places, and
 the AC-TEST-006 drift check itself could have silently mis-resolved while
 `tests/test_makefile_contract.py` stayed green.
 
+`_make_default` reads the other form, the `[export] NAME ?= value` of a variable a
+caller may set on the command line or in the environment, for the suites that check
+a default the Makefile declares (`tests/test_shard_make.py`).
+
 `_postcreate_text`, `_devcontainer_docs_text`, `_function_body`,
 `_provisioning_flow_steps` and
 `_provisioning_flow_required_steps_prose` are shared
@@ -77,6 +81,15 @@ variable the time limit of every test is read from. `pytest-timeout` reads it to
 it takes `0`, a negative number and `nan` to mean no limit and stops with a traceback
 on a word, so the hook runs first and stops the session with a usage error that names
 the variable and its value.
+
+The session runs one slice of the suite when `TEST_SHARD_INDEX` and `TEST_SHARD_COUNT`
+are set, and every test when neither is. `pytest_configure` refuses a bad pair the same
+way, naming the variable, and `pytest_collection_modifyitems` keeps the tests
+`gd_kit.shards` assigns to the slice, deselecting the rest the way `-k` does. The
+choice is made from the test id, never the position, so every `pytest-xdist` worker,
+which collects the suite on its own, keeps the same tests. Once the slice is chosen the
+two variables are removed from the process, so the sessions that tests start run the
+whole of what they are given.
 """
 
 from __future__ import annotations
@@ -93,6 +106,7 @@ from typing import Any
 import pytest
 from devcontainer_config import repo
 from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
+from gd_kit.shards import COUNT_VARIABLE, INDEX_VARIABLE, ShardError, read_shard
 from gitfixtures import hermetic_git_env
 from markdown_blocks import Record, collapse, records
 
@@ -121,12 +135,46 @@ def _refuse_a_bad_time_limit() -> None:
         ) from error
 
 
+def _refuse_a_bad_shard() -> None:
+    """Stop the session with a usage error naming the variable when the shard variables
+    are set to anything but a whole slice number of a whole slice count, or one is set
+    without the other."""
+    try:
+        read_shard(os.environ)
+    except ShardError as error:
+        raise pytest.UsageError(str(error)) from error
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Keep the tests of the slice the shard variables name, and report the rest as
+    deselected; with neither variable set every test stays."""
+    shard = read_shard(os.environ)
+    if shard is None:
+        return
+    kept = [item for item in items if shard.holds(item.nodeid)]
+    left_out = [item for item in items if not shard.holds(item.nodeid)]
+    config.hook.pytest_deselected(items=left_out)
+    items[:] = kept
+    # The variables name the slice of this session. They are removed once it is chosen,
+    # so a test that starts a session of its own, or a command that runs one, sees the
+    # whole suite and not a slice of it. The process the tests run in is this one, so
+    # only the process that collects is changed.
+    patch = pytest.MonkeyPatch()
+    config.add_cleanup(patch.undo)
+    patch.delenv(INDEX_VARIABLE)
+    patch.delenv(COUNT_VARIABLE)
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
-    """Refuse a bad `PYTEST_TIMEOUT` before the plugin that reads it does, then run the
-    whole session, collection included, with git configured and found by each fixture
-    repository alone; the process environment is restored when the session ends."""
+    """Refuse a bad `PYTEST_TIMEOUT` or shard before the plugin that reads it does, then
+    run the whole session, collection included, with git configured and found by each
+    fixture repository alone; the process environment is restored when the session
+    ends."""
     _refuse_a_bad_time_limit()
+    _refuse_a_bad_shard()
     hermetic = hermetic_git_env(os.environ)
     patch = pytest.MonkeyPatch()
     config.add_cleanup(patch.undo)
@@ -366,6 +414,21 @@ def _make_variable(makefile_text: str, name: str) -> str:
     )
     assert match is not None, f"no {name!r} variable assignment found in Makefile"
     return match.group(1).strip()
+
+
+def _make_default(makefile_text: str, name: str) -> str:
+    """The default a `[export] name ?= value` line in the Makefile gives `name`.
+
+    The form for a variable that a person or a runner may set on the command line or in
+    the environment, and that has a default when they do not.
+    """
+    match = re.search(
+        r"^(?:export )?" + re.escape(name) + r"\s*\?=\s*(\S+)\s*$",
+        makefile_text,
+        re.MULTILINE,
+    )
+    assert match is not None, f"no {name!r} default (`?=`) found in Makefile"
+    return match.group(1)
 
 
 def _resolve_make_refs(makefile_text: str, text: str) -> str:

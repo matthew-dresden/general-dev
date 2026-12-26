@@ -151,6 +151,29 @@ Each module has one job. The import name is `gd_kit`.
   environment variables a build records its selection in, `DEVCONTAINER_BUNDLES`
   and `DEVCONTAINER_TOOL_REF`. What each bundle holds is in
   [profiles.md](profiles.md#bundles).
+- `shards`: Which slice of a test suite a run keeps, so one suite can run as
+  several slices at once. `read_shard` reads `TEST_SHARD_INDEX` and
+  `TEST_SHARD_COUNT` from an environment and answers no slice when neither is
+  set. When both are set to whole numbers of at least 1, with the index no
+  larger than the count, it answers a `Shard`, and `Shard.holds` says whether a
+  test id belongs to it. Anything else, such as one variable without the other,
+  is a `ShardError` whose message names the variable. `slice_of` assigns a test
+  id to a slice from a SHA-256 of the id, so the assignment is the same in every
+  process, moves no test when others are added or removed, and puts each test in
+  exactly one slice. `tests/conftest.py` is the caller.
+- `coverage_shards`: The check and the join of the coverage data the slices of a
+  suite wrote, one file each, named from a template with the index and the
+  count in it. `check_data_files` finds the files at any depth below a folder,
+  because a downloaded artifact sits in a folder of its own, and fails unless
+  there is exactly one readable file for each slice. Its message names every
+  file that is missing, unexpected, repeated or unreadable. The readability
+  check is the module's own because `coverage combine` only warns about a file
+  it cannot read and exits 0. `combine` runs the check, combines the files,
+  prints the report and applies the floor its caller gives. The module needs
+  coverage installed and reads the count from `TEST_SHARD_COUNT`. `make
+  coverage-combine` runs it with the floor and the file template the Makefile
+  declares, so the name a slice writes and the name the combine expects come
+  from one line.
 - `runner` and `gitcmd`: The injected command runner every function that runs
   `git` or `gh` takes, and the one git subprocess wrapper the rest share. Both
   start their process through `launch`, whose entry above says how a command is
@@ -402,9 +425,25 @@ gh runs in. Only a ruleset the repository itself holds counts, so an
 organization ruleset of the same name is never read or written, and a listing
 that fills its one page is refused rather than guessed past.
 `tests/test_github_settings_config.py` fails when a job that runs on
-`pull_request` is missing from the required checks, so a red check could not
-merge, and when a required check is reported by no such job, so nothing could
-ever merge. Adding a job to a workflow that runs on pull requests means adding
-its name to the required checks in the same change. [ADR
-0002](adr/0002-autonomous-merge.md) records why a pull request merges on its own
-once those checks pass.
+`pull_request` is neither a required check nor needed, directly or through other
+jobs, by a job that is, so a red check could not merge, and when a required
+check is reported by no such job, so nothing could ever merge. Adding a job to a
+workflow that runs on pull requests means adding its name to the required checks
+in the same change, unless a required job waits for it with `needs` and fails
+when it does not succeed. [ADR 0002](adr/0002-autonomous-merge.md) records why a
+pull request merges on its own once those checks pass.
+
+The required check `test` is the job that joins the suite's slices. The suite
+runs as the jobs `shard <n>`, one per entry of the matrix in
+`.github/workflows/ci.yml`, each running `make coverage` for its slice and
+uploading the coverage data it wrote. Those jobs are not required checks. `test`
+needs all of them, downloads the data and runs `make coverage-combine`, which
+fails unless the data of every slice is there and the combined total reaches the
+floor. The check keeps the name `test` so the declaration above does not
+change. GitHub counts a required check that was skipped as passed, and a job
+whose `needs` failed is skipped, so `test` runs with `if: always()` and its
+first step fails unless the result of the matrix is `success`. A slice that
+failed, was canceled or was skipped therefore fails `test` and cannot leave it
+green. `tests/test_ci_workflow.py` pins the `if`, that step and the `needs`,
+and that the matrix lists exactly the slices the workflow's one declaration of
+the count calls for.

@@ -28,6 +28,7 @@ _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 _EXPECTED_MODULES = (
     "conventional",
+    "coverage_shards",
     "executables",
     "gitcmd",
     "github_settings",
@@ -38,6 +39,7 @@ _EXPECTED_MODULES = (
     "runner",
     "secrets_scan",
     "semver",
+    "shards",
 )
 
 

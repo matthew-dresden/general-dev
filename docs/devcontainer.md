@@ -202,8 +202,9 @@ a container on this machine's engine or on a remote instance's.
     origin, where a locally written lock would not be.
   - The file is an output, not an input; builds resolve features from the tags
     in `devcontainer.json` and the bundle files without it.
-  - Nothing pins a feature in that file or in this one: every feature is at
-    its `latest` tag ([Versions](#versions)).
+  - Neither that file nor this one holds a feature at a release: every feature
+    is at its `latest` tag, and the Python feature's `version` option is the one
+    pin ([Versions](#versions)).
 - uv is a feature because `make lint` runs every linter through `uvx` or
   `uv run`, so without it the target fails at the tool rather than on findings,
   and nothing else installed it: not a feature, not `project-setup.sh`.

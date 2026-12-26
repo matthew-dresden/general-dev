@@ -758,7 +758,8 @@ change. An upgrade asks three things of you before anything is rebuilt.
   container, are in no bundle, since Ruff replaces them.
   [`bundles`](profiles.md#bundles) says what each bundle holds. Those releases
   built on Ubuntu 24.04 with Python 3.14 and Node 25, and a build takes the
-  latest Ubuntu LTS, Python and Node LTS ([Versions](devcontainer.md#versions)).
+  latest Ubuntu LTS and Node LTS and the Python line `.python-version` names
+  ([Versions](devcontainer.md#versions)).
 
 A container built by either release records no bundles, which the first item
 below says how to end, and a push of release 1.0.0 revoked a token, which the

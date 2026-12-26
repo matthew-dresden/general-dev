@@ -42,7 +42,7 @@ def test_the_scan_for_interpreter_selections_reads_uv_commands_and_nothing_else(
     assert interpreter_selections(script) == found
 
 
-@pytest.mark.parametrize("text", ["3.14\n", "3.14", "  3.9 \n", "10.17\n"])
+@pytest.mark.parametrize("text", ["3.14\n", "3.14", "  3.9 \n", "10.17\n", "3.0\n"])
 def test_a_major_and_a_minor_number_are_an_interpreter_line(text: str) -> None:
     assert interpreter_line(text) == text.strip()
 
@@ -60,6 +60,9 @@ def test_a_major_and_a_minor_number_are_an_interpreter_line(text: str) -> None:
         ">=3.14\n",
         "3.14\n3.13\n",
         "3.14 # the line\n",
+        "\u0663.\u0661\u0664\n",
+        "3.014\n",
+        "03.14\n",
     ],
     ids=[
         "a patch release",
@@ -72,6 +75,9 @@ def test_a_major_and_a_minor_number_are_an_interpreter_line(text: str) -> None:
         "a range",
         "two lines",
         "a comment",
+        "digits that are not ASCII",
+        "a minor number with a leading zero",
+        "a major number with a leading zero",
     ],
 )
 def test_anything_but_a_major_and_a_minor_number_is_refused_naming_the_text(

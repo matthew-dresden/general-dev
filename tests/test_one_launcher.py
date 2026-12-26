@@ -340,7 +340,9 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
     found = sorted(_other_ways())
 
     assert found == [], (
-        f"start the process with `gd_kit.launch.launch` (or `launch_bytes`): {found}"
+        "start the process with `gd_kit.launch.launch` (or `launch_bytes`, or "
+        "`launch_background` for one that is not waited for); the `Popen` it hands "
+        f"on is for annotations: {found}"
     )
 
 

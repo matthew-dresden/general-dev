@@ -1,6 +1,6 @@
 {
   "ghcr.io/devcontainers/features/python:latest": {
-    "version": "latest",
+    "version": "3.13",
     "installTools": "false"
   },
   "ghcr.io/devcontainers/features/node:latest": {

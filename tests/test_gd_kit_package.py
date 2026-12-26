@@ -234,17 +234,20 @@ def _subprocess_callees(source: str) -> list[str]:
     ]
 
 
-def test_the_kit_starts_a_process_in_one_call_of_one_module() -> None:
+def test_the_kit_starts_a_process_in_two_calls_the_run_and_the_background_start() -> (
+    None
+):
     """`launch` starts every process the kit starts, `gitcmd` and `runner` through it;
-    no other path, and in `launch` the single `run`, with no `Popen`, `check_output` or
-    `call` beside it."""
+    no other module starts one. In `launch` there are two calls, the `run` that waits
+    and the `Popen` of the start that does not, with no `check_output` or `call` beside
+    them."""
     callees = {
-        module.name: _subprocess_callees(module.read_text(encoding="utf-8"))
+        module.name: sorted(_subprocess_callees(module.read_text(encoding="utf-8")))
         for module in _modules()
     }
 
     assert {name: found for name, found in callees.items() if found} == {
-        "launch.py": ["subprocess.run"]
+        "launch.py": ["subprocess.Popen", "subprocess.run"]
     }
 
 
@@ -291,19 +294,28 @@ def _subprocess_reads(source: str) -> list[str]:
     return sorted(reads)
 
 
-def test_the_launcher_takes_from_subprocess_two_types_and_the_one_call_it_makes() -> (
-    None
-):
+def test_the_launcher_takes_from_subprocess_its_types_constants_and_two_calls() -> None:
     """The call count sees a start that is spelled as a call through `subprocess`. A
-    second start next to it can be reached without one: `P = subprocess.Popen`,
+    further start next to the two can be reached without one: `P = subprocess.Popen`,
     `getattr` on the module, a subclass, `functools.partial(subprocess.run, ...)` or
     `from subprocess import *`. Each of those reads from `subprocess` something more
-    than the three names below, or reads one of them a second time."""
+    than the names below, or reads one of them once too often. `Popen` is read twice,
+    once to hand the type on and once for the call of the start that does not wait;
+    `PIPE`, `DEVNULL` and `STDOUT` are handed on for the callers of that start."""
     (launcher,) = [module for module in _modules() if module.name == "launch.py"]
 
     reads = _subprocess_reads(launcher.read_text(encoding="utf-8"))
 
-    assert reads == ["CompletedProcess", "TimeoutExpired", "run"]
+    assert reads == [
+        "CompletedProcess",
+        "DEVNULL",
+        "PIPE",
+        "Popen",
+        "Popen",
+        "STDOUT",
+        "TimeoutExpired",
+        "run",
+    ]
 
 
 @pytest.mark.parametrize(

@@ -234,6 +234,27 @@ def _subprocess_callees(source: str) -> list[str]:
     ]
 
 
+# What the launcher calls through `subprocess`, and everything it takes from the module:
+# `Popen` is taken twice, once to hand the type on and once for the call of the start
+# that does not wait.
+_LAUNCHER_CALLEES = ["subprocess.Popen", "subprocess.run"]
+_LAUNCHER_READS = [
+    "CompletedProcess",
+    "DEVNULL",
+    "PIPE",
+    "Popen",
+    "Popen",
+    "STDOUT",
+    "TimeoutExpired",
+    "run",
+]
+
+
+def _launcher_source() -> str:
+    (launcher,) = [module for module in _modules() if module.name == "launch.py"]
+    return launcher.read_text(encoding="utf-8")
+
+
 def test_the_kit_starts_a_process_in_two_calls_the_run_and_the_background_start() -> (
     None
 ):
@@ -247,7 +268,7 @@ def test_the_kit_starts_a_process_in_two_calls_the_run_and_the_background_start(
     }
 
     assert {name: found for name, found in callees.items() if found} == {
-        "launch.py": ["subprocess.Popen", "subprocess.run"]
+        "launch.py": _LAUNCHER_CALLEES
     }
 
 
@@ -302,20 +323,43 @@ def test_the_launcher_takes_from_subprocess_its_types_constants_and_two_calls() 
     than the names below, or reads one of them once too often. `Popen` is read twice,
     once to hand the type on and once for the call of the start that does not wait;
     `PIPE`, `DEVNULL` and `STDOUT` are handed on for the callers of that start."""
-    (launcher,) = [module for module in _modules() if module.name == "launch.py"]
+    reads = _subprocess_reads(_launcher_source())
 
-    reads = _subprocess_reads(launcher.read_text(encoding="utf-8"))
+    assert reads == _LAUNCHER_READS
 
-    assert reads == [
-        "CompletedProcess",
-        "DEVNULL",
-        "PIPE",
-        "Popen",
-        "Popen",
-        "STDOUT",
-        "TimeoutExpired",
-        "run",
-    ]
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "\n\ndef extra(argv):\n    return subprocess.run(argv)\n",
+        "\n\ndef extra(argv):\n    return subprocess.Popen(argv)\n",
+        "\n\ndef extra(argv):\n    return Popen(argv, shell=True)\n",
+        "\n\nclass Own(Popen):\n    pass\n\n\ndef extra(argv):\n    return Own(argv)\n",
+        "\n\ndef extra(argv):\n    return Popen[bytes](argv, shell=True)\n",
+        "\n\ndef extra(runner, argv):\n    return runner(argv, stdout=PIPE)\n",
+        "\n\nextra = Popen\n",
+        "\n\ndef extra(argv):\n    return getattr(subprocess, 'Popen')(argv)\n",
+    ],
+    ids=[
+        "a-third-call-of-run",
+        "a-second-call-of-popen-through-subprocess",
+        "a-start-through-the-name-the-launcher-binds-to-popen",
+        "a-subclass-of-that-name",
+        "a-subscripted-start-through-that-name",
+        "a-constant-the-launcher-binds-handed-on",
+        "a-copy-of-that-name",
+        "getattr-on-the-module",
+    ],
+)
+def test_a_start_added_to_the_launcher_changes_what_the_two_guards_read(
+    extra: str,
+) -> None:
+    source = _launcher_source() + extra
+
+    assert (sorted(_subprocess_callees(source)), _subprocess_reads(source)) != (
+        _LAUNCHER_CALLEES,
+        _LAUNCHER_READS,
+    )
 
 
 @pytest.mark.parametrize(
@@ -326,7 +370,32 @@ def test_the_launcher_takes_from_subprocess_its_types_constants_and_two_calls() 
             "import subprocess\nsubprocess.run(['a'])\nsubprocess.run(['b'])\n",
             ["run", "run"],
         ),
-        ("import subprocess\nP = subprocess.Popen\nP(['a'])\n", ["Popen"]),
+        ("import subprocess\nP = subprocess.Popen\nP(['a'])\n", ["Popen", "Popen"]),
+        (
+            "import subprocess\nPopen = subprocess.Popen\nPopen(['a'], shell=True)\n",
+            ["Popen", "Popen"],
+        ),
+        (
+            "import subprocess\nPopen = subprocess.Popen\n"
+            "class Own(Popen):\n    pass\n",
+            ["Popen", "Popen"],
+        ),
+        (
+            "import subprocess\nPopen = subprocess.Popen\nCopy = Popen\n",
+            ["Popen", "Popen"],
+        ),
+        (
+            "import subprocess\nPIPE = subprocess.PIPE\n"
+            "def f(run):\n    return run(['a'], stdout=PIPE)\n",
+            ["PIPE", "PIPE"],
+        ),
+        (
+            "import subprocess\nPopen = subprocess.Popen\n"
+            "def f(child: Popen[bytes], other: Popen) -> Popen[bytes]:\n"
+            "    held: Popen[bytes] | None = None\n"
+            "    return child\n",
+            ["Popen"],
+        ),
         ("import subprocess\ngetattr(subprocess, 'Popen')(['a'])\n", ["<module>"]),
         ("import subprocess\nx = subprocess\nx.Popen(['a'])\n", ["<module>"]),
         ("import subprocess\nclass Q(subprocess.Popen):\n    pass\n", ["Popen"]),
@@ -348,6 +417,11 @@ def test_the_launcher_takes_from_subprocess_its_types_constants_and_two_calls() 
         "a-call",
         "a-call-twice",
         "an-alias-of-popen",
+        "a-call-of-the-name-the-module-binds",
+        "a-subclass-of-the-name-the-module-binds",
+        "a-copy-of-the-name-the-module-binds",
+        "a-constant-the-module-binds",
+        "an-annotation-reads-nothing",
         "getattr",
         "the-module-as-a-value",
         "a-subclass",
@@ -397,6 +471,15 @@ def test_the_scan_of_what_is_taken_from_subprocess_leaves_the_rest_alone(
             "import subprocess\ndef f():\n    return subprocess.getoutput('a')\n",
             "subprocess.getoutput",
         ),
+        (
+            "import subprocess\nPopen = subprocess.Popen\nPopen(['a'], shell=True)\n",
+            "Popen",
+        ),
+        (
+            "import subprocess\nrun = subprocess.run\n"
+            "def f(argv):\n    return run(argv)\n",
+            "run",
+        ),
     ],
     ids=[
         "run",
@@ -407,6 +490,8 @@ def test_the_scan_of_what_is_taken_from_subprocess_leaves_the_rest_alone(
         "member-taken-from-the-module",
         "member-with-an-alias",
         "in-a-function",
+        "the-name-the-module-binds-to-popen",
+        "the-name-the-module-binds-to-run",
     ],
 )
 def test_the_scan_for_starts_sees_every_call_made_through_subprocess(
@@ -422,8 +507,18 @@ def test_the_scan_for_starts_sees_every_call_made_through_subprocess(
         "import os\nos.system('a')\n",
         "from gd_kit.launch import launch\nlaunch(['a'])\n",
         "x = 'subprocess.run'\nprint(x)\n",
+        "import subprocess\nPopen = subprocess.Popen\n"
+        "def f() -> Popen[bytes]:\n    pass\n",
+        "import subprocess\nrun = subprocess.run\nother = run\n",
     ],
-    ids=["no-call", "another-module", "the-launcher", "a-string"],
+    ids=[
+        "no-call",
+        "another-module",
+        "the-launcher",
+        "a-string",
+        "a-name-bound-and-used-in-an-annotation",
+        "a-name-bound-and-copied",
+    ],
 )
 def test_the_scan_for_starts_leaves_what_is_not_a_call_through_subprocess_alone(
     source: str,

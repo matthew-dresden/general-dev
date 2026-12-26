@@ -1459,11 +1459,17 @@ that means.
     `make instance-destroy INSTANCE=<name>`, which needs no confirmation.
 
 - **A remote target reports the engine unreachable, or no recorded id.**
-  - Symptom: `make connect-start` or any docker call against the remote context
-    fails with a connection diagnosis, or names a missing recorded id.
+  - Symptom: `make verify-container PROFILE=<name>` reports the engine
+    unreachable, and `make connect-start` or any docker call against the remote
+    context fails with a connection diagnosis, or names a missing recorded id. A
+    forward left idle ends with the message "session timed out due to
+    inactivity".
   - Cause: the SSM port forward is not open. An SSM session ends after its idle
     timeout, so a forward nothing uses does not stay open; it also ends when the
-    laptop sleeps or when the SSO session lapses.
+    laptop sleeps or when the SSO session lapses. The instance is not at fault.
+  - The idle timeout is a Session Manager preference of the AWS account, and AWS
+    documents its default and range in
+    [Specify an idle session timeout value](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html).
   - Fix: reopen the forward for that instance with
     `make connect-refresh INSTANCE=<name>` (after
     `aws sso login --profile <profile>` if the session expired), which leaves

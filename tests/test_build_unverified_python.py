@@ -41,6 +41,7 @@ from build_support import (
     engine_changes,
     lib_constant,
 )
+from devcontainer_config import tool_ref
 from docker_stub import command_timeout, run
 from held_build_support import (
     RELEASE_VARIABLE,
@@ -516,24 +517,37 @@ def _copies(text: str) -> dict[str, int]:
     }
 
 
-# The sentences both messages about a warned build say, each kept in a constant of
-# `lib.sh`: why a build that reuses the cache is not enough, and why building again
-# cannot verify an interpreter of the first line the feature cannot verify or a later
-# one, and what the version of the Python feature has to name instead.
+# The sentences the messages about a warned build say, each kept in a constant of
+# `lib.sh` so that the refusal and the failure cannot drift apart: why a build that
+# reuses the cache is not enough, why building again cannot verify an interpreter of the
+# first line the feature cannot verify or a later one, and, for what builds the image,
+# what has to change and when to build again. A profile that pins no `tool_ref` is built
+# from this checkout's `.devcontainer`, and one that sets a `tool_ref` from the
+# `.devcontainer` of that release, which a change to this checkout does not reach.
 HAZARD_NAME = "RD_CACHED_LAYER_HAZARD"
-UNPUBLISHED_NAME = "RD_UNPUBLISHED_FILES"
-_SHARED_SENTENCES = [HAZARD_NAME, UNPUBLISHED_NAME]
+LINES_NAME = "RD_UNVERIFIABLE_LINES"
+FIRST_RELEASE_NAME = "RD_FIRST_RELEASE_WITH_THE_PIN"
+_FIXES = {
+    "this checkout": ("RD_REMEDY_IN_THE_CHECKOUT", "RD_CONDITION_IN_THE_CHECKOUT"),
+    "a tool_ref": ("RD_REMEDY_IN_THE_TOOL_REF", "RD_CONDITION_IN_THE_TOOL_REF"),
+}
+_SHARED_SENTENCES = [
+    HAZARD_NAME,
+    LINES_NAME,
+    *(name for fix in _FIXES.values() for name in fix),
+]
+_OUTCOMES = ["is refused", "fails"]
 
 # The first line the feature cannot verify, as the messages and the page write it.
 FIRST_UNVERIFIABLE = ".".join(map(str, FIRST_LINE_THE_FEATURE_CANNOT_VERIFY))
 
-# What the sentence on the lines the feature cannot verify says first. The page says it
-# in the same words.
-UNPUBLISHED_HEAD = (
+# What the sentence on the lines the feature cannot verify says. The page says it in the
+# same words.
+LINES_SAID = (
     f"The feature verifies Python {FIRST_UNVERIFIABLE} and later only with cosign, and "
     "for that it asks python.org for a certificate file, a .pem, that python.org has "
     "not published for any release that was checked, so it cannot verify one and "
-    "building again changes nothing"
+    "building again changes nothing."
 )
 
 # What the messages said before the image was pinned below that line, each of which is
@@ -552,6 +566,26 @@ _STALE_IN_A_MESSAGE = [
 ]
 
 
+def _build_of(tmp_path: Path, case: str) -> Build:
+    """A build of a profile that pins no `tool_ref`, or of one that pins the oldest
+    release a profile may, which holds the Python feature at `latest`."""
+    if case == "this checkout":
+        return Build(tmp_path)
+    return Build(tmp_path, tool_ref=tool_ref.FLOOR)
+
+
+def _said(build: Build, outcome: str) -> str:
+    """What the message about a build whose log holds the warning says, as one line of
+    text: the refusal when the CLI exits 0, and the CLI's failure when it does not."""
+    log, _ = _in_the_middle(_warning(_version()), _noise())
+    if outcome == "is refused":
+        _prints(build, log)
+        return collapse(_refused(_make(build)))
+    status = uuid.uuid4().int % 100 + 3
+    _prints(build, log, returncode=status)
+    return collapse(_failed(_make(build), status))
+
+
 @pytest.mark.parametrize("name", _SHARED_SENTENCES)
 def test_a_sentence_both_messages_say_is_spelled_once(name: str) -> None:
     assert _copies(lib_constant(name)) == {"lib.sh": 1}, (
@@ -559,79 +593,120 @@ def test_a_sentence_both_messages_say_is_spelled_once(name: str) -> None:
     )
 
 
-@pytest.mark.parametrize("outcome", ["is refused", "fails"])
-@pytest.mark.parametrize("name", _SHARED_SENTENCES)
+@pytest.mark.parametrize("case", _FIXES)
+@pytest.mark.parametrize("outcome", _OUTCOMES)
+@pytest.mark.parametrize("name", [HAZARD_NAME, LINES_NAME])
 def test_each_message_about_a_warned_build_says_what_to_know_before_building_again(
-    tmp_path: Path, outcome: str, name: str
+    tmp_path: Path, outcome: str, name: str, case: str
 ) -> None:
-    build = Build(tmp_path)
-    log, _ = _in_the_middle(_warning(_version()), _noise())
-    if outcome == "is refused":
-        _prints(build, log)
-        said = _refused(_make(build))
-    else:
-        status = uuid.uuid4().int % 100 + 3
-        _prints(build, log, returncode=status)
-        said = _failed(_make(build), status)
+    said = _said(_build_of(tmp_path, case), outcome)
 
-    assert collapse(said).count(collapse(lib_constant(name))) == 1, (
+    assert said.count(collapse(lib_constant(name))) == 1, (
         "the message says the sentence once"
     )
 
 
-def test_the_sentence_on_unverifiable_lines_says_what_the_version_has_to_name() -> None:
-    said = collapse(lib_constant(UNPUBLISHED_NAME))
+@pytest.mark.parametrize("case", _FIXES)
+@pytest.mark.parametrize("outcome", _OUTCOMES)
+def test_a_message_about_a_warned_build_gives_the_fix_for_what_builds_the_image(
+    tmp_path: Path, outcome: str, case: str
+) -> None:
+    """A profile that sets a `tool_ref` is not built from this checkout, so it is told
+    to point the `tool_ref` at a release, and one that sets none is told to change the
+    file of this checkout. Neither is told the other's."""
+    said = _said(_build_of(tmp_path, case), outcome)
+    own = _FIXES[case]
+    other = next(fix for name, fix in _FIXES.items() if name != case)
 
-    assert said.startswith(UNPUBLISHED_HEAD)
+    assert [name for name in own if said.count(collapse(lib_constant(name))) != 1] == []
+    assert [name for name in other if collapse(lib_constant(name)) in said] == []
+
+
+@pytest.mark.parametrize("case", _FIXES)
+@pytest.mark.parametrize("outcome", _OUTCOMES)
+def test_a_message_says_when_to_build_again_in_the_terms_of_what_builds_the_image(
+    tmp_path: Path, outcome: str, case: str
+) -> None:
+    said = _said(_build_of(tmp_path, case), outcome)
+    condition = collapse(lib_constant(_FIXES[case][1]))
+
+    if outcome == "is refused":
+        assert f"Once {condition}, build again without the cache:" in said
+    else:
+        assert f"build again without the cache once {condition}:" in said
+
+
+def test_the_sentence_on_unverifiable_lines_says_why_a_rebuild_cures_nothing() -> None:
+    said = collapse(lib_constant(LINES_NAME))
+
+    assert said == LINES_SAID
+    for stale in _STALE_IN_A_MESSAGE:
+        assert stale not in said, f"the sentence still says: {stale}"
+
+
+def test_the_remedy_for_a_checkout_build_names_the_file_to_change() -> None:
+    remedy = collapse(lib_constant(_FIXES["this checkout"][0]))
+    condition = collapse(lib_constant(_FIXES["this checkout"][1]))
+
     for wanted in (
         "The version of the Python feature in .devcontainer/devcontainer.json "
         f"has to name a line below {FIRST_UNVERIFIABLE}",
         "which the feature verifies with GPG and ends the build when that fails",
         "python.org or the feature changed",
     ):
-        assert wanted in said, f"the sentence does not say: {wanted}"
+        assert wanted in remedy, f"the remedy does not say: {wanted}"
+    assert "tool_ref" not in remedy, "this profile has none to point at a release"
+    assert (
+        condition
+        == "the version of the Python feature names a line the feature verifies"
+    )
     for stale in _STALE_IN_A_MESSAGE:
-        assert stale not in said, f"the sentence still says: {stale}"
+        assert stale not in remedy, f"the remedy still says: {stale}"
 
 
-@pytest.mark.parametrize("outcome", ["is refused", "fails"])
+def test_the_remedy_for_a_tool_ref_build_names_the_release_to_point_it_at() -> None:
+    remedy = collapse(lib_constant(_FIXES["a tool_ref"][0]))
+    condition = collapse(lib_constant(_FIXES["a tool_ref"][1]))
+    first = lib_constant(FIRST_RELEASE_NAME)
+
+    for wanted in (
+        "This profile sets tool_ref, so the image is built from the .devcontainer of "
+        "that release and not from this checkout's",
+        "a change to this checkout's .devcontainer/devcontainer.json does not reach it",
+        "Point tool_ref at a release whose Python feature version names a line below "
+        f"{FIRST_UNVERIFIABLE}: {first} is the first, and a later release does too",
+        "python.org or the feature changed",
+    ):
+        assert wanted in remedy, f"the remedy does not say: {wanted}"
+    assert "has to name a line" not in remedy, "it is not the remedy of a checkout"
+    assert condition == "tool_ref names a release that carries the pin"
+    for stale in _STALE_IN_A_MESSAGE:
+        assert stale not in remedy, f"the remedy still says: {stale}"
+
+
+@pytest.mark.parametrize("case", _FIXES)
+@pytest.mark.parametrize("outcome", _OUTCOMES)
 def test_no_message_about_a_warned_build_says_what_the_pin_made_false(
-    tmp_path: Path, outcome: str
+    tmp_path: Path, outcome: str, case: str
 ) -> None:
-    build = Build(tmp_path)
-    log, _ = _in_the_middle(_warning(_version()), _noise())
-    if outcome == "is refused":
-        _prints(build, log)
-        said = _refused(_make(build))
-    else:
-        status = uuid.uuid4().int % 100 + 3
-        _prints(build, log, returncode=status)
-        said = _failed(_make(build), status)
+    said = _said(_build_of(tmp_path, case), outcome)
 
-    flat = collapse(said)
-    assert [stale for stale in _STALE_IN_A_MESSAGE if stale in flat] == []
+    assert [stale for stale in _STALE_IN_A_MESSAGE if stale in said] == []
 
 
-@pytest.mark.parametrize("outcome", ["is refused", "fails"])
+@pytest.mark.parametrize("case", _FIXES)
+@pytest.mark.parametrize("outcome", _OUTCOMES)
 def test_a_message_about_a_warned_build_says_what_to_set_before_it_says_to_build_again(
-    tmp_path: Path, outcome: str
+    tmp_path: Path, outcome: str, case: str
 ) -> None:
-    """Building again verifies nothing until the version of the Python feature names a
-    line the feature verifies, so the sentence that says so comes before the command
-    that builds again, and before the removal of everything in the refusal."""
-    build = Build(tmp_path)
-    log, _ = _in_the_middle(_warning(_version()), _noise())
-    if outcome == "is refused":
-        _prints(build, log)
-        said = collapse(_refused(_make(build)))
-    else:
-        status = uuid.uuid4().int % 100 + 3
-        _prints(build, log, returncode=status)
-        said = collapse(_failed(_make(build), status))
+    """Building again verifies nothing until what builds the image is right, so the
+    sentence that says what to change comes before the command that builds again, and
+    before the removal of everything in the refusal."""
+    said = _said(_build_of(tmp_path, case), outcome)
 
-    sentence = collapse(lib_constant(UNPUBLISHED_NAME))
+    remedy = collapse(lib_constant(_FIXES[case][0]))
     uncached = f"make rebuild-no-cache PROFILE={PROFILE}"
-    after_it = said.index(sentence) + len(sentence)
+    after_it = said.index(remedy) + len(remedy)
     assert uncached in said[after_it:], (
         "the command that builds again comes after what to set, and not only before "
         "it, as the one a failed postCreate command names does"
@@ -1168,17 +1243,29 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
             id="when the layer is cached",
         ),
         pytest.param(
-            f"Building again changes nothing for a release of {FIRST_UNVERIFIABLE} or "
-            "later. The `version` of the Python feature in "
-            "`.devcontainer/devcontainer.json` has to name a line below "
-            f"{FIRST_UNVERIFIABLE}, which the feature verifies with GPG and ends the "
-            "build when that fails",
-            id="what building again changes and what to set",
+            "For a profile that sets no `tool_ref`, building again changes nothing "
+            f"for a release of {FIRST_UNVERIFIABLE} or later. The `version` of the "
+            "Python feature in this checkout's `.devcontainer/devcontainer.json` has "
+            f"to name a line below {FIRST_UNVERIFIABLE}, which the feature verifies "
+            "with GPG and ends the build when that fails",
+            id="what to set for a profile that pins nothing",
         ),
         pytest.param(
-            "A build of such a line that still prints the warning means python.org or "
-            "the feature changed",
+            "A profile that sets a `tool_ref` is built from the `.devcontainer` of "
+            "that release and not from this checkout's, so a change to this "
+            "checkout does not reach it",
+            id="what a tool_ref is built from",
+        ),
+        pytest.param(
+            "A build of such a line or release that still prints the warning means "
+            "python.org or the feature changed",
             id="what a warning on a lower line means",
+        ),
+        pytest.param(
+            "Once the `version` names a line the feature verifies, or the `tool_ref` "
+            "names a release that carries the pin, "
+            "`make rebuild-no-cache PROFILE=<name>` removes the container",
+            id="when to build again without the cache",
         ),
         pytest.param(
             "The note also says why building again cannot verify such an interpreter "
@@ -1189,6 +1276,15 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
 )
 def test_the_section_on_the_interpreter_says(phrase: str) -> None:
     assert phrase in collapse(_section(_DOCUMENT, _SECTION))
+
+
+def test_the_section_names_the_release_a_tool_ref_is_pointed_at() -> None:
+    first = lib_constant(FIRST_RELEASE_NAME)
+
+    assert (
+        f"Point `tool_ref` at `{first}` or a later release, the first whose Python "
+        f"feature names a line below {FIRST_UNVERIFIABLE}"
+    ) in collapse(_section(_DOCUMENT, _SECTION))
 
 
 # What the section said before, and each part of which is false of the image now: that

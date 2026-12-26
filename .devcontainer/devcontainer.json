@@ -29,7 +29,7 @@
   ],
   "features": {
     "ghcr.io/devcontainers/features/python:latest": {
-      "version": "3.14",
+      "version": "3.13",
       "installTools": "false"
     },
     "ghcr.io/devcontainers/features/node:latest": {

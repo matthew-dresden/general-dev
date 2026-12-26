@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from conftest import _make_default, _make_variable, _makefile_text
+from coverage_shard_support import hermetic_environment
 from devcontainer_config.repo import find_root
 from gd_kit.shards import COUNT_VARIABLE, INDEX_VARIABLE
 from test_makefile_contract import _help_recipe_body, _run_make, _target_recipe_body
@@ -52,6 +53,17 @@ _UV_STUB = """\
 """
 
 _SLICE = {INDEX_VARIABLE: "2", COUNT_VARIABLE: "4"}
+
+# What the `make coverage` of a slice leaves in the environment of the pytest process,
+# and so of every test in it: the two shard variables (until the suite's conftest takes
+# them out), the folder of the data the Makefile exports, and the data file of the
+# slice. A test that starts make runs inside this when CI runs the suite as slices.
+_AROUND_A_SLICE = {
+    INDEX_VARIABLE: "3",
+    COUNT_VARIABLE: "4",
+    DIRECTORY_VARIABLE: "coverage-shards",
+    "COVERAGE_FILE": "coverage-shards/shard-3-of-4",
+}
 
 # The two ways a caller gives the variables: as arguments of make, and in the
 # environment make is started in.
@@ -122,13 +134,39 @@ def banner_of(seen: Mapping[str, str]) -> str:
 
 @pytest.mark.parametrize("target", ["test", "coverage"])
 def test_a_run_with_no_shard_variable_gives_pytest_no_slice(
-    tmp_path: Path, target: str
+    tmp_path: Path, target: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Also when the case runs inside a slice, whose own run sets the variables the
+    nested make must not inherit."""
+    for name, value in _AROUND_A_SLICE.items():
+        monkeypatch.setenv(name, value)
+
     seen = stand_in_run(tmp_path, target)
 
     assert seen["index"] in ("", "unset")
     assert seen["count"] in ("", "unset")
     assert seen["data"] == "unset"
+
+
+def test_the_environment_of_a_child_holds_none_of_what_a_slice_run_leaves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    around = {
+        **_AROUND_A_SLICE,
+        "MAKEFLAGS": "-j4",
+        "MFLAGS": "-j4",
+        "MAKELEVEL": "1",
+        "PYTEST_WORKERS": "4",
+        "PYTEST_ADDOPTS": "-x",
+        "COV_CORE_SOURCE": "gd_kit",
+    }
+    for name, value in around.items():
+        monkeypatch.setenv(name, value)
+
+    environment = hermetic_environment()
+
+    assert sorted(set(around) & set(environment)) == []
+    assert "PATH" in environment, "the child lost the variables that are not the run's"
 
 
 def test_a_whole_suite_coverage_run_enforces_the_floor_and_reports(

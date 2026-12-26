@@ -1088,6 +1088,11 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
             "which is why `latest` is not used",
             id="why latest is not used",
         ),
+        pytest.param(
+            "fails unless that file holds the line as `major.minor` and the feature's "
+            "`version` option equals it",
+            id="what shape the file holds the line in",
+        ),
         pytest.param(UNPUBLISHED_HEAD, id="what building again changes"),
         pytest.param(
             "or the interpreter line moves to a release that has them: it is an edit "

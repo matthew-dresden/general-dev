@@ -37,6 +37,12 @@ def python_version_text() -> str:
     return path.read_text(encoding="utf-8")
 
 
+def interpreter_line(text: str) -> str:
+    """The interpreter line the text of `.python-version` holds, which the Python
+    feature of the image installs."""
+    return text.strip()
+
+
 def interpreter_selections(script: str) -> list[str]:
     """Each line of `script` that gives uv an interpreter of its own, comments left
     out."""

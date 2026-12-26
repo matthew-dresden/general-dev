@@ -10,7 +10,7 @@ be found and each line that only looks like one is seen to be left alone.
 from __future__ import annotations
 
 import pytest
-from python_version_support import interpreter_selections
+from python_version_support import interpreter_line, interpreter_selections
 
 
 @pytest.mark.parametrize(
@@ -40,3 +40,46 @@ def test_the_scan_for_interpreter_selections_reads_uv_commands_and_nothing_else(
     script: str, found: list[str]
 ) -> None:
     assert interpreter_selections(script) == found
+
+
+@pytest.mark.parametrize("text", ["3.14\n", "3.14", "  3.9 \n", "10.17\n"])
+def test_a_major_and_a_minor_number_are_an_interpreter_line(text: str) -> None:
+    assert interpreter_line(text) == text.strip()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "3.14.2\n",
+        "3.14t\n",
+        "latest\n",
+        "",
+        "\n",
+        "cpython-3.14\n",
+        "3\n",
+        ">=3.14\n",
+        "3.14\n3.13\n",
+        "3.14 # the line\n",
+    ],
+    ids=[
+        "a patch release",
+        "a free-threaded build",
+        "latest",
+        "an empty file",
+        "a blank line",
+        "an implementation prefix",
+        "a major number only",
+        "a range",
+        "two lines",
+        "a comment",
+    ],
+)
+def test_anything_but_a_major_and_a_minor_number_is_refused_naming_the_text(
+    text: str,
+) -> None:
+    with pytest.raises(ValueError) as refused:
+        interpreter_line(text)
+
+    message = str(refused.value)
+    assert "major.minor" in message, "the message says what a line is"
+    assert repr(text.strip()) in message, "and what the file holds"

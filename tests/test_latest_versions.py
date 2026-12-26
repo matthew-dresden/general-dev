@@ -38,7 +38,7 @@ from build_support import (
 from gd_kit.profile.bundles import BUNDLES
 from markdown_blocks import collapse
 from pins_support import LATEST, names_a_release, pin_problems, tag_of
-from python_version_support import python_version_text
+from python_version_support import interpreter_line, python_version_text
 
 _ROOT = Path(__file__).resolve().parents[1]
 _DOCKERFILE = REPO_CONFIG_DIR / "Dockerfile"
@@ -114,9 +114,10 @@ def test_base_image_is_the_unversioned_ubuntu_tag_that_moves_to_each_lts() -> No
 
 
 def _python_line() -> str:
-    """The interpreter line the repository pins, `.python-version` without its line
-    ending, which the Python feature of the core installs."""
-    return python_version_text().strip()
+    """The interpreter line the repository pins, which `.python-version` holds as a
+    major and a minor number and the Python feature of the core installs. A file that
+    holds anything else fails here, with what it holds, and not in a build."""
+    return interpreter_line(python_version_text())
 
 
 def test_every_feature_of_the_core_is_at_latest_and_no_option_names_a_release() -> None:
@@ -233,8 +234,10 @@ def test_the_page_says_python_is_the_one_line_that_python_version_names() -> Non
     section = _versions_section()
     first_bullets = section.split("\n### ", 1)[0]
 
-    assert "the interpreter line that `.python-version` names" in collapse(
-        first_bullets
+    bullets = collapse(first_bullets)
+    assert "the interpreter line that `.python-version` names" in bullets
+    assert "unless that file holds the line as `major.minor`" in bullets, (
+        "the page says what shape the file holds the line in"
     )
     assert "The Python feature installs the `latest` release" not in section, (
         "the page no longer says the Python feature is at latest"

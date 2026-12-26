@@ -45,9 +45,12 @@ import pytest
 from build_support import LOCAL_CONTEXT, PROFILE, Build, command_status
 from devcontainer_config.hostprobe import read_positive_seconds
 from docker_stub import Call, command_timeout, run
+from markdown_blocks import collapse
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _MAKEFILE = _REPO_ROOT / "Makefile"
+_DEVCONTAINER_DOC = _REPO_ROOT / "docs" / "devcontainer.md"
+_EXEC_SECTION = "A shell or one command in the container"
 _CONTAINER_SH = _REPO_ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 _CONFIG_ENV = _REPO_ROOT / ".devcontainer" / "remote-docker" / "config.env"
 _UNADVERTISED = _REPO_ROOT / "tests" / "data" / "help-unadvertised.txt"
@@ -773,3 +776,81 @@ def test_exec_help_names_the_command_form() -> None:
     option = re.search(r'row "CMD=[^"]*"\s+""\s+"([^"]*)"', text)
     assert option is not None, "the help OPTIONS section has no row for CMD"
     assert "command line" in option.group(1)
+
+
+# ---------------------------------------------------------------------------
+# what the document says of the command form
+# ---------------------------------------------------------------------------
+
+
+def _exec_section() -> str:
+    """The section of the document that describes both forms, on one line."""
+    text = _DEVCONTAINER_DOC.read_text(encoding="utf-8")
+    start = re.search(rf"^## {re.escape(_EXEC_SECTION)}$", text, re.MULTILINE)
+    assert start is not None, f"{_DEVCONTAINER_DOC.name} has no section {_EXEC_SECTION}"
+    later = re.search(r"^## ", text[start.end() :], re.MULTILINE)
+    end = start.end() + later.start() if later else len(text)
+    return collapse(text[start.end() : end])
+
+
+def test_the_document_says_make_does_not_evaluate_cmd_and_nothing_runs_here() -> None:
+    section = _exec_section()
+
+    assert "Make does not evaluate it" in section
+    assert "runs, prints and stops nothing on this machine" in section
+    for function in ("shell", "info", "error"):
+        assert f"`$({function} ...)`" in section
+    assert "Make takes nothing out of it" not in section
+
+
+def test_the_document_says_what_bash_does_not_see_under_the_command_form() -> None:
+    """The default shell is the one the document names, and the fact about the other
+    one is stated, not left to the image."""
+    default = re.search(
+        r'^: "\$\{CONTAINER_SHELL:=([^}]+)\}"',
+        _CONFIG_ENV.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert default is not None
+    section = _exec_section()
+
+    assert f"The default `CONTAINER_SHELL` is {Path(default.group(1)).name}" in section
+    assert "`CONTAINER_SHELL=/bin/bash` a command given with `-lc` sees neither" in (
+        section
+    )
+    assert "returns early for a shell that is not interactive" in section
+    assert "depends on the image" not in section
+
+
+def test_the_document_names_the_error_line_whichever_make_prints_it() -> None:
+    """The text before `Error N` is the target's name, and its form depends on the
+    version of make."""
+    section = _exec_section()
+
+    assert "`Error N` line" in section
+    assert "[exec]" not in section
+
+
+def test_the_document_says_leading_white_space_is_lost() -> None:
+    section = _exec_section()
+
+    assert "leading white space (spaces and tabs)" in section
+    assert "spaces before the first character" not in section
+
+
+def test_the_document_says_where_cmd_counts_and_that_no_secret_belongs_in_it() -> None:
+    section = _exec_section()
+
+    assert "the `MAKEFLAGS` of a parent make" in section
+    assert "process list" in section
+    assert "No secret belongs in `CMD`" in section
+
+
+def test_the_comment_of_the_shell_default_says_it_also_parses_cmd() -> None:
+    comment = re.search(
+        r'((?:^#.*\n)+)^: "\$\{CONTAINER_SHELL:=',
+        _CONFIG_ENV.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert comment is not None, "CONTAINER_SHELL has no comment above its default"
+    assert "CMD" in comment.group(1)

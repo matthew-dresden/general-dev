@@ -1,14 +1,23 @@
 """Contract tests for `.github/workflows/ci.yml` (E1-F1-S1-T3).
 
 CI is an inbound integration whose contract is defined entirely by this one
-file (spec Section 11): `main` requires the `lint` status check today (spec
-Section 1.9) and this task adds a `test` job alongside it. A text search over
-the raw YAML would pass on a `test:` job commented out, nested under the
-wrong key, or a step whose command merely mentions `make test` inside an
-unrelated string -- none of which would actually run in CI. Every assertion
-here instead parses the file with `yaml.safe_load` and indexes into the
-resulting structure, so only a job and step that GitHub Actions itself would
-execute can satisfy it.
+file (spec Section 11): `main` requires the `lint` and `test` status checks. The suite
+runs as slices, one `shard` job for each number of a matrix, and the `test` job is the
+check that stands for all of them. A text search over the raw YAML would pass on a
+`test:` job commented out, nested under the wrong key, or a step whose command merely
+mentions `make coverage` inside an unrelated string -- none of which would actually
+run in CI. Every assertion here instead parses the file with `yaml.safe_load` and
+indexes into the resulting structure, so only a job and step that GitHub Actions
+itself would execute can satisfy it.
+
+The first group of cases pins the slicing: that the check named `test` needs every
+slice and runs whatever the slices ended as, that its first step fails it unless every
+slice succeeded (and is run here for each result a job can end with), that no step
+continues on error, that the number of slices is declared once and the matrix lists
+that many, and that the data of each slice is uploaded and downloaded by the same
+names. What only a real run proves is left to a real run: that GitHub starts the
+slices on separate runners, that a skipped required check is read as passed, and that
+the artifacts reach the `test` job.
 
 `.github/workflows/ci.yml` is not Python production source under
 `.claude/plugins/devcontainer/scripts/devcontainer_config` (this task's Changes Manifest
@@ -49,6 +58,8 @@ already sets for `_generated_dir`/`_example_root`.
 from __future__ import annotations
 
 import ast
+import copy
+import fnmatch
 import re
 from pathlib import Path
 from typing import Any
@@ -56,41 +67,43 @@ from typing import Any
 import conftest
 import pytest
 import yaml
-from conftest import _makefile_text, _resolve_make_refs
+from conftest import _make_default, _makefile_text, _resolve_make_refs
 from gitignore_check import repo_root
 from python_version_support import (
     PYTHON_VERSION_FILE,
     interpreter_selections,
     python_version_text,
 )
-from workflow_steps import load_workflow, run_steps, workflow_names
+from workflow_steps import load_workflow, run_script, run_steps, workflow_names
 
 # Mirrors `[tool.coverage.run] source` in pyproject.toml (E1-F1-S1-T1): the plugin's
-# `devcontainer_config` package and the shared `gd_kit` package. The
-# CI coverage step no longer spells this path itself: its command is exactly
-# `make coverage`, and the Makefile-side pin in tests/test_makefile_contract.py
-# (which imports both constants from here) proves that target expands $(PYTEST)
-# with this exact path and the fail-under flag -- so CI, the Makefile and the
-# coverage tool's own configuration still cannot name different trees or
-# different thresholds.
+# `devcontainer_config` package and the shared `gd_kit` package. The CI coverage
+# steps do not spell this path themselves: a slice's command is exactly
+# `make coverage` and the combine's is exactly `make coverage-combine`, and the
+# Makefile-side pin in tests/test_makefile_contract.py (which imports this constant
+# from here) proves that `coverage` expands $(PYTEST) with this exact path -- so CI,
+# the Makefile and the coverage tool's own configuration still cannot name different
+# trees. The floor is declared once, in the Makefile, and
+# tests/test_shard_make.py holds it to `[tool.coverage.report] fail_under`.
 _PACKAGE_COVERAGE_PATHS = (
     ".claude/plugins/devcontainer/scripts/devcontainer_config",
     "packages/gd-kit/src/gd_kit",
 )
 
-# Mirrors `[tool.coverage.report] fail_under` in pyproject.toml; see above.
-_COVERAGE_FAIL_UNDER_FLAG = "--cov-fail-under=90"
-
-_MAKE_TEST_COMMAND = "make test"
-
-# The test job's coverage gate runs the shared Makefile target, not an
-# inline pytest command, so the exact CI coverage command lives in exactly
-# one place: the `coverage` recipe this constant names.
+# The suite runs as slices on a matrix of runners. A slice runs the shared Makefile
+# target a person runs, with the two shard variables in the environment of its step, and
+# the combine runs the shared target that joins the slices' coverage, so the commands
+# live in exactly one place: the recipes these constants name.
+_SHARD_JOB = "shard"
+_COMBINE_JOB = "test"
 _COVERAGE_COMMAND = "make coverage"
+_COMBINE_COMMAND = "make coverage-combine"
+_SHARD_COUNT_ENV = "SHARD_COUNT"
+_SHARD_MATRIX_KEY = "shard"
 
 # The suite's shell end-to-end cases parametrize over ("bash", "zsh");
 # `ubuntu-latest`'s base image does not ship zsh, so the
-# test job must install it itself before `make test` runs. Both markers must
+# shard job must install it itself before `make coverage` runs. Both markers must
 # appear in the SAME run step's command text -- a bare "zsh" substring match
 # would be satisfied by a step whose command only mentions zsh in a comment
 # and never installs it.
@@ -134,15 +147,17 @@ def _apt_get_package_name(command_text: str) -> str:
 
 
 def _ci_zsh_install_package_name(workflow: dict[str, Any]) -> str:
-    """The package name the CI test job's `Install zsh` step actually installs.
+    """The package name the CI shard job's `Install zsh` step actually installs.
 
     Located by that step's own declared `name` (there must be exactly one),
     then read out of its `run` text with `_apt_get_package_name`.
     """
-    steps = _jobs(workflow)["test"].get("steps", [])
+    jobs = _jobs(workflow)
+    assert _SHARD_JOB in jobs, f"the workflow has no job named {_SHARD_JOB!r}"
+    steps = jobs[_SHARD_JOB].get("steps", [])
     install_steps = [step for step in steps if step.get("name") == "Install zsh"]
     assert len(install_steps) == 1, (
-        "expected exactly one step named 'Install zsh' in the test job, found "
+        "expected exactly one step named 'Install zsh' in the shard job, found "
         f"{len(install_steps)}"
     )
     return _apt_get_package_name(install_steps[0]["run"])
@@ -201,23 +216,45 @@ def _uses_actions(job: dict[str, Any]) -> list[str]:
     return [step["uses"] for step in job.get("steps", []) if "uses" in step]
 
 
-def test_test_job_exists_alongside_lint_on_ubuntu_latest() -> None:
+def _job(name: str) -> dict[str, Any]:
+    jobs = _jobs(_load_workflow())
+    assert name in jobs, (
+        f"ci.yml has no job named {name!r}; its jobs are {sorted(jobs)}"
+    )
+    job: dict[str, Any] = jobs[name]
+    return job
+
+
+def _step_named(job: dict[str, Any], name: str) -> dict[str, Any]:
+    matches = [step for step in job.get("steps", []) if step.get("name") == name]
+    assert len(matches) == 1, f"expected one step named {name!r}, found {len(matches)}"
+    step: dict[str, Any] = matches[0]
+    return step
+
+
+def _expression(text: str) -> str:
+    """The expression inside `${{ ... }}`, or the text itself when it is not wrapped."""
+    stripped = text.strip()
+    if stripped.startswith("${{") and stripped.endswith("}}"):
+        return stripped[3:-2].strip()
+    return stripped
+
+
+def _needs(job: dict[str, Any]) -> list[str]:
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def test_the_workflow_has_a_lint_job_the_slices_and_the_check_that_joins_them() -> None:
     jobs = _jobs(_load_workflow())
 
-    assert "lint" in jobs, "the pre-existing lint job must not be removed"
-    assert "test" in jobs
-
-    assert jobs["lint"]["runs-on"] == "ubuntu-latest"
-    assert jobs["test"]["runs-on"] == "ubuntu-latest"
+    assert {"lint", _SHARD_JOB, _COMBINE_JOB} <= set(jobs)
+    for name in ("lint", _SHARD_JOB, _COMBINE_JOB):
+        assert jobs[name]["runs-on"] == "ubuntu-latest"
 
 
-def test_test_job_checks_out_and_installs_uv_with_the_same_actions_as_lint() -> None:
-    workflow = _load_workflow()
-    jobs = _jobs(workflow)
-
-    lint_actions = _uses_actions(jobs["lint"])
-    test_actions = _uses_actions(jobs["test"])
-
+def test_the_jobs_check_out_and_install_uv_with_the_same_actions_as_lint() -> None:
+    lint_actions = _uses_actions(_job("lint"))
     checkout_action = next(
         action for action in lint_actions if action.startswith("actions/checkout")
     )
@@ -225,47 +262,209 @@ def test_test_job_checks_out_and_installs_uv_with_the_same_actions_as_lint() -> 
         action for action in lint_actions if action.startswith("astral-sh/setup-uv")
     )
 
-    assert checkout_action in test_actions
-    assert setup_uv_action in test_actions
+    for name in (_SHARD_JOB, _COMBINE_JOB):
+        actions = _uses_actions(_job(name))
+        assert checkout_action in actions, name
+        assert setup_uv_action in actions, name
 
 
-def test_test_job_runs_make_test_as_its_own_step() -> None:
-    jobs = _jobs(_load_workflow())
+# ---------------------------------------------------------------------------
+# the check named `test` stands for every slice
+# ---------------------------------------------------------------------------
 
-    assert _MAKE_TEST_COMMAND in _run_step_commands(jobs["test"])
+
+def test_the_check_named_test_is_a_job_of_that_name_and_the_slices_are_not() -> None:
+    assert _job(_COMBINE_JOB)["name"] == "test"
+    assert _job(_SHARD_JOB)["name"] != "test"
 
 
-def test_test_job_runs_a_coverage_gate_step_running_make_coverage() -> None:
-    """The coverage gate is the shared `make coverage` target, not an inline command.
+def test_the_check_named_test_needs_every_slice_and_nothing_else() -> None:
+    assert _needs(_job(_COMBINE_JOB)) == [_SHARD_JOB]
 
-    Exactly one run step may carry it, and its command must be exactly
-    `_COVERAGE_COMMAND`: the package path and fail-under flag it expands are
-    pinned on the Makefile side (tests/test_makefile_contract.py, importing
-    the constants above), so a CI step that stopped naming the target, or a
-    target that stopped expanding the gate, fails a pin instead of drifting.
-    """
-    jobs = _jobs(_load_workflow())
 
-    test_job_commands = _run_step_commands(jobs["test"])
-    coverage_commands = [
-        command for command in test_job_commands if command == _COVERAGE_COMMAND
+def test_the_check_named_test_runs_whatever_the_slices_ended_as() -> None:
+    """A job whose `needs` did not succeed is skipped unless it says `always()`, and
+    GitHub reads a skipped required check as passed."""
+    assert _expression(str(_job(_COMBINE_JOB).get("if", ""))) == "always()"
+
+
+def test_the_slices_do_not_wait_for_lint_and_lint_does_not_wait_for_them() -> None:
+    assert "needs" not in _job(_SHARD_JOB)
+    assert "needs" not in _job("lint")
+    assert "lint" not in _needs(_job(_COMBINE_JOB))
+
+
+def test_a_slice_that_fails_does_not_cancel_the_others() -> None:
+    assert _job(_SHARD_JOB)["strategy"]["fail-fast"] is False
+
+
+_RESULTS = ["success", "failure", "cancelled", "skipped", ""]
+
+
+def _slice_result_step() -> tuple[dict[str, Any], str]:
+    """The first step of the check named `test`, and the environment variable that holds
+    the result of the slices for it."""
+    steps = _job(_COMBINE_JOB)["steps"]
+    first = steps[0]
+    assert "run" in first, "the first step of the test job must be a run step"
+    holders = [
+        name
+        for name, value in first.get("env", {}).items()
+        if _expression(str(value)) == f"needs.{_SHARD_JOB}.result"
+    ]
+    assert len(holders) == 1, (
+        f"the first step must read needs.{_SHARD_JOB}.result into one variable: "
+        f"{first.get('env')}"
+    )
+    return first, holders[0]
+
+
+@pytest.mark.parametrize("result", _RESULTS)
+def test_the_first_step_of_the_check_named_test_fails_unless_every_slice_succeeded(
+    tmp_path: Path, result: str
+) -> None:
+    step, variable = _slice_result_step()
+    home = tmp_path / "home"
+    home.mkdir()
+
+    done = run_script(step, stubs=tmp_path / "stubs", home=home, env={variable: result})
+
+    if result == "success":
+        assert done.returncode == 0, done.stderr
+    else:
+        assert done.returncode != 0, f"a result of {result!r} passed the step"
+        assert f"'{result}'" in done.stderr, "the step does not say what it found"
+
+
+def test_no_job_or_step_of_the_slices_or_the_check_continues_on_error() -> None:
+    for name in (_SHARD_JOB, _COMBINE_JOB):
+        job = _job(name)
+        assert "continue-on-error" not in job, name
+        for step in job["steps"]:
+            assert "continue-on-error" not in step, (name, step.get("name"))
+
+
+# ---------------------------------------------------------------------------
+# the number of slices is declared once
+# ---------------------------------------------------------------------------
+
+
+def _count_and_matrix_disagree(workflow: dict[str, Any]) -> str | None:
+    """Why the number of slices the workflow declares is not the matrix of its slice
+    job, or None when they agree."""
+    declared = (workflow.get("env") or {}).get(_SHARD_COUNT_ENV)
+    if not isinstance(declared, int) or isinstance(declared, bool) or declared < 1:
+        return f"env {_SHARD_COUNT_ENV} is {declared!r}, not a whole number from 1"
+    jobs = _jobs(workflow)
+    if _SHARD_JOB not in jobs:
+        return f"the workflow has no job named {_SHARD_JOB!r}"
+    listed = jobs[_SHARD_JOB]["strategy"]["matrix"][_SHARD_MATRIX_KEY]
+    if listed != list(range(1, declared + 1)):
+        return (
+            f"env {_SHARD_COUNT_ENV} is {declared} but the matrix lists {listed}, "
+            f"not 1 to {declared}"
+        )
+    return None
+
+
+def test_the_matrix_lists_the_numbers_from_one_to_the_count_the_workflow_declares() -> (
+    None
+):
+    assert _count_and_matrix_disagree(_load_workflow()) is None
+
+
+def _with(workflow: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """A copy of `workflow` with `env.SHARD_COUNT` or the matrix list changed."""
+    assert _SHARD_JOB in _jobs(workflow), f"ci.yml has no job named {_SHARD_JOB!r}"
+    changed = copy.deepcopy(workflow)
+    if "count" in changes:
+        changed["env"][_SHARD_COUNT_ENV] = changes["count"]
+    if "matrix" in changes:
+        strategy = changed["jobs"][_SHARD_JOB]["strategy"]
+        strategy["matrix"][_SHARD_MATRIX_KEY] = changes["matrix"]
+    return changed
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"count": 5}, id="count-raised-without-the-matrix"),
+        pytest.param({"count": 3}, id="count-lowered-without-the-matrix"),
+        pytest.param({"matrix": [1, 2, 3, 4, 5]}, id="matrix-grown-without-the-count"),
+        pytest.param({"matrix": [1, 2, 3]}, id="matrix-shrunk-without-the-count"),
+        pytest.param({"matrix": [2, 3, 4, 5]}, id="matrix-shifted"),
+        pytest.param({"matrix": [1, 2, 2, 4]}, id="matrix-repeats-a-number"),
+        pytest.param({"count": "4"}, id="count-a-string"),
+        pytest.param({"count": 0, "matrix": []}, id="count-zero"),
+    ],
+)
+def test_a_matrix_that_differs_from_the_declared_count_is_reported(
+    changes: dict[str, Any],
+) -> None:
+    assert _count_and_matrix_disagree(_with(_load_workflow(), **changes)) is not None
+
+
+def test_both_steps_that_name_the_count_read_it_from_the_one_declaration() -> None:
+    declared = f"${{{{ env.{_SHARD_COUNT_ENV} }}}}"
+    slice_step = _step_named(_job(_SHARD_JOB), "make coverage (one slice)")
+    combine_step = _step_named(_job(_COMBINE_JOB), "make coverage-combine")
+
+    assert slice_step["env"]["TEST_SHARD_COUNT"] == declared
+    assert combine_step["env"]["TEST_SHARD_COUNT"] == declared
+    assert slice_step["env"]["TEST_SHARD_INDEX"] == (
+        f"${{{{ matrix.{_SHARD_MATRIX_KEY} }}}}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# what a slice runs, and what the check named `test` runs
+# ---------------------------------------------------------------------------
+
+
+def test_a_slice_runs_the_coverage_target_and_no_other_command_of_the_suite() -> None:
+    slice_step = _step_named(_job(_SHARD_JOB), "make coverage (one slice)")
+    commands = [
+        command
+        for name in (_SHARD_JOB, _COMBINE_JOB)
+        for command in _run_step_commands(_job(name))
     ]
 
-    assert len(coverage_commands) == 1, (
-        f"expected exactly one run step whose command is exactly "
-        f"{_COVERAGE_COMMAND!r}; found commands: {test_job_commands!r}"
+    assert slice_step["run"] == _COVERAGE_COMMAND
+    assert slice_step["shell"] == "bash"
+    assert "make test" not in commands
+    assert not any("pytest" in command for command in commands), (
+        "a step runs pytest itself, so the suite would run by two commands"
+    )
+
+
+def test_the_check_named_test_combines_the_slices_with_the_shared_target() -> None:
+    steps = _job(_COMBINE_JOB)["steps"]
+    combine = [step for step in steps if step.get("run") == _COMBINE_COMMAND]
+    download = [
+        index
+        for index, step in enumerate(steps)
+        if str(step.get("uses", "")).startswith("actions/download-artifact")
+    ]
+
+    assert len(combine) == 1, "the check named test must run the combine exactly once"
+    assert combine[0]["shell"] == "bash"
+    assert len(download) == 1
+    assert download[0] < steps.index(combine[0]), (
+        "the data must be downloaded before it is combined"
     )
 
 
 def test_the_coverage_step_comment_names_both_packages_the_gate_measures() -> None:
-    """A red coverage gate can come from either package, so the comment says it measures
+    """A red combine can come from either package, so the comment says it measures
     both."""
     text = (repo_root() / ".github" / "workflows" / "ci.yml").read_text(
         encoding="utf-8"
     )
     lines = text.splitlines()
     step = next(
-        i for i, line in enumerate(lines) if line.strip() == "- name: coverage gate"
+        i
+        for i, line in enumerate(lines)
+        if line.strip() == "- name: make coverage-combine"
     )
     comment: list[str] = []
     for line in reversed(lines[:step]):
@@ -278,49 +477,118 @@ def test_the_coverage_step_comment_names_both_packages_the_gate_measures() -> No
     assert "gd_kit" in block
 
 
-def test_coverage_step_is_separate_from_the_make_test_step() -> None:
-    """The coverage gate is its own step, not folded into `make test`."""
-    jobs = _jobs(_load_workflow())
+def test_the_runner_setup_is_in_the_slice_job_once_and_not_in_the_test_job() -> None:
+    slice_names = [step.get("name") for step in _job(_SHARD_JOB)["steps"]]
+    combine_commands = "\n".join(_run_step_commands(_job(_COMBINE_JOB)))
 
-    test_job_commands = _run_step_commands(jobs["test"])
-    make_test_commands = [
-        command for command in test_job_commands if command == _MAKE_TEST_COMMAND
-    ]
-    coverage_commands = [
-        command for command in test_job_commands if command == _COVERAGE_COMMAND
-    ]
-
-    assert make_test_commands
-    assert coverage_commands
-    assert set(make_test_commands).isdisjoint(coverage_commands)
+    assert slice_names.count("Install zsh") == 1
+    assert slice_names.count("Install terraform and terragrunt") == 1
+    for tool in ("apt-get", "terraform", "terragrunt", "zsh"):
+        assert tool not in combine_commands, (
+            f"the check named test installs {tool}, which only a slice needs"
+        )
 
 
-def test_test_job_installs_zsh_before_running_make_test() -> None:
+def test_the_slice_job_installs_zsh_before_running_make_coverage() -> None:
     """The suite's zsh end-to-end cases need `zsh` on PATH, and
 
     `ubuntu-latest`'s base image (`actions/runner-images`) does not ship it, so a run
-    step naming zsh must appear in the test job before the `make test` step, or the
+    step naming zsh must appear in the shard job before the `make coverage` step, or the
     zsh-parametrized cases fail with a raw `FileNotFoundError`-shaped assertion instead
     of running for real.
     """
-    jobs = _jobs(_load_workflow())
-    steps = jobs["test"].get("steps", [])
+    steps = _job(_SHARD_JOB).get("steps", [])
     run_steps = [(index, step) for index, step in enumerate(steps) if "run" in step]
 
     zsh_install_indices = _zsh_install_step_indices(run_steps)
     assert zsh_install_indices, (
-        f"expected a run step in the test job whose command contains both "
+        f"expected a run step in the shard job whose command contains both "
         f"{_ZSH_INSTALL_COMMAND_MARKER!r} and {_ZSH_PACKAGE_MARKER!r} (actually "
         f"installing zsh, not merely mentioning it) so the suite's "
         f"zsh-parametrized cases have an interpreter to run against"
     )
 
-    make_test_index = next(
-        index for index, step in run_steps if step["run"] == _MAKE_TEST_COMMAND
+    coverage_index = next(
+        index for index, step in run_steps if step["run"] == _COVERAGE_COMMAND
     )
-    assert zsh_install_indices[0] < make_test_index, (
-        "the zsh install step must run before the make test step"
+    assert zsh_install_indices[0] < coverage_index, (
+        "the zsh install step must run before the make coverage step"
     )
+
+
+# ---------------------------------------------------------------------------
+# the data of the slices travels from the slices to the check named `test`
+# ---------------------------------------------------------------------------
+
+
+def _makefile_default_data_directory() -> str:
+    return _make_default(_makefile_text(), "COVERAGE_DATA_DIR")
+
+
+def _artifact_step(job: dict[str, Any], action: str) -> dict[str, Any]:
+    matches = [
+        step
+        for step in job["steps"]
+        if str(step.get("uses", "")).startswith(f"actions/{action}-artifact@")
+    ]
+    assert len(matches) == 1, f"expected one {action}-artifact step, found {matches}"
+    step: dict[str, Any] = matches[0]
+    return step
+
+
+def test_each_slice_uploads_the_folder_make_coverage_writes_or_fails() -> None:
+    upload = _artifact_step(_job(_SHARD_JOB), "upload")
+
+    assert upload["with"]["path"] == _makefile_default_data_directory()
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert "if" not in upload, "the upload is skipped when a condition says so"
+
+
+def test_the_check_named_test_downloads_every_upload_into_the_same_folder() -> None:
+    upload = _artifact_step(_job(_SHARD_JOB), "upload")["with"]
+    download = _artifact_step(_job(_COMBINE_JOB), "download")["with"]
+    declared = _count_and_matrix_disagree(_load_workflow())
+    assert declared is None
+    matrix = _job(_SHARD_JOB)["strategy"]["matrix"][_SHARD_MATRIX_KEY]
+
+    uploaded = [
+        upload["name"].replace(f"${{{{ matrix.{_SHARD_MATRIX_KEY} }}}}", str(number))
+        for number in matrix
+    ]
+    assert len(set(uploaded)) == len(matrix), "two slices upload under one name"
+    assert all(fnmatch.fnmatchcase(name, download["pattern"]) for name in uploaded)
+    assert download["path"] == upload["path"]
+    assert "merge-multiple" not in download, (
+        "merging puts every file in one folder, where one slice's data would "
+        "overwrite another's without a word"
+    )
+
+
+# ---------------------------------------------------------------------------
+# a step of several commands stops at the first that fails
+# ---------------------------------------------------------------------------
+
+
+def _commands_of(script: str) -> list[str]:
+    logical = script.replace("\\\n", " ")
+    return [
+        line.strip()
+        for line in logical.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def test_a_run_step_of_several_commands_starts_with_set_euo_pipefail() -> None:
+    unguarded = [
+        f"{job_name}: {step.get('name')}"
+        for job_name, job in _jobs(_load_workflow()).items()
+        for step in job.get("steps", [])
+        if "run" in step
+        and len(_commands_of(step["run"])) > 1
+        and _commands_of(step["run"])[0] != "set -euo pipefail"
+    ]
+
+    assert unguarded == [], f"these steps run several commands unguarded: {unguarded}"
 
 
 def test_zsh_install_step_indices_rejects_a_comment_only_mention() -> None:
@@ -354,13 +622,6 @@ def test_zsh_install_step_indices_accepts_a_real_install_command() -> None:
     ]
 
     assert _zsh_install_step_indices(run_steps) == [1]
-
-
-def test_test_job_does_not_declare_needs_lint() -> None:
-    """`test` and `lint` run in parallel; `test` must not wait on `lint`."""
-    jobs = _jobs(_load_workflow())
-
-    assert "needs" not in jobs["test"]
 
 
 def test_apt_get_package_name_extracts_the_trailing_token() -> None:

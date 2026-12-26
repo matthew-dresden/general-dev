@@ -28,6 +28,7 @@ from command_wait_support import COMMAND_TIMEOUT_VARIABLE
 from devcontainer_config import hostcreds, profile_ready, profile_select
 from devcontainer_config.hostcreds import CredentialSpec
 from devcontainer_config.repo import PROJECT_NAME
+from executable_support import MISSING_TOOL_ERRORS
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
 from keychain_support import (
     ITEM_NOT_FOUND_MESSAGE,
@@ -628,12 +629,17 @@ def test_a_keychain_that_answers_in_bytes_that_are_not_text_is_not_ready(
 
 
 class _WithoutCommand:
-    """A Mac with one command not installed: asking for it raises, as `subprocess`
-    does."""
+    """A Mac with one command not installed: asking for it raises, as a runner does.
 
-    def __init__(self, mac: FakeMac, command: str) -> None:
+    `missing` makes the error a runner raises for the program it was asked to start.
+    """
+
+    def __init__(
+        self, mac: FakeMac, command: str, missing: Callable[[str], Exception]
+    ) -> None:
         self._mac = mac
         self._command = command
+        self._missing = missing
 
     def __call__(
         self,
@@ -643,18 +649,23 @@ class _WithoutCommand:
         env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         if argv[0] == self._command:
-            raise FileNotFoundError(self._command)
+            raise self._missing(self._command)
         return self._mac(argv, stdin, env=env)
 
 
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 @pytest.mark.parametrize("command", ["security", "git", "gh", "aws"])
 def test_a_command_that_is_not_installed_stops_the_check_naming_it(
-    command: str,
+    command: str, missing: Callable[[str], Exception]
 ) -> None:
     mac, _ = _mac()
 
     with pytest.raises(profile_ready.ReadinessError) as raised:
-        profile_ready.check(profile_of(), _WithoutCommand(mac, command), committed=True)
+        profile_ready.check(
+            profile_of(), _WithoutCommand(mac, command, missing), committed=True
+        )
 
     assert f"'{command}' is not on PATH" in str(raised.value)
     assert "Install it" in str(raised.value)
@@ -952,14 +963,19 @@ def test_a_git_that_cannot_read_the_repository_stops_the_check_with_what_it_said
     assert "run the check again" in str(raised.value)
 
 
-def test_a_git_that_is_not_installed_stops_the_check_naming_it(tmp_path: Path) -> None:
-    def missing(
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_a_git_that_is_not_installed_stops_the_check_naming_it(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    def gone(
         argv: Sequence[str], stdin: str | None = None
     ) -> subprocess.CompletedProcess[str]:
-        raise FileNotFoundError(argv[0])
+        raise missing(argv[0])
 
     with pytest.raises(profile_ready.ReadinessError) as raised:
-        profile_ready.folder_is_committed(tmp_path, PROFILE, missing)
+        profile_ready.folder_is_committed(tmp_path, PROFILE, gone)
 
     assert "git is not installed or not on PATH" in str(raised.value)
     assert "Install it" in str(raised.value)
@@ -1013,14 +1029,20 @@ def test_a_selection_that_cannot_be_used_fails_naming_it_and_asks_nothing(
     assert mac.calls == []
 
 
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 def test_a_missing_command_fails_the_command_naming_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    missing: Callable[[str], Exception],
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     mac, _ = _mac()
 
     code, out, err = _validate(
-        monkeypatch, capsys, root, _WithoutCommand(mac, "security")
+        monkeypatch, capsys, root, _WithoutCommand(mac, "security", missing)
     )
 
     assert code == 1

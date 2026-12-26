@@ -14,12 +14,13 @@ module's only intra-package dependencies.
 
 from __future__ import annotations
 
-import subprocess
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from gd_kit import pathlook
-from gd_kit.executables import ExecutableNotFoundError, resolve_executable
+from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.launch import TimeoutExpired, launch_bytes
 from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
 
 from devcontainer_config import tool_ref
@@ -79,23 +80,19 @@ def example_for(relative_path: str) -> str:
     return f"{relative_path}{EXAMPLE_SUFFIX}"
 
 
-def _git_path(caller: str, task: str) -> str:
-    """The absolute path of `git`, which `caller` starts in order to `task`.
+def _git_missing(caller: str, task: str) -> RepoError:
+    """The error for a `git` that `caller` needed in order to `task` and did not find on
+    PATH.
 
-    Looked up on PATH at the call, so the program that runs is the one found, and
-    never a bare name that a working directory of its own could resolve differently.
-
-    Raises:
-        RepoError: if the `git` binary is not on PATH.
+    `gd_kit.launch` looks `git` up on PATH at the call and starts the path it found, so
+    the program that runs is the one found, and never a bare name that a working
+    directory of its own could resolve differently.
     """
-    try:
-        return resolve_executable("git")
-    except ExecutableNotFoundError as exc:
-        raise RepoError(
-            "ERROR: git is not installed\n"
-            f"{caller} needs the git binary to {task} and none was found on PATH.\n"
-            "Install git and ensure it is on PATH, then retry."
-        ) from exc
+    return RepoError(
+        "ERROR: git is not installed\n"
+        f"{caller} needs the git binary to {task} and none was found on PATH.\n"
+        "Install git and ensure it is on PATH, then retry."
+    )
 
 
 def find_root(start: Path) -> Path:
@@ -103,29 +100,31 @@ def find_root(start: Path) -> Path:
 
     Asks git rather than walking upward for a `.git` directory, because a
     worktree has a `.git` file, not a directory, and a manual walk would
-    resolve to the wrong place there.
+    resolve to the wrong place there. What git prints is a path, which is bytes of the
+    file system and not always text of one encoding, so it is read with `os.fsdecode`.
+    Git ends its answer with one newline, which is all that is removed, so a name that
+    ends in white space is kept whole and `os.fsencode` of the result is the bytes git
+    printed.
 
     Raises:
         RepoError: if the `git` binary is not on PATH, or if `start` is not
             inside any git repository.
     """
-    git = _git_path("find_root", "locate the repository root")
     try:
-        completed = subprocess.run(
-            [git, "-C", str(start), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=True,
+        completed = launch_bytes(
+            ["git", "-C", str(start), "rev-parse", "--show-toplevel"]
         )
-    except subprocess.CalledProcessError as exc:
+    except ExecutableNotFoundError as exc:
+        raise _git_missing("find_root", "locate the repository root") from exc
+    if completed.returncode != 0:
         raise RepoError(
             f"ERROR: {start} is not inside a git repository\n"
             f"find_root probed {start} with 'git rev-parse --show-toplevel' "
             "and git reported no repository there.\n"
             "Run this from inside a git checkout, or pass the checkout root "
             "explicitly instead of relying on discovery."
-        ) from exc
-    return Path(completed.stdout.strip())
+        )
+    return Path(os.fsdecode(completed.stdout.removesuffix(b"\n")))
 
 
 def _git_remote_timeout_seconds() -> float:
@@ -199,17 +198,13 @@ def repo_slug(root: Path) -> str:
             repository, so `root` is a directory when it gets here.
     """
     timeout = _git_remote_timeout_seconds()
-    git = _git_path("repo_slug", "read remote.origin.url")
     try:
-        completed = subprocess.run(
-            [git, "config", "--get", "remote.origin.url"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
+        completed = launch_bytes(
+            ["git", "config", "--get", "remote.origin.url"], cwd=root, timeout=timeout
         )
-    except subprocess.TimeoutExpired as exc:
+    except ExecutableNotFoundError as exc:
+        raise _git_missing("repo_slug", "read remote.origin.url") from exc
+    except TimeoutExpired as exc:
         raise RepoError(
             f"ERROR: git config --get remote.origin.url on {root} did not "
             f"answer within {timeout:g}s\n"
@@ -220,7 +215,7 @@ def repo_slug(root: Path) -> str:
             f"{GIT_REMOTE_TIMEOUT_ENV_VAR}."
         ) from exc
 
-    remote_url = completed.stdout.removesuffix("\n")
+    remote_url = os.fsdecode(completed.stdout).removesuffix("\n")
     if completed.returncode != 0 or not remote_url:
         raise RepoError(
             f"ERROR: no remote.origin.url is configured for {root}\n"

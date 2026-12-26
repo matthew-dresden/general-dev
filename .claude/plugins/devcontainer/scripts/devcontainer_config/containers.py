@@ -26,10 +26,11 @@ must not hide the containers the other engines answered for.
 
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from gd_kit.launch import CompletedProcess, launch
 
 from . import instances, repo
 
@@ -93,7 +94,7 @@ class EngineContainers:
     lookup_error: str | None = None
 
 
-Runner = Callable[[Sequence[str], str | None], subprocess.CompletedProcess[str]]
+Runner = Callable[[Sequence[str], str | None], CompletedProcess[str]]
 
 
 def project_label(root: Path) -> str:
@@ -212,21 +213,14 @@ def _parse_ps_output(stdout: str) -> list[ContainerRow]:
 
 def subprocess_runner(
     argv: Sequence[str], stdin: str | None, *, env: dict[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """The production Runner: a real subprocess, fed `stdin` on its stdin.
 
     This is what a caller outside the test suite passes to every function in
     this module. Decoding is pinned to UTF-8 with strict errors, so command
     output decodes identically on every host regardless of the ambient
     locale (the same convention `devcontainer_config.hostcreds`
-    .subprocess_runner establishes).
+    .subprocess_runner establishes). A program that is not on `PATH` is
+    `ExecutableNotFoundError`, which names it.
     """
-    return subprocess.run(
-        list(argv),
-        input=stdin,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-        env=env,
-    )
+    return launch(argv, input=stdin, env=env)

@@ -14,10 +14,11 @@ deleted catalog suite's double did: it never spawns a process, records
 every argv/stdin pair it is handed, and answers from a queue the test
 fills beforehand. `_RaisingRunner` stands in for the one case a real
 runner can never return from normally: the source binary (security, git,
-aws) is not on PATH, which `subprocess.run` reports by raising
-FileNotFoundError, not by returning a non-zero exit code. No test here
+aws) is not on PATH, which the runner reports by raising
+`ExecutableNotFoundError` (or `FileNotFoundError` for a path that is gone), not by
+returning a non-zero exit code. No test here
 touches the real keychain, the real git config, the real aws CLI, or any
-network.
+network: a case that starts a program starts a stand-in on a PATH of its own.
 
 No seeded value in this file is a real credential; every one is generated
 from `uuid.uuid4()` at test time, so nothing here is itself a secret this
@@ -55,7 +56,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
@@ -67,6 +68,16 @@ from command_wait_support import (
     deadline_seconds,
     stand_in_lifetime_seconds,
 )
+from executable_support import (
+    MISSING_TOOL_ERRORS,
+    Answer,
+    StandInTool,
+    empty_path,
+    only_on_path,
+    started_commands,
+    started_timeouts,
+)
+from gd_kit.executables import ExecutableNotFoundError
 from keychain_support import ITEM_NOT_FOUND_STATUS
 
 if TYPE_CHECKING:
@@ -147,10 +158,14 @@ class _FakeRunner:
 
 
 class _RaisingRunner:
-    """A Runner double standing in for a host without the source binary on PATH."""
+    """A Runner double standing in for a host without the source binary on PATH.
 
-    def __init__(self) -> None:
+    `missing` makes the error a runner raises for the program it was asked to start.
+    """
+
+    def __init__(self, missing: Callable[[str], Exception]) -> None:
         self.calls: list[tuple[tuple[str, ...], str | None]] = []
+        self._missing = missing
 
     def __call__(
         self,
@@ -160,7 +175,7 @@ class _RaisingRunner:
         env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append((tuple(argv), stdin))
-        raise FileNotFoundError(f"no such file or directory: {argv[0]}")
+        raise self._missing(argv[0])
 
 
 def _resolved(
@@ -266,19 +281,6 @@ def _script(tmp_path: Path, name: str, source: str) -> Path:
     return script
 
 
-class _RecordedRun:
-    """`subprocess.run`, recording the deadline it was given and answering at once."""
-
-    def __init__(self) -> None:
-        self.deadlines: list[object] = []
-
-    def __call__(
-        self, argv: Sequence[str], **options: object
-    ) -> subprocess.CompletedProcess[str]:
-        self.deadlines.append(options.get("timeout"))
-        return subprocess.CompletedProcess(list(argv), 0, "", "")
-
-
 def test_the_deadline_of_a_command_is_read_from_the_variable_the_docs_name() -> None:
     hc = _import_hostcreds()
 
@@ -292,29 +294,61 @@ def test_the_default_deadline_is_long_enough_for_a_person_to_answer() -> None:
 
 
 def test_subprocess_runner_gives_a_command_the_default_deadline_when_none_is_set(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hc = _import_hostcreds()
-    recorded = _RecordedRun()
+    stand_in = StandInTool(tmp_path, hc.SECURITY_EXECUTABLE, Answer())
+    only_on_path(monkeypatch, stand_in.directory)
     monkeypatch.delenv(COMMAND_TIMEOUT_VARIABLE, raising=False)
-    monkeypatch.setattr(subprocess, "run", recorded)
+    deadlines = started_timeouts(monkeypatch)
 
-    hc.subprocess_runner(["security"], None)
+    hc.subprocess_runner([hc.SECURITY_EXECUTABLE], None)
 
-    assert recorded.deadlines == [hc.COMMAND_TIMEOUT_DEFAULT_SECONDS]
+    assert deadlines == [hc.COMMAND_TIMEOUT_DEFAULT_SECONDS]
 
 
 def test_subprocess_runner_gives_a_command_the_deadline_the_variable_sets(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hc = _import_hostcreds()
-    recorded = _RecordedRun()
+    stand_in = StandInTool(tmp_path, hc.SECURITY_EXECUTABLE, Answer())
+    only_on_path(monkeypatch, stand_in.directory)
     monkeypatch.setenv(COMMAND_TIMEOUT_VARIABLE, str(deadline_seconds()))
-    monkeypatch.setattr(subprocess, "run", recorded)
+    deadlines = started_timeouts(monkeypatch)
 
-    hc.subprocess_runner(["security"], None)
+    hc.subprocess_runner([hc.SECURITY_EXECUTABLE], None)
 
-    assert recorded.deadlines == [deadline_seconds()]
+    assert deadlines == [deadline_seconds()]
+
+
+def test_subprocess_runner_starts_the_program_it_found_on_path_by_its_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hc = _import_hostcreds()
+    stand_in = StandInTool(
+        tmp_path, hc.AWS_EXECUTABLE, Answer(stdout="answer\n", exit_code=3)
+    )
+    only_on_path(monkeypatch, stand_in.directory)
+    started = started_commands(monkeypatch)
+
+    done = hc.subprocess_runner([hc.AWS_EXECUTABLE, "configure", "list"], None)
+
+    assert started == [[str(stand_in.path), "configure", "list"]]
+    assert stand_in.calls == [["configure", "list"]]
+    assert (done.returncode, done.stdout) == (3, "answer\n")
+
+
+def test_subprocess_runner_with_no_program_on_path_raises_the_error_naming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hc = _import_hostcreds()
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+
+    with pytest.raises(ExecutableNotFoundError, match=hc.SECURITY_EXECUTABLE):
+        hc.subprocess_runner([hc.SECURITY_EXECUTABLE], None)
+
+    assert started == []
 
 
 @pytest.mark.parametrize("raw", ["0", "-1", "soon", "nan", "inf"])
@@ -603,7 +637,12 @@ def test_resolve_an_empty_value_is_an_empty_value_failure_not_a_command_failure(
     ("source", "binary"),
     [("keychain", "security"), ("aws-export", "aws")],
 )
-def test_resolve_missing_binary_names_the_binary(source: str, binary: str) -> None:
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_resolve_missing_binary_names_the_binary(
+    source: str, binary: str, missing: Callable[[str], Exception]
+) -> None:
     hc = _import_hostcreds()
     labels: dict[str, str] = {
         "keychain": {"service": "s"},
@@ -612,10 +651,31 @@ def test_resolve_missing_binary_names_the_binary(source: str, binary: str) -> No
     spec = hc.CredentialSpec(name="THE_NAME", source=source, labels=labels)
 
     with pytest.raises(hc.ResolutionError) as excinfo:
-        hc.resolve(spec, _RaisingRunner())
+        hc.resolve(spec, _RaisingRunner(missing))
     message = str(excinfo.value)
     assert binary in message
     assert "PATH" in message
+
+
+@pytest.mark.parametrize(
+    ("source", "binary"),
+    [("keychain", "security"), ("aws-export", "aws")],
+)
+def test_resolve_with_the_production_runner_names_a_binary_that_is_not_on_path(
+    source: str, binary: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hc = _import_hostcreds()
+    labels: dict[str, str] = {
+        "keychain": {"service": "s"},
+        "aws-export": {"profile": "default"},
+    }[source]
+    spec = hc.CredentialSpec(name="THE_NAME", source=source, labels=labels)
+    empty_path(monkeypatch, tmp_path)
+
+    with pytest.raises(hc.ResolutionError) as excinfo:
+        hc.resolve(spec, hc.subprocess_runner)
+
+    assert f"The {binary!r} binary is not on PATH" in str(excinfo.value)
 
 
 def test_resolve_keychain_empty_value_raises() -> None:

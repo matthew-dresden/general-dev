@@ -186,6 +186,23 @@ FRAGMENT_RULES = {
         "passes only when it exports the access key and its secret with a value "
         "each, the last export of a name being the one that counts"
     ),
+    "a block with nothing in it": (
+        "The block exports at least one name, because a shell stops reading a file "
+        "at a `then` that `else` follows at once, and what comes after it would not "
+        "be exported."
+    ),
+    "the names an export may have": (
+        "An export of another name, such as `PATH` or `BASH_ENV`, is not understood, "
+        "because it can change how the rest of the file runs."
+    ),
+    "a value of white space": (
+        "A value of white space only, one space or one newline, is a value, as it is "
+        "to the test of the key check."
+    ),
+    "what stays unproved of the other fragments": (
+        "It does not prove that another file of `~/.hostcreds` exports no other "
+        "name, `PATH` for one."
+    ),
     "a byte the reader cannot hold": (
         "A file that holds a NUL byte or an SOH byte is not understood, and neither "
         "is one that `tr` and `cmp` fail to compare. They look for those two bytes "

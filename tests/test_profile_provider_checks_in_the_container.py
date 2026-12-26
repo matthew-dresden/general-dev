@@ -28,7 +28,7 @@ import shlex
 import shutil
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1076,6 +1076,10 @@ def test_the_container_clock_decides_and_this_machines_does_not(
 ACCESS = f"export {hostcreds.AWS_ACCESS_KEY_ID_VAR}="
 SECRET = f"export {hostcreds.AWS_SECRET_ACCESS_KEY_VAR}="
 RAW_DOCUMENT = f"export {hostcreds.AWS_EXPORT_NAME_PREFIX}"
+# The name of the variable that holds the raw document of the session of `AWS_PROFILE`,
+# one of the names the renderer writes. The hand edits that test the shape of an export
+# use it, so that a name is not what refuses them.
+DOCUMENT = hostcreds.aws_export_name(AWS_PROFILE)
 
 
 def _without_lines(text: str, start: str) -> str:
@@ -1855,19 +1859,29 @@ HAND_EDITS: dict[str, Callable[[str], str]] = {
     "a command with a substitution": lambda text: text + "echo $(date)\n",
     "an export with two spaces": lambda text: text + "export  AWS_SESSION_TOKEN='x'\n",
     "an export of two names": lambda text: (
-        text + "export FOO=1 AWS_SESSION_TOKEN='x'\n"
+        text + f"export {DOCUMENT}=1 AWS_SESSION_TOKEN='x'\n"
     ),
     "a declare": lambda text: text + "declare -x AWS_SESSION_TOKEN='x'\n",
-    "a command after a closed export": lambda text: text + "export FOO='x'; exit 1\n",
+    "a command after a closed export": lambda text: (
+        text + f"export {DOCUMENT}='x'; exit 1\n"
+    ),
     "a closed export that opens an if": lambda text: (
-        text + "export FOO='x' && if true; then\n"
+        text + f"export {DOCUMENT}='x' && if true; then\n"
     ),
     "a name that starts with a digit": lambda text: text + "export 1FOO='x'\n",
     "a name with a dash": lambda text: text + "export FOO-BAR='x'\n",
-    "an export with no value": lambda text: text + "export FOO\n",
-    "an unquoted value": lambda text: text + "export FOO=bar\n",
-    "a double quoted value": lambda text: text + 'export FOO="bar"\n',
-    "an indented export": lambda text: text + "  export FOO='x'\n",
+    "an export with no value": lambda text: text + f"export {DOCUMENT}\n",
+    "an unquoted value": lambda text: text + f"export {DOCUMENT}=bar\n",
+    "a double quoted value": lambda text: text + f'export {DOCUMENT}="bar"\n',
+    "an indented export": lambda text: text + f"  export {DOCUMENT}='x'\n",
+    "an export of another name": lambda text: text + "export FOO='x'\n",
+    "the path emptied after the fragment": lambda text: text + "export PATH=''\n",
+    "the path emptied before the fragment": lambda text: "export PATH=''\n" + text,
+    "a startup file named for bash": lambda text: text + "export BASH_ENV='x'\n",
+    "a command named for the prompt": lambda text: text + "export PROMPT_COMMAND='x'\n",
+    "the document of another AWS profile": lambda text: (
+        text + f"export {hostcreds.aws_export_name('other-dev')}='x'\n"
+    ),
     "an indented comment": lambda text: text + "  # x\n",
     "a tab before a comment": lambda text: text + "\t# x\n",
     "a line of spaces": lambda text: text + "  \n",
@@ -2018,6 +2032,26 @@ def _empty_after_the_block(variable: str) -> Callable[[str], str]:
     return lambda text: text + f"export {variable}=''\n"
 
 
+def _an_empty_block_with_the_key_and_its_secret(*, after: bool) -> Callable[[str], str]:
+    """The block with nothing in it, and the key and its secret as exports of their own,
+    after the block or before it. A shell stops reading a file at a `then` that `else`
+    follows at once, so what comes after it is not exported and what comes before it
+    is, with an error."""
+
+    def edit(text: str) -> str:
+        lifted = "".join(
+            _block_line(text, variable).removeprefix(INDENT)
+            for variable in (KEY_VAR, SECRET_VAR)
+        )
+        emptied = _block_holding(text, "")
+        if after:
+            return emptied + lifted
+        guard = emptied.index(hostcreds.EXPIRY_GUARD_BEFORE)
+        return emptied[:guard] + lifted + emptied[guard:]
+
+    return edit
+
+
 # What the block of a session has to export for a shell to make a session of it: the
 # key and its secret with a value, and a token with a value when one is exported at
 # all. Each is the real block edited so that no shell exports that, which the fragment
@@ -2041,6 +2075,12 @@ SESSION_KEY_EDITS: dict[str, Callable[[str], str]] = {
     "the key emptied after the block": _empty_after_the_block(KEY_VAR),
     "the secret emptied after the block": _empty_after_the_block(SECRET_VAR),
     "the token emptied after the block": _empty_after_the_block(TOKEN_VAR),
+    "an empty block and the key and its secret after it": (
+        _an_empty_block_with_the_key_and_its_secret(after=True)
+    ),
+    "the key and its secret before an empty block": (
+        _an_empty_block_with_the_key_and_its_secret(after=False)
+    ),
 }
 
 
@@ -2138,6 +2178,37 @@ def test_a_session_with_an_expiry_and_no_token_passes_and_every_shell_exports_it
         assert clean, f"{shell} does not export what the check passed"
 
 
+def _passes_that_a_shell_does_not_back(
+    home: Home, real: RealFragment, variants: Iterable[tuple[str, str]], folder: Path
+) -> tuple[list[str], list[str]]:
+    """The names of the `variants` of a real fragment that the check passes, and, among
+    them, the names of those that a shell does not back. A pass is backed when bash, the
+    bash 3.2 of this machine and zsh each source the bytes with status 0 and nothing on
+    standard error, and export the key and its secret, byte for byte, and the token
+    while the variant still exports one."""
+    passed: list[str] = []
+    not_backed: list[str] = []
+    for name, edited in variants:
+        if home.says(edited) is not None:
+            continue
+        passed.append(name)
+        exported = {
+            variable: value
+            for variable, value in real.exported.items()
+            if variable in (KEY_VAR, SECRET_VAR) or f"export {variable}='" in edited
+        }
+        unset = [
+            *(variable for variable in real.exported if variable not in exported),
+            *real.unset,
+        ]
+        if not all(
+            _sourced_cleanly(shell, edited, folder, exported=exported, unset=unset)
+            for shell in SOURCING_SHELLS
+        ):
+            not_backed.append(name)
+    return passed, not_backed
+
+
 @pytest.mark.parametrize("kind", ["long-lived key", "session"])
 def test_no_line_taken_out_of_a_real_fragment_is_a_pass_that_a_shell_does_not_back(
     tmp_path: Path, kind: str
@@ -2149,31 +2220,115 @@ def test_no_line_taken_out_of_a_real_fragment_is_a_pass_that_a_shell_does_not_ba
     home = Home(tmp_path / "home")
     real = _real_fragment(home.profile, kind)
     lines = real.text.splitlines(keepends=True)
-    passed: list[int] = []
-    not_backed: list[int] = []
-    for number in range(len(lines)):
-        edited = "".join(lines[:number] + lines[number + 1 :])
-        if home.says(edited) is not None:
-            continue
-        passed.append(number)
-        # The key and its secret are exported whatever line is gone, and the token only
-        # while its line is there.
-        exported = {
-            name: value
-            for name, value in real.exported.items()
-            if name in (KEY_VAR, SECRET_VAR) or f"export {name}='" in edited
-        }
-        unset = [*(name for name in real.exported if name not in exported), *real.unset]
-        if not all(
-            _sourced_cleanly(
-                shell, edited, tmp_path / "shell", exported=exported, unset=unset
-            )
-            for shell in SOURCING_SHELLS
-        ):
-            not_backed.append(number)
+    variants = [
+        (f"line {number}", "".join(lines[:number] + lines[number + 1 :]))
+        for number in range(len(lines))
+    ]
+
+    passed, not_backed = _passes_that_a_shell_does_not_back(
+        home, real, variants, tmp_path / "shell"
+    )
 
     assert passed, "no line can be taken out of the sample and leave a pass"
-    assert not_backed == [], f"{kind}: lines {not_backed}"
+    assert not_backed == [], f"{kind}: {not_backed}"
+
+
+def _structure_variants(text: str) -> Iterator[tuple[str, str]]:
+    """Each line of `text` taken out, repeated, swapped with the next, moved to the end
+    and moved to the start, one change at a time."""
+    lines = text.splitlines(keepends=True)
+    for number, line in enumerate(lines):
+        rest = lines[:number] + lines[number + 1 :]
+        yield f"line {number} taken out", "".join(rest)
+        yield (
+            f"line {number} repeated",
+            "".join([*lines[: number + 1], line, *lines[number + 1 :]]),
+        )
+        if number + 1 < len(lines):
+            swapped = list(lines)
+            swapped[number], swapped[number + 1] = lines[number + 1], line
+            yield f"line {number} swapped with the next", "".join(swapped)
+        yield f"line {number} moved to the end", "".join([*rest, line])
+        yield f"line {number} moved to the start", "".join([line, *rest])
+
+
+def _hoisted_variants(text: str) -> Iterator[tuple[str, str]]:
+    """The exports of a session's block lifted out of it, to the end of the file and to
+    before the block, which leaves a block with nothing in it."""
+    start, end = _block_bounds(text)
+    lifted = "".join(
+        line.removeprefix(INDENT) if line.startswith(f"{INDENT}export ") else line
+        for line in text[start:end].splitlines(keepends=True)
+    )
+    emptied = text[:start] + text[end:]
+    guard = emptied.index(hostcreds.EXPIRY_GUARD_BEFORE)
+    yield "the exports lifted to the end of the file", emptied + lifted
+    yield (
+        "the exports lifted to before the block",
+        emptied[:guard] + lifted + emptied[guard:],
+    )
+
+
+@pytest.mark.parametrize("kind", ["long-lived key", "session"])
+def test_no_change_of_the_structure_of_a_fragment_is_a_pass_a_shell_does_not_back(
+    tmp_path: Path, kind: str
+) -> None:
+    """The class of a wrong pass is a fragment the renderer never writes that the reader
+    still passes, so each line of a real fragment is taken out, repeated, swapped with
+    the next, moved to the end and moved to the start, and the exports of a session's
+    block are lifted out of it. A variant that passes is one every shell sources with
+    status 0 and nothing on standard error, and exports the key and its secret, and the
+    token while it exports one, from."""
+    home = Home(tmp_path / "home")
+    real = _real_fragment(home.profile, kind)
+    variants = list(_structure_variants(real.text))
+    if kind == "session":
+        variants += list(_hoisted_variants(real.text))
+
+    passed, not_backed = _passes_that_a_shell_does_not_back(
+        home, real, variants, tmp_path / "shell"
+    )
+
+    assert passed, "no variant of the sample passes"
+    assert len(passed) < len(variants), "every variant of the sample passes"
+    assert not_backed == [], f"{kind}: {not_backed}"
+
+
+@pytest.mark.parametrize(
+    ("kind", "variable"),
+    [
+        ("long-lived key", KEY_VAR),
+        ("long-lived key", SECRET_VAR),
+        ("session", KEY_VAR),
+        ("session", SECRET_VAR),
+        ("session", TOKEN_VAR),
+    ],
+)
+def test_an_empty_export_followed_by_an_export_of_the_same_name_is_a_pass(
+    tmp_path: Path, kind: str, variable: str
+) -> None:
+    """The last export of a name is the one a shell ends with, so one with no value that
+    a valid one follows is not a fragment without that variable."""
+    home = Home(tmp_path / "home")
+    real = _real_fragment(home.profile, kind)
+    line = next(
+        line
+        for line in real.text.splitlines(keepends=True)
+        if line.lstrip(" ").startswith(f"export {variable}='")
+    )
+    indent = line[: len(line) - len(line.lstrip(" "))]
+    edited = real.text.replace(line, f"{indent}export {variable}=''\n{line}")
+    changed = edited != real.text
+    assert changed, f"{variable}: the edit changed nothing"
+
+    verdict = home.says(edited)
+
+    assert verdict is None, f"{kind}, {variable}: {verdict}"
+    for shell in SOURCING_SHELLS:
+        clean = _sourced_cleanly(
+            shell, edited, tmp_path / "shell", exported=real.exported, unset=real.unset
+        )
+        assert clean, f"{shell} does not export what the check passed: {variable}"
 
 
 @pytest.mark.parametrize("kind", ["long-lived key", "session"])

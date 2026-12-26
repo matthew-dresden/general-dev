@@ -42,6 +42,7 @@ _MODULES = (
     "nesting",
     "pathlook",
     "executables",
+    "launch",
     "profile",
     "shards",
     "coverage_shards",
@@ -150,6 +151,103 @@ def test_the_page_names_the_two_scripts_that_keep_their_own_copy_of_the_look_up(
     assert "`.claude/hooks/deny_bypass.py`" in text
     assert "`.devcontainer/resmon-disks.py`" in text
     assert "`tests/test_executables.py`" in text
+
+
+def _launch_entry() -> str:
+    entries = [item for item in blocks(_text(_PAGE)) if item.startswith("- `launch`:")]
+    assert len(entries) == 1, "the page has no one entry for `launch`"
+    return collapse(entries[0])
+
+
+def test_the_page_says_what_launch_refuses_resolves_and_returns() -> None:
+    text = _launch_entry()
+
+    for name in (
+        "`launch_bytes`",
+        "`LaunchError`",
+        "`resolve_executable`",
+        "`ExecutableNotFoundError`",
+        "`TimeoutExpired`",
+        "`CompletedProcess`",
+        "`PROGRAM_NOT_FOUND`",
+    ):
+        assert name in text, name
+    assert "no shell and no option for one" in text
+    assert "returned and not raised" in text
+    assert "a relative entry of `PATH` is never searched" in text
+
+
+def test_the_page_names_the_modules_that_start_a_process_their_own_way() -> None:
+    text = _launch_entry()
+
+    assert "`workspace_guard`" in text
+    assert "certificate, instance, transport and forward modules" in text
+    assert "`tests/test_one_launcher.py`" in text
+
+
+def test_the_page_says_which_listed_modules_import_subprocess_for_a_type_only() -> None:
+    text = _launch_entry()
+
+    assert (
+        "`state_store`, `state_store_gcp` and `transport_ssh` import `subprocess` "
+        "for a type and start nothing"
+    ) in text
+
+
+def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> None:
+    text = _launch_entry()
+
+    assert "names another way of starting a process" in text
+    for way in (
+        "`os.system`",
+        "`os.popen`",
+        "`os.fexecve`",
+        "`asyncio.create_subprocess_*`",
+        "`subprocess_exec`",
+        "`pty.fork`",
+        "`multiprocessing`",
+        "`posix`",
+        "`launch.subprocess`",
+    ):
+        assert way in text, way
+    assert "`tests/test_gd_kit_package.py`" in text
+    assert "reads anything from the module by name but `run`" in text
+
+
+def test_the_page_says_what_the_scan_of_other_starts_cannot_see() -> None:
+    text = _launch_entry()
+
+    assert "The scan reads names and cannot see what a program computes" in text
+    for form in (
+        "`getattr` on a module",
+        "`globals()`",
+        "`vars(os)`",
+        "`sys.modules`",
+        "`importlib`",
+    ):
+        assert form in text, form
+    assert (
+        "`getattr` on a module, `globals()`, `vars(os)`, `sys.modules` and computed "
+        "`importlib` names"
+    ) in text
+    assert (
+        '`sys.modules["subprocess"].Popen`, and the same read through `globals()`, '
+        "pass every guard in `launch`"
+    ) in text
+    assert "Bandit flags `eval` and `exec` of a string" in text
+    assert "any tracked Python" not in text, (
+        "the scan names forms, it cannot promise any"
+    )
+
+
+def test_the_runner_entry_says_its_processes_start_through_launch() -> None:
+    (entry,) = [
+        item
+        for item in blocks(_text(_PAGE))
+        if item.startswith("- `runner` and `gitcmd`:")
+    ]
+
+    assert "`launch`" in collapse(entry)
 
 
 def test_the_page_tells_another_repository_how_to_pin_the_kit() -> None:
@@ -436,7 +534,7 @@ def test_the_quality_skill_calls_the_workflow_review_advisory() -> None:
 def test_the_shared_kit_record_names_every_helper_the_kit_shares() -> None:
     text = collapse(_text(_ADR_SHARED))
 
-    for helper in ("runner", "gitcmd", "nesting", "pathlook", "executables"):
+    for helper in ("runner", "gitcmd", "nesting", "pathlook", "executables", "launch"):
         assert f"`{helper}`" in text, helper
 
 
@@ -455,6 +553,7 @@ def test_package_docstring_lists_every_module_group_including_profile_package() 
     assert "- `nesting`:" in gd_kit.__doc__
     assert "- `pathlook`:" in gd_kit.__doc__
     assert "- `executables`:" in gd_kit.__doc__
+    assert "- `launch`:" in gd_kit.__doc__
 
 
 def test_merge_record_says_the_backup_holds_repository_settings_and_rulesets() -> None:

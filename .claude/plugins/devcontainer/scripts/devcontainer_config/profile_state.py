@@ -50,12 +50,12 @@ that talks to the container.
 from __future__ import annotations
 
 import re
-import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Protocol
 
+from gd_kit.launch import CompletedProcess
 from gd_kit.profile.bundles import BUNDLES, BUNDLES_ENV, TOOL_REF_ENV
 from gd_kit.profile.fields import github_username_problem
 from gd_kit.profile.model import Profile
@@ -236,7 +236,7 @@ class ContainerRunner(Protocol):
 
     def __call__(
         self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
-    ) -> subprocess.CompletedProcess[str]: ...
+    ) -> CompletedProcess[str]: ...
 
 
 class DockerExec:
@@ -265,7 +265,7 @@ class DockerExec:
 
     def __call__(
         self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CompletedProcess[str]:
         user = ROOT_USER if root else self._user
         environment = [
             word

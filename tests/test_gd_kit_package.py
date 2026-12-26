@@ -33,6 +33,7 @@ _EXPECTED_MODULES = (
     "gitcmd",
     "github_settings",
     "githooks",
+    "launch",
     "nesting",
     "release",
     "runner",
@@ -201,25 +202,223 @@ def test_the_readme_says_how_to_pin_the_kit_from_another_repository() -> None:
     assert "#subdirectory=packages/gd-kit" in readme
 
 
-def _calls_to(module: Path, dotted: str) -> list[int]:
-    """The line of every call whose callee is spelled `dotted`, such as
-    `subprocess.run`."""
-    tree = ast.parse(module.read_text(encoding="utf-8"))
+def _subprocess_callees(source: str) -> list[str]:
+    """The callee of every call in `source` made through `subprocess`, as it is spelled.
+
+    A call counts whatever the member of the module it names (`run`, `Popen`,
+    `check_output`, `call`) and however the module is imported: `subprocess.run`, an
+    alias of it (`sp.run`), or a name taken from it (`from subprocess import Popen`,
+    `Popen(...)`).
+    """
+    tree = ast.parse(source)
+    modules: set[str] = set()
+    members: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "subprocess"
+            )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module == "subprocess"
+        ):
+            members.update(alias.asname or alias.name for alias in node.names)
+    callees = [
+        ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)
+    ]
     return [
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == dotted
+        callee
+        for callee in callees
+        if callee.split(".")[0] in modules or callee in members
     ]
 
 
-def test_every_subprocess_call_in_the_kit_is_in_one_of_its_two_wrappers() -> None:
-    """`gitcmd` wraps git, `runner` wraps everything the injected runner runs; no third
-    path."""
-    callers = {
-        module.name for module in _modules() if _calls_to(module, "subprocess.run")
+def test_the_kit_starts_a_process_in_one_call_of_one_module() -> None:
+    """`launch` starts every process the kit starts, `gitcmd` and `runner` through it;
+    no other path, and in `launch` the single `run`, with no `Popen`, `check_output` or
+    `call` beside it."""
+    callees = {
+        module.name: _subprocess_callees(module.read_text(encoding="utf-8"))
+        for module in _modules()
     }
 
-    assert callers == {"gitcmd.py", "runner.py"}
+    assert {name: found for name, found in callees.items() if found} == {
+        "launch.py": ["subprocess.run"]
+    }
+
+
+def _subprocess_reads(source: str) -> list[str]:
+    """Everything `source` takes from `subprocess`, one entry for each time, sorted.
+
+    An attribute read of the module (`subprocess.run`, by its name or an alias) is the
+    attribute's name. A name taken with `from subprocess import` is that name, and
+    `from subprocess import *` is `*`. The module used as a value, which is how
+    `getattr(subprocess, "Popen")` or `x = subprocess` reaches the rest, is `<module>`.
+    """
+    tree = ast.parse(source)
+    modules: set[str] = set()
+    reads: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "subprocess"
+            )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module == "subprocess"
+        ):
+            reads.extend(alias.name for alias in node.names)
+    read_through_an_attribute: set[int] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in modules
+        ):
+            reads.append(node.attr)
+            read_through_an_attribute.add(id(node.value))
+    reads.extend(
+        "<module>"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name)
+        and node.id in modules
+        and id(node) not in read_through_an_attribute
+    )
+    return sorted(reads)
+
+
+def test_the_launcher_takes_from_subprocess_two_types_and_the_one_call_it_makes() -> (
+    None
+):
+    """The call count sees a start that is spelled as a call through `subprocess`. A
+    second start next to it can be reached without one: `P = subprocess.Popen`,
+    `getattr` on the module, a subclass, `functools.partial(subprocess.run, ...)` or
+    `from subprocess import *`. Each of those reads from `subprocess` something more
+    than the three names below, or reads one of them a second time."""
+    (launcher,) = [module for module in _modules() if module.name == "launch.py"]
+
+    reads = _subprocess_reads(launcher.read_text(encoding="utf-8"))
+
+    assert reads == ["CompletedProcess", "TimeoutExpired", "run"]
+
+
+@pytest.mark.parametrize(
+    ("source", "reads"),
+    [
+        ("import subprocess\nsubprocess.run(['a'])\n", ["run"]),
+        (
+            "import subprocess\nsubprocess.run(['a'])\nsubprocess.run(['b'])\n",
+            ["run", "run"],
+        ),
+        ("import subprocess\nP = subprocess.Popen\nP(['a'])\n", ["Popen"]),
+        ("import subprocess\ngetattr(subprocess, 'Popen')(['a'])\n", ["<module>"]),
+        ("import subprocess\nx = subprocess\nx.Popen(['a'])\n", ["<module>"]),
+        ("import subprocess\nclass Q(subprocess.Popen):\n    pass\n", ["Popen"]),
+        (
+            "import functools\nimport subprocess\n"
+            "functools.partial(subprocess.run, ['a'])()\n",
+            ["run"],
+        ),
+        ("from subprocess import *\nPopen(['a'])\n", ["*"]),
+        ("from subprocess import Popen as P\nP(['a'])\n", ["Popen"]),
+        ("import subprocess as sp\nsp.check_output(['a'])\n", ["check_output"]),
+        (
+            "import subprocess\nT = subprocess.TimeoutExpired\n"
+            "C = subprocess.CompletedProcess\n",
+            ["CompletedProcess", "TimeoutExpired"],
+        ),
+    ],
+    ids=[
+        "a-call",
+        "a-call-twice",
+        "an-alias-of-popen",
+        "getattr",
+        "the-module-as-a-value",
+        "a-subclass",
+        "a-partial-of-run",
+        "a-star-import",
+        "a-member-with-an-alias",
+        "an-alias-of-the-module",
+        "the-two-types",
+    ],
+)
+def test_the_scan_of_what_is_taken_from_subprocess_sees_every_way_of_reaching_it(
+    source: str, reads: list[str]
+) -> None:
+    assert _subprocess_reads(source) == reads
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.system\n",
+        "from gd_kit.launch import launch\nlaunch(['a'])\n",
+        "x = 'subprocess.run'\n",
+        "def subprocess():\n    pass\nsubprocess()\n",
+    ],
+    ids=["another-module", "the-launcher", "a-string", "a-function-of-that-name"],
+)
+def test_the_scan_of_what_is_taken_from_subprocess_leaves_the_rest_alone(
+    source: str,
+) -> None:
+    assert _subprocess_reads(source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "callee"),
+    [
+        ("import subprocess\nsubprocess.run(['a'])\n", "subprocess.run"),
+        ("import subprocess\nsubprocess.Popen(['a'])\n", "subprocess.Popen"),
+        (
+            "import subprocess\nsubprocess.check_output(['a'])\n",
+            "subprocess.check_output",
+        ),
+        ("import subprocess\nsubprocess.call(['a'])\n", "subprocess.call"),
+        ("import subprocess as sp\nsp.run(['a'])\n", "sp.run"),
+        ("from subprocess import Popen\nPopen(['a'])\n", "Popen"),
+        ("from subprocess import run as go\ngo(['a'])\n", "go"),
+        (
+            "import subprocess\ndef f():\n    return subprocess.getoutput('a')\n",
+            "subprocess.getoutput",
+        ),
+    ],
+    ids=[
+        "run",
+        "popen",
+        "check-output",
+        "call",
+        "alias",
+        "member-taken-from-the-module",
+        "member-with-an-alias",
+        "in-a-function",
+    ],
+)
+def test_the_scan_for_starts_sees_every_call_made_through_subprocess(
+    source: str, callee: str
+) -> None:
+    assert _subprocess_callees(source) == [callee]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import subprocess\nCompleted = subprocess.CompletedProcess\n",
+        "import os\nos.system('a')\n",
+        "from gd_kit.launch import launch\nlaunch(['a'])\n",
+        "x = 'subprocess.run'\nprint(x)\n",
+    ],
+    ids=["no-call", "another-module", "the-launcher", "a-string"],
+)
+def test_the_scan_for_starts_leaves_what_is_not_a_call_through_subprocess_alone(
+    source: str,
+) -> None:
+    assert _subprocess_callees(source) == []
 
 
 def test_the_repository_environment_variable_name_is_defined_once() -> None:

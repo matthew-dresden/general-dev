@@ -11,13 +11,13 @@ which git invocation failed and what the operator should do about it.
 from __future__ import annotations
 
 import os
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import overload
 
-from gd_kit.executables import ExecutableNotFoundError, resolve_executable
+from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.launch import launch_bytes
 
 # What ends the options of a git command. A call that passes a revision a person or a
 # ref supplied puts this before it, so a value that starts with a dash is read as a
@@ -83,35 +83,36 @@ def run_git(
     common ancestor. The call then returns None. Every other failure still raises,
     whether or not a code is tolerated.
 
-    `git` is looked up on PATH at every call and started by the absolute path found, so
-    the program that runs is the one that was found.
+    `git` is started by `gd_kit.launch.launch_bytes`, which looks it up on PATH at every
+    call and starts the absolute path found, so the program that runs is the one that
+    was found.
 
     Raises:
         error_type: built from `not_installed_message` if the `git` binary is not on
             PATH, or from `failure_message` (given git's decoded stderr) if git exits
             non-zero and its exit code is not `tolerated_exit_code`.
     """
-    try:
-        git = resolve_executable("git")
-    except ExecutableNotFoundError as exc:
-        raise error_type(not_installed_message()) from exc
     config_args = [
         flag for key, value in config.items() for flag in ("-c", f"{key}={value}")
     ]
     try:
-        completed = subprocess.run(
-            [git, *config_args, "-C", str(root), *args],
-            input=input_bytes,
-            capture_output=True,
-            check=True,
+        completed = launch_bytes(
+            ["git", *config_args, "-C", str(root), *args], input=input_bytes
         )
-    except subprocess.CalledProcessError as exc:
-        if tolerated_exit_code is not None and exc.returncode == tolerated_exit_code:
+    except ExecutableNotFoundError as exc:
+        raise error_type(not_installed_message()) from exc
+    if completed.returncode != 0:
+        if (
+            tolerated_exit_code is not None
+            and completed.returncode == tolerated_exit_code
+        ):
             return None
         stderr = (
-            exc.stderr.decode("utf-8", errors="replace").strip() if exc.stderr else ""
+            completed.stderr.decode("utf-8", errors="replace").strip()
+            if completed.stderr
+            else ""
         )
-        raise error_type(failure_message(stderr)) from exc
+        raise error_type(failure_message(stderr))
     return completed.stdout
 
 

@@ -592,7 +592,7 @@ def test_the_sentence_on_unverifiable_lines_says_what_the_version_has_to_name() 
 
     assert said.startswith(UNPUBLISHED_HEAD)
     for wanted in (
-        "the version of the Python feature in .devcontainer/devcontainer.json "
+        "The version of the Python feature in .devcontainer/devcontainer.json "
         f"has to name a line below {FIRST_UNVERIFIABLE}",
         "which the feature verifies with GPG and ends the build when that fails",
         "python.org or the feature changed",
@@ -639,11 +639,15 @@ def test_a_message_about_a_warned_build_says_what_to_set_before_it_says_to_build
 
     sentence = collapse(_constant(UNPUBLISHED_NAME))
     uncached = f"make rebuild-no-cache PROFILE={PROFILE}"
-    assert said.index(sentence) < said.index(uncached), "what to set comes first"
+    after_it = said.index(sentence) + len(sentence)
+    assert uncached in said[after_it:], (
+        "the command that builds again comes after what to set, and not only before "
+        "it, as the one a failed postCreate command names does"
+    )
     if outcome == "is refused":
-        assert said.index(uncached) < said.index(f"make clean PROFILE={PROFILE}"), (
-            "and the removal of all of it comes last"
-        )
+        assert said.index(uncached, after_it) < said.index(
+            f"make clean PROFILE={PROFILE}"
+        ), "and the removal of all of it comes last"
 
 
 def _lines_found(tmp_path: Path, log: str, assignments: str = "") -> list[str]:

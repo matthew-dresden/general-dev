@@ -808,7 +808,7 @@ rd_require_relay_tools() {
   for tool in tee mkfifo mktemp awk; do
     package=coreutils
     [ "$tool" != awk ] || package=gawk
-    rd_require_cmd "$tool" "The build uses it to relay the devcontainer CLI's output and read it for the Python feature's warning. macOS ships it, so a missing one there means PATH has lost /usr/bin and /bin; on Linux and WSL, install ${package}: sudo apt-get install -y ${package}."
+    rd_require_cmd "$tool" "The build uses it to relay the devcontainer CLI's output and read it for the Python feature's warning. macOS ships it, so a missing one there means PATH has lost /usr/bin; on Linux and WSL, install ${package}: sudo apt-get install -y ${package}."
   done
 }
 

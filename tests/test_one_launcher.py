@@ -10,16 +10,23 @@ the list, and the test fails on an entry whose module has already moved, so the 
 cannot go on naming modules that no longer import it. The list can only shrink: a test
 pins the most entries it may hold, and a change that removes one lowers the number.
 
-`import subprocess` is one way to start a process. The others (`os.system`, `os.exec*`,
-`os.spawn*`, `os.posix_spawn*`, `os.fork`, `asyncio.create_subprocess_*`, `pty.spawn`,
-`multiprocessing`, `ctypes`, and an import of `subprocess` by a name that is a literal)
-are searched for in the same tracked Python, and none occurs in it today, so the test
-asks for none. A module that needs one starts the process with `gd_kit.launch`, or the
-change that adds it says why in a list of its own, as the one above does.
+`import subprocess` is one way to start a process. The others are searched for by name
+in the same tracked Python: `os.system`, `os.exec*`, `os.fexecve`, `os.spawn*`,
+`os.posix_spawn*`, `os.fork*`, `asyncio.create_subprocess_*` (also through the
+`asyncio.subprocess` chain), an event loop's `subprocess_exec` and `subprocess_shell`,
+`pty.spawn` and `pty.fork`, an import of `multiprocessing`, `ctypes`, `posix` or
+`_posixsubprocess`, an import of `subprocess` by a name that is a literal, and the
+`subprocess` module reached by way of another module (`from gd_kit.launch import
+subprocess`, `launch.subprocess`), since the launcher imports it. None occurs in the
+tracked Python today, so the test asks for none. A module that needs one starts the
+process with `gd_kit.launch`, or the change that adds it says why in a list of its own,
+as the one above does.
 
-The scans read the tracked Python outside `tests/` as syntax, so they need no import. A
-further set of cases feeds each detector the forms it must find and the ones it must
-leave alone, so a scan cannot pass by finding nothing.
+The scans read the tracked Python outside `tests/` as syntax and read names, not
+values. What a program computes is out of their sight: `getattr` on a module,
+`vars(os)`, `sys.modules`, a name built for `importlib`. Bandit flags `eval` and `exec`
+of a string. A further set of cases feeds each detector the forms it must find and the
+ones it must leave alone, so a scan cannot pass by finding nothing.
 """
 
 from __future__ import annotations
@@ -94,15 +101,22 @@ def _imports_subprocess(source: str) -> bool:
 
 
 # What starts a process when it is called or when it is the module imported: the
-# functions of `os` that run a program or fork, the two of `asyncio` and the one of
-# `pty` that do, and the modules that run a program or a function in another process.
+# functions of `os` that run a program or fork, the two of `asyncio` (also by the
+# `asyncio.subprocess` chain) and the two of `pty` that do, the modules that run a
+# program or a function in another process, and the modules that hold the system calls
+# under those (`posix` has `os`'s functions under their own names).
 _STARTING_FUNCTIONS = re.compile(
-    r"os\.(system|popen|fork|forkpty|posix_spawnp?"
+    r"os\.(system|popen|fork|forkpty|posix_spawnp?|fexecve"
     r"|exec(l|le|lp|lpe|v|ve|vp|vpe)|spawn(l|le|lp|lpe|v|ve|vp|vpe))"
-    r"|asyncio\.create_subprocess_(exec|shell)"
-    r"|pty\.spawn"
+    r"|asyncio\.(subprocess\.)?create_subprocess_(exec|shell)"
+    r"|pty\.(spawn|fork)"
 )
-_STARTING_MODULES = frozenset({"multiprocessing", "ctypes"})
+_STARTING_MODULES = frozenset(
+    {"multiprocessing", "ctypes", "posix", "_posixsubprocess"}
+)
+
+# The methods of an event loop that start a process, whatever the loop is named.
+_STARTING_ATTRIBUTES = frozenset({"subprocess_exec", "subprocess_shell"})
 
 # The functions that import a module by a name given as text.
 _IMPORTING_BY_NAME = frozenset({"importlib.import_module", "__import__"})
@@ -141,20 +155,28 @@ def _resolved(node: ast.AST, origins: dict[str, str]) -> str | None:
 
 def _starting_imports(node: ast.Import | ast.ImportFrom) -> set[str]:
     """What an import statement brings in that starts a process: a module of
-    `_STARTING_MODULES` or `asyncio.subprocess`, written `import <module>`."""
+    `_STARTING_MODULES` or `asyncio.subprocess`, written `import <module>`, and a name
+    `subprocess` taken from a module that is not `subprocess` (the launcher holds one,
+    since it imports the module), written `from <module> import subprocess`."""
+    found: set[str] = set()
     if isinstance(node, ast.Import):
         modules = [alias.name for alias in node.names]
     elif node.level == 0 and node.module:
         modules = [node.module, *(f"{node.module}.{a.name}" for a in node.names)]
     else:
-        return set()
-    found: set[str] = set()
+        modules = []
     for module in modules:
         root = module.split(".")[0]
         if root in _STARTING_MODULES:
             found.add(f"import {root}")
         if module == "asyncio.subprocess" or module.startswith("asyncio.subprocess."):
             found.add("import asyncio.subprocess")
+    if (
+        isinstance(node, ast.ImportFrom)
+        and (node.module or "").split(".")[0] != "subprocess"
+        and any(alias.name == "subprocess" for alias in node.names)
+    ):
+        found.add(f"from {'.' * node.level}{node.module or ''} import subprocess")
     return found
 
 
@@ -162,8 +184,12 @@ def _other_starts(source: str) -> set[str]:
     """Every way `source` starts a process other than by importing `subprocess`.
 
     Each is a dotted name (`os.system`, `os.execv`, `asyncio.create_subprocess_exec`),
-    an `import` of a module that runs programs (`import ctypes`), or an import of
-    `subprocess` by a name that is text (`importlib.import_module("subprocess")`).
+    an `import` of a module that runs programs (`import ctypes`), a method of an event
+    loop (`.subprocess_exec`), the `subprocess` module reached by way of another module
+    (`gd_kit.launch.subprocess`), or an import of `subprocess` by a name that is text
+    (`importlib.import_module("subprocess")`). It reads names, not values: what is
+    computed (`getattr`, `vars(os)`, `sys.modules`, a name built for `importlib`) is
+    out of its sight.
     """
     tree = ast.parse(source)
     origins = _origins(tree)
@@ -175,6 +201,11 @@ def _other_starts(source: str) -> set[str]:
             dotted = _resolved(node, origins)
             if dotted is not None and _STARTING_FUNCTIONS.fullmatch(dotted):
                 found.add(dotted)
+            if isinstance(node, ast.Attribute):
+                if node.attr in _STARTING_ATTRIBUTES:
+                    found.add(f".{node.attr}")
+                if node.attr == "subprocess":
+                    found.add(dotted or ".subprocess")
         if isinstance(node, ast.Call) and node.args:
             callee = _resolved(node.func, origins)
             first = node.args[0]
@@ -323,6 +354,10 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
             "import gd_kit.launch\ngd_kit.launch.subprocess.Popen(['a'])",
             {"gd_kit.launch.subprocess"},
         ),
+        (
+            "from .launch import subprocess\nsubprocess.run(['a'])",
+            {"from .launch import subprocess"},
+        ),
         ("import os\nos.fexecve(0, ['a'], {})", {"os.fexecve"}),
         ("import posix\nposix.system('a')", {"import posix"}),
         ("from posix import system\nsystem('a')", {"import posix"}),
@@ -372,6 +407,7 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
         "the-launchers-own-subprocess-name",
         "the-launchers-subprocess-attribute",
         "the-launchers-subprocess-attribute-by-package",
+        "the-launchers-own-subprocess-name-relative",
         "os-fexecve",
         "import-posix",
         "from-posix",

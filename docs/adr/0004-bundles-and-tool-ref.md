@@ -66,9 +66,11 @@ by name and carry no value.
   and Node LTS and the latest stable of everything else, not a pin, so what a
   build installs is the latest at build time, and the one option that names a
   release is the `version` of the Python feature, which names the newest line
-  the feature can verify. No other file of this repository names a version for
-  the image ([Versions](../devcontainer.md#versions)), and [the reason Python is
-  the exception](../devcontainer.md#the-python-line-is-the-newest-one-its-feature-verifies)
+  the feature can verify. The golden copy of the core's features, which a test
+  holds equal to the core, repeats that option, and no other file of this
+  repository names a version for the image
+  ([Versions](../devcontainer.md#versions)). [The reason Python is the
+  exception](../devcontainer.md#the-python-line-is-the-newest-one-its-feature-verifies)
   is stated there once.
 - The npm that ships with Node is an exception of its own, besides Python, whose
   `version` is the one option that names a release. `npmVersion` is `none`, so

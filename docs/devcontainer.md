@@ -481,11 +481,8 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   `common-utils` declares none, so the core gives it none.
 - The Python feature installs the line its `version` option names and not
   `latest`, and installs no tool of its own: the `python` bundle adds the tools.
-  `tests/test_latest_versions.py` fails unless that option is written as
-  `major.minor`, is below the first line the feature cannot verify and is not
-  below the floor `requires-python` gives. `.python-version` is the line `uv`
-  uses for this repository's own environment and does not name the image's
-  interpreter.
+  [The Python line section](#the-python-line-is-the-newest-one-its-feature-verifies)
+  says what bounds the option.
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
   with Corepack where the Node release ships it and as Yarn Classic from npm
@@ -539,7 +536,7 @@ python.org answered 200 for a `.sig`, a `.crt` and a `.sigstore` and 404 for the
 whatever its patch release is. It installs the interpreter anyway, prints a
 warning line that says so, and the devcontainer CLI still exits 0. A build with
 the version pinned to the line 3.14 resolved 3.14.11 and printed that line, and
-its log is kept as a fixture
+an excerpt of its log is kept as a fixture
 (`tests/data/python-feature-unverified-install-3.14.11.txt`). For a line below
 3.14 the feature verifies the download with GPG, and a failure there ends the
 build with no warning line.

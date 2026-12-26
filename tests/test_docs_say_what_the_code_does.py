@@ -468,6 +468,12 @@ STALE: list[tuple[str, str, str]] = [
     ("docs/profiles.md", "releases 1.0.0 and 1.0.1 built on", HISTORY_WHY),
     ("docs/profiles.md", "releases 1.0.0 and 1.0.1 put gcloud", HISTORY_WHY),
     ("docs/devcontainer.md", '`{"path": "zsh"}` now', HISTORY_WHY),
+    (
+        ".agents/skills/gd-cert-lifecycle/SKILL.md",
+        "checks only that a binary named `openssl` is on `PATH`",
+        "the check looks `openssl` up the way the launcher does, on an absolute "
+        "entry of PATH, and a relative entry is skipped",
+    ),
 ]
 
 

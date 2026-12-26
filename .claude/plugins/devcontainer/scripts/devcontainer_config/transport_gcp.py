@@ -581,6 +581,13 @@ def build_instance_status_argv(
 # auth is an answer they stop on.
 _ATTRIBUTE_ABSENT_MARKERS: tuple[str, ...] = ("not found", "NOT_FOUND", "404")
 
+# The errors a runner or launcher raises for a gcloud it could not start: the
+# launcher's `ExecutableNotFoundError` for a name on no absolute entry of `PATH`, and
+# the `OSError` the operating system raises for anything else that stops the start.
+# These are the two of `instance_ops.CANNOT_START`, spelled out here because
+# `instance_ops` imports this module.
+_CANNOT_START = (ExecutableNotFoundError, OSError)
+
 
 def _run_gcloud(
     runner: GcloudRunner, argv: Sequence[str], *, what: str
@@ -593,7 +600,7 @@ def _run_gcloud(
     """
     try:
         return runner(list(argv), None)
-    except (OSError, ExecutableNotFoundError) as exc:
+    except _CANNOT_START as exc:
         raise GCPTransportError(
             f"ERROR: could not run {GCLOUD_BINARY} for {what}\n"
             f"{exc}\n"
@@ -1172,7 +1179,7 @@ def _spawn_tunnel(
     """
     try:
         process = launcher(argv)
-    except (OSError, ExecutableNotFoundError) as exc:
+    except _CANNOT_START as exc:
         raise GCPTransportError(
             f"ERROR: could not run {GCLOUD_BINARY}\n"
             f"{exc}\n"

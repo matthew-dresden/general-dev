@@ -66,6 +66,7 @@ from executable_support import (
     tool_reporting_how_it_was_started,
 )
 from gd_kit.launch import PROGRAM_NOT_FOUND
+from missing_tool_support import MissingOn
 from repo_origin_support import context_name, enter_origin_repo
 
 _NAME = "gcpvm"
@@ -817,29 +818,6 @@ def test_the_tunnel_spawn_with_no_gcloud_on_path_says_how_to_install_it(
     assert "brew install google-cloud-sdk" in message
 
 
-@pytest.mark.parametrize(
-    "make_error", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
-)
-def test_read_guest_attribute_words_a_missing_gcloud_for_either_missing_tool_error(
-    make_error: Callable[[str], Exception],
-) -> None:
-    transport_gcp = _import_transport_gcp()
-    _write_engine_address(_NAME)
-    record = instances.engine_address(_root(), _NAME)
-
-    def runner(argv: Sequence[str], stdin: str | None) -> object:
-        raise make_error(argv[0])
-
-    with pytest.raises(transport_gcp.GCPTransportError) as raised:
-        transport_gcp.read_guest_attribute(
-            record, runner, instance=_NAME, key="tls-checksum"
-        )
-
-    message = str(raised.value)
-    assert "could not run gcloud for the guest attribute" in message
-    assert "brew install google-cloud-sdk" in message
-
-
 def test_default_process_launcher_starts_by_the_path_found_and_pipes_both_outputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1375,6 +1353,50 @@ def test_read_guest_attribute_raises_a_real_failure_with_the_command() -> None:
         transport_gcp.read_guest_attribute(
             record, runner, instance=_NAME, key="tls-checksum"
         )
+
+
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_a_host_without_the_gcloud_cli_cannot_read_a_guest_attribute(
+    missing: Callable[[str], Exception],
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    _write_engine_address(_NAME)
+    record = instances.engine_address(_root(), _NAME)
+    runner = MissingOn(missing)
+
+    with pytest.raises(transport_gcp.GCPTransportError) as raised:
+        transport_gcp.read_guest_attribute(
+            record, runner, instance=_NAME, key="tls-checksum"
+        )
+
+    assert str(raised.value).startswith(
+        "ERROR: could not run gcloud for the guest attribute general-dev/tls-checksum\n"
+        f"{missing('gcloud')}\n"
+    )
+    assert runner.refused == [_attribute_command("tls-checksum")]
+
+
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_a_host_without_the_gcloud_cli_cannot_read_the_published_checksum(
+    missing: Callable[[str], Exception],
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    _write_engine_address(_NAME)
+    record = instances.engine_address(_root(), _NAME)
+    runner = MissingOn(missing)
+
+    with pytest.raises(transport_gcp.GCPTransportError) as raised:
+        transport_gcp.read_published_checksum(record, runner, instance=_NAME)
+
+    assert str(raised.value).startswith(
+        f"ERROR: could not run gcloud for the checksum secret {_NAME}-tls-checksum\n"
+        f"{missing('gcloud')}\n"
+    )
+    assert runner.refused == [_checksum_secret_command()]
 
 
 def test_read_published_checksum_pins_the_access_argv_and_trims() -> None:

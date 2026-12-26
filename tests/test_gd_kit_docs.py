@@ -195,17 +195,23 @@ def test_the_page_names_the_modules_that_start_a_process_their_own_way() -> None
     text = _launch_entry()
 
     assert "`workspace_guard`" in text
-    assert "certificate and instance modules" in text
-    assert "certificate, instance, transport and forward modules" not in text
+    assert (
+        "The only files that start a process of their own are four that cannot "
+        "import the kit"
+    ) in text
+    assert "the relay listener the Azure module ships to a VM" in text
+    assert "certificate and instance modules" not in text
+    assert "transport and forward modules" not in text
     assert "`tests/test_one_launcher.py`" in text
 
 
-def test_the_page_names_the_transport_and_forward_modules_that_use_launch() -> None:
+def test_the_page_names_the_modules_that_start_a_process_through_the_launcher() -> None:
     text = _launch_entry()
 
     assert (
-        "the `repo`, `hostcreds`, `containers`, `transport`, `transport_gcp` and "
-        "`forwards` modules of `devcontainer_config`, start their processes through it"
+        "`runner` and `gitcmd`, and the `repo`, `hostcreds`, `containers`, `certs`, "
+        "`instance_ops`, `transport`, `transport_gcp` and `forwards` modules of "
+        "`devcontainer_config`, start their processes through it"
     ) in text
     assert (
         "`transport` and `transport_gcp` start a forward and `forwards` its daemon "
@@ -213,14 +219,12 @@ def test_the_page_names_the_transport_and_forward_modules_that_use_launch() -> N
     ) in text
 
 
-def test_the_page_says_which_listed_modules_import_subprocess_for_a_type_only() -> None:
+def test_the_page_names_no_module_that_imports_subprocess_for_a_type_only() -> None:
     text = _launch_entry()
 
-    assert (
-        "`state_store` and `state_store_gcp` import `subprocess` "
-        "for a type and start nothing"
-    ) in text
-    assert "`state_store_gcp` and `transport_ssh` import" not in text
+    assert "for a type and start" not in text
+    assert "`state_store`" not in text
+    assert "`transport_ssh`" not in text
 
 
 def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> None:

@@ -4,11 +4,11 @@ their own are named in one list.
 A module that imports `subprocess` has a way to start a process of its own, with a bare
 name looked up by the operating system and no look at its arguments. The launcher is the
 one module that is meant to import it. The modules below it, each of which imports
-`subprocess` for a process the launcher does not yet start or for a type, are listed
-once, with why. A change that moves one of them to the launcher takes its entry out of
-the list, and the test fails on an entry whose module has already moved, so the list
-cannot go on naming modules that no longer import it. The list can only shrink: a test
-pins the most entries it may hold, and a change that removes one lowers the number.
+`subprocess` because it cannot import the kit, are listed once, with why. A change that
+moves one of them to the launcher takes its entry out of the list, and the test fails on
+an entry whose module has already moved, so the list cannot go on naming modules that no
+longer import it. The list can only shrink: a test pins the most entries it may hold,
+and a change that removes one lowers the number.
 
 `import subprocess` is one way to start a process. The others are searched for by name
 in the same tracked Python: `os.system`, `os.popen`, `os.exec*`, `os.fexecve`,
@@ -54,19 +54,11 @@ _SCRIPTS = ".claude/plugins/devcontainer/scripts/devcontainer_config"
 
 # The most entries `_START_THEIR_OWN` may hold. A change that takes a module out of the
 # list lowers this number with it, and nothing raises it.
-_MOST_THAT_MAY_IMPORT = 8
+_MOST_THAT_MAY_IMPORT = 4
 
 # The modules that still import `subprocess`, and why. Taking a module out of this list
 # is part of the change that moves its starts to `gd_kit.launch`.
 _START_THEIR_OWN: dict[str, str] = {
-    f"{_SCRIPTS}/certs.py": "the certificate commands start their own processes",
-    f"{_SCRIPTS}/instance_ops.py": "the instance commands start their own processes",
-    f"{_SCRIPTS}/state_store.py": (
-        "annotations only, it starts nothing: its runner is `instance_ops`'s"
-    ),
-    f"{_SCRIPTS}/state_store_gcp.py": (
-        "annotations only, it starts nothing: its runner is `instance_ops`'s"
-    ),
     f"{_SCRIPTS}/workspace_guard.py": (
         "it uses the standard library alone, and a test pins that"
     ),

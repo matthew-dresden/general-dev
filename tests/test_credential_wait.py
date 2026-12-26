@@ -47,6 +47,7 @@ from docker_stub import command_timeout
 from gitfixtures import generated_root
 from origin_shell_support import LIB_SH, SHELLS
 from profile_select_support import git
+from test_build_unverified_python import RELAY_PACKAGES
 from test_container_lifecycle import a_container
 from test_profile_build_pinned import REF, SHORT_TIMEOUT, _stand_in_path
 from test_profile_build_remote import ORIGIN, RemoteBuild
@@ -558,9 +559,13 @@ def test_a_build_that_clones_origin_looks_for_the_timer_with_the_other_tools(
     body = _function_body(
         "rdc_build_prereqs", _CONTAINER_SH.read_text(encoding="utf-8")
     )
+    relay_tools = _function_body(
+        "rd_require_relay_tools", LIB_SH.read_text(encoding="utf-8")
+    )
     script = tmp_path / "prereqs.sh"
     script.write_text(
         f"set -euo pipefail\n{variables()}rdc_build_prereqs() {{\n{body}\n}}\n"
+        f"rd_require_relay_tools() {{\n{relay_tools}\n}}\n"
         f"{_PREREQS_COLLABORATORS}rdc_build_prereqs\n",
         encoding="utf-8",
     )
@@ -585,6 +590,10 @@ def test_a_build_that_clones_origin_looks_for_the_timer_with_the_other_tools(
 
     assert done.returncode == 0, done.stderr
     noted = calls.read_text(encoding="utf-8").splitlines()
+    asked = [f"tool {tool}" for tool in RELAY_PACKAGES]
+    assert [line for line in noted if line in asked] == asked, (
+        f"the real check of the relay tools asks for each of them: {noted}"
+    )
     timers = [line for line in noted if line.startswith("timer for ")]
     if not clones:
         assert timers == [], f"a build that clones nothing asks for no timer: {noted}"

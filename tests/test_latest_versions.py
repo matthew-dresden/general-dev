@@ -3,10 +3,12 @@ pins one.
 
 The base image is the latest Ubuntu LTS, every feature of the core and of each bundle is
 at its `latest` tag, and every option that picks a release says `latest` (`lts` for
-Node, `none` where the option installs nothing or means what the runtime ships). The one
-exception is npm: the npm of Node LTS is used and not the latest, which
-`docs/devcontainer.md` records with its evidence, and the exception is pinned here as
-`npmVersion: "none"` so it cannot drift either way unseen.
+Node, `none` where the option installs nothing or means what the runtime ships). Two
+tools are not taken at their latest release. The npm of Node LTS is used and not the
+latest, which `docs/devcontainer.md` records with its evidence, and that exception is
+pinned here as `npmVersion: "none"` so it cannot drift either way unseen. The Python
+feature installs the interpreter line `.python-version` names, and a test holds the two
+equal.
 
 - The base image is named in two places that must agree: the Dockerfile builds from it,
   and the remote scripts clone a workspace into a volume with it (`CLONE_IMAGE`). Both
@@ -323,6 +325,18 @@ _PAGES_THAT_NAME_THE_PYTHON_LINE = [
         _THE_REASON,
         id="the record links the reason",
     ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Besides Python, which is the interpreter line `.python-version` names "
+        "([the Python interpreter section]"
+        "(#the-python-interpreter-is-verified-or-the-build-stops) says why)",
+        id="the npm section",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "The npm that ships with Node is an exception of its own, besides Python",
+        id="the npm bullet of the record",
+    ),
 ]
 
 _SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST = [
@@ -350,6 +364,17 @@ _SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST = [
         "docs/adr/0004-bundles-and-tool-ref.md",
         "no file of this repository names a version",
         id="the decision of the record",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Apart from the base image and Node, which are the latest LTS, it is the one "
+        "tool that is not the latest.",
+        id="the npm section",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "The npm that ships with Node is the one exception.",
+        id="the npm bullet of the record",
     ),
 ]
 

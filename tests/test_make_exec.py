@@ -241,9 +241,11 @@ def _run_in_a_terminal(
         os.close(master)
 
 
-def _in_a_terminal(build: Build, **env: str) -> subprocess.CompletedProcess[str]:
+def _in_a_terminal(
+    build: Build, *, profile: str = PROFILE, **env: str
+) -> subprocess.CompletedProcess[str]:
     """`make exec PROFILE=<profile>` over the checkout, in a terminal."""
-    argv, environment = build.invocation("exec", env=env)
+    argv, environment = build.invocation("exec", profile, env=env)
     return _run_in_a_terminal(argv, environment, build.root)
 
 
@@ -303,13 +305,19 @@ def test_a_shell_that_cannot_start_in_a_terminal_still_gets_the_shell_banner(
     assert "not a terminal" not in done.stderr
 
 
+@pytest.mark.parametrize("form", ["a shell", "a command"])
 def test_exec_finds_its_container_by_the_project_and_profile_labels(
-    tmp_path: Path,
+    tmp_path: Path, form: str
 ) -> None:
-    build = Build(tmp_path)
+    """With two profiles set up, the one named is the one looked for: the labels are
+    the selection, in both forms of the target."""
+    build = Build(tmp_path, "alpha", "beta")
     build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
 
-    done = _in_a_terminal(build)
+    if form == "a shell":
+        done = _in_a_terminal(build, profile="beta")
+    else:
+        done = _with_command(build, "id -un", profile="beta")
 
     assert done.returncode == 0, done.stderr[-600:]
     first_ps = [call for call in build.kit.docker.calls() if "ps" in call.argv][0]
@@ -321,7 +329,7 @@ def test_exec_finds_its_container_by_the_project_and_profile_labels(
         "--filter",
         _PROJECT_FILTER,
         "--filter",
-        f"{_PROFILE_FILTER_PREFIX}{PROFILE}",
+        f"{_PROFILE_FILTER_PREFIX}beta",
     )
 
 
@@ -397,10 +405,11 @@ def _with_command(
     *,
     stdin: str | None = None,
     env: Mapping[str, str] | None = None,
+    profile: str = PROFILE,
 ) -> subprocess.CompletedProcess[str]:
     """`make exec PROFILE=<profile> CMD=<command>` over the checkout, the command given
     as one word of the make command line and standard input closed unless `stdin`."""
-    argv, environment = build.invocation("exec", env=env)
+    argv, environment = build.invocation("exec", profile, env=env)
     return run(argv + [f"CMD={command}"], environment, cwd=build.root, stdin=stdin)
 
 
@@ -477,15 +486,19 @@ def test_cmd_reaches_the_container_shell_byte_for_byte(
     """The recorded argument is the string as typed, so no layer split or read it, and
     the recorded arguments, run by a real shell, print what the string says.
 
-    The shell is run without its `l`, so that no startup file of this machine takes
-    part: what is read is the `-c` and what follows it, which holds the `--` that keeps
-    a string that starts with a dash from being read as an option.
+    The shell is run without its `l`, so that no login file of this machine takes part,
+    and `HOME` and `ZDOTDIR` name an empty folder, because zsh reads `.zshenv` from the
+    folder `ZDOTDIR` names, and from `/etc/zshenv`, in every invocation. What is read is
+    the `-c` and what follows it, which holds the `--` that keeps a string that starts
+    with a dash from being read as an option.
     """
     build = _a_running_container(tmp_path)
     here = tmp_path / "files"
     here.mkdir()
     for name in ("alpha", "beta"):
         (here / name).write_text(name, encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
 
     done = _with_command(build, command)
 
@@ -500,7 +513,12 @@ def test_cmd_reaches_the_container_shell_byte_for_byte(
             capture_output=True,
             text=True,
             cwd=here,
-            env={"PATH": os.environ["PATH"], "GD_EXEC_PROBE": "from-the-inner-shell"},
+            env={
+                "PATH": os.environ["PATH"],
+                "GD_EXEC_PROBE": "from-the-inner-shell",
+                "HOME": str(home),
+                "ZDOTDIR": str(home),
+            },
             check=False,
             timeout=command_timeout(),
         )
@@ -559,6 +577,69 @@ def test_the_exec_recipe_never_puts_cmd_in_a_shell_line() -> None:
     """The string travels in the environment of the recipe. Written into the recipe, it
     would be read again by the shell make starts."""
     assert "CMD" not in _recipe("exec")
+
+
+# Each string holds a function of make that runs a command, prints, or stops make when
+# make reads it. Make reads every variable of its command line to put it into the
+# environment of a recipe, so unless `CMD` is left out of that environment, the text is
+# read on this machine before any container is looked for. `EFFECT` stands for the path
+# of a file that only a run on this machine would create.
+_MAKE_FUNCTIONS = [
+    pytest.param("echo $(shell touch EFFECT)", id="shell"),
+    pytest.param("echo $(call shell,touch EFFECT)", id="call"),
+    pytest.param("echo $(foreach word,a b,$(shell touch EFFECT))", id="foreach"),
+    pytest.param("echo $(eval $(shell touch EFFECT))", id="eval-shell"),
+    pytest.param("echo $(eval $(info HOSTX))", id="eval-info"),
+    pytest.param("echo $(eval HOSTX=1)", id="eval-assignment"),
+    pytest.param("echo $(info HOSTX)", id="info"),
+    pytest.param("echo $(warning HOSTX)", id="warning"),
+    pytest.param("echo $(error HOSTX)", id="error"),
+]
+
+
+@pytest.mark.parametrize("command", _MAKE_FUNCTIONS)
+def test_make_does_not_read_cmd_on_this_machine(tmp_path: Path, command: str) -> None:
+    """The text of `CMD` is for the container's shell alone: no function in it runs,
+    prints or stops make here, and it arrives as it was typed."""
+    build = _a_running_container(tmp_path)
+    effect = tmp_path / "made-by-make-on-the-host"
+    typed = command.replace("EFFECT", str(effect))
+
+    done = _with_command(build, typed)
+
+    assert not effect.exists(), "make ran the text of CMD on this machine"
+    assert (done.stdout, done.stderr) == ("", ""), "make printed for the text of CMD"
+    assert done.returncode == 0, "make stopped for the text of CMD"
+    assert _exec_call(build).argv[-1] == typed
+
+
+def test_cmd_in_the_flags_of_a_parent_make_is_the_command_line(tmp_path: Path) -> None:
+    """A `make` that runs this one hands its command line down in `MAKEFLAGS`, with
+    each space written after a backslash. What it holds counts as given on the command
+    line, as `CMD=` typed here does."""
+    build = _a_running_container(tmp_path)
+
+    argv, environment = build.invocation(
+        "exec", env={"MAKEFLAGS": r"CMD=echo\ from\ the\ parent"}
+    )
+
+    done = run(argv, environment, cwd=build.root)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _exec_call(build).argv[-1] == "echo from the parent"
+
+
+def test_leading_white_space_of_cmd_is_not_kept_and_trailing_white_space_is(
+    tmp_path: Path,
+) -> None:
+    """Make drops the spaces and tabs in front of the value of a variable of its command
+    line, and keeps the ones behind it."""
+    build = _a_running_container(tmp_path)
+
+    done = _with_command(build, "\t  echo tab  ")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _exec_call(build).argv[-1] == "echo tab  "
 
 
 @pytest.mark.parametrize("status", [1, 2, 7, 126, 127])

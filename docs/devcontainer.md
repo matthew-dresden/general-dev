@@ -507,11 +507,13 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 ### npm is the one that ships with Node
 
 The Node feature's `npmVersion` is `none`, so the container uses the npm that
-ships with Node LTS and not the latest npm. Apart from the base image and Node,
-which are the latest LTS, it is the one tool that is not the latest. In a
-throwaway `node:lts` container, the latest npm (12.2.3 was what `latest`
-resolved to) left Claude Code with a "native binary not installed" error after
-`npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
+ships with Node LTS and not the latest npm. Besides Python, which is the
+interpreter line `.python-version` names ([the Python interpreter
+section](#the-python-interpreter-is-verified-or-the-build-stops) says why), it is
+the one tool that is not the latest, and the base image and Node are the latest
+LTS. In a throwaway `node:lts` container, the latest npm (12.2.3 was what
+`latest` resolved to) left Claude Code with a "native binary not installed"
+error after `npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
 `tests/test_latest_versions.py` pins the value, and it is to be revisited when
 the latest npm installs Claude Code.
 

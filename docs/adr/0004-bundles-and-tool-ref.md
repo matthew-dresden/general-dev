@@ -70,8 +70,9 @@ by name and carry no value.
   the image ([Versions](../devcontainer.md#versions)), and [the reason Python is
   the exception](../devcontainer.md#the-python-interpreter-is-verified-or-the-build-stops)
   is stated there once.
-- The npm that ships with Node is the one exception. `npmVersion` is `none`, so
-  the container uses the npm that ships with Node LTS and not the latest npm.
+- The npm that ships with Node is an exception of its own, besides Python, which
+  `.python-version` pins. `npmVersion` is `none`, so the container uses the npm
+  that ships with Node LTS and not the latest npm.
   [The container
   page](../devcontainer.md#npm-is-the-one-that-ships-with-node) holds the reason
   and the evidence, and the value is to be revisited.

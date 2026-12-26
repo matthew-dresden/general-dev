@@ -480,8 +480,9 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   `common-utils` declares none, so the core gives it none.
 - The Python feature installs the interpreter line that `.python-version` names
   and not `latest`, and installs no tool of its own: the `python` bundle adds the
-  tools. `tests/test_latest_versions.py` fails unless the feature's `version`
-  equals that file, so a bump of one fails until the other follows. A build
+  tools. `tests/test_latest_versions.py` fails unless that file holds the line as
+  `major.minor` and the feature's `version` equals it, so a bump of one fails
+  until the other follows. A build
   refuses an image whose interpreter the feature did not verify ([the Python
   interpreter is verified or the
   build stops](#the-python-interpreter-is-verified-or-the-build-stops)).
@@ -533,13 +534,13 @@ release is newer than its signature, it installs the interpreter anyway and
 prints a warning line that says so, and the devcontainer CLI still exits 0.
 
 The image installs the interpreter line that `.python-version` names and not
-`latest`, and `tests/test_latest_versions.py` fails unless the feature's
-`version` option equals that file. A release whose signature files are not
-published yet stops the build, which is why `latest` is not used: it resolves
-to the newest release, and the newest release can be one whose files are not
-published yet. Pinning the line narrows that and does not remove it, since a
-new patch release of the line that has no signature files yet stops the build
-the same way.
+`latest`, and `tests/test_latest_versions.py` fails unless that file holds the
+line as `major.minor` and the feature's `version` option equals it. A release
+whose signature files are not published yet stops the build, which is why
+`latest` is not used: it resolves to the newest release, and the newest release
+can be one whose files are not published yet. Pinning the line narrows that and
+does not remove it, since a new patch release of the line that has no signature
+files yet stops the build the same way.
 
 Every target that builds the image (build, up, rebuild and the no-cache forms,
 on every engine and with or without a `tool_ref`) runs `devcontainer up` through

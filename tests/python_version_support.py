@@ -19,6 +19,10 @@ from gitignore_check import repo_root
 
 PYTHON_VERSION_FILE = ".python-version"
 
+# The line of an interpreter as the Python feature of the image takes it: the major and
+# the minor number.
+_INTERPRETER_LINE = re.compile(r"\d+\.\d+")
+
 # What gives uv an interpreter of its own: UV_PYTHON, or `--python` and `-p` on a uv
 # command.
 _INTERPRETER_SELECTION = re.compile(
@@ -39,8 +43,18 @@ def python_version_text() -> str:
 
 def interpreter_line(text: str) -> str:
     """The interpreter line the text of `.python-version` holds, which the Python
-    feature of the image installs."""
-    return text.strip()
+    feature of the image installs. It is a major and a minor number: a patch release, a
+    free-threaded suffix, an implementation prefix, a range or a word is a value the
+    feature would resolve to something else or refuse in a build, so it is refused here,
+    naming what the file holds."""
+    line = text.strip()
+    if _INTERPRETER_LINE.fullmatch(line) is None:
+        raise ValueError(
+            f"{PYTHON_VERSION_FILE} holds {line!r}, which is not an interpreter line "
+            "written as major.minor, such as the one the Python feature of the image "
+            "installs"
+        )
+    return line
 
 
 def interpreter_selections(script: str) -> list[str]:

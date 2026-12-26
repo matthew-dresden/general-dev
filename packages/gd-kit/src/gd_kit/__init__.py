@@ -26,8 +26,9 @@ another:
   needed, and the error that names a tool that is not there, so a process is started by
   the path that was found and never by a bare name;
 - `launch`: the one place the kit starts a process: it refuses a command that is not a
-  sequence of `str`, starts a bare name by the absolute path found on `PATH`, and
-  returns the exit status of a command and never raises it;
+  sequence of `str`, starts a bare name by the absolute path found on `PATH`, returns
+  the exit status of a command and never raises it, and starts a child it does not
+  wait for (`launch_background`);
 - `profile`: container profiles, a package: the `profile.json` schema and its validator,
   the pure renderers from a profile to the text of the files a container is built with,
   and the comparison of a profile with a container by name;

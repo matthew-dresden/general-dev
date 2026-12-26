@@ -168,6 +168,11 @@ def test_the_page_says_what_launch_refuses_resolves_and_returns() -> None:
         "`TimeoutExpired`",
         "`CompletedProcess`",
         "`PROGRAM_NOT_FOUND`",
+        "`launch_background`",
+        "`Popen`",
+        "`PIPE`",
+        "`DEVNULL`",
+        "`STDOUT`",
     ):
         assert name in text, name
     assert "no shell and no option for one" in text
@@ -175,12 +180,28 @@ def test_the_page_says_what_launch_refuses_resolves_and_returns() -> None:
     assert "a relative entry of `PATH` is never searched" in text
 
 
+def test_the_page_says_what_the_start_that_does_not_wait_takes_and_returns() -> None:
+    text = _launch_entry()
+
+    assert "`launch_background` starts a process and returns it running" in text
+    assert "without waiting for it" in text
+    assert (
+        "takes `stdin`, `stdout`, `stderr` and `start_new_session` and no other option"
+    ) in text
+    assert "refuses and resolves a command as `launch` does" in text
+
+
 def test_the_page_names_the_modules_that_start_a_process_their_own_way() -> None:
     text = _launch_entry()
 
     assert "`workspace_guard`" in text
-    assert "transport and forward modules" in text
-    assert "instance, transport" not in text
+    assert (
+        "The only files that start a process of their own are four that cannot "
+        "import the kit"
+    ) in text
+    assert "the relay listener the Azure module ships to a VM" in text
+    assert "certificate and instance modules" not in text
+    assert "transport and forward modules" not in text
     assert "`tests/test_one_launcher.py`" in text
 
 
@@ -188,15 +209,22 @@ def test_the_page_names_the_modules_that_start_a_process_through_the_launcher() 
     text = _launch_entry()
 
     assert (
-        "`repo`, `hostcreds`, `containers`, `certs` and `instance_ops` modules"
+        "`runner` and `gitcmd`, and the `repo`, `hostcreds`, `containers`, `certs`, "
+        "`instance_ops`, `transport`, `transport_gcp` and `forwards` modules of "
+        "`devcontainer_config`, start their processes through it"
+    ) in text
+    assert (
+        "`transport` and `transport_gcp` start a forward and `forwards` its daemon "
+        "with `launch_background`"
     ) in text
 
 
-def test_the_page_says_which_listed_modules_import_subprocess_for_a_type_only() -> None:
+def test_the_page_names_no_module_that_imports_subprocess_for_a_type_only() -> None:
     text = _launch_entry()
 
-    assert "`transport_ssh` imports `subprocess` for a type and starts nothing" in text
+    assert "for a type and start" not in text
     assert "`state_store`" not in text
+    assert "`transport_ssh`" not in text
 
 
 def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> None:
@@ -216,7 +244,11 @@ def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> Non
     ):
         assert way in text, way
     assert "`tests/test_gd_kit_package.py`" in text
-    assert "reads anything from the module by name but `run`" in text
+    assert (
+        "fails when `launch` calls anything in `subprocess` but `run` and `Popen`, or "
+        "reads anything from the module by name but `run`, `Popen`, "
+        "`CompletedProcess`, `TimeoutExpired`, `PIPE`, `DEVNULL` and `STDOUT`"
+    ) in text
 
 
 def test_the_page_says_what_the_scan_of_other_starts_cannot_see() -> None:
@@ -243,6 +275,29 @@ def test_the_page_says_what_the_scan_of_other_starts_cannot_see() -> None:
     assert "any tracked Python" not in text, (
         "the scan names forms, it cannot promise any"
     )
+
+
+def test_the_page_says_the_guards_follow_the_popen_launch_hands_on() -> None:
+    text = _launch_entry()
+
+    assert (
+        "It also finds the `Popen` that `launch` hands on used for more than a type: "
+        "a call, a subclass, a copy of it or a method of it, by any import of `launch`"
+    ) in text
+    assert "an annotation and a type alias are left alone" in text
+    assert (
+        "A name `launch` binds to one of them counts the same when it is used for "
+        "more than an annotation"
+    ) in text
+
+
+def test_the_page_says_the_popen_taken_by_a_computed_name_is_not_found() -> None:
+    text = _launch_entry()
+
+    assert (
+        "A `Popen` taken from `launch` by a computed name, as "
+        '`getattr(launch, "Popen")`, is out of sight in the same way'
+    ) in text
 
 
 def test_the_runner_entry_says_its_processes_start_through_launch() -> None:

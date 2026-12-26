@@ -109,7 +109,6 @@ import json
 import re
 import selectors
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -118,6 +117,7 @@ from pathlib import Path
 from typing import IO, NoReturn
 
 from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.launch import PIPE, CompletedProcess, Popen, launch_background
 
 from devcontainer_config import certs, instances, repo, transport
 from devcontainer_config.hostprobe import (
@@ -267,11 +267,12 @@ class GAPTunnelError(GCPTransportError):
 # Spawns the long-lived tunnel child. Injected rather than called
 # internally, so the unit suite substitutes a fake instead of patching this
 # module; `default_process_launcher` is the production implementation.
-ProcessLauncher = Callable[[Sequence[str]], "subprocess.Popen[bytes]"]
+ProcessLauncher = Callable[[Sequence[str]], "Popen[bytes]"]
 
 
-def default_process_launcher(command: Sequence[str]) -> subprocess.Popen[bytes]:
-    """The production `ProcessLauncher`: the gcloud child with both pipes held.
+def default_process_launcher(command: Sequence[str]) -> Popen[bytes]:
+    """The production `ProcessLauncher`: the gcloud child with both pipes held,
+    started by `gd_kit.launch.launch_background`.
 
     `stdout` is piped and echoed by the supervisor, and `stderr` is piped
     because it MUST be drained continuously -- gcloud writes its progress
@@ -279,9 +280,7 @@ def default_process_launcher(command: Sequence[str]) -> subprocess.Popen[bytes]:
     wedge the tunnel with nothing listening yet -- so the launcher hands
     both back and `_StderrTail` below owns the drain.
     """
-    return subprocess.Popen(
-        list(command), stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
+    return launch_background(command, stdout=PIPE, stderr=PIPE)
 
 
 class _StderrTail:
@@ -476,7 +475,7 @@ def _pace(seconds: float) -> None:
 # shape `instance_ops.Runner` takes; declared as its own alias here rather
 # than imported because `instance_ops` imports this module for the wait
 # helpers below, and one direction of that import edge must stay empty.
-GcloudRunner = Callable[..., "subprocess.CompletedProcess[str]"]
+GcloudRunner = Callable[..., "CompletedProcess[str]"]
 
 
 def gcp_material_record_values(
@@ -582,19 +581,26 @@ def build_instance_status_argv(
 # auth is an answer they stop on.
 _ATTRIBUTE_ABSENT_MARKERS: tuple[str, ...] = ("not found", "NOT_FOUND", "404")
 
+# The errors a runner or launcher raises for a gcloud it could not start: the
+# launcher's `ExecutableNotFoundError` for a name on no absolute entry of `PATH`, and
+# the `OSError` the operating system raises for anything else that stops the start.
+# These are the two of `instance_ops.CANNOT_START`, spelled out here because
+# `instance_ops` imports this module.
+_CANNOT_START = (ExecutableNotFoundError, OSError)
+
 
 def _run_gcloud(
     runner: GcloudRunner, argv: Sequence[str], *, what: str
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Run one gcloud argv, wrapping a spawn failure in this module's error.
 
-    A runner that cannot start gcloud raises `ExecutableNotFoundError` (a name on no
-    absolute entry of `PATH`) or `OSError`; this is `instance_ops.CANNOT_START`, spelled
-    out because `instance_ops` imports this module.
+    A runner that starts the process through `gd_kit.launch` raises
+    `ExecutableNotFoundError` for a gcloud that is on no `PATH` entry, and one that
+    starts it itself raises the operating system's `OSError`; both are worded the same.
     """
     try:
         return runner(list(argv), None)
-    except (ExecutableNotFoundError, OSError) as exc:
+    except _CANNOT_START as exc:
         raise GCPTransportError(
             f"ERROR: could not run {GCLOUD_BINARY} for {what}\n"
             f"{exc}\n"
@@ -994,7 +1000,7 @@ def _tunnel_exit_is_backend_refusal(tail_text: str) -> bool:
 
 def wait_tunnel_ready(
     port: int,
-    process: subprocess.Popen[bytes],
+    process: Popen[bytes],
     tail: _StderrTail,
     *,
     instance: str,
@@ -1156,7 +1162,7 @@ def _common_setup(
 
 def _spawn_tunnel(
     launcher: ProcessLauncher, argv: Sequence[str]
-) -> tuple[subprocess.Popen[bytes], _StderrTail]:
+) -> tuple[Popen[bytes], _StderrTail]:
     """Spawn the tunnel child and start its stderr drain.
 
     The launcher is injected so the unit suite substitutes a fake; the
@@ -1166,12 +1172,14 @@ def _spawn_tunnel(
 
     Raises:
         GCPTransportError: the child could not be spawned at all -- gcloud
-            missing from PATH is this case, and the remedy names the
-            install and the ambient login.
+            missing from PATH is this case (`ExecutableNotFoundError` from the
+            production launcher, the operating system's `OSError` from one that
+            starts the process itself), and the remedy names the install and
+            the ambient login.
     """
     try:
         process = launcher(argv)
-    except OSError as exc:
+    except _CANNOT_START as exc:
         raise GCPTransportError(
             f"ERROR: could not run {GCLOUD_BINARY}\n"
             f"{exc}\n"
@@ -1192,7 +1200,7 @@ class _StopServing(BaseException):
 
 
 def _run_until_interrupted(
-    process: subprocess.Popen[bytes],
+    process: Popen[bytes],
     tail: _StderrTail,
     *,
     instance: str,
@@ -1286,7 +1294,7 @@ def _run_connect(args: argparse.Namespace) -> int:
         raise _StopServing
 
     previous = signal.signal(signal.SIGTERM, _raise_stop)
-    process: subprocess.Popen[bytes] | None = None
+    process: Popen[bytes] | None = None
     try:
         # A VM freshly started answers IAP before its daemon listens; the
         # child then dies with a backend refusal seconds in. Bounded retries

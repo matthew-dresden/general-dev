@@ -20,6 +20,8 @@ cannot be parsed.
 
 from __future__ import annotations
 
+import builtins
+import io
 import json
 import os
 import signal
@@ -27,6 +29,7 @@ import subprocess
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import _repo_root
@@ -39,6 +42,18 @@ from deep_json import (
 from devcontainer_config import forwards, instances
 from devcontainer_config.forwards import ForwardError, ForwardRecord
 from devcontainer_config.hostprobe import CommandResult
+from executable_support import (
+    MISSING_PROGRAMS,
+    REPORTED_STDERR,
+    REPORTED_STDOUT,
+    child_timeout_seconds,
+    only_on_path,
+    read_report,
+    standard_input_is_a_pipe,
+    started_commands,
+    tool_reporting_how_it_was_started,
+)
+from gd_kit.launch import PROGRAM_NOT_FOUND
 from repo_origin_support import context_name, origin_repo
 
 READINESS_LINE = (
@@ -1702,6 +1717,73 @@ def test_default_spawner_creates_the_log_parent_directory(
 
     assert process.returncode == 0
     assert log_file.parent.is_dir()
+
+
+def _opened_handles(
+    monkeypatch: pytest.MonkeyPatch, path: Path
+) -> list[io.BufferedWriter]:
+    """The handle of every `open(path, ...)` from now on, so a test can say whether the
+    code under test closed it. The file still opens."""
+    handles: list[io.BufferedWriter] = []
+    real_open = builtins.open
+
+    def recording_open(file: Any, *args: Any, **kwargs: Any) -> Any:
+        handle = real_open(file, *args, **kwargs)
+        if isinstance(file, str | os.PathLike) and Path(file) == path:
+            handles.append(handle)
+        return handle
+
+    monkeypatch.setattr(builtins, "open", recording_open)
+    return handles
+
+
+def test_default_spawner_starts_a_detached_child_whose_output_is_the_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new session, stdin the null device, stdout and stderr the log the caller
+    opened and closed, and the program started by the path that was found."""
+    name = f"transport-stand-in-{uuid.uuid4().hex}"
+    directory = tool_reporting_how_it_was_started(tmp_path, name)
+    only_on_path(monkeypatch, directory)
+    started = started_commands(monkeypatch)
+    log_file = tmp_path / "state" / "forward.log"
+    report_file = tmp_path / "report.json"
+    opened = _opened_handles(monkeypatch, log_file)
+
+    with standard_input_is_a_pipe():
+        process = forwards._default_spawner([name, str(report_file)], log_file)
+    try:
+        process.wait(timeout=child_timeout_seconds())
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+    report = read_report(report_file)
+    assert started == [[str(directory / name), str(report_file)]]
+    assert process.returncode == 0
+    assert report["session"] == report["pid"] == process.pid
+    assert report["group"] == process.pid
+    assert report["session"] != os.getsid(0)
+    assert report["stdin_is_the_null_device"]
+    assert log_file.read_bytes() == (REPORTED_STDOUT + REPORTED_STDERR).encode()
+    assert report["streams"][1]["inode"] == log_file.stat().st_ino
+    assert report["streams"][2]["inode"] == log_file.stat().st_ino
+    assert [handle.closed for handle in opened] == [True]
+
+
+@pytest.mark.parametrize("kind", MISSING_PROGRAMS)
+def test_default_spawner_raises_a_missing_tool_error_and_closes_the_log(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = MISSING_PROGRAMS[kind](tmp_path, monkeypatch)
+    log_file = tmp_path / "state" / "forward.log"
+    opened = _opened_handles(monkeypatch, log_file)
+
+    with pytest.raises(PROGRAM_NOT_FOUND):
+        forwards._default_spawner([program], log_file)
+
+    assert [handle.closed for handle in opened] == [True]
 
 
 # ---------------------------------------------------------------------------

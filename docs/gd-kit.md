@@ -118,18 +118,19 @@ Each module has one job. The import name is `gd_kit`.
   that import `subprocess`, which can only shrink, and fails when a module that
   is not on it imports `subprocess`, or when one on it does not. It also fails
   when a tracked Python file outside the tests names another way of starting a
-  process: `os.system`, `os.exec*`, `os.fexecve`, `os.spawn*`,
+  process: `os.system`, `os.popen`, `os.exec*`, `os.fexecve`, `os.spawn*`,
   `os.posix_spawn*`, `os.fork*`, `asyncio.create_subprocess_*` (also through
   `asyncio.subprocess`), an event loop's `subprocess_exec` and
   `subprocess_shell`, `pty.spawn`, `pty.fork`, an import of `multiprocessing`,
   `ctypes`, `posix` or `_posixsubprocess`, an import of `subprocess` by a name
   given as text, or the `subprocess` module reached by way of another module
   (`launch.subprocess`). The scan reads names and cannot see what a program
-  computes: `getattr` on a module, `vars(os)`, `sys.modules` and computed
-  `importlib` names. Bandit flags `eval` and `exec` of a string.
-  `tests/test_gd_kit_package.py` fails when `launch` calls anything in
-  `subprocess` but its one `run`, or reads anything from the module but `run`,
-  `CompletedProcess` and `TimeoutExpired`.
+  computes: `getattr` on a module, `globals()`, `vars(os)`, `sys.modules` and
+  computed `importlib` names, so `sys.modules["subprocess"].Popen`, and the
+  same read through `globals()`, pass every guard in `launch`. Bandit flags
+  `eval` and `exec` of a string. `tests/test_gd_kit_package.py` fails when
+  `launch` calls anything in `subprocess` but its one `run`, or reads anything
+  from the module by name but `run`, `CompletedProcess` and `TimeoutExpired`.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

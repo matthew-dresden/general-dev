@@ -11,22 +11,22 @@ cannot go on naming modules that no longer import it. The list can only shrink: 
 pins the most entries it may hold, and a change that removes one lowers the number.
 
 `import subprocess` is one way to start a process. The others are searched for by name
-in the same tracked Python: `os.system`, `os.exec*`, `os.fexecve`, `os.spawn*`,
-`os.posix_spawn*`, `os.fork*`, `asyncio.create_subprocess_*` (also through the
-`asyncio.subprocess` chain), an event loop's `subprocess_exec` and `subprocess_shell`,
-`pty.spawn` and `pty.fork`, an import of `multiprocessing`, `ctypes`, `posix` or
-`_posixsubprocess`, an import of `subprocess` by a name that is a literal, and the
-`subprocess` module reached by way of another module (`from gd_kit.launch import
-subprocess`, `launch.subprocess`), since the launcher imports it. None occurs in the
-tracked Python today, so the test asks for none. A module that needs one starts the
-process with `gd_kit.launch`, or the change that adds it says why in a list of its own,
-as the one above does.
+in the same tracked Python: `os.system`, `os.popen`, `os.exec*`, `os.fexecve`,
+`os.spawn*`, `os.posix_spawn*`, `os.fork*`, `asyncio.create_subprocess_*` (also through
+the `asyncio.subprocess` chain), an event loop's `subprocess_exec` and
+`subprocess_shell`, `pty.spawn` and `pty.fork`, an import of `multiprocessing`,
+`ctypes`, `posix` or `_posixsubprocess`, an import of `subprocess` by a name that is a
+literal, and the `subprocess` module reached by way of another module (`from
+gd_kit.launch import subprocess`, `launch.subprocess`), since the launcher imports it.
+None occurs in the tracked Python today, so the test asks for none. A module that needs
+one starts the process with `gd_kit.launch`, or the change that adds it says why in a
+list of its own, as the one above does.
 
 The scans read the tracked Python outside `tests/` as syntax and read names, not
 values. What a program computes is out of their sight: `getattr` on a module,
-`vars(os)`, `sys.modules`, a name built for `importlib`. Bandit flags `eval` and `exec`
-of a string. A further set of cases feeds each detector the forms it must find and the
-ones it must leave alone, so a scan cannot pass by finding nothing.
+`globals()`, `vars(os)`, `sys.modules`, a name built for `importlib`. Bandit flags
+`eval` and `exec` of a string. A further set of cases feeds each detector the forms it
+must find and the ones it must leave alone, so a scan cannot pass by finding nothing.
 """
 
 from __future__ import annotations

@@ -225,8 +225,12 @@ def test_the_page_says_what_the_scan_of_other_starts_cannot_see() -> None:
     ):
         assert form in text, form
     assert (
-        '`sys.modules["subprocess"].Popen` and `globals()["subprocess"].Popen` '
-        "in `launch` pass every guard"
+        "`getattr` on a module, `globals()`, `vars(os)`, `sys.modules` and computed "
+        "`importlib` names"
+    ) in text
+    assert (
+        '`sys.modules["subprocess"].Popen`, and the same read through `globals()`, '
+        "pass every guard in `launch`"
     ) in text
     assert "Bandit flags `eval` and `exec` of a string" in text
     assert "any tracked Python" not in text, (

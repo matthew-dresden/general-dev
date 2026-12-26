@@ -90,7 +90,8 @@ a container on this machine's engine or on a remote instance's.
 - Features: the file holds the core, the features every container has: Python,
   Node LTS with pnpm and yarn, common-utils, github-cli, docker-in-docker,
   claude-code, uv and apt-packages (`jq` is in its list), each at its latest
-  release ([Versions](#versions)). The core's Python feature installs no tool
+  release, except that Python is the interpreter line `.python-version` names
+  ([Versions](#versions)). The core's Python feature installs no tool
   of its own: its `installTools` is `"false"` and it has no `toolsToInstall`.
   The bundles are the optional groups of tools a profile adds on top of the
   core. A bundle owns its tools and the VS Code extensions and settings that
@@ -454,8 +455,9 @@ a container on this machine's engine or on a remote instance's.
 ## Versions
 
 Every tool the container installs is the latest at build time, except that the
-base image and Node are the latest LTS, which is not always the newest release.
-Nothing in this repository pins a version, so what a build resolves is whatever
+base image and Node are the latest LTS, which is not always the newest release,
+and that Python is the interpreter line that `.python-version` names. Nothing
+else in this repository pins a version, so what a build resolves is whatever
 is current when it runs and is not recorded here. A `tool_ref`
 pins the definition of the container, the files of one release, and
 not the image, since a feature at `latest` still resolves when the image is
@@ -472,12 +474,16 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   latest LTS release. `none` marks an option that adds nothing: for
   `npmVersion` it leaves npm as Node ships it, and for `minikube` it skips
   minikube. The same test fails on any other tag and on an option that names a
-  number. A feature is given a `version` only where its manifest declares one:
+  number, apart from the `version` of the Python feature, which is the one pin
+  below. A feature is given a `version` only where its manifest declares one:
   `common-utils` declares none, so the core gives it none.
-- The Python feature installs the `latest` release and installs no tool of its
-  own: the `python` bundle adds the tools. A build refuses an image whose
-  interpreter the feature did not verify ([the Python interpreter is verified or
-  the build stops](#the-python-interpreter-is-verified-or-the-build-stops)).
+- The Python feature installs the interpreter line that `.python-version` names
+  and not `latest`, and installs no tool of its own: the `python` bundle adds the
+  tools. `tests/test_latest_versions.py` fails unless the feature's `version`
+  equals that file, so a bump of one fails until the other follows. A build
+  refuses an image whose interpreter the feature did not verify ([the Python
+  interpreter is verified or the
+  build stops](#the-python-interpreter-is-verified-or-the-build-stops)).
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
   with Corepack where the Node release ships it and as Yarn Classic from npm
@@ -524,6 +530,15 @@ The Python feature verifies Python 3.14 and later with cosign, which it fetches
 from a release host while the image builds. When it cannot fetch cosign, or the
 release is newer than its signature, it installs the interpreter anyway and
 prints a warning line that says so, and the devcontainer CLI still exits 0.
+
+The image installs the interpreter line that `.python-version` names and not
+`latest`, and `tests/test_latest_versions.py` fails unless the feature's
+`version` option equals that file. A release whose signature files are not
+published yet stops the build, which is why `latest` is not used: it resolves
+to the newest release, and the newest release can be one whose files are not
+published yet. Pinning the line narrows that and does not remove it, since a
+new patch release of the line that has no signature files yet stops the build
+the same way.
 
 Every target that builds the image (build, up, rebuild and the no-cache forms,
 on every engine and with or without a `tool_ref`) runs `devcontainer up` through

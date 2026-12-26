@@ -195,10 +195,32 @@ def test_the_page_says_which_listed_modules_import_subprocess_for_a_type_only() 
 def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> None:
     text = _launch_entry()
 
-    assert "starts a process another way" in text
-    for way in ("`os.system`", "`asyncio.create_subprocess_*`", "`multiprocessing`"):
+    assert "names another way of starting a process" in text
+    for way in (
+        "`os.system`",
+        "`os.fexecve`",
+        "`asyncio.create_subprocess_*`",
+        "`subprocess_exec`",
+        "`pty.fork`",
+        "`multiprocessing`",
+        "`posix`",
+        "`launch.subprocess`",
+    ):
         assert way in text, way
     assert "`tests/test_gd_kit_package.py`" in text
+    assert "reads anything from the module but `run`" in text
+
+
+def test_the_page_says_what_the_scan_of_other_starts_cannot_see() -> None:
+    text = _launch_entry()
+
+    assert "The scan reads names and cannot see what a program computes" in text
+    for form in ("`getattr` on a module", "`vars(os)`", "`sys.modules`", "`importlib`"):
+        assert form in text, form
+    assert "Bandit flags `eval` and `exec` of a string" in text
+    assert "any tracked Python" not in text, (
+        "the scan names forms, it cannot promise any"
+    )
 
 
 def test_the_runner_entry_says_its_processes_start_through_launch() -> None:

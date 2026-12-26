@@ -1,10 +1,13 @@
 """A build whose image holds an interpreter nothing verified is refused.
 
-The Python feature verifies Python 3.14 and later with cosign, and when it cannot fetch
-cosign it installs the interpreter anyway and prints a warning line. The devcontainer
-CLI exits 0, so the build used to go on and produce the image. `rd_devcontainer_up`, the
-one function every build runs `devcontainer up` through, now relays what the CLI prints
-as it prints it and refuses a build whose log holds that line.
+The Python feature verifies Python 3.14 and later only with cosign, which needs a file
+python.org does not publish, so it installs such an interpreter anyway and prints a
+warning line. The devcontainer CLI exits 0, so the build used to go on and produce the
+image. `rd_devcontainer_up`, the one function every build runs `devcontainer up`
+through, now relays what the CLI prints as it prints it and refuses a build whose log
+holds that line. The image is kept on a line the feature verifies with GPG, so no build
+prints the line today, and the refusal is what stops one if the version of the feature
+names a later line or the feature changes.
 
 These cases run the real `make` over a disposable checkout (`tests/build_support.py`)
 with stand-ins for `docker`, `devcontainer` and `code` first on PATH
@@ -522,26 +525,39 @@ def _copies(text: str) -> dict[str, int]:
 
 
 # The sentences both messages about a warned build say, each kept in a constant of
-# `lib.sh`: why a build that reuses the cache is not enough, and what building again
-# cannot change when the files of the release are not published.
+# `lib.sh`: why a build that reuses the cache is not enough, and why building again
+# cannot verify an interpreter of the first line the feature cannot verify or a later
+# one, and what the version of the Python feature has to name instead.
 HAZARD_NAME = "RD_CACHED_LAYER_HAZARD"
 UNPUBLISHED_NAME = "RD_UNPUBLISHED_FILES"
 _SHARED_SENTENCES = [HAZARD_NAME, UNPUBLISHED_NAME]
 
-# What the sentence on unpublished files says first. The page says it in the same words.
-# The line is also printed when the download of the file failed and a second build
-# cures that, so the sentence is about the build that prints it again.
+# The first line the feature cannot verify, as the messages and the page write it.
+FIRST_UNVERIFIABLE = ".".join(map(str, FIRST_LINE_THE_FEATURE_CANNOT_VERIFY))
+
+# What the sentence on the lines the feature cannot verify says first. The page says it
+# in the same words.
 UNPUBLISHED_HEAD = (
-    "When the log says a certificate or signature file is not available for the "
-    "release and the build without the cache says it again, the files of that "
-    "release are not published or not reachable, and building again changes nothing "
-    "until they are"
+    f"The feature verifies Python {FIRST_UNVERIFIABLE} and later only with cosign, and "
+    "for that it asks python.org for a certificate file, a .pem, that python.org has "
+    "not published for any release that was checked, so it cannot verify one and "
+    "building again changes nothing"
 )
 
-# What the sentence said before, which is not so for a download that failed once.
-_ABSOLUTE = (
-    "building again changes nothing until the files of that release are published"
-)
+# What the messages said before the image was pinned below that line, each of which is
+# now false: that a build again verifies the interpreter, that the failure is a fetch
+# that can be retried, that the log says why, and that the line of `.python-version`
+# is what the image installs.
+_STALE_IN_A_MESSAGE = [
+    "which it fetches from a release host while the image builds",
+    "on a rate limit or an outage",
+    "is newer than its signature",
+    "fetches cosign again",
+    "says why cosign was not used",
+    "not published or not reachable",
+    "until they are",
+    ".python-version",
+]
 
 
 @pytest.mark.parametrize("name", _SHARED_SENTENCES)
@@ -571,38 +587,63 @@ def test_each_message_about_a_warned_build_says_what_to_know_before_building_aga
     )
 
 
-def test_the_sentence_on_unpublished_files_says_what_to_wait_for_and_what_to_move() -> (
-    None
-):
+def test_the_sentence_on_unverifiable_lines_says_what_the_version_has_to_name() -> None:
     said = collapse(_constant(UNPUBLISHED_NAME))
 
     assert said.startswith(UNPUBLISHED_HEAD)
-    assert _ABSOLUTE not in said, "the sentence is not absolute"
-    for moved in (
-        "or until the interpreter line moves to a release that has them",
-        ".python-version",
-        "the version of the Python feature in .devcontainer/devcontainer.json",
+    for wanted in (
+        "the version of the Python feature in .devcontainer/devcontainer.json "
+        f"has to name a line below {FIRST_UNVERIFIABLE}",
+        "which the feature verifies with GPG and ends the build when that fails",
+        "python.org or the feature changed",
     ):
-        assert moved in said, f"the sentence does not say: {moved}"
+        assert wanted in said, f"the sentence does not say: {wanted}"
+    for stale in _STALE_IN_A_MESSAGE:
+        assert stale not in said, f"the sentence still says: {stale}"
 
 
-def test_the_refusal_puts_what_unpublished_files_change_between_its_remedies(
-    tmp_path: Path,
+@pytest.mark.parametrize("outcome", ["is refused", "fails"])
+def test_no_message_about_a_warned_build_says_what_the_pin_made_false(
+    tmp_path: Path, outcome: str
 ) -> None:
-    """The remedies are one list: the build without the cache, then what the files of
-    the release change about it, then the removal of everything."""
     build = Build(tmp_path)
     log, _ = _in_the_middle(_warning(_version()), _noise())
-    _prints(build, log)
+    if outcome == "is refused":
+        _prints(build, log)
+        said = _refused(_make(build))
+    else:
+        status = uuid.uuid4().int % 100 + 3
+        _prints(build, log, returncode=status)
+        said = _failed(_make(build), status)
 
-    said = collapse(_refused(_make(build)))
+    flat = collapse(said)
+    assert [stale for stale in _STALE_IN_A_MESSAGE if stale in flat] == []
+
+
+@pytest.mark.parametrize("outcome", ["is refused", "fails"])
+def test_a_message_about_a_warned_build_says_what_to_set_before_it_says_to_build_again(
+    tmp_path: Path, outcome: str
+) -> None:
+    """Building again verifies nothing until the version of the Python feature names a
+    line the feature verifies, so the sentence that says so comes before the command
+    that builds again, and before the removal of everything in the refusal."""
+    build = Build(tmp_path)
+    log, _ = _in_the_middle(_warning(_version()), _noise())
+    if outcome == "is refused":
+        _prints(build, log)
+        said = collapse(_refused(_make(build)))
+    else:
+        status = uuid.uuid4().int % 100 + 3
+        _prints(build, log, returncode=status)
+        said = collapse(_failed(_make(build), status))
 
     sentence = collapse(_constant(UNPUBLISHED_NAME))
     uncached = f"make rebuild-no-cache PROFILE={PROFILE}"
-    assert said.index(uncached) < said.index(sentence), "after the build it qualifies"
-    assert said.index(sentence) < said.index(f"make clean PROFILE={PROFILE}"), (
-        "and before the removal of all of it"
-    )
+    assert said.index(sentence) < said.index(uncached), "what to set comes first"
+    if outcome == "is refused":
+        assert said.index(uncached) < said.index(f"make clean PROFILE={PROFILE}"), (
+            "and the removal of all of it comes last"
+        )
 
 
 def _lines_found(tmp_path: Path, log: str, assignments: str = "") -> list[str]:
@@ -1151,12 +1192,6 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
 )
 def test_the_section_on_the_interpreter_says(phrase: str) -> None:
     assert phrase in collapse(_section(_DOCUMENT, _SECTION))
-
-
-def test_the_section_does_not_say_that_building_again_never_cures_a_missing_file() -> (
-    None
-):
-    assert _ABSOLUTE not in collapse(_section(_DOCUMENT, _SECTION))
 
 
 def test_the_section_does_not_say_that_an_editor_builds_the_same_image() -> None:

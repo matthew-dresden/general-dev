@@ -177,12 +177,29 @@ def ungated_job_names(
     fails, so the job cannot let a red result merge. A job that is neither is the one a
     red result could pass.
     """
-    return []
+    listed = list(jobs)
+    by_key = {(job.workflow, job.job_id): job for job in listed}
+    gated = {key for key, job in by_key.items() if job.check_name in required}
+    pending = list(gated)
+    while pending:
+        workflow, job_id = pending.pop()
+        for needed in by_key[(workflow, job_id)].needs:
+            key = (workflow, needed)
+            if key in by_key and key not in gated:
+                gated.add(key)
+                pending.append(key)
+    return sorted(
+        job.check_name for job in listed if (job.workflow, job.job_id) not in gated
+    )
 
 
 def job_names_nothing_needs(jobs: Iterable[WorkflowJob]) -> list[str]:
     """The check name of each job that no job of its workflow needs."""
-    return []
+    listed = list(jobs)
+    needed = {(job.workflow, name) for job in listed for name in job.needs}
+    return sorted(
+        job.check_name for job in listed if (job.workflow, job.job_id) not in needed
+    )
 
 
 def step_named(workflow: str, step_name: str) -> dict[str, Any]:

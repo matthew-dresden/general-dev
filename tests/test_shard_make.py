@@ -99,7 +99,20 @@ def stand_in_run(
     lines = log.read_text(encoding="utf-8").splitlines()
     seen = dict(line.split("=", 1) for line in lines)
     assert set(seen) == {"argv", "index", "count", "data"}, seen
+    seen["output"] = done.stdout
     return seen
+
+
+def banner_of(seen: Mapping[str, str]) -> str:
+    """The text of the `[TEST]` line a recipe printed, without its colour codes."""
+    opening = "\x1b[0;36m[TEST]\x1b[0m "
+    banners = [
+        line.removeprefix(opening)
+        for line in seen["output"].splitlines()
+        if line.startswith(opening)
+    ]
+    assert len(banners) == 1, f"expected one [TEST] line, found {banners}"
+    return banners[0]
 
 
 # ---------------------------------------------------------------------------
@@ -160,6 +173,28 @@ def test_a_slice_of_the_coverage_run_writes_its_own_data_and_applies_no_floor(
     floors = [word for word in given if word.startswith("--cov-fail-under=")]
     assert floors == ["--cov-fail-under=0"]
     assert seen["data"] == f"{default_directory()}/shard-2-of-4"
+
+
+def test_a_whole_suite_coverage_run_announces_its_gate(tmp_path: Path) -> None:
+    seen = stand_in_run(tmp_path, "coverage")
+
+    assert banner_of(seen) == "coverage gate over devcontainer_config and gd_kit"
+
+
+@_HOW_GIVEN
+def test_a_slice_of_the_coverage_run_announces_a_slice_and_no_gate(
+    tmp_path: Path, environment: dict[str, str], arguments: list[str]
+) -> None:
+    seen = stand_in_run(
+        tmp_path, "coverage", environment=environment, arguments=arguments
+    )
+
+    banner = banner_of(seen)
+    assert "gate" not in banner, (
+        f"a slice applies no gate, but its banner says {banner!r}"
+    )
+    assert "slice" in banner
+    assert "no floor" in banner
 
 
 def test_a_slice_of_the_plain_test_run_runs_the_command_of_the_whole_suite(

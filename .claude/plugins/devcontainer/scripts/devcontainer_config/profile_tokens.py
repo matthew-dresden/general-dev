@@ -73,7 +73,7 @@ from gd_kit.secrets_scan import (
     GITHUB_TOKEN_PREFIXES,
 )
 
-from devcontainer_config.profile_checks import git_usernames
+from devcontainer_config.profile_checks import NOT_UNDERSTOOD, exited, git_usernames
 from devcontainer_config.profile_state import ContainerRunner
 
 # The name the script goes by, which is `$0` of `sh -c`.
@@ -435,19 +435,15 @@ _NO_TOOL = (
     f"could not be checked: the container lacks {', '.join(_TOOLS[:-1])} or "
     f"{_TOOLS[-1]}"
 )
-_NOT_UNDERSTOOD = "could not be checked: the container's answer was not understood"
 # What the check says for each status of the script, none of which holds anything the
 # container answered.
 _COULD_NOT_RUN: Mapping[int, str] = {
     _NOT_READABLE: _NOT_A_FILE,
     _TOOL_MISSING: _NO_TOOL,
-    _AWK_FAILED: (
-        f"could not be checked (the check exited {_AWK_FAILED}): awk failed in the "
-        "container"
-    ),
-    _BYTES_FAILED: (
-        f"could not be checked (the check exited {_BYTES_FAILED}): the file holds a "
-        "NUL byte, or tr or cmp failed in the container"
+    _AWK_FAILED: exited(_AWK_FAILED, "awk failed in the container"),
+    _BYTES_FAILED: exited(
+        _BYTES_FAILED,
+        "the file holds a NUL byte, or tr or cmp failed in the container",
     ),
 }
 
@@ -514,10 +510,10 @@ class UndeclaredTokenCheck:
         if done.returncode in _COULD_NOT_RUN:
             return _COULD_NOT_RUN[done.returncode]
         if done.returncode != 0:
-            return f"could not be checked (the check exited {done.returncode})"
+            return exited(done.returncode)
         prefixes = _prefixes_said(done.stdout)
         if prefixes is None:
-            return _NOT_UNDERSTOOD
+            return NOT_UNDERSTOOD
         return _problem(prefixes) if prefixes else None
 
     def _wrong_sample(self, answer: str) -> str:
@@ -531,10 +527,7 @@ class UndeclaredTokenCheck:
             if 1 <= number <= len(self.canary)
             else "one of its known samples"
         )
-        return (
-            f"could not be checked (the check exited {_CANARY_FAILED}): "
-            f"awk gave a wrong answer for {which}"
-        )
+        return exited(_CANARY_FAILED, f"awk gave a wrong answer for {which}")
 
 
 def token_checks(profile: Profile) -> tuple[UndeclaredTokenCheck, ...]:

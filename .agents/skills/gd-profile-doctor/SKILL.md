@@ -52,9 +52,12 @@ Pushing a profile sections.
     and a bundle the profile leaves out whose commands are there. It reads
     `~/.git-credentials` and `hosts.yml` for a GitHub token in an entry the
     profile does not declare and names the file and the prefix, never the value.
-    A `PASS` proves files, modes, text and git's answers, not that a shell
-    exports a secret or that an AWS session is unexpired (`docs/profiles.md`,
-    Verifying).
+    For a provider that reads a key it asks the container user's login shell
+    whether the key's variable is set and not empty, and for `bedrock` whether
+    the exported AWS session has expired by the container's own clock, and never
+    prints a value. A `PASS` proves files, modes, text, git's answers and what a
+    login shell and the clock say of the provider's credential, not that the
+    provider accepts it (`docs/profiles.md`, Verifying).
 - What a push would change
   - What this skill runs: `make profile-diff PROFILE=<name>`
   - Notes: Prints one line for each entry a push would add (`+`), change (`~`)
@@ -126,6 +129,26 @@ Pushing a profile sections.
     `gd-container-lifecycle` rebuilds the container, which recreates it, keeps
     the volumes that outlive a rebuild and pushes the profile again. The skill
     never edits the file, and it never reads or prints the name or the token.
+- the provider's credential reaches a login shell
+  - Prevents: a container whose files all pass while the key the provider reads
+    is not set in the shell a person gets, or the exported AWS session of a
+    `bedrock` profile has ended, so the first request of Claude fails
+  - Failure message: `make verify-container PROFILE=<name>` prints
+    `FAIL login shell exports ZAI_API_KEY: ZAI_API_KEY is not set in the
+    container user's login shell, which the zai provider reads as its key`, with
+    the profile's own variable and provider, or
+    `FAIL aws export example-dev unexpired: the session in
+    ~/.hostcreds/aws-export-example-dev.env has expired: run make push-creds
+    PROFILE=<name> to replace it`, with the profile's own AWS profile, and never
+    a value, a prefix or a length. A check that could not look prints `could not
+    be checked` and what it lacked, and is a finding too
+  - Remedy: For a key, which the verify groups under `only a rebuild applies
+    it`, name the finding and `gd-container-lifecycle`, since the startup block
+    that exports the key is written when the container is built. For a session,
+    name `gd-profile-apply`, which pushes the session of this machine again; when
+    `make profile-validate PROFILE=<name>` says the session of this machine has
+    ended, the operator runs the `aws sso login --profile <aws-profile>` it
+    names first. The skill never reads or prints a key.
 - the container was built with the bundles and the ref the profile selects
   - Prevents: a container that lacks a tool the profile selects, or holds one
     it leaves out, which no push can fix because only a build installs a tool

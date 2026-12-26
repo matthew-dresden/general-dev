@@ -40,9 +40,10 @@ states which case applies before touching anything.
 - Verify in the container
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: That each file is there, not empty and of its mode, the text of a
-    file that holds no secret, `gh` and the git store for each account. A
-    `PASS` does not prove that a fragment holds the rotated value or that a
-    shell exports it (`docs/profiles.md`, Verifying).
+    file that holds no secret, `gh` and the git store for each account, and for
+    a provider's key that the login shell exports it. A `PASS` does not prove
+    that a fragment holds the rotated value or that the provider accepts it
+    (`docs/profiles.md`, Verifying).
 
 ## Checks
 

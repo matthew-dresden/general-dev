@@ -24,11 +24,13 @@ from deep_json import (
 )
 from devcontainer_config.repo import find_root
 from gd_kit.nesting import MAX_NESTING_DEPTH
-from gd_kit.profile import Profile
 from markdown_blocks import blocks, collapse
 from profile_push_support import (
+    SHIPPED_TEMPLATES,
     a_container,
     a_mac,
+    a_profile_using,
+    install_startup,
     module,
     profile_of,
     push_profile,
@@ -42,13 +44,8 @@ _SETTINGS = "/etc/claude-code/managed-settings.json"
 
 
 def _shipped() -> Path:
-    directory = (
-        find_root(Path(__file__).resolve().parent)
-        / ".devcontainer"
-        / "claude-providers"
-    )
-    assert directory.is_dir(), f"{directory} does not exist"
-    return directory
+    assert SHIPPED_TEMPLATES.is_dir(), f"{SHIPPED_TEMPLATES} does not exist"
+    return SHIPPED_TEMPLATES
 
 
 def _template(provider: str) -> dict[str, object]:
@@ -57,18 +54,6 @@ def _template(provider: str) -> dict[str, object]:
     template = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(template, dict)
     return template
-
-
-def _profile_using(provider: str) -> Profile:
-    """A valid profile whose Claude provider is `provider`, with the secret it needs."""
-    needed = profile_module("model").PROVIDER_SECRETS.get(provider)
-    claude: dict[str, object] = {"provider": provider}
-    if provider == "bedrock":
-        claude["bedrock"] = {"aws_profile": "example-dev", "region": "us-east-1"}
-    return profile_of(
-        (("claude",), claude),
-        (("secrets",), {} if needed is None else {needed: {"source": "keychain"}}),
-    )
 
 
 def test_there_is_one_template_for_each_provider_and_no_other_file() -> None:
@@ -82,11 +67,14 @@ def test_each_provider_template_renders_into_managed_settings(
     provider: str, tmp_path: Path
 ) -> None:
     push = module("profile_push")
-    profile = _profile_using(provider)
+    profile = a_profile_using(provider)
     template = _template(provider)
     rendered = profile_module().render_claude_settings(profile, template)
     mac, values = a_mac(with_any_service="the-value-of-a-secret")
-    container = a_container(tmp_path, values)
+    # The startup files are what postCreate leaves, so a provider that reads a key finds
+    # it exported in the container user's login shell once the push has delivered it.
+    container = a_container(tmp_path, values, login_shell="bash")
+    install_startup(container)
 
     push_profile(profile, container, mac, templates_dir=_shipped())
 
@@ -113,7 +101,7 @@ def test_the_bedrock_template_sets_none_of_the_three_variables_the_profile_owns(
 def test_a_template_that_is_not_bedrock_is_never_given_the_bedrock_variables(
     provider: str,
 ) -> None:
-    profile = _profile_using(provider)
+    profile = a_profile_using(provider)
     rendered = profile_module().render_claude_settings(profile, _template(provider))
 
     assert not [
@@ -199,7 +187,7 @@ def test_a_template_the_profile_cannot_render_fails_naming_the_provider(
     push = module("profile_push")
     clashing = {"env": {"AWS_PROFILE": "from-the-template"}}
     (tmp_path / "bedrock.json").write_text(json.dumps(clashing), encoding="utf-8")
-    profile = _profile_using("bedrock")
+    profile = a_profile_using("bedrock")
 
     with pytest.raises(push.PushError, match="bedrock"):
         push.managed_settings_text(

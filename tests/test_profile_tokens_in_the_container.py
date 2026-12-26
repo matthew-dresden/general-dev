@@ -21,7 +21,6 @@ import logging
 import re
 import shlex
 import shutil
-import subprocess
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -33,8 +32,11 @@ from gd_kit.profile import Profile
 from profile_push_support import (
     FakeContainer,
     TokenCheckAnswering,
+    ToolsOnPath,
+    ToolStandingIn,
     VerifyReported,
     a_container,
+    a_failing_tool,
     a_mac,
     module,
     profile_of,
@@ -677,29 +679,13 @@ def test_a_check_that_could_not_run_fails_and_says_why_for_each_file(
     assert [_outcome(report, item) for item in ITEMS] == [problem] * len(ITEMS)
 
 
-class _WithToolStandingIn:
+def _with_tool_standing_in(
+    inner: FakeContainer, tool: str, text: str
+) -> ToolStandingIn:
     """A container that runs the token check with the command `tool` replaced by the
     script `text`, and every other command, the collector's own `awk` among them, as
     `inner` does."""
-
-    def __init__(self, inner: FakeContainer, tool: str, text: str) -> None:
-        self.inner = inner
-        self.tool = tool
-        self.text = text
-
-    def __call__(
-        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        if tuple(argv)[3:4] == (TOKEN_SCRIPT_NAME,):
-            with self.inner.standing_in(self.tool, self.text):
-                return self.inner(argv, stdin, root=root)
-        return self.inner(argv, stdin, root=root)
-
-
-def _failing(status: int) -> str:
-    """A tool that complains and ends with `status`, as one does that cannot run its
-    program or read its input."""
-    return f"#!/bin/sh\necho 'the tool failed' >&2\nexit {status}\n"
+    return ToolStandingIn(inner, TOKEN_SCRIPT_NAME, tool, text)
 
 
 @pytest.mark.parametrize("status", [1, 2])
@@ -716,7 +702,7 @@ def test_a_tool_that_fails_is_a_check_that_could_not_run_and_never_a_pass(
     _plant(container, "hosts", a_github_token("ghs_"))
 
     report = verify_profile(
-        profile, _WithToolStandingIn(container, tool, _failing(status))
+        profile, _with_tool_standing_in(container, tool, a_failing_tool(status))
     )
 
     assert [_outcome(report, item) for item in ITEMS] == [problem] * len(ITEMS)
@@ -736,7 +722,9 @@ def test_the_check_needs_no_tool_but_awk_tr_and_cmp(
     _plant(container, "credentials", a_github_token("ghp_"))
     _plant(container, "hosts", a_github_token("ghs_"))
 
-    report = verify_profile(profile, _WithToolStandingIn(container, tool, _failing(2)))
+    report = verify_profile(
+        profile, _with_tool_standing_in(container, tool, a_failing_tool(2))
+    )
 
     assert _outcome(report, CREDENTIALS_ITEM) == _problem("ghp_")
     assert _outcome(report, HOSTS_ITEM) == _problem("ghs_")
@@ -1182,7 +1170,7 @@ def test_an_awk_that_ends_well_and_answers_nothing_is_a_check_that_could_not_run
         _block_of("ghe.example.invalid", account="someone", prefix="ghr_"),
     )
 
-    report = verify_profile(profile, _WithToolStandingIn(container, "awk", awk))
+    report = verify_profile(profile, _with_tool_standing_in(container, "awk", awk))
 
     assert [_outcome(report, item) for item in ITEMS] == [_wrong_sample(1)] * len(ITEMS)
     assert not [
@@ -1208,7 +1196,7 @@ def test_an_awk_that_gets_a_known_sample_wrong_is_named_by_the_number_of_the_sam
     assert answer == "nothing" or drops, f"no check has {number} known samples"
 
     report = verify_profile(
-        profile, _WithToolStandingIn(container, "awk", _awk_that_answers(drops))
+        profile, _with_tool_standing_in(container, "awk", _awk_that_answers(drops))
     )
 
     assert [_outcome(report, item) for item in ITEMS] == expected
@@ -1364,30 +1352,9 @@ def test_a_container_that_lacks_a_tool_of_the_check_says_which_it_needs(
         if name != tool:
             (folder / name).symlink_to(found)
 
-    report = verify_profile(profile, _WithPath(container, folder))
+    report = verify_profile(profile, ToolsOnPath(container, TOKEN_SCRIPT_NAME, folder))
 
     assert [_outcome(report, item) for item in ITEMS] == [NO_TOOL] * len(ITEMS)
-
-
-class _WithPath:
-    """A container that runs the token check with the PATH `folder`, and every other
-    command as `inner` does."""
-
-    def __init__(self, inner: FakeContainer, folder: Path) -> None:
-        self.inner = inner
-        self.folder = folder
-
-    def __call__(
-        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        if tuple(argv)[3:4] != (TOKEN_SCRIPT_NAME,):
-            return self.inner(argv, stdin, root=root)
-        kept = self.inner.environment
-        self.inner.environment = {**kept, "PATH": str(self.folder)}
-        try:
-            return self.inner(argv, stdin, root=root)
-        finally:
-            self.inner.environment = kept
 
 
 def test_the_known_samples_are_run_once_for_each_file_and_before_the_file(
@@ -1402,7 +1369,7 @@ def test_the_known_samples_are_run_once_for_each_file_and_before_the_file(
     )
     expected = sum(len(_known_samples(check)) + 1 for check in _the_checks())
 
-    report = verify_profile(profile, _WithToolStandingIn(container, "awk", counting))
+    report = verify_profile(profile, _with_tool_standing_in(container, "awk", counting))
 
     calls = container.read(log).splitlines()
     container.path(log).unlink()

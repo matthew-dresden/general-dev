@@ -113,6 +113,10 @@ def test_base_image_is_the_unversioned_ubuntu_tag_that_moves_to_each_lts() -> No
     )
 
 
+# The id of the Python feature in `.devcontainer/devcontainer.json`, without its tag.
+_PYTHON_FEATURE = "ghcr.io/devcontainers/features/python"
+
+
 def _python_line() -> str:
     """The interpreter line the repository pins, which `.python-version` holds as a
     major and a minor number and the Python feature of the core installs. A file that
@@ -121,11 +125,11 @@ def _python_line() -> str:
 
 
 def test_every_feature_of_the_core_is_at_latest_and_no_option_names_a_release() -> None:
-    """The one pin is the interpreter line of the Python feature."""
-    assert (
-        pin_problems(static_features(), allowed={"python": {"version": _python_line()}})
-        == []
-    )
+    """The one pin is the interpreter line of the Python feature, named by the id the
+    core gives it, without its tag."""
+    allowed = {_PYTHON_FEATURE: {"version": _python_line()}}
+
+    assert pin_problems(static_features(), allowed=allowed) == []
 
 
 @pytest.mark.parametrize("name", BUNDLES)
@@ -492,7 +496,7 @@ def test_every_pin_of_every_feature_is_found_in_the_order_the_features_are_given
     ]
 
 
-_PIN = {"tool": {"version": "3.14"}}
+_PIN = {_FEATURE: {"version": "3.14"}}
 
 
 def test_a_pin_the_caller_names_is_no_problem_when_the_option_holds_it() -> None:
@@ -535,3 +539,22 @@ def test_a_pin_allows_nothing_to_the_other_features_or_the_other_options() -> No
         "the pin is for the one feature it names"
     )
     assert len(problems) == 2
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "ghcr.io/other/features/tool:latest",
+        "registry.example/features/tool:latest",
+        "ghcr.io/example/other/tool:latest",
+    ],
+    ids=["another namespace", "another registry", "another path"],
+)
+def test_a_pin_is_for_the_id_it_names_and_not_for_a_feature_that_ends_in_the_same_name(
+    other: str,
+) -> None:
+    problems = pin_problems({other: {"version": "3.14"}}, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert other in problems[0]
+    assert "the option version is '3.14', a release" in problems[0]

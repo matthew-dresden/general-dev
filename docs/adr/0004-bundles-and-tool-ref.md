@@ -218,10 +218,18 @@ by name and carry no value.
   `bundles` folder and a Dockerfile whose steps are not gated is refused for a
   profile that lists `aws` or `gcp`, naming the Dockerfile and the bundle. No
   release is such a config, so that refusal is for a ref pinned with `DEV=1`.
-- `ci-pinned` ties a required check to the frozen content of release 2.0.0,
-  whose Dockerfile downloads the session manager plugin from a path that moves
-  and whose features are at `latest`. A release cannot be patched, so when that
-  content stops building, the profile is re-pointed at the floor of a later
-  schema, which `TOOL_REF_FLOOR` holds for each schema version. A repository or
-  fork whose origin has no `devcontainer--v2.0.0` tag sees the resolver's
-  refusal, `origin has no tag devcontainer--v2.0.0`, and not a build.
+- `ci-pinned` ties a required check to the frozen content of a release, whose
+  Dockerfile downloads the session manager plugin from a path that moves and
+  whose features are at `latest`. A release cannot be patched, so when that
+  content stops building, the profile is re-pointed at a later release, or at
+  the floor of a later schema, which `TOOL_REF_FLOOR` holds for each schema
+  version. It was the floor, 2.0.0, whose Python feature is at `latest`, which a
+  build refuses once the feature does not verify the interpreter
+  ([the refusal](../devcontainer.md#a-build-refuses-an-interpreter-the-feature-did-not-verify)),
+  so it pins `devcontainer--v3.4.3`, the first release whose Python feature
+  names a line the feature verifies. `TOOL_REF_FLOOR` still holds 2.0.0, since a
+  profile may pin any release from there and must keep validating, and a build
+  of one that pins a release before the pin is refused until its `tool_ref` is
+  re-pointed. A repository or fork whose origin has no `devcontainer--v2.0.0`
+  tag sees the resolver's refusal, `origin has no tag devcontainer--v2.0.0`, and
+  not a build.

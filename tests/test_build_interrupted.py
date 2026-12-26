@@ -23,13 +23,13 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 import pytest
 from build_support import PROFILE, WORKSPACE_VOLUME, Build, engine_changes
 from docker_stub import command_timeout
+from held_build_support import build_in_its_own_group, read_until
 from test_container_lifecycle import CONTAINER
 
 # What the stand-in prints when `devcontainer up` has begun, then waits for a signal.
@@ -64,62 +64,22 @@ def _hold_up(build: Build, folder: Path) -> Path:
     return folder
 
 
-def _read_until(process: subprocess.Popen[bytes], marker: str) -> str:
-    """What the process printed up to and including `marker`, within the configured
-    timeout."""
-    assert process.stdout is not None
-    descriptor = process.stdout.fileno()
-    deadline = time.monotonic() + command_timeout()
-    seen = ""
-    while marker not in seen:
-        ready, _, _ = select.select(
-            [descriptor], [], [], max(deadline - time.monotonic(), 0)
-        )
-        assert ready, f"devcontainer up was not reached in time: {seen!r}"
-        chunk = os.read(descriptor, 65536)
-        assert chunk, f"the build ended before devcontainer up: {seen!r}"
-        seen += chunk.decode("utf-8", errors="replace")
-    return seen
+UP_REACHED = "devcontainer up"
 
 
-@contextmanager
-def _build_held_in_up(build: Build, folder: Path) -> Iterator[subprocess.Popen[bytes]]:
+def _build_held_in_up(
+    build: Build, folder: Path
+) -> AbstractContextManager[subprocess.Popen[bytes]]:
     """`make build` with `devcontainer up` held for a signal, ended with its whole
-    group.
-
-    The build runs in a session of its own, so `make`, the script and the stand-in that
-    holds `up` are one group of processes, as the ones a terminal's Ctrl-C reaches are.
-    However the block ends, a signal that was sent or a case that failed, the group is
-    killed and the leader is waited for, so no stand-in is left holding a signal that
-    nobody will send.
-    """
-    argv, environment = build.invocation("build", ahead=_hold_up(build, folder))
-    process = subprocess.Popen(
-        argv,
-        env=environment,
-        cwd=build.root,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    try:
-        yield process
-    finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            # Nothing of the group is left: the build ended, as it does when it was
-            # signaled.
-            pass
-        process.wait()
+    group."""
+    return build_in_its_own_group(build, _hold_up(build, folder))
 
 
 def _interrupted_in_up(build: Build, folder: Path) -> tuple[int, str]:
     """`make build`, sent SIGINT once `devcontainer up` has begun: its status and its
     output."""
     with _build_held_in_up(build, folder) as process:
-        seen = _read_until(process, UP_BEGUN)
+        seen = read_until(process, UP_BEGUN, UP_REACHED)
         os.killpg(process.pid, signal.SIGINT)
         rest, _ = process.communicate(timeout=command_timeout())
     return process.returncode, seen + rest.decode("utf-8", errors="replace")
@@ -200,7 +160,7 @@ def test_a_case_that_fails_while_up_is_held_leaves_no_stand_in_running(
 
     with pytest.raises(RuntimeError, match="the case failed"):
         with _build_held_in_up(build, tmp_path / "hold-bin") as process:
-            _read_until(process, UP_BEGUN)
+            read_until(process, UP_BEGUN, UP_REACHED)
             raise RuntimeError("the case failed while up was held")
 
     assert _ended(process), "a process of the build's group is still running"

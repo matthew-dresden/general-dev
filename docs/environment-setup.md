@@ -849,6 +849,9 @@ need nothing.
   oldest release this tool builds from`, since the config of those releases has
   no `bundles` folder and [no build accepts such a
   config](profiles.md#cross-field-rules) ([`tool_ref`](profiles.md#tool_ref)).
+  A build also refuses a release before `devcontainer--v3.4.3`, so pin that one
+  or a later release
+  ([the refusal](devcontainer.md#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
 - A profile that holds the section for the second agent, which a gd-kit before
   2.0.0 requires, fails as an unknown key, listed with the other problems of the
   file. Delete the section, and when the profiles repository pins a gd-kit
@@ -862,7 +865,7 @@ need nothing.
   now fails that container with a `FAIL no bundle <name>` line for each bundle
   the profile leaves out whose commands the container holds, such as `gcp` and
   `python`, since the probe no longer excuses the commands that those configs
-  installed in every container. To end it, pin `devcontainer--v2.0.0` or a
+  installed in every container. To end it, pin `devcontainer--v3.4.3` or a
   later release in the profile, then run `make check PROFILE=<name>` and
   `make rebuild PROFILE=<name>`, as [A container built before bundles were
   recorded](environment-setup.md#a-container-built-before-bundles-were-recorded)

@@ -482,7 +482,8 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 - The Python feature installs the line its `version` option names and not
   `latest`, and installs no tool of its own: the `python` bundle adds the tools.
   [The Python line section](#the-python-line-is-the-newest-one-its-feature-verifies)
-  says what bounds the option.
+  says what bounds the option. A build refuses an image whose interpreter the
+  feature did not verify ([the refusal](#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
   with Corepack where the Node release ships it and as Yarn Classic from npm
@@ -551,6 +552,72 @@ image's interpreter, so a bump of that file does not move the image.
 not below the floor of `requires-python` in `pyproject.toml`. Moving the image to
 3.14 waits for the feature, or another way to install the interpreter, to verify
 it, and the bound in `tests/python_version_support.py` moves with that.
+
+### A build refuses an interpreter the feature did not verify
+
+The Python feature prints a warning line when it installs an interpreter it did
+not verify, and [the Python line
+section](#the-python-line-is-the-newest-one-its-feature-verifies) says when and
+what was measured. Every target that builds the image (build, up, rebuild and
+the no-cache forms, on every engine and with or without a `tool_ref`) runs
+`devcontainer up` through one function, `rd_devcontainer_up` in
+`.devcontainer/remote-docker/lib.sh`. It relays each stream of the CLI's output
+as the CLI writes it, so each stream keeps the CLI's order and the order between
+the two streams is not kept. With both streams relayed the CLI's stdout is not a
+terminal, so the CLI writes the plain log it writes in CI and not the terminal
+progress view. That was read from the source of the pinned release and has not
+been run on a terminal here. A process the CLI leaves running with its output
+still open delays the end of the build until it exits. When the CLI exits 0 and
+its log holds that warning, the build is refused and fails. The refusal quotes
+the line, names the container and the image the run made, and removes nothing.
+The CI job that builds an image runs `make build PROFILE=<name>`, so it refuses
+the same way and has no separate step that reads the log. No setting lets an
+unverified interpreter through.
+
+What to do when the build is refused depends on what builds the image:
+
+- For a profile that sets no `tool_ref`, building again changes nothing for a
+  release of 3.14 or later. The `version` of the Python feature in this
+  checkout's `.devcontainer/devcontainer.json` has to name a line below 3.14,
+  which the feature verifies with GPG and ends the build when that fails, and
+  the golden follows ([the golden of the core's
+  features](#the-golden-of-the-cores-features)).
+- A profile that sets a `tool_ref` is built from the `.devcontainer` of that
+  release and not from this checkout's, so a change to this checkout does not
+  reach it ([a pinned `tool_ref`](#a-pinned-tool_ref)). Point `tool_ref` at
+  `devcontainer--v3.4.3` or a later release, the first whose Python feature
+  names a line below 3.14. Every release from the floor to the one before it
+  gives the feature `latest`, so a profile that names one of them is refused
+  until its `tool_ref` is changed.
+  `tests/data/python-feature-by-release.json` lists the `version` of the Python
+  feature in each release, and a test holds the first release that carries the
+  pin to it.
+- A build of such a line or release that still prints the warning means
+  python.org or the feature changed.
+- Once the `version` names a line the feature verifies, or the `tool_ref`
+  names a release that carries the pin,
+  `make rebuild-no-cache PROFILE=<name>` removes the container, its workspace
+  volume and the image, keeps the Claude state volume, and builds again without
+  the cache, so the feature runs its check again. A plain
+  `make rebuild PROFILE=<name>` can reuse the cached layer that installed the
+  interpreter, and then the feature does not run and the log holds no warning. A
+  plain `make build PROFILE=<name>` is refused while that container is there,
+  and the rebuild its refusal names can reuse the cache too.
+- `make clean PROFILE=<name>` removes the container, both volumes and the image
+  and builds nothing. It does not clear the build cache either, so the next
+  build after it is `make build-no-cache PROFILE=<name>`.
+
+A build whose CLI exits non-zero reports the CLI's own status, whatever its log
+holds. When that log holds the warning, the failure adds a note that quotes the
+line and names `make rebuild-no-cache PROFILE=<name>`, because the layer that
+installed the interpreter is normally cached by the time a later step fails. The
+note also says why building again cannot verify such an interpreter and what to
+set instead.
+
+`Dev Containers: Rebuild Container` in an editor builds the same Python feature
+from the repository's `devcontainer.json` and not from a profile's override
+configuration, so its bundles can differ, and it runs without this check: the
+check is in `rd_devcontainer_up`, which only the targets above run.
 
 ## What owns each tool, extension and setting
 
@@ -1448,8 +1515,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
    - The profile must be saved (a profile folder with uncommitted changes or
      unpushed commits is refused, as
      [profiles.md](profiles.md#selecting-a-profile) says).
-   - The tools must be installed: git, python3 and the devcontainer CLI, which
-     `make devcontainer-cli` installs.
+   - The tools must be installed: git, python3, `tee`, `mkfifo`, `mktemp` and
+     `awk`, which relay the CLI's output and read it for the Python feature's
+     warning, and the devcontainer CLI, which `make devcontainer-cli` installs.
    - A remote engine also needs the branch on origin and no unpushed commits.
    - `.devcontainer` must be committed. The refusal lists each path with git's
      mark for it and offers three ways on. A path marked `??` is not tracked,
@@ -1489,13 +1557,16 @@ PROFILE=<name>` followed by it. It runs, in this order:
    retry is not refused for it, and the run says that it was removed. When a
    container of the profile exists, the volume is kept, since docker does not
    remove a volume a container mounts, and the run names
-   `make rebuild PROFILE=<name>`, which replaces both. When the engine cannot say
-   whether a container exists, the volume is left as it is and the run says so,
-   naming `make rebuild PROFILE=<name>` for a container that exists and
-   `make rebuild PROFILE=<name> FORCE=1` for none, which a plain rebuild refuses.
-   When the removal itself fails, the run names the `docker volume rm` that
-   removes the volume. A volume that is there when the build goes to create it is
-   refused and never removed.
+   `make rebuild PROFILE=<name>`, which replaces both. A build refused for its
+   Python interpreter, or one whose CLI failed with the feature's warning in its
+   log, names `make rebuild-no-cache PROFILE=<name>` instead
+   ([the refusal](#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
+   When the engine cannot say whether a container exists, the volume is left as
+   it is and the run says so, naming `make rebuild PROFILE=<name>` for a
+   container that exists and `make rebuild PROFILE=<name> FORCE=1` for none,
+   which a plain rebuild refuses. When the removal itself fails, the run names
+   the `docker volume rm` that removes the volume. A volume that is there when
+   the build goes to create it is refused and never removed.
    - The local engine clones this checkout, unless the profile pins a
      `tool_ref`. The seed container mounts the checkout read-only. The clone
      holds the checked-out branch, so a commit that is reachable from the
@@ -1561,7 +1632,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
      engine, the local one included ([A pinned
      `tool_ref`](#a-pinned-tool_ref)).
 7. `devcontainer up --override-config …`, which blocks through the image build
-   and postCreate and propagates its exit code.
+   and postCreate and ends the build with its exit code, except that an image
+   whose Python interpreter the feature did not verify is refused
+   ([the refusal](#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
 8. The profile push step, which is last.
 
 A rebuild runs the checks, the override config, the store check and [the label

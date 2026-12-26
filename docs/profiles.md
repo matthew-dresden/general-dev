@@ -285,7 +285,7 @@ never read as the default.
 origin. A profile that leaves it out uses the checkout it is run from.
 
 - A release tag, `devcontainer--v<major>.<minor>.<patch>`, with no leading zero,
-  such as `devcontainer--v2.0.0`. It is the pinned form, and the only kind that
+  such as `devcontainer--v3.4.3`. It is the pinned form, and the only kind that
   is built without `DEV=1`.
 - A branch. A branch moves, so a build of one is refused without `DEV=1`.
 - A commit, written as the 40 or 64 lower-case hexadecimal digits of its id. A
@@ -301,7 +301,7 @@ either, and is built only with `DEV=1`.
 ```json
 {
   "bundles": ["aws", "node", "terraform"],
-  "tool_ref": "devcontainer--v2.0.0"
+  "tool_ref": "devcontainer--v3.4.3"
 }
 ```
 
@@ -316,7 +316,11 @@ with `.lock`. Whether the ref exists on origin, whether it is a tag, a branch or
 a commit, whether `DEV=1` is needed, and whether it is no older than
 `devcontainer--v2.0.0`, the oldest release this tool builds from, needs origin
 and is not a schema rule. `gd_kit.profile.model.TOOL_REF_FLOOR` holds that
-release for each schema version. [A pinned
+release for each schema version. A release between that floor and
+`devcontainer--v3.4.3` passes the schema, and a build of one is refused, because
+the Python feature of its image is not verified
+([the refusal](devcontainer.md#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
+[A pinned
 `tool_ref`](devcontainer.md#a-pinned-tool_ref) says how `DEV=1` is given and
 what a pinned build needs.
 
@@ -1457,14 +1461,16 @@ can build.
   expect absent and has the commands of these four to find in a login shell.
   `ci-local` builds the four default bundles, which are the `aws` step of the
   Dockerfile among them.
-- `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v2.0.0"` and
+- `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v3.4.3"` and
   `"bundles": ["aws", "azure", "k8s", "terraform"]`. It is built from the
   `.devcontainer` of that tag on origin and clones origin at it
-  ([`tool_ref`](#tool_ref)). The profile lists the four bundles instead of
-  leaving the choice to the default, which is this checkout's and may move to a
-  bundle that release has no file for. It ties a required check to the frozen
-  content of that release, and [what to do when that content stops building, and
-  what a fork without the tag
+  ([`tool_ref`](#tool_ref)). The tag is the first release whose Python feature
+  names a line the feature verifies, since a build refuses a release before it
+  ([the refusal](devcontainer.md#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
+  The profile lists the four bundles instead of leaving the choice to the
+  default, which is this checkout's and may move to a bundle that release has no
+  file for. It ties a required check to the frozen content of that release, and
+  [what to do when that content stops building, and what a fork without the tag
   sees](adr/0004-bundles-and-tool-ref.md#consequences), is in the decision
   record.
 - `ci-ssh` runs on the instance `ci`, the engine that the sshd container of the
@@ -1526,9 +1532,9 @@ Then a job builds a profile in four steps, one after another:
   the container against the profile and check its repositories. For
   `ci-bundles` the verification is where a bundle that was left out is expected
   to be absent and where the commands of its four bundles are found in a login
-  shell, and for `ci-pinned` it checks a container built from the 2.0.0 content
-  against the verification of this checkout. A container that is missing fails
-  both.
+  shell, and for `ci-pinned` it checks a container built from the content of
+  the release it pins against the verification of this checkout. A container
+  that is missing fails both.
 - `make clean PROFILE=<name> CONFIRM=destroy FORCE=1` removes the container
   and its volumes, and runs even when an earlier step failed.
   `CONFIRM=destroy` is read only with `ALL=1`, so it does nothing here.

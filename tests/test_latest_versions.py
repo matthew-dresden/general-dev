@@ -176,8 +176,9 @@ def test_the_node_feature_names_where_each_package_manager_comes_from() -> None:
 
 def test_python_is_given_an_interpreter_line_written_as_major_and_minor() -> None:
     """The image installs a line and never `latest`: the newest release is one the
-    feature cannot verify, which it installs without verifying. `.python-version` is the
-    line `uv` uses for the developer's own environment and is not read here."""
+    feature cannot verify, which it installs without verifying and the build then
+    refuses. `.python-version` is the line `uv` uses for the developer's own
+    environment and is not read here."""
     assert _core_options("python")["version"] != LATEST, (
         "the Python feature is not given `latest`"
     )
@@ -190,9 +191,9 @@ def test_python_is_below_the_first_line_the_feature_cannot_verify() -> None:
     assert _python_line() < FIRST_LINE_THE_FEATURE_CANNOT_VERIFY, (
         f"{_PYTHON_VERSION_SOURCE} names a line the feature cannot verify: for {first} "
         "and later it asks python.org for a certificate file that python.org does not "
-        "publish, so it installs the interpreter without verifying it "
-        "(`FIRST_LINE_THE_FEATURE_CANNOT_VERIFY` in tests/python_version_support.py "
-        "says how that was measured)"
+        "publish, so it installs the interpreter without verifying it and the build "
+        "is refused (`FIRST_LINE_THE_FEATURE_CANNOT_VERIFY` in "
+        "tests/python_version_support.py says how that was measured)"
     )
 
 

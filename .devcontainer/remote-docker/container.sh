@@ -73,6 +73,9 @@ rdc_exit_cleanup() {
   if [ -n "$RDC_OVERRIDE_CONFIG" ]; then
     rm -f "$RDC_OVERRIDE_CONFIG"
   fi
+  if [ -n "$RD_UP_SCRATCH" ]; then
+    rm -rf "$RD_UP_SCRATCH"
+  fi
   if [ -n "$RDC_UNFINISHED_VOLUME" ]; then
     rdc_settle_unfinished_volume
   fi
@@ -96,12 +99,12 @@ rdc_settle_unfinished_volume() {
   if ! holders="$(rdc_ps_via docker -aq)"; then
     printf '%s[ERROR]%s could not tell whether a container of profile %s exists, so volume %s was left as it is\n' "$RD_RED" "$RD_RESET" "'${PROFILE:-<none>}'" "$volume" >&2
     printf '        docker said why above. Once the engine answers, the command that works depends on what it holds:\n' >&2
-    printf '          a container of the profile exists:  %s%s%s\n' "$RD_BOLD" "$(rdc_make rebuild)" "$RD_RESET" >&2
-    printf '          none exists (the volume is a seed this build made):  %s%s FORCE=1%s\n' "$RD_BOLD" "$(rdc_make rebuild)" "$RD_RESET" >&2
+    printf '          a container of the profile exists:  %s%s%s\n' "$RD_BOLD" "$(rdc_make "$RD_REPLACE_TARGET")" "$RD_RESET" >&2
+    printf '          none exists (the volume is a seed this build made):  %s%s FORCE=1%s\n' "$RD_BOLD" "$(rdc_make "$RD_REPLACE_TARGET")" "$RD_RESET" >&2
     return 0
   fi
   if [ -n "$holders" ]; then
-    rd_log "volume ${volume} was kept: a container of profile '${PROFILE:-<none>}' holds it, and docker does not remove a volume a container mounts. Replace both with: $(rdc_make rebuild)"
+    rd_log "volume ${volume} was kept: a container of profile '${PROFILE:-<none>}' holds it, and docker does not remove a volume a container mounts. Replace both with: $(rdc_make "$RD_REPLACE_TARGET")"
     return 0
   fi
   if reason="$(docker volume rm "$volume" 2>&1 > /dev/null)"; then
@@ -757,6 +760,7 @@ rdc_build_prereqs() {
   rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
+  rd_require_relay_tools
 
   # A build that clones origin asks git for the credential of origin under a time limit, so the
   # command that gives the limit is looked for here with the other tools, and not at the first ask,
@@ -2144,6 +2148,25 @@ rdc_build_flags() {
   printf '%s\n' --id-label "devcontainer.profile=${PROFILE}"
 }
 
+# What `devcontainer up` made on the engine, which a build that is refused after it exited 0 leaves for
+# the person to decide about: the container of the profile and the image it runs, one `name  value` line
+# each. A build refuses to start while the profile has a container (rdc_build), so the one found is the
+# one this run made. It asks with plain `docker`, which follows the context the script exports under
+# ENGINE, so that an engine that stops answering is reported by the caller in its own words and not by an
+# exit of this function that would hide the refusal. Its status says why there is nothing to print: 2 when
+# the engine answers and holds no container of the profile, and 1 when it does not answer.
+rdc_build_leftovers() {
+  local ids id name image
+  ids="$(rdc_ps_via docker -aq)" || return 1
+  [ -n "$ids" ] || return 2
+  for id in $ids; do
+    name="$(docker inspect "$id" --format '{{.Name}}')" || return 1
+    image="$(docker inspect "$id" --format '{{.Config.Image}}')" || return 1
+    printf 'container  %s\n' "${name#/}"
+    printf 'image      %s\n' "$image"
+  done
+}
+
 # One build, the same on every engine: the checks, the volumes, the override configuration, the
 # container, and the push of the profile into it.
 rdc_build() {
@@ -2177,7 +2200,7 @@ rdc_build() {
   rd_log "building, this runs the image build and postCreate, and will take a while"
   local flags=() flag
   while IFS= read -r flag; do flags+=("$flag"); done < <(rdc_build_flags)
-  rd_devcontainer_up "$DEVCONTAINER_CLI" \
+  rd_devcontainer_up "$DEVCONTAINER_CLI" rdc_build_leftovers \
     --workspace-folder "$(rdc_config_root)" \
     --override-config "$RDC_OVERRIDE_CONFIG" \
     "${flags[@]}"

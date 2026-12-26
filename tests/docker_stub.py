@@ -54,7 +54,7 @@ from pathlib import Path
 
 from devcontainer_config.hostprobe import read_positive_seconds
 
-_TIMEOUT_ENV_VAR = "DOCKER_STUB_TEST_TIMEOUT_SECONDS"
+TIMEOUT_ENV_VAR = "DOCKER_STUB_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 60.0
 
 # The commands `container.sh` reaches.
@@ -330,7 +330,7 @@ def command_timeout() -> float:
     The one place the shell and Makefile suites take a timeout from, so that no case
     holds a number of its own and none starts a process that can wait for ever.
     """
-    return read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    return read_positive_seconds(TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
 
 
 def run(

@@ -34,6 +34,7 @@ import re
 from pathlib import Path
 
 import pytest
+from build_support import lib_constant
 from devcontainer_config import override_config, tool_ref
 from devcontainer_config.profile_checks import BundleCheck
 from devcontainer_config.repo import find_root
@@ -1210,7 +1211,8 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
             "ci-pinned is frozen",
             (
                 "`ci-pinned`",
-                "frozen content of release 2.0.0",
+                "frozen content of a release",
+                f"`TOOL_REF_FLOOR` still holds {_RELEASE}",
                 f"origin has no tag {tool_ref.FLOOR}",
             ),
         ),
@@ -1402,6 +1404,17 @@ def test_profile_reference_names_the_two_node_bundle_tools_and_no_third() -> Non
     )
 
 
+def test_the_record_names_the_release_ci_pinned_pins() -> None:
+    first = lib_constant("RD_FIRST_RELEASE_WITH_THE_PIN")
+    decision = collapse(_item_starting(_ADR, "- `ci-pinned`"))
+
+    assert (
+        f"`{first}`, the first release whose Python feature names a line the feature "
+        "verifies"
+    ) in decision
+    assert "release 2.0.0" not in decision, "the profile no longer pins the floor"
+
+
 def test_profile_reference_splits_the_two_build_rules_and_links_frozen_check() -> None:
     rules = collapse(_section(_PROFILES, "## Cross-field rules"))
     ci_pinned = collapse(
@@ -1412,6 +1425,13 @@ def test_profile_reference_splits_the_two_build_rules_and_links_frozen_check() -
     assert "A config with no `bundles` folder cannot be built" in rules
     assert "frozen content of that release" in ci_pinned
     assert "adr/0004-bundles-and-tool-ref.md#consequences" in ci_pinned
+    assert (
+        f'"tool_ref": "{lib_constant("RD_FIRST_RELEASE_WITH_THE_PIN")}"' in ci_pinned
+    ), (
+        "the page names the release the profile pins, which is the first one that "
+        "carries the Python pin"
+    )
+    assert "the oldest release" not in ci_pinned, "it pins no longer the floor"
 
 
 def test_profile_reference_says_what_each_no_bundles_folder_refusal_asks() -> None:

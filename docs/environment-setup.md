@@ -134,7 +134,12 @@ name and `make keybindings` all assume it.
     other, a count that is not a whole number of at least 1, or an index outside
     1 to the count stops the run at once with a message that names the
     variable. There is no default count: the CI workflow declares it once and
-    gives each runner of its matrix an index.
+    gives each runner of its matrix an index. A slice that selects no test ends
+    with pytest exit status 5 (`no tests ran`) and fails the run, as when the
+    count is far above the number of tests. Without pytest-xdist workers the
+    summary line shows how many tests the slice deselected; with workers it does
+    not, and the line `<n> workers [<m> items]` printed before the tests gives
+    the number of tests the slice runs.
   - Sliced coverage: `make coverage` of a slice applies no coverage floor and
     prints no report. It writes its data to
     `coverage-shards/shard-<index>-of-<count>`, or to the folder that

@@ -85,6 +85,7 @@ from executable_support import (
     child_timeout_seconds,
     only_on_path,
     read_report,
+    standard_input_is_a_pipe,
     started_commands,
     stream_identity,
     tool_reporting_how_it_was_started,
@@ -1110,7 +1111,9 @@ def test_default_process_launcher_starts_by_the_path_found_and_pipes_only_stdout
     started = started_commands(monkeypatch)
     report_file = tmp_path / "report.json"
 
-    process = transport.default_process_launcher([name, str(report_file)])
+    with standard_input_is_a_pipe():
+        inherited_stdin = stream_identity(0)
+        process = transport.default_process_launcher([name, str(report_file)])
     stdout, stderr = process.communicate(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
@@ -1119,7 +1122,8 @@ def test_default_process_launcher_starts_by_the_path_found_and_pipes_only_stdout
     assert stdout == REPORTED_STDOUT.encode()
     assert stderr is None, "stderr is not piped"
     assert report["streams"][1]["mode"] == stat.S_IFIFO
-    assert report["streams"][0] == stream_identity(0), "stdin is this process's"
+    assert inherited_stdin["mode"] == stat.S_IFIFO
+    assert report["streams"][0] == inherited_stdin, "stdin is this process's"
     assert report["streams"][2] == stream_identity(2), "stderr is this process's"
     assert REPORTED_STDERR in capfd.readouterr().err
 

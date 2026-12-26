@@ -713,15 +713,16 @@ def test_a_stream_given_nothing_is_the_one_this_process_has(
 ) -> None:
     command, report_file = _reporting_command(tmp_path)
 
-    process = launch_background(command)
+    with standard_input_is_a_pipe():
+        inherited = [stream_identity(descriptor) for descriptor in (0, 1, 2)]
+        process = launch_background(command)
     process.wait(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     captured = capfd.readouterr()
     assert process.returncode == 0
-    assert report["streams"] == [
-        stream_identity(descriptor) for descriptor in (0, 1, 2)
-    ]
+    assert inherited[0]["mode"] == stat.S_IFIFO
+    assert report["streams"] == inherited
     assert REPORTED_STDOUT in captured.out
     assert REPORTED_STDERR in captured.err
 

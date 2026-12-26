@@ -59,6 +59,7 @@ from executable_support import (
     empty_path,
     only_on_path,
     read_report,
+    standard_input_is_a_pipe,
     started_commands,
     stream_identity,
     tool_reporting_how_it_was_started,
@@ -848,7 +849,9 @@ def test_default_process_launcher_starts_by_the_path_found_and_pipes_both_output
     started = started_commands(monkeypatch)
     report_file = tmp_path / "report.json"
 
-    process = transport_gcp.default_process_launcher([name, str(report_file)])
+    with standard_input_is_a_pipe():
+        inherited_stdin = stream_identity(0)
+        process = transport_gcp.default_process_launcher([name, str(report_file)])
     stdout, stderr = process.communicate(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
@@ -857,7 +860,8 @@ def test_default_process_launcher_starts_by_the_path_found_and_pipes_both_output
     assert (stdout, stderr) == (REPORTED_STDOUT.encode(), REPORTED_STDERR.encode())
     assert report["streams"][1]["mode"] == stat.S_IFIFO
     assert report["streams"][2]["mode"] == stat.S_IFIFO
-    assert report["streams"][0] == stream_identity(0), "stdin is this process's"
+    assert inherited_stdin["mode"] == stat.S_IFIFO
+    assert report["streams"][0] == inherited_stdin, "stdin is this process's"
 
 
 @pytest.mark.parametrize("kind", MISSING_PROGRAMS)

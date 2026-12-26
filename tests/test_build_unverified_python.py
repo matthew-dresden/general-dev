@@ -526,7 +526,9 @@ def test_each_message_about_a_warned_build_says_what_to_know_before_building_aga
         _prints(build, log, returncode=status)
         said = _failed(_make(build), status)
 
-    assert collapse(_constant(name)) in collapse(said)
+    assert collapse(said).count(collapse(_constant(name))) == 1, (
+        "the message says the sentence once"
+    )
 
 
 def test_the_sentence_on_unpublished_files_says_what_to_wait_for_and_what_to_move() -> (

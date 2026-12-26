@@ -278,6 +278,95 @@ def test_the_page_names_no_resolved_version_outside_the_npm_exception() -> None:
     assert re.search(r"\d+\.\d+", before_the_subsections) is None
 
 
+# The pages that say what a build installs. Python is the one tool a build does not take
+# at its latest release, so each of them says that and links to the section that gives
+# the reason, which is the one place that says why (`The Python interpreter is verified
+# or the build stops`). A page that says every tool is the latest, or that nothing pins
+# a feature, says what is not so.
+_THE_REASON = "devcontainer.md#the-python-interpreter-is-verified-or-the-build-stops)"
+
+_PAGES_THAT_NAME_THE_PYTHON_LINE = [
+    pytest.param(
+        "README.md",
+        "except Python, which is the line `.python-version` names",
+        id="the readme",
+    ),
+    pytest.param(
+        "docs/environment-setup.md",
+        "the Python line `.python-version` names",
+        id="the setup page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "the Python feature's `version` option is the one pin",
+        id="the lock file item of the container page",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "the one option that names a release is the `version` of the Python feature",
+        id="the decision of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "No feature tag is pinned, `node` included",
+        id="the consequence of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        _THE_REASON,
+        id="the record links the reason",
+    ),
+]
+
+_SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST = [
+    pytest.param(
+        "README.md",
+        "and each is the latest at build time",
+        id="the readme",
+    ),
+    pytest.param(
+        "docs/environment-setup.md",
+        "the latest Ubuntu LTS, Python and Node LTS",
+        id="the setup page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Nothing pins a feature in that file or in this one",
+        id="the lock file item of the container page",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "Nothing pins a feature",
+        id="the consequence of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "no file of this repository names a version",
+        id="the decision of the record",
+    ),
+]
+
+
+def _flat_page(relative: str) -> str:
+    return collapse((_ROOT / relative).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(("relative", "phrase"), _PAGES_THAT_NAME_THE_PYTHON_LINE)
+def test_a_page_that_says_what_a_build_installs_names_the_python_line(
+    relative: str, phrase: str
+) -> None:
+    assert phrase in _flat_page(relative), f"{relative} does not say: {phrase}"
+
+
+@pytest.mark.parametrize(
+    ("relative", "phrase"), _SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST
+)
+def test_no_page_says_python_is_the_latest_or_that_nothing_is_pinned(
+    relative: str, phrase: str
+) -> None:
+    assert phrase not in _flat_page(relative), f"{relative} still says: {phrase}"
+
+
 def test_no_document_names_the_codename_base_the_image_was_built_on_before() -> None:
     named = sorted(
         str(path.relative_to(_ROOT))

@@ -1173,9 +1173,9 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
         ),
         ("what is not done", ("moved tag", "not the commit")),
         (
-            "nothing pins a feature",
+            "no feature tag is pinned",
             (
-                "Nothing pins a feature, `node` included",
+                "No feature tag is pinned, `node` included",
                 "each of its two features and each npm package is at `latest`",
                 "pins the definition of the container and not the image",
             ),

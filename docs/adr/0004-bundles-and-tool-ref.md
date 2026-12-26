@@ -58,18 +58,25 @@ by name and carry no value.
   are also names of core features, and a name that is a bundle is read as the
   bundle, so listing either asks for the bundle and only a core feature that is
   no bundle is refused as a core name.
-- The base and Node are the latest LTS and every other version is the latest.
-  The image is built from `mcr.microsoft.com/devcontainers/base:ubuntu`, the tag
-  that moves to each new LTS, and every feature is at its `latest` tag, with
-  options that say `latest`, `lts` for Node or `none`. The requirement is the
-  latest Ubuntu LTS and Node LTS and the latest stable of everything else, not a
-  pin, so what a build installs is the latest at build time and no file of this
-  repository names a version ([Versions](../devcontainer.md#versions)).
-- The npm that ships with Node is the one exception. `npmVersion` is `none`, so
+- The base and Node are the latest LTS and every other version is the latest,
+  except Python. The image is built from
+  `mcr.microsoft.com/devcontainers/base:ubuntu`, the tag that moves to each new
+  LTS, and every feature is at its `latest` tag, with options that say
+  `latest`, `lts` for Node or `none`. The requirement is the latest Ubuntu LTS
+  and Node LTS and the latest stable of everything else, not a pin, so what a
+  build installs is the latest at build time, and the one option that names a
+  release is the `version` of the Python feature, which names the newest line
+  the feature can verify. The golden copy of the core's features, which a test
+  holds equal to the core, repeats that option, and no other file of this
+  repository names a version for the image
+  ([Versions](../devcontainer.md#versions)). [The reason Python is the
+  exception](../devcontainer.md#the-python-line-is-the-newest-one-its-feature-verifies)
+  is stated there once.
+- The npm that ships with Node is an exception of its own, besides Python, whose
+  `version` is the one option that names a release. `npmVersion` is `none`, so
   the container uses the npm that ships with Node LTS and not the latest npm.
-  [The container
-  page](../devcontainer.md#npm-is-the-one-that-ships-with-node) holds the reason
-  and the evidence, and the value is to be revisited.
+  [The container page](../devcontainer.md#npm-is-the-one-that-ships-with-node)
+  holds the reason and the evidence, and the value is to be revisited.
 - A setting stays only if something reads it. A key of
   `customizations.vscode.settings` has to be registered with a scope the machine
   settings honor, since that is the file the settings reach, and has to hold a
@@ -197,12 +204,14 @@ by name and carry no value.
   origin, asked for under a time limit, and the coreutils `timeout` that gives
   the limit, which is `gtimeout` on macOS. The call that resolves the ref is
   bounded by it too.
-- Nothing pins a feature, `node` included: each of its two features and each npm
-  package is at `latest`, like every other feature of the core and of the
+- No feature tag is pinned, `node` included: each of its two features and each
+  npm package is at `latest`, like every other feature of the core and of the
   bundles ([Versions](../devcontainer.md#versions)). A rebuild can therefore
-  pick up a release that breaks something. A `tool_ref` pins the definition of
-  the container and not the image, since a feature at `latest` resolves when the
-  image is built.
+  pick up a release that breaks something. The one pin is an option and not a
+  tag, the `version` of the Python feature, so a rebuild can pick up a new
+  release of the line that option names and not the next line.
+  A `tool_ref` pins the definition of the container and not the image, since a
+  feature at `latest` resolves when the image is built.
 - A config with no `bundles` folder is refused whatever the profile lists,
   naming the config folder and the oldest release a `tool_ref` may name, since
   every build reads the bundle files of its config. A config that has a

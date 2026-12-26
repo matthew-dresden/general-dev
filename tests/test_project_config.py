@@ -44,6 +44,7 @@ from python_version_support import (
     PYTHON_VERSION_FILE,
     interpreter_selections,
     python_version_text,
+    requires_python_floor,
 )
 from test_makefile_contract import _run_make
 from workflow_steps import write_stub
@@ -538,14 +539,6 @@ def test_the_scan_for_uv_subcommands_reads_commands_and_nothing_else(
 # ---------------------------------------------------------------------------
 
 
-def _floor_of(requires_python: str) -> tuple[int, int]:
-    match = re.fullmatch(r">=\s*(\d+)\.(\d+)", requires_python)
-    assert match is not None, (
-        f"requires-python {requires_python!r} is not a floor this test reads"
-    )
-    return int(match.group(1)), int(match.group(2))
-
-
 def test_python_version_names_one_interpreter_the_project_supports() -> None:
     lines = python_version_text().splitlines()
     assert len(lines) == 1, (
@@ -558,7 +551,7 @@ def test_python_version_names_one_interpreter_the_project_supports() -> None:
         "request such as 3.14"
     )
     requested = (int(match.group(1)), int(match.group(2)))
-    floor = _floor_of(_load_pyproject()["project"]["requires-python"])
+    floor = requires_python_floor()
     assert requested >= floor, (
         f"{PYTHON_VERSION_FILE} requests {requested}, below the {floor} that "
         "requires-python in pyproject.toml allows"

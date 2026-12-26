@@ -1,0 +1,9 @@
+#41 10.77 (*) Python 3.14+ detected. Attempting cosign verification...
+#41 11.89 (*) Attempting COSIGN verification for Python 3.14.11...
+#41 11.89 (*) Checking for cosign signature files...
+#41 11.96 (!) COSIGN certificate file not available for Python 3.14.11
+#41 11.96     Certificate URL: https://www.python.org/ftp/python/3.14.11/Python-3.14.11.tgz.pem
+#41 11.96 (*) COSIGN verification failed or not available for Python 3.14.11
+#41 11.96 (*) WARNING: Installing Python 3.14.11 without signature verification
+#41 11.96 (*) This is expected for newly released versions where cosign signatures are not yet available
+#41 11.96 (*) Python 3.14+ discontinued PGP signatures in favor of cosign, but cosign signatures may take time to be published

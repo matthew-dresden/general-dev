@@ -109,13 +109,17 @@ jobs:
         run: make coverage
 
       # The data of this slice, in the folder `make coverage` writes it to
-      # (COVERAGE_DATA_DIR in the Makefile). A slice that wrote none fails here.
+      # (COVERAGE_DATA_DIR in the Makefile). A slice that wrote none fails here. The
+      # action fails when the run already holds an artifact of the name, so a slice that
+      # runs again replaces its own artifact (`overwrite`) and no other: each name carries
+      # the number of the slice.
       - name: Upload the coverage data of this slice
         uses: actions/upload-artifact@v4
         with:
           name: coverage-shard-${{ matrix.shard }}
           path: coverage-shards
           if-no-files-found: error
+          overwrite: true
 
   # The required check `test`: the one job that stands for the whole suite. It needs every
   # slice, fails unless every slice passed, then combines the slices' coverage data and

@@ -12,8 +12,9 @@ the one test for the real reason.
 `_FakeRunner` is a queued Runner double in the `hostcreds` shape this module
 consumes: it never spawns a process, records every argv it is handed, and
 answers from a queue the test fills beforehand. `_RaisingRunner` stands in
-for a host missing a binary, which `subprocess.run` reports by raising
-FileNotFoundError. No test here touches AWS, docker, a keychain or the
+for a host missing a binary, which the production runner reports by raising
+one of `MISSING_TOOL_ERRORS`, and `MissingOn` refuses chosen commands of a
+longer sequence. No test here touches AWS, docker, a keychain or the
 network; the single deliberate local-process exception is the certificate
 expiry test, which issues a real client certificate through
 `devcontainer_config.certs` (the same real-openssl discipline
@@ -36,6 +37,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -43,7 +45,17 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from executable_support import (
+    MISSING_TOOL_ERRORS,
+    Answer,
+    StandInTool,
+    empty_path,
+    only_on_path,
+    started_commands,
+)
+from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 from gitfixtures import generated_root, init_repo
+from missing_tool_support import MissingOn, containing, named
 from refusal_support import (
     NEEDS_A_PERMISSION_REFUSAL,
     name_too_long,
@@ -54,7 +66,7 @@ from refusal_support import (
 from sizing_text_support import prices_in, rankings_in
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 # The region every aws call in this suite targets. A test fixture value, not
 # configuration: the functions under test take their region as a parameter.
@@ -139,6 +151,9 @@ class _FakeRunner:
 class _RaisingRunner:
     """A Runner double standing in for a host with no binary on PATH."""
 
+    def __init__(self, missing: Callable[[str], Exception]) -> None:
+        self._missing = missing
+
     def __call__(
         self,
         argv: Sequence[str],
@@ -146,7 +161,12 @@ class _RaisingRunner:
         *,
         env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        raise FileNotFoundError(2, "No such file or directory", argv[0])
+        raise self._missing(argv[0])
+
+
+_MISSING = pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 
 
 @pytest.fixture(autouse=True)
@@ -1133,15 +1153,18 @@ def test_state_probe_failure_sets_sanitized_lookup_error_without_raising(
     assert "\n" not in snapshot.lookup_error
 
 
-def test_state_missing_binary_becomes_lookup_error(tmp_path: Path) -> None:
+@_MISSING
+def test_state_missing_binary_becomes_lookup_error(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
     ops = _import_instance_ops()
     root = _git_root(tmp_path)
 
-    snapshot = ops.state(root, _instance_name(), runner=_RaisingRunner())
+    snapshot = ops.state(root, _instance_name(), runner=_RaisingRunner(missing))
 
     assert snapshot.params_present is None
     assert snapshot.context_exists is None
-    assert snapshot.lookup_error is not None
+    assert snapshot.lookup_error == str(missing("aws"))
 
 
 def test_state_unreadable_certificate_becomes_lookup_error(tmp_path: Path) -> None:
@@ -2804,11 +2827,10 @@ def _write_gcp_engine_address(root: Path, name: str) -> str:
 
 def _gcp_describe_argv(name: str, project: str) -> tuple[str, ...]:
     transport_gcp = importlib.import_module("devcontainer_config.transport_gcp")
-    return (
-        "gcloud",
-        *transport_gcp.build_instance_status_argv(
+    return tuple(
+        transport_gcp.build_instance_status_argv(
             instance_name=name, zone=_GCP_ZONE, project_id=project
-        ),
+        )
     )
 
 
@@ -3503,3 +3525,508 @@ def test_cleanup_gcp_a_failed_enumeration_names_every_secret_to_delete_by_hand(
         assert f"gcloud secrets delete {secret_id} --project {project}" in message
     assert instances.engine_address_path(name).is_file(), "the record survives"
     assert len(runner.calls) == 1, "only the enumeration ran"
+
+
+# ---------------------------------------------------------------------------
+# The production runner
+# ---------------------------------------------------------------------------
+
+
+def test_the_production_runner_starts_the_absolute_path_it_found_on_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ops = _import_instance_ops()
+    aws = StandInTool(tmp_path, "aws", Answer(stdout="answered\n", exit_code=3))
+    only_on_path(monkeypatch, aws.directory)
+    started = started_commands(monkeypatch)
+
+    result = ops.subprocess_runner(["aws", "ec2", "describe-instances"], None)
+
+    assert started == [[str(aws.path), "ec2", "describe-instances"]]
+    assert aws.calls == [["ec2", "describe-instances"]]
+    assert (result.returncode, result.stdout) == (3, "answered\n")
+
+
+def test_the_production_runner_hands_the_environment_it_is_given_to_the_child(
+    tmp_path: Path,
+) -> None:
+    ops = _import_instance_ops()
+    name = f"INSTANCE_OPS_RUNNER_{uuid.uuid4().hex}"
+    script = tmp_path / "prints_the_variable.py"
+    script.write_text(f"import os\nprint(os.environ.get({name!r}))\n", encoding="utf-8")
+
+    with_it = ops.subprocess_runner(
+        [sys.executable, str(script)], None, env={**os.environ, name: "given"}
+    )
+    without_it = ops.subprocess_runner([sys.executable, str(script)], None)
+
+    assert with_it.stdout == "given\n"
+    assert without_it.stdout == "None\n"
+
+
+def test_the_production_runner_feeds_the_document_it_is_given_to_the_child() -> None:
+    ops = _import_instance_ops()
+    echo_stdin = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stdout.write(sys.stdin.read())",
+    ]
+    document = f"document-{uuid.uuid4().hex}"
+
+    assert ops.subprocess_runner(echo_stdin, document).stdout == document
+
+
+def test_the_production_runner_refuses_output_that_is_not_utf8() -> None:
+    ops = _import_instance_ops()
+    writes_a_byte_no_utf8_text_holds = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stdout.buffer.write(b'\\xff')",
+    ]
+
+    with pytest.raises(UnicodeDecodeError):
+        ops.subprocess_runner(writes_a_byte_no_utf8_text_holds, None)
+
+
+def test_the_production_runner_with_no_program_on_path_raises_the_error_naming_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ops = _import_instance_ops()
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+
+    with pytest.raises(ExecutableNotFoundError, match="aws"):
+        ops.subprocess_runner(["aws", "ec2", "describe-instances"], None)
+
+    assert started == []
+
+
+# ---------------------------------------------------------------------------
+# A host that lacks a program a command asks for.
+#
+# The production runner raises `ExecutableNotFoundError` for a bare name that is on no
+# absolute entry of `PATH`, and `FileNotFoundError` for an absolute path that is gone
+# (`MISSING_TOOL_ERRORS`). Each case below refuses the one command a place in the module
+# words and lets the rest of the sequence run, so it says which place did it.
+# ---------------------------------------------------------------------------
+
+
+@_MISSING
+def test_scaffold_without_aws_to_resolve_the_ami_names_the_manual_override(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    runner = MissingOn(missing)
+
+    with pytest.raises(ops.ScaffoldError) as exc_info:
+        ops.scaffold(root, _instance_name(), region=REGION, ami=None, runner=runner)
+
+    message = str(exc_info.value)
+    assert "could not run aws to resolve the default AMI" in message
+    assert str(missing("aws")) in message
+    assert "AMI=" in message
+
+
+@_MISSING
+def test_state_for_an_ssh_engine_with_no_ssh_answers_unreachable_not_an_error(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("engine")
+    _write_engine_manifest(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
+    inner = _FakeRunner()
+    inner.queue(_err("no such context: anything"))  # the context inspect
+    runner = MissingOn(missing, inner=inner, when=named("ssh"))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.engine_reachable is False
+    assert snapshot.lookup_error is None
+    assert [call[0] for call in runner.refused] == ["ssh"]
+
+
+@_MISSING
+def test_state_azure_with_no_az_for_the_vm_probe_is_a_lookup_error(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("azinst")
+    resource_group, vm_name = _azure_vm_names()
+    _write_azure_scaffold(root, name)
+    _write_engine_address(
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
+    )
+    inner = _FakeRunner()
+    inner.queue(_err("no such context: anything"))  # the context inspect
+    runner = MissingOn(missing, inner=inner, when=named("az"))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.azure_state is None
+    assert snapshot.params_present is None
+    assert snapshot.lookup_error == str(missing("az"))
+    assert runner.refused[0] == _vm_show_argv(resource_group, vm_name)
+
+
+@_MISSING
+def test_state_azure_with_no_az_for_the_vault_probe_is_a_lookup_error(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("azinst")
+    resource_group, vm_name = _azure_vm_names()
+    vault_name = f"gd-vault-{uuid.uuid4().hex[:8]}"
+    _write_azure_scaffold(root, name)
+    _write_engine_address(
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name=vault_name,
+    )
+    inner = _FakeRunner()
+    inner.queue(_vm_show_result("VM running"))
+    inner.queue(_err("no such context: anything"))  # the context inspect
+    runner = MissingOn(missing, inner=inner, when=containing("keyvault"))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.azure_state == "VM running"
+    assert snapshot.params_present is None
+    assert snapshot.lookup_error == str(missing("az"))
+    assert len(runner.refused) == 1
+    assert runner.refused[0][:4] == ("az", "keyvault", "secret", "show")
+
+
+@_MISSING
+def test_state_gcp_with_no_gcloud_for_the_vm_probe_is_a_lookup_error(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("gcpinst")
+    _write_gcp_scaffold(root, name)
+    project = _write_gcp_engine_address(root, name)
+    inner = _FakeRunner()
+    inner.queue(_err("no such context: anything"))  # the context inspect
+    runner = MissingOn(missing, inner=inner, when=named("gcloud"))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.gcp_state is None
+    assert snapshot.params_present is None
+    assert snapshot.lookup_error == str(missing("gcloud"))
+    assert runner.refused[0] == _gcp_describe_argv(name, project)
+
+
+@_MISSING
+def test_state_gcp_with_no_gcloud_for_the_secret_probe_is_a_lookup_error(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("gcpinst")
+    _write_gcp_scaffold(root, name)
+    _write_gcp_engine_address(root, name)
+    inner = _FakeRunner()
+    inner.queue(_ok("RUNNING\n"))  # the VM status
+    inner.queue(_err("no such context: anything"))  # the context inspect
+    runner = MissingOn(missing, inner=inner, when=containing("secrets"))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.gcp_state == "RUNNING"
+    assert snapshot.params_present is None
+    assert snapshot.lookup_error == str(missing("gcloud"))
+    assert len(runner.refused) == 1
+
+
+@_MISSING
+def test_state_with_no_docker_for_the_context_probe_leaves_the_context_unknown(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    inner = _FakeRunner()
+    inner.queue(_params_result([]))
+    runner = MissingOn(missing, inner=inner, when=named("docker"))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.params_present is False
+    assert snapshot.context_exists is None
+    assert snapshot.forward_port is None
+    assert snapshot.lookup_error == str(missing("docker"))
+    assert len(runner.refused) == 1
+
+
+@_MISSING
+def test_state_with_no_docker_for_the_forwarded_port_read_keeps_the_context(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    """The context is there, and the second docker command, the one that reads its
+    endpoint, is the one that cannot start."""
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    inner = _FakeRunner()
+    inner.queue(_params_result([]))
+    inner.queue(_ok(""))  # docker context inspect: present
+    runner = MissingOn(missing, inner=inner, when=containing("--format"))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.context_exists is True
+    assert snapshot.forward_port is None
+    assert snapshot.lookup_error == str(missing("docker"))
+    assert len(runner.refused) == 1
+
+
+def test_state_with_no_openssl_on_path_records_it_for_the_certificate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ops = _import_instance_ops()
+    certs = _import_certs()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    cert_path = instances.certs_dir(name) / certs.CLIENT_CERT_FILENAME
+    cert_path.parent.mkdir(parents=True)
+    cert_path.write_text("not a certificate", encoding="utf-8")
+    runner = _FakeRunner()
+    runner.queue(_params_result([]))
+    runner.queue(_err("no such context: anything"))
+    empty_path(monkeypatch, tmp_path)
+    with pytest.raises(ExecutableNotFoundError) as not_found:
+        resolve_executable(certs.OPENSSL_EXECUTABLE)
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.certs_present is True
+    assert snapshot.client_cert_days_left is None
+    assert snapshot.lookup_error == str(not_found.value)
+
+
+@_MISSING
+def test_stop_without_aws_names_the_cli_to_install(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = tmp_path / "checkout"
+    root.mkdir()
+    name = _instance_name()
+    ops.link_id(root, name, _instance_id())
+
+    with pytest.raises(ops.PowerError) as exc_info:
+        ops.stop(
+            root,
+            name,
+            region=REGION,
+            runner=MissingOn(missing),
+            sleep=lambda seconds: None,
+        )
+
+    message = str(exc_info.value)
+    assert "could not run aws ec2 stop-instances" in message
+    assert str(missing("aws")) in message
+    assert "Install the AWS CLI v2" in message
+
+
+@_MISSING
+def test_stop_azure_without_az_names_the_cli_to_install(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("azinst")
+    resource_group, vm_name = _azure_vm_names()
+    _write_azure_scaffold(root, name)
+    _write_engine_address(
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
+    )
+
+    with pytest.raises(ops.PowerError) as exc_info:
+        ops.stop(
+            root,
+            name,
+            region=REGION,
+            runner=MissingOn(missing),
+            sleep=lambda seconds: None,
+        )
+
+    message = str(exc_info.value)
+    assert "could not run az vm deallocate" in message
+    assert str(missing("az")) in message
+    assert "Install the Azure CLI" in message
+
+
+@_MISSING
+def test_stop_gcp_without_gcloud_names_the_cli_to_install(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("gcpinst")
+    _write_gcp_scaffold(root, name)
+    _write_gcp_engine_address(root, name)
+    inner = _FakeRunner()
+    inner.queue(_ok("RUNNING\n"))  # the pre-read: not yet terminated
+    runner = MissingOn(missing, inner=inner, when=containing("stop"))
+
+    with pytest.raises(ops.PowerError) as exc_info:
+        ops.stop(root, name, region=REGION, runner=runner, sleep=lambda seconds: None)
+
+    message = str(exc_info.value)
+    assert "could not run gcloud compute instances stop" in message
+    assert str(missing("gcloud")) in message
+    assert "Install the Google Cloud CLI" in message
+
+
+@_MISSING
+def test_cleanup_without_aws_lists_the_failed_parameter_listing(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    inner = _FakeRunner()
+    inner.queue(_err("no such context"))  # docker context inspect: absent
+    runner = MissingOn(missing, inner=inner, when=named("aws"))
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region=REGION, runner=runner)
+
+    prefix = instances.parameter_prefix(name)
+    assert f"list SSM parameters under {prefix}: {missing('aws')}" in str(
+        exc_info.value
+    )
+    assert len(runner.refused) == 1
+
+
+@_MISSING
+def test_cleanup_without_docker_lists_the_failed_context_inspection(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    inner = _FakeRunner()
+    inner.queue(_params_result([]))
+    runner = MissingOn(missing, inner=inner, when=named("docker"))
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region=REGION, runner=runner)
+
+    context = instances.docker_context(root, name)
+    assert f"inspect docker context {context}: {missing('docker')}" in str(
+        exc_info.value
+    )
+    assert len(runner.refused) == 1
+
+
+@_MISSING
+def test_cleanup_gcp_without_gcloud_for_the_enumeration_names_the_manual_deletes(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("gcpinst")
+    _write_gcp_scaffold(root, name)
+    project = _write_gcp_engine_address(root, name)
+    runner = MissingOn(missing)
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region=REGION, runner=runner)
+
+    message = str(exc_info.value)
+    assert f"list Secret Manager secrets under {name}-: {missing('gcloud')}" in message
+    assert f"gcloud secrets delete {name}-tls-ca --project {project}" in message
+    assert len(runner.refused) == 1, "only the enumeration was asked"
+
+
+@_MISSING
+def test_cleanup_gcp_without_gcloud_for_a_deletion_names_the_manual_delete(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("gcpinst")
+    _write_gcp_scaffold(root, name)
+    project = _write_gcp_engine_address(root, name)
+    secret_id = f"{name}-tls-ca"
+    inner = _FakeRunner()
+    inner.queue(_ok(f"{secret_id}\n"))  # the enumeration
+    runner = MissingOn(missing, inner=inner, when=containing("delete"))
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region=REGION, runner=runner)
+
+    message = str(exc_info.value)
+    assert f"delete secret {secret_id}: {missing('gcloud')}" in message
+    assert (
+        f"delete it by hand: gcloud secrets delete {secret_id} --project {project}"
+        in (message)
+    )
+
+
+@_MISSING
+def test_engine_remove_without_docker_for_the_container_probe_refuses(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name("engine")
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
+    stopper = _RecordingStopper()
+
+    with pytest.raises(ops.EngineRemoveError) as exc_info:
+        ops.engine_remove(root, name, runner=MissingOn(missing), stop_forward=stopper)
+
+    message = str(exc_info.value)
+    assert "could not check the containers" in message
+    assert str(missing("docker")) in message
+    assert stopper.calls == []
+
+
+@_MISSING
+def test_engine_remove_without_docker_for_the_context_lists_the_failed_inspection(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name("engine")
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
+    inner = _FakeRunner()
+    inner.queue(_ok(""))  # the container probe: no containers
+    runner = MissingOn(missing, inner=inner, when=containing("inspect"))
+    stopper = _RecordingStopper()
+
+    with pytest.raises(ops.EngineRemoveError) as exc_info:
+        ops.engine_remove(root, name, runner=runner, stop_forward=stopper)
+
+    context = instances.docker_context(root, name)
+    assert f"inspect docker context {context}: {missing('docker')}" in str(
+        exc_info.value
+    )

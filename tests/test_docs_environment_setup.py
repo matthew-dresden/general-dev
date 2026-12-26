@@ -635,12 +635,14 @@ def test_runbook_relative_links_resolve() -> None:
 
     The runbook deliberately points at the reference docs instead of
     repeating them; a renamed or moved sibling would leave each pointer dead
-    for exactly the reader the runbook exists for.
+    for exactly the reader the runbook exists for. A link that names a scheme
+    (an address on another site) is not a file of the checkout and is not read.
     """
-    targets = re.findall(r"\]\(([^)]+)\)", _runbook_text())
+    links = re.findall(r"\]\(([^)]+)\)", _runbook_text())
+    targets = [link for link in links if "://" not in link]
     assert "environment-files.md" in targets and "devcontainer.md" in targets, (
         f"{_RUNBOOK_RELATIVE_PATH} no longer links its two reference docs; the link "
-        f"extraction may be stale. Links read: {targets!r}."
+        f"extraction may be stale. Links read: {links!r}."
     )
     docs_dir = _runbook_path().parent
     for target in targets:

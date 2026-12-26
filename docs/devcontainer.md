@@ -574,15 +574,25 @@ The CI job that builds an image runs `make build PROFILE=<name>`, so it refuses
 the same way and has no separate step that reads the log. No setting lets an
 unverified interpreter through.
 
-What to do when the build is refused:
+What to do when the build is refused depends on what builds the image:
 
-- Building again changes nothing for a release of 3.14 or later. The `version`
-  of the Python feature in `.devcontainer/devcontainer.json` has to name a line
-  below 3.14, which the feature verifies with GPG and ends the build when that
-  fails, and the golden follows ([the golden of the core's
-  features](#the-golden-of-the-cores-features)). A build of such a line that
-  still prints the warning means python.org or the feature changed.
-- Once the `version` names a line the feature verifies,
+- For a profile that sets no `tool_ref`, building again changes nothing for a
+  release of 3.14 or later. The `version` of the Python feature in this
+  checkout's `.devcontainer/devcontainer.json` has to name a line below 3.14,
+  which the feature verifies with GPG and ends the build when that fails, and
+  the golden follows ([the golden of the core's
+  features](#the-golden-of-the-cores-features)).
+- A profile that sets a `tool_ref` is built from the `.devcontainer` of that
+  release and not from this checkout's, so a change to this checkout does not
+  reach it ([a pinned `tool_ref`](#a-pinned-tool_ref)). Point `tool_ref` at
+  `devcontainer--v3.4.3` or a later release, the first whose Python feature
+  names a line below 3.14. Every release from the floor to the one before it
+  gives the feature `latest`, so a profile that names one of them is refused
+  until its `tool_ref` is changed.
+- A build of such a line or release that still prints the warning means
+  python.org or the feature changed.
+- Once the `version` names a line the feature verifies, or the `tool_ref`
+  names a release that carries the pin,
   `make rebuild-no-cache PROFILE=<name>` removes the container, its workspace
   volume and the image, keeps the Claude state volume, and builds again without
   the cache, so the feature runs its check again. A plain

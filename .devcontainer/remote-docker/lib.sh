@@ -689,19 +689,55 @@ RD_REPLACE_TARGET="rebuild"
 RD_CACHED_LAYER_HAZARD="A build that reuses the cache can pass the layer that installed the interpreter, and
 then the feature does not run, prints no warning, and the interpreter nothing verified passes."
 
-# Why building again cannot verify the interpreter the warning is about, and what has to change instead,
-# said in the refusal and in the failure of a build whose log holds the warning. The Python feature verifies
-# Python 3.14 and later only with cosign, and for that it asks python.org for a certificate file, a .pem,
-# which python.org has not published for any release that was checked (docs/devcontainer.md lists them), so
-# it installs every such release unverified, whatever its patch release is. It verifies a line below 3.14
-# with GPG, and ends the build when that fails, so it prints this warning for no such line: the version of
-# the feature in devcontainer.json is what names the line.
-RD_UNPUBLISHED_FILES="The feature verifies Python 3.14 and later only with cosign, and for that it asks python.org for a
+# The first release whose `.devcontainer/devcontainer.json` gives the Python feature a version that names a
+# line the feature verifies. Every release before it gives the feature `latest`, so a profile whose
+# `tool_ref` names one of them builds an image the build refuses, and is pointed at this release or a later
+# one instead.
+RD_FIRST_RELEASE_WITH_THE_PIN="devcontainer--v3.4.3"
+
+# Why building again cannot verify the interpreter the warning is about, said in the refusal and in the
+# failure of a build whose log holds the warning. The Python feature verifies Python 3.14 and later only
+# with cosign, and for that it asks python.org for a certificate file, a .pem, which python.org has not
+# published for any release that was checked (docs/devcontainer.md lists them), so it installs every such
+# release unverified, whatever its patch release is. It verifies a line below 3.14 with GPG, and ends the
+# build when that fails, so it prints this warning for no such line.
+RD_UNVERIFIABLE_LINES="The feature verifies Python 3.14 and later only with cosign, and for that it asks python.org for a
 certificate file, a .pem, that python.org has not published for any release that was checked, so it cannot
-verify one and building again changes nothing. The version of the Python feature in
-.devcontainer/devcontainer.json has to name a line below 3.14, which the feature verifies with GPG and ends
-the build when that fails. When a build of such a line still prints this warning, python.org or the feature
-changed."
+verify one and building again changes nothing."
+
+# What has to change before a build can verify the interpreter, and what is then right, which depend on what
+# builds the image. A profile that sets no tool_ref is built from this checkout's .devcontainer, and its
+# remedy is the version of the Python feature in devcontainer.json. A profile that sets a tool_ref is built
+# from the .devcontainer of that release, which a change to this checkout does not reach, so its remedy is a
+# release of the tool_ref that carries the pin.
+RD_REMEDY_IN_THE_CHECKOUT="The version of the Python feature in .devcontainer/devcontainer.json has to name a line below 3.14, which
+the feature verifies with GPG and ends the build when that fails. When a build of such a line still prints
+this warning, python.org or the feature changed."
+RD_CONDITION_IN_THE_CHECKOUT="the version of the Python feature names a line the feature verifies"
+RD_REMEDY_IN_THE_TOOL_REF="This profile sets tool_ref, so the image is built from the .devcontainer of that release and not from
+this checkout's, and a change to this checkout's .devcontainer/devcontainer.json does not reach it. Point
+tool_ref at a release whose Python feature version names a line below 3.14: ${RD_FIRST_RELEASE_WITH_THE_PIN} is
+the first, and a later release does too. When a build of such a release still prints this warning, python.org
+or the feature changed."
+RD_CONDITION_IN_THE_TOOL_REF="tool_ref names a release that carries the pin"
+
+# The remedy and the condition of what builds the image: TOOL_REF is empty for a profile that sets none, and
+# is the release or the ref it names for one that does.
+rd_unverifiable_remedy() {
+  if [ -n "${TOOL_REF:-}" ]; then
+    printf '%s' "$RD_REMEDY_IN_THE_TOOL_REF"
+  else
+    printf '%s' "$RD_REMEDY_IN_THE_CHECKOUT"
+  fi
+}
+
+rd_unverifiable_condition() {
+  if [ -n "${TOOL_REF:-}" ]; then
+    printf '%s' "$RD_CONDITION_IN_THE_TOOL_REF"
+  else
+    printf '%s' "$RD_CONDITION_IN_THE_CHECKOUT"
+  fi
+}
 
 # The lines of the files given that hold the feature's warning: the prefix, then the marker, anywhere in
 # the line, because BuildKit's plain progress puts the step and the second in front of every line. They
@@ -748,12 +784,13 @@ rd_unverified_install_refused() {
     "" \
     "A download that nothing verified is whatever the host returned, so this run is refused." \
     "" \
-    "$RD_UNPUBLISHED_FILES" \
+    "$RD_UNVERIFIABLE_LINES" \
+    "$(rd_unverifiable_remedy)" \
     "" \
     "What this run made, and left in place:" \
     "$made" \
     "" \
-    "Once the version of the Python feature names a line the feature verifies, build again without the cache:" \
+    "Once $(rd_unverifiable_condition), build again without the cache:" \
     "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
     "It removes that container, its workspace volume and the image, keeps the Claude state volume, and" \
     "builds again." \
@@ -869,9 +906,10 @@ rd_devcontainer_up() {
     "" \
     "$(rd_quote "$lines")" \
     "" \
-    "$RD_UNPUBLISHED_FILES" \
+    "$RD_UNVERIFIABLE_LINES" \
+    "$(rd_unverifiable_remedy)" \
     "" \
-    "Whatever else is fixed, build again without the cache once that version is right:" \
+    "Whatever else is fixed, build again without the cache once $(rd_unverifiable_condition):" \
     "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
     "$RD_CACHED_LAYER_HAZARD"
 }

@@ -588,7 +588,13 @@ def _said(build: Build, outcome: str) -> str:
 
 @pytest.mark.parametrize("name", _SHARED_SENTENCES)
 def test_a_sentence_both_messages_say_is_spelled_once(name: str) -> None:
-    assert _copies(lib_constant(name)) == {"lib.sh": 1}, (
+    """The release a sentence names is written once, in its own constant, so the
+    sentence is looked for with that constant's reference where its text has the
+    release."""
+    release = lib_constant(FIRST_RELEASE_NAME)
+    sentence = lib_constant(name).replace(release, "${" + FIRST_RELEASE_NAME + "}")
+
+    assert _copies(sentence) == {"lib.sh": 1}, (
         "the refusal and the failure refer to one sentence and do not each hold a copy"
     )
 

@@ -313,6 +313,28 @@ PYTEST_WORKERS ?= auto
 # loaded 18-core machine), and the longest whole-suite step of the 12 green runs of main measured
 # on 2026-12-24 took 498 s.
 export PYTEST_TIMEOUT ?= 1800
+# Which slice of the suite `test` and `coverage` run, and how many slices there are. With neither
+# set every test runs, as it always has. A runner of a CI matrix sets both, on the command line
+# (`make coverage TEST_SHARD_INDEX=<n> TEST_SHARD_COUNT=<count>`) or in the environment. They are exported
+# because the suite's conftest.py reads them itself, and they have no default: the count belongs to
+# whoever cuts the suite, which in CI is one declaration in the workflow. Setting one without the
+# other, or a value that is not a whole number in range, fails the run at once naming the variable.
+export TEST_SHARD_INDEX ?=
+export TEST_SHARD_COUNT ?=
+# The share of the gd_kit and devcontainer_config code the suite must run, declared once here for
+# every recipe that applies it. pyproject.toml [tool.coverage.report] fail_under holds the same
+# figure for a pytest run by hand, and a test fails if the two differ.
+COVERAGE_FAIL_UNDER := 90
+# Where a slice of `coverage` writes its data file, and the name of the file, built from the
+# template so one line decides it. The name has no leading dot because the artifact upload of a CI
+# runner skips hidden files.
+export COVERAGE_DATA_DIR ?= coverage-shards
+COVERAGE_SHARD_FILE := shard-{index}-of-{count}
+# A slice is any run with a shard variable set. It writes its data to its own file and leaves the
+# floor to whoever joins the slices, because one slice alone covers only part of the code.
+SHARDED = $(strip $(TEST_SHARD_INDEX)$(TEST_SHARD_COUNT))
+COVERAGE_SLICE_ENV = $(if $(SHARDED),COVERAGE_FILE="$(COVERAGE_DATA_DIR)/$(subst {count},$(TEST_SHARD_COUNT),$(subst {index},$(TEST_SHARD_INDEX),$(COVERAGE_SHARD_FILE)))" )
+COVERAGE_GATE = $(if $(SHARDED),--cov-fail-under=0 --cov-report=,--cov-fail-under=$(COVERAGE_FAIL_UNDER))
 # E3-F2-S2-T5 AC-DOC-001 / AC-FUNC-001: the `test` target's host prerequisite
 # tools and each one's install command, defined once so the PREREQUISITES
 # help row and the `test:` recipe's fail-fast guard read the same value and
@@ -471,8 +493,8 @@ help:
 	row "make hooks-check"      "host"   "Check the installed hooks match what hooks-install writes. It writes nothing."; \
 	row "make hooks-run"        "host"   "Exactly what pre-commit runs. Use it to reproduce a pre-commit failure."; \
 	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs."; \
-	row "make test"             "host"   "Run the pytest suite in tests/. No docker, no AWS; the lint policy tests download their linters on the first run."; \
-	row "make coverage"         "host"   "The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config and gd_kit enforced."; \
+	row "make test"             "host"   "Run the pytest suite in tests/, or one slice of it with the shard variables. No docker, no AWS; the lint policy tests download their linters on the first run."; \
+	row "make coverage"         "host"   "The suite under coverage of devcontainer_config and gd_kit with the $(COVERAGE_FAIL_UNDER)% floor enforced. With the shard variables: one slice, no floor, its data written to COVERAGE_DATA_DIR."; \
 	row "make validate"         "host"   "The green-baseline contract automation depends on. Runs lint then test."; \
 	printf '\n\033[1mRELEASE AND GITHUB\033[0m\n'; \
 	row "make release"          "host"   "Tag and release the plugin at the version the merged pull request titles call for. What release.yml runs; needs git, gh and GH_TOKEN."; \
@@ -494,6 +516,9 @@ help:
 	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
 	row "PYTEST_WORKERS=<n>"    ""       "How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order."; \
 	row "PYTEST_TIMEOUT=<secs>" ""       "How long each test may run, fixtures included, before pytest-timeout fails it by name and prints where it was waiting. Default 1800; make test and make coverage hand it to pytest."; \
+	row "TEST_SHARD_INDEX=<n>"  ""       "Which slice make test and make coverage run, from 1 to TEST_SHARD_COUNT. With neither TEST_SHARD_INDEX nor TEST_SHARD_COUNT set they run every test; setting only one is refused."; \
+	row "TEST_SHARD_COUNT=<n>"  ""       "How many slices the suite is cut into, one of which TEST_SHARD_INDEX picks. With neither TEST_SHARD_INDEX nor TEST_SHARD_COUNT set every test runs, and there is no default count."; \
+	row "COVERAGE_DATA_DIR=<dir>" ""     "Where a slice of make coverage writes its data file, named shard-<index>-of-<count>. Default coverage-shards."; \
 	row "NO_CACHE=1"            ""       "What the no-cache targets set. Works with build and rebuild directly."
 	@printf '\n\033[1mPREREQUISITES\033[0m\n'
 	@printf '\033[1m%-25s\033[0m %s\n' "TARGETS" "REQUIREMENTS"
@@ -1805,10 +1830,12 @@ test:
 	done
 	@$(PYTEST) -n $(PYTEST_WORKERS) tests
 
-# The CI test job's coverage step, local: the same command CI runs, guarded
-# by the same prerequisite tools `test` guards. The step's own
-# --cov-fail-under overrides pyproject.toml [tool.coverage.report] fail_under
-# should the two ever diverge; a red coverage step always reproduces here.
+# The suite under coverage of devcontainer_config and gd_kit, guarded by the same prerequisite
+# tools `test` guards. Over the whole suite it enforces COVERAGE_FAIL_UNDER, which overrides
+# pyproject.toml [tool.coverage.report] fail_under should the two ever diverge. With a shard
+# variable set it runs one slice instead: the data goes to its own file in COVERAGE_DATA_DIR, no
+# floor is applied to it and no report is printed, because one slice alone covers only part of
+# the code and the floor belongs to the whole.
 coverage:
 	@printf '\033[0;36m[TEST]\033[0m coverage gate over devcontainer_config and gd_kit\n'
 	@for tool in $(TEST_PREREQUISITE_TOOLS); do \
@@ -1824,7 +1851,7 @@ coverage:
 		printf '        Install it: %s\n' "$$hint" >&2; \
 		exit 1; \
 	done
-	@$(PYTEST) -n $(PYTEST_WORKERS) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov=packages/gd-kit/src/gd_kit --cov-fail-under=90
+	@$(COVERAGE_SLICE_ENV)$(PYTEST) -n $(PYTEST_WORKERS) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov=packages/gd-kit/src/gd_kit $(COVERAGE_GATE)
 
 lint-nested:
 	@printf '\033[0;36m[LINT]\033[0m no nested repos tracked\n'

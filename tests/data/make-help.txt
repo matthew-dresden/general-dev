@@ -97,8 +97,8 @@ QUALITY
   make hooks-check        host    Check the installed hooks match what hooks-install writes. It writes nothing.
   make hooks-run          host    Exactly what pre-commit runs. Use it to reproduce a pre-commit failure.
   make hooks-run-push     host    Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs.
-  make test               host    Run the pytest suite in tests/. No docker, no AWS; the lint policy tests download their linters on the first run.
-  make coverage           host    The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config and gd_kit enforced.
+  make test               host    Run the pytest suite in tests/, or one slice of it with the shard variables. No docker, no AWS; the lint policy tests download their linters on the first run.
+  make coverage           host    The suite under coverage of devcontainer_config and gd_kit with the 90% floor enforced. With the shard variables: one slice, no floor, its data written to COVERAGE_DATA_DIR.
   make validate           host    The green-baseline contract automation depends on. Runs lint then test.
 
 RELEASE AND GITHUB
@@ -123,6 +123,9 @@ OPTIONS
   SKIP_SECRETS_CHECK=1            Do not compare shell.env against Parameter Store, and do not publish it.
   PYTEST_WORKERS=<n>              How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order.
   PYTEST_TIMEOUT=<secs>           How long each test may run, fixtures included, before pytest-timeout fails it by name and prints where it was waiting. Default 1800; make test and make coverage hand it to pytest.
+  TEST_SHARD_INDEX=<n>            Which slice make test and make coverage run, from 1 to TEST_SHARD_COUNT. With neither TEST_SHARD_INDEX nor TEST_SHARD_COUNT set they run every test; setting only one is refused.
+  TEST_SHARD_COUNT=<n>            How many slices the suite is cut into, one of which TEST_SHARD_INDEX picks. With neither TEST_SHARD_INDEX nor TEST_SHARD_COUNT set every test runs, and there is no default count.
+  COVERAGE_DATA_DIR=<dir>         Where a slice of make coverage writes its data file, named shard-<index>-of-<count>. Default coverage-shards.
   NO_CACHE=1                      What the no-cache targets set. Works with build and rebuild directly.
 
 PREREQUISITES

@@ -380,6 +380,70 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
         ),
         ("__import__('subprocess')", {'__import__("subprocess")'}),
         ("def f():\n    import os\n    return os.system\n", {"os.system"}),
+        (
+            "from gd_kit.launch import Popen\nPopen('ls | wc', shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen as P\nP(['ls'], shell=True, env={})\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit import launch\nlaunch.Popen('ls', shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "import gd_kit.launch\ngd_kit.launch.Popen(['a'])\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "import gd_kit.launch as run\nrun.Popen(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nclass Q(Popen):\n    pass\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nPopen[bytes](['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nclass Q(Popen[bytes]):\n    pass\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nP = Popen\nP(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "import functools\nfrom gd_kit.launch import Popen\n"
+            "functools.partial(Popen, shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nPopen.__init__(child, ['a'])\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\n"
+            "def f(argv):\n    return Popen(argv, shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\n"
+            "def f(child: Popen[bytes]) -> Popen[bytes]:\n"
+            "    return Popen(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from .launch import Popen\nPopen(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from . import launch\nlaunch.Popen(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
     ],
     ids=[
         "os-system",
@@ -425,6 +489,21 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
         "import-module-taken-from-importlib",
         "dunder-import",
         "a-reference-that-is-not-called",
+        "the-launchers-popen-called",
+        "the-launchers-popen-called-under-an-alias",
+        "the-launchers-popen-by-attribute",
+        "the-launchers-popen-by-package",
+        "the-launchers-popen-by-an-aliased-module",
+        "a-subclass-of-the-launchers-popen",
+        "the-launchers-popen-subscripted-and-called",
+        "a-subclass-of-the-launchers-popen-subscripted",
+        "a-copy-of-the-launchers-popen",
+        "the-launchers-popen-handed-to-partial",
+        "a-method-of-the-launchers-popen",
+        "the-launchers-popen-called-in-a-function",
+        "the-launchers-popen-called-where-it-also-annotates",
+        "the-launchers-popen-taken-by-a-relative-import",
+        "the-launchers-popen-by-attribute-of-a-relative-import",
     ],
 )
 def test_the_scan_finds_every_other_way_to_start_a_process(
@@ -453,6 +532,19 @@ def test_the_scan_finds_every_other_way_to_start_a_process(
         "from gd_kit.launch import CompletedProcess, TimeoutExpired\n",
         "from gd_kit.launch import DEVNULL, PIPE, STDOUT, Popen, launch_background\n"
         "launch_background(['a'], stdout=PIPE, stderr=STDOUT, stdin=DEVNULL)\n",
+        "from gd_kit.launch import Popen\n"
+        "def f(child: Popen[bytes], other: Popen) -> Popen[bytes]:\n"
+        "    held: Popen[bytes] | None = None\n"
+        "    return child\n",
+        "from collections.abc import Callable\nfrom gd_kit.launch import Popen\n"
+        "Launcher = Callable[[list[str]], Popen[bytes]]\n",
+        "from collections.abc import Callable\nfrom gd_kit.launch import Popen\n"
+        "Launcher = Callable[[list[str]], 'Popen[bytes]']\n",
+        "from .launch import Popen\ndef f(child: Popen[bytes]) -> None:\n    pass\n",
+        "from elsewhere import Popen\nPopen(['a'])\n",
+        "class Popen:\n    pass\n\n\nPopen()\n",
+        "from gd_kit import launch\n"
+        "launch.launch_background(['a'], stdout=launch.PIPE, stdin=launch.DEVNULL)\n",
     ],
     ids=[
         "os-that-starts-nothing",
@@ -470,6 +562,13 @@ def test_the_scan_finds_every_other_way_to_start_a_process(
         "the-launchers-functions",
         "the-launchers-types",
         "the-launchers-start-that-does-not-wait",
+        "the-launchers-popen-in-annotations",
+        "the-launchers-popen-in-a-type-alias",
+        "the-launchers-popen-in-a-text-annotation",
+        "the-launchers-popen-in-an-annotation-by-a-relative-import",
+        "a-popen-of-another-module",
+        "a-class-named-like-it",
+        "the-launchers-constants-by-attribute",
     ],
 )
 def test_the_scan_leaves_what_does_not_start_a_process_alone(source: str) -> None:

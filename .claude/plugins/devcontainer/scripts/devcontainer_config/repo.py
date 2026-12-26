@@ -101,8 +101,10 @@ def find_root(start: Path) -> Path:
     Asks git rather than walking upward for a `.git` directory, because a
     worktree has a `.git` file, not a directory, and a manual walk would
     resolve to the wrong place there. What git prints is a path, which is bytes of the
-    file system and not always text of one encoding, so it is read with `os.fsdecode`
-    and `os.fsencode` of the result gives the same bytes back.
+    file system and not always text of one encoding, so it is read with `os.fsdecode`.
+    Git ends its answer with one newline, which is all that is removed, so a name that
+    ends in white space is kept whole and `os.fsencode` of the result is the bytes git
+    printed.
 
     Raises:
         RepoError: if the `git` binary is not on PATH, or if `start` is not
@@ -122,7 +124,7 @@ def find_root(start: Path) -> Path:
             "Run this from inside a git checkout, or pass the checkout root "
             "explicitly instead of relying on discovery."
         )
-    return Path(os.fsdecode(completed.stdout.strip()))
+    return Path(os.fsdecode(completed.stdout.removesuffix(b"\n")))
 
 
 def _git_remote_timeout_seconds() -> float:

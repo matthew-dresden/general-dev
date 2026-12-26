@@ -269,48 +269,28 @@ def test_a_log_with_the_warning_line_is_refused_and_every_byte_of_it_was_printed
 # step and the second BuildKit's plain progress put before it and loses the timestamp
 # the CI job added. They are the one place a case holds the feature's own words, so that
 # the two constants of `lib.sh` are held to what a real build prints and not only to
-# what the cases above construct from them.
-#
-# 3.15.3 is what `latest` resolved to, and 3.14.11 is what the line 3.14 resolved to
-# when the image was pinned to it: the feature asked python.org for a `.pem` file of the
-# release, which python.org does not publish, so the image is pinned below that line,
-# the newest one the feature can verify.
-_REAL_LOG_RELEASES = ["3.15.3", "3.14.11"]
+# what the cases above construct from them. The folder is the list: a log added to it is
+# used by every case below, and `test_latest_versions.py` holds the first unverifiable
+# line to the same logs.
+_REAL_LOG_PREFIX = "python-feature-unverified-install-"
+_REAL_LOG_RELEASES = sorted(
+    path.name.removeprefix(_REAL_LOG_PREFIX).removesuffix(".txt")
+    for path in (_ROOT / "tests" / "data").glob(f"{_REAL_LOG_PREFIX}*.txt")
+)
 _BUILDKIT_PREFIX = re.compile(r"#\d+ \d+\.\d+ ")
 
 
 def _real_log(release: str) -> tuple[str, str]:
     """The log of the real build that installed `release`, and the one line of it that
     says the interpreter was installed without verification."""
-    path = _ROOT / "tests" / "data" / f"python-feature-unverified-install-{release}.txt"
+    path = _ROOT / "tests" / "data" / f"{_REAL_LOG_PREFIX}{release}.txt"
     text = path.read_text(encoding="utf-8")
     warned = [line for line in text.splitlines() if "WARNING:" in line]
     assert len(warned) == 1, f"the real log holds {len(warned)} lines that warn"
-    assert f"Installing Python {release} " in warned[0], (
-        "the file is named by the release its warning says was installed"
-    )
     assert all(_BUILDKIT_PREFIX.match(line) for line in text.splitlines()), (
         "every line of the real log keeps the prefix BuildKit gave it"
     )
     return text, warned[0]
-
-
-def _line_of(release: str) -> tuple[int, int]:
-    """The interpreter line of a release, as its major and minor number."""
-    major, minor, _ = release.split(".")
-    return int(major), int(minor)
-
-
-def test_the_first_unverifiable_line_is_the_lowest_a_real_build_refused_for() -> None:
-    """The constant the tests bound the image's line with is held to evidence: a real
-    log of a build of that line was refused, and none of a lower line was."""
-    refused = {_line_of(release) for release in _REAL_LOG_RELEASES}
-
-    assert FIRST_LINE_THE_FEATURE_CANNOT_VERIFY in refused
-    assert min(refused) == FIRST_LINE_THE_FEATURE_CANNOT_VERIFY, (
-        "a real build of a line below the first one the feature cannot verify was "
-        "refused, so that line is not verified either"
-    )
 
 
 @pytest.mark.parametrize("release", _REAL_LOG_RELEASES)

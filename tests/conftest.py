@@ -27,6 +27,10 @@ Makefile's assignment syntax would have had to be fixed in two places, and
 the AC-TEST-006 drift check itself could have silently mis-resolved while
 `tests/test_makefile_contract.py` stayed green.
 
+`_make_default` reads the other form, the `[export] NAME ?= value` of a variable a
+caller may set on the command line or in the environment, for the suites that check
+a default the Makefile declares (`tests/test_shard_make.py`).
+
 `_postcreate_text`, `_devcontainer_docs_text`, `_function_body`,
 `_provisioning_flow_steps` and
 `_provisioning_flow_required_steps_prose` are shared
@@ -410,6 +414,21 @@ def _make_variable(makefile_text: str, name: str) -> str:
     )
     assert match is not None, f"no {name!r} variable assignment found in Makefile"
     return match.group(1).strip()
+
+
+def _make_default(makefile_text: str, name: str) -> str:
+    """The default a `[export] name ?= value` line in the Makefile gives `name`.
+
+    The form for a variable that a person or a runner may set on the command line or in
+    the environment, and that has a default when they do not.
+    """
+    match = re.search(
+        r"^(?:export )?" + re.escape(name) + r"\s*\?=\s*(\S+)\s*$",
+        makefile_text,
+        re.MULTILINE,
+    )
+    assert match is not None, f"no {name!r} default (`?=`) found in Makefile"
+    return match.group(1)
 
 
 def _resolve_make_refs(makefile_text: str, text: str) -> str:

@@ -3,10 +3,12 @@ pins one.
 
 The base image is the latest Ubuntu LTS, every feature of the core and of each bundle is
 at its `latest` tag, and every option that picks a release says `latest` (`lts` for
-Node, `none` where the option installs nothing or means what the runtime ships). The one
-exception is npm: the npm of Node LTS is used and not the latest, which
-`docs/devcontainer.md` records with its evidence, and the exception is pinned here as
-`npmVersion: "none"` so it cannot drift either way unseen.
+Node, `none` where the option installs nothing or means what the runtime ships). Two
+tools are not taken at their latest release. The npm of Node LTS is used and not the
+latest, which `docs/devcontainer.md` records with its evidence, and that exception is
+pinned here as `npmVersion: "none"` so it cannot drift either way unseen. The Python
+feature installs a line below the first one it cannot verify, and the tests hold its
+`version` to its shape, to that bound and to the floor `requires-python` gives.
 
 - The base image is named in two places that must agree: the Dockerfile builds from it,
   and the remote scripts clone a workspace into a volume with it (`CLONE_IMAGE`). Both
@@ -36,7 +38,13 @@ from build_support import (
     static_features,
 )
 from gd_kit.profile.bundles import BUNDLES
+from markdown_blocks import collapse
 from pins_support import LATEST, names_a_release, pin_problems, tag_of
+from python_version_support import (
+    FIRST_LINE_THE_FEATURE_CANNOT_VERIFY,
+    interpreter_line,
+    requires_python_floor,
+)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _DOCKERFILE = REPO_CONFIG_DIR / "Dockerfile"
@@ -111,8 +119,32 @@ def test_base_image_is_the_unversioned_ubuntu_tag_that_moves_to_each_lts() -> No
     )
 
 
+# The id of the Python feature in `.devcontainer/devcontainer.json`, without its tag.
+_PYTHON_FEATURE = "ghcr.io/devcontainers/features/python"
+
+
+_PYTHON_VERSION_SOURCE = "the version option of the Python feature of the core"
+
+
+def _python_line() -> tuple[int, int]:
+    """The interpreter line the Python feature of the core installs, as the major and
+    the minor number of its `version` option. An option that is not written as
+    `major.minor` fails here, with what it holds, and not in a build."""
+    version = _core_options("python")["version"]
+    assert isinstance(version, str), (
+        f"{_PYTHON_VERSION_SOURCE} is {version!r}, which is not text"
+    )
+    return interpreter_line(version, _PYTHON_VERSION_SOURCE)
+
+
 def test_every_feature_of_the_core_is_at_latest_and_no_option_names_a_release() -> None:
-    assert pin_problems(static_features()) == []
+    """The one pin is the `version` of the Python feature, named by the id the core
+    gives it, without its tag. The pin rule finds that the option is set and that no
+    other option or feature names a release, and what the value may be is held by the
+    three tests that follow."""
+    allowed = {_PYTHON_FEATURE: {"version": str(_core_options("python")["version"])}}
+
+    assert pin_problems(static_features(), allowed=allowed) == []
 
 
 @pytest.mark.parametrize("name", BUNDLES)
@@ -143,8 +175,34 @@ def test_the_node_feature_names_where_each_package_manager_comes_from() -> None:
     assert node["installYarnUsingApt"] is False
 
 
-def test_python_is_the_latest_release() -> None:
-    assert _core_options("python")["version"] == LATEST
+def test_python_is_given_an_interpreter_line_written_as_major_and_minor() -> None:
+    """The image installs a line and never `latest`: the newest release is one the
+    feature cannot verify, which it installs without verifying and the build then
+    refuses. `.python-version` is the line `uv` uses for the developer's own
+    environment and is not read here."""
+    assert _core_options("python")["version"] != LATEST, (
+        "the Python feature is not given `latest`"
+    )
+    _python_line()
+
+
+def test_python_is_below_the_first_line_the_feature_cannot_verify() -> None:
+    first = ".".join(map(str, FIRST_LINE_THE_FEATURE_CANNOT_VERIFY))
+
+    assert _python_line() < FIRST_LINE_THE_FEATURE_CANNOT_VERIFY, (
+        f"{_PYTHON_VERSION_SOURCE} names a line the feature cannot verify: for {first} "
+        "and later it asks python.org for a certificate file that python.org does not "
+        "publish, so it installs the interpreter without verifying it and the build "
+        "is refused (`FIRST_LINE_THE_FEATURE_CANNOT_VERIFY` in "
+        "tests/python_version_support.py says how that was measured)"
+    )
+
+
+def test_python_is_not_below_the_floor_requires_python_gives() -> None:
+    assert _python_line() >= requires_python_floor(), (
+        f"{_PYTHON_VERSION_SOURCE} names a line below the oldest one `requires-python` "
+        "in pyproject.toml allows"
+    )
 
 
 def test_common_utils_feature_gets_no_version_because_its_manifest_has_none() -> None:
@@ -206,6 +264,73 @@ def test_the_page_says_base_is_latest_ubuntu_lts_and_every_version_is_latest() -
     assert "latest at build time" in section
 
 
+def test_the_page_says_python_is_the_newest_line_its_feature_can_verify() -> None:
+    """The page says it without a number, so the section before its subsections names no
+    version, and says what bounds the option and that `.python-version` is not it."""
+    section = _versions_section()
+    first_bullets = section.split("\n### ", 1)[0]
+
+    bullets = collapse(first_bullets)
+    assert "the newest line its feature can verify" in bullets
+    assert (
+        "fails unless that option is written as `major.minor`, is below the first "
+        "line the feature cannot verify and is not below the floor `requires-python` "
+        "gives"
+    ) in bullets, "the page says what bounds the option"
+    assert (
+        "`.python-version` is the line `uv` uses for this repository's own "
+        "environment and does not name the image's interpreter"
+    ) in bullets, "the page says what the file is for"
+    assert "The Python feature installs the `latest` release" not in section, (
+        "the page no longer says the Python feature is at latest"
+    )
+
+
+_INTERPRETER_HEADING = "### The Python interpreter is verified or the build stops"
+
+
+def _interpreter_section() -> str:
+    page = _PAGE.read_text(encoding="utf-8")
+    assert f"\n{_INTERPRETER_HEADING}\n" in page, (
+        f"{_PAGE} has no section {_INTERPRETER_HEADING!r}"
+    )
+    return collapse(
+        page.split(f"\n{_INTERPRETER_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+    )
+
+
+def test_the_section_on_the_interpreter_names_the_line_the_feature_is_given() -> None:
+    line = ".".join(map(str, _python_line()))
+    first = ".".join(map(str, FIRST_LINE_THE_FEATURE_CANNOT_VERIFY))
+
+    section = _interpreter_section()
+    assert f"installs the {line} line, the newest the feature verifies" in section, (
+        "the section names the line the core gives the feature"
+    )
+    assert f"is below the first line the feature cannot verify, {first}" in section
+    assert "`.python-version` is the line `uv` uses" in section
+    assert "is unrelated to the image's interpreter" in section
+
+
+def test_the_section_on_the_interpreter_gives_what_was_measured_once() -> None:
+    """The files the feature asks python.org for, and the releases python.org was asked
+    about, are the evidence of the bound, and they are said once, in that section."""
+    measured = (
+        "python.org publishes a `.sig`, a `.crt` and a `.sigstore` for each release "
+        "that was checked, 3.13.0, 3.13.9, 3.14.0, 3.14.4 and 3.14.11, and never a "
+        "`.pem`"
+    )
+
+    assert measured in _interpreter_section()
+    assert "`Python-<release>.tgz.pem`" in _interpreter_section()
+    said = [
+        str(path.relative_to(_ROOT))
+        for path in _prose_files()
+        if "3.14.0, 3.14.4 and 3.14.11" in collapse(path.read_text(encoding="utf-8"))
+    ]
+    assert said == ["docs/devcontainer.md"], f"the measurements are said in {said}"
+
+
 def test_page_records_the_npm_exception_once_with_evidence_and_a_revisit_note() -> None:
     page = _PAGE.read_text(encoding="utf-8")
     section = _versions_section()
@@ -241,6 +366,222 @@ def test_the_page_names_no_resolved_version_outside_the_npm_exception() -> None:
     before_the_subsections = section.split("\n### ", 1)[0]
 
     assert re.search(r"\d+\.\d+", before_the_subsections) is None
+
+
+# The pages that say what a build installs. Python is the one tool a build does not take
+# at its latest release, so each of them says that and links to the section that gives
+# the reason, which is the one place that says why (`The Python interpreter is verified
+# or the build stops`). A page that says every tool is the latest, or that nothing pins
+# a feature, says what is not so.
+_THE_REASON = "devcontainer.md#the-python-interpreter-is-verified-or-the-build-stops)"
+
+_PAGES_THAT_NAME_THE_PYTHON_LINE = [
+    pytest.param(
+        "README.md",
+        "except Python, which is the newest line its feature can verify",
+        id="the readme",
+    ),
+    pytest.param(
+        "docs/environment-setup.md",
+        "the newest Python line its feature can verify",
+        id="the setup page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "the Python feature's `version` option is the one pin",
+        id="the lock file item of the container page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "except that Python is the newest line its feature can verify",
+        id="the features item of the container page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "and that Python is the newest line its feature can verify",
+        id="the versions section",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "the one option that names a release is the `version` of the Python feature",
+        id="the decision of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "which names the newest line the feature can verify",
+        id="the line the record names",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "No feature tag is pinned, `node` included",
+        id="the consequence of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        _THE_REASON,
+        id="the record links the reason",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Besides Python, which is the newest line its feature can verify "
+        "([the Python interpreter section]"
+        "(#the-python-interpreter-is-verified-or-the-build-stops) says why)",
+        id="the npm section",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "The npm that ships with Node is an exception of its own, besides Python",
+        id="the npm bullet of the record",
+    ),
+]
+
+_SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST = [
+    pytest.param(
+        "README.md",
+        "and each is the latest at build time",
+        id="the readme",
+    ),
+    pytest.param(
+        "docs/environment-setup.md",
+        "the latest Ubuntu LTS, Python and Node LTS",
+        id="the setup page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Nothing pins a feature in that file or in this one",
+        id="the lock file item of the container page",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "Nothing pins a feature",
+        id="the consequence of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "no file of this repository names a version",
+        id="the decision of the record",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Apart from the base image and Node, which are the latest LTS, it is the one "
+        "tool that is not the latest.",
+        id="the npm section",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "The npm that ships with Node is the one exception.",
+        id="the npm bullet of the record",
+    ),
+]
+
+# What the pages said while the image took the line `.python-version` names, and what
+# the section said of a pin that narrows a risk: the image's line is the one its
+# feature can verify, `.python-version` is the line of the developer's own environment,
+# and a newer patch release of a line the feature verifies has no signature files to
+# wait for. Each sentence is false now.
+_SENTENCES_THAT_TIE_THE_IMAGE_TO_THE_PYTHON_VERSION_FILE = [
+    pytest.param(
+        "README.md",
+        "except Python, which is the line `.python-version` names",
+        id="the readme",
+    ),
+    pytest.param(
+        "docs/environment-setup.md",
+        "and the Python line `.python-version` names",
+        id="the setup page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "except that Python is the interpreter line `.python-version` names",
+        id="the features item of the container page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "and that Python is the interpreter line that `.python-version` names",
+        id="the versions section",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "The Python feature installs the interpreter line that `.python-version` names",
+        id="the versions bullet",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Besides Python, which is the interpreter line `.python-version` names",
+        id="the npm section",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "The image installs the interpreter line that `.python-version` names",
+        id="the interpreter section",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Pinning the line narrows that and does not remove it",
+        id="the pin that narrows a risk",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "a new patch release of the line that has no signature files yet stops the "
+        "build the same way",
+        id="a patch release without signature files",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "A release whose signature files are not published yet stops the build, which "
+        "is why `latest` is not used",
+        id="why latest is not used",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "it is an edit of `.python-version` and of the `version` of the Python feature",
+        id="what moves the line",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "which is the interpreter line `.python-version` names",
+        id="the decision of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "besides Python, which `.python-version` pins",
+        id="the npm bullet of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "release of the interpreter line `.python-version` names and not the next line",
+        id="the consequence of the record",
+    ),
+]
+
+
+def _flat_page(relative: str) -> str:
+    return collapse((_ROOT / relative).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(("relative", "phrase"), _PAGES_THAT_NAME_THE_PYTHON_LINE)
+def test_a_page_that_says_what_a_build_installs_names_the_python_line(
+    relative: str, phrase: str
+) -> None:
+    assert phrase in _flat_page(relative), f"{relative} does not say: {phrase}"
+
+
+@pytest.mark.parametrize(
+    ("relative", "phrase"), _SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST
+)
+def test_no_page_says_python_is_the_latest_or_that_nothing_is_pinned(
+    relative: str, phrase: str
+) -> None:
+    assert phrase not in _flat_page(relative), f"{relative} still says: {phrase}"
+
+
+@pytest.mark.parametrize(
+    ("relative", "phrase"), _SENTENCES_THAT_TIE_THE_IMAGE_TO_THE_PYTHON_VERSION_FILE
+)
+def test_no_page_says_the_image_follows_the_python_version_file(
+    relative: str, phrase: str
+) -> None:
+    assert phrase not in _flat_page(relative), f"{relative} still says: {phrase}"
 
 
 def test_no_document_names_the_codename_base_the_image_was_built_on_before() -> None:
@@ -363,3 +704,67 @@ def test_every_pin_of_every_feature_is_found_in_the_order_the_features_are_given
         "tool-a",
         "tool-b",
     ]
+
+
+_PIN = {_FEATURE: {"version": "3.14"}}
+
+
+def test_a_pin_the_caller_names_is_no_problem_when_the_option_holds_it() -> None:
+    features = {f"{_FEATURE}:latest": {"version": "3.14", "other": "latest"}}
+
+    assert pin_problems(features, allowed=_PIN) == []
+
+
+@pytest.mark.parametrize("value", ["latest", "3.13", "3.14.1", "", 3.14])
+def test_an_option_the_caller_pins_is_a_problem_holding_anything_else(
+    value: object,
+) -> None:
+    features = {f"{_FEATURE}:latest": {"version": value}}
+
+    problems = pin_problems(features, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert "the option version" in problems[0] and "pins '3.14'" in problems[0]
+
+
+def test_an_option_the_caller_pins_is_a_problem_when_the_feature_does_not_set_it() -> (
+    None
+):
+    problems = pin_problems({f"{_FEATURE}:latest": {}}, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert "the pinned option version is not set" in problems[0]
+
+
+def test_a_pin_allows_nothing_to_the_other_features_or_the_other_options() -> None:
+    features = {
+        f"{_FEATURE}:latest": {"version": "3.14", "helm": "v3.1.0"},
+        f"{_FEATURE}-two:latest": {"version": "3.14"},
+    }
+
+    problems = pin_problems(features, allowed=_PIN)
+
+    assert [problem for problem in problems if "the option helm" in problem] != []
+    assert [problem for problem in problems if "tool-two" in problem] != [], (
+        "the pin is for the one feature it names"
+    )
+    assert len(problems) == 2
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "ghcr.io/other/features/tool:latest",
+        "registry.example/features/tool:latest",
+        "ghcr.io/example/other/tool:latest",
+    ],
+    ids=["another namespace", "another registry", "another path"],
+)
+def test_a_pin_is_for_the_id_it_names_and_not_for_a_feature_that_ends_in_the_same_name(
+    other: str,
+) -> None:
+    problems = pin_problems({other: {"version": "3.14"}}, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert other in problems[0]
+    assert "the option version is '3.14', a release" in problems[0]

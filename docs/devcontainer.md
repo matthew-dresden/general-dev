@@ -90,7 +90,8 @@ a container on this machine's engine or on a remote instance's.
 - Features: the file holds the core, the features every container has: Python,
   Node LTS with pnpm and yarn, common-utils, github-cli, docker-in-docker,
   claude-code, uv and apt-packages (`jq` is in its list), each at its latest
-  release ([Versions](#versions)). The core's Python feature installs no tool
+  release, except that Python is the newest line its feature can verify
+  ([Versions](#versions)). The core's Python feature installs no tool
   of its own: its `installTools` is `"false"` and it has no `toolsToInstall`.
   The bundles are the optional groups of tools a profile adds on top of the
   core. A bundle owns its tools and the VS Code extensions and settings that
@@ -201,8 +202,9 @@ a container on this machine's engine or on a remote instance's.
     origin, where a locally written lock would not be.
   - The file is an output, not an input; builds resolve features from the tags
     in `devcontainer.json` and the bundle files without it.
-  - Nothing pins a feature in that file or in this one: every feature is at
-    its `latest` tag ([Versions](#versions)).
+  - Neither that file nor this one holds a feature at a release: every feature
+    is at its `latest` tag, and the Python feature's `version` option is the one
+    pin ([Versions](#versions)).
 - uv is a feature because `make lint` runs every linter through `uvx` or
   `uv run`, so without it the target fails at the tool rather than on findings,
   and nothing else installed it: not a feature, not `project-setup.sh`.
@@ -454,8 +456,11 @@ a container on this machine's engine or on a remote instance's.
 ## Versions
 
 Every tool the container installs is the latest at build time, except that the
-base image and Node are the latest LTS, which is not always the newest release.
-Nothing in this repository pins a version, so what a build resolves is whatever
+base image and Node are the latest LTS, which is not always the newest release,
+and that Python is the newest line its feature can verify ([the Python
+interpreter section](#the-python-interpreter-is-verified-or-the-build-stops)
+says which and why). Nothing
+else in this repository pins a version, so what a build resolves is whatever
 is current when it runs and is not recorded here. A `tool_ref`
 pins the definition of the container, the files of one release, and
 not the image, since a feature at `latest` still resolves when the image is
@@ -472,10 +477,18 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   latest LTS release. `none` marks an option that adds nothing: for
   `npmVersion` it leaves npm as Node ships it, and for `minikube` it skips
   minikube. The same test fails on any other tag and on an option that names a
-  number. A feature is given a `version` only where its manifest declares one:
+  number, apart from the `version` of the Python feature, which is the one pin
+  below. A feature is given a `version` only where its manifest declares one:
   `common-utils` declares none, so the core gives it none.
-- The Python feature installs the `latest` release and installs no tool of its
-  own: the `python` bundle adds the tools.
+- The Python feature installs the line its `version` option names and not
+  `latest`, and installs no tool of its own: the `python` bundle adds the tools.
+  `tests/test_latest_versions.py` fails unless that option is written as
+  `major.minor`, is below the first line the feature cannot verify and is not
+  below the floor `requires-python` gives. `.python-version` is the line `uv`
+  uses for this repository's own environment and does not name the image's
+  interpreter. A build refuses an image whose interpreter the feature did not
+  verify ([the Python interpreter is verified or the build
+  stops](#the-python-interpreter-is-verified-or-the-build-stops)).
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
   with Corepack where the Node release ships it and as Yarn Classic from npm
@@ -497,11 +510,13 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 ### npm is the one that ships with Node
 
 The Node feature's `npmVersion` is `none`, so the container uses the npm that
-ships with Node LTS and not the latest npm. Apart from the base image and Node,
-which are the latest LTS, it is the one tool that is not the latest. In a
-throwaway `node:lts` container, the latest npm (12.2.3 was what `latest`
-resolved to) left Claude Code with a "native binary not installed" error after
-`npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
+ships with Node LTS and not the latest npm. Besides Python, which is the newest
+line its feature can verify ([the Python interpreter
+section](#the-python-interpreter-is-verified-or-the-build-stops) says why), it is
+the one tool that is not the latest, and the base image and Node are the latest
+LTS. In a throwaway `node:lts` container, the latest npm (12.2.3 was what
+`latest` resolved to) left Claude Code with a "native binary not installed"
+error after `npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
 `tests/test_latest_versions.py` pins the value, and it is to be revisited when
 the latest npm installs Claude Code.
 
@@ -515,6 +530,79 @@ after reviewing a change with:
 ```sh
 jq .features .devcontainer/devcontainer.json > tests/data/core-features.json
 ```
+
+### The Python interpreter is verified or the build stops
+
+For Python 3.14 and later the Python feature verifies a download only with
+cosign, and for that it asks python.org for two files of the release,
+`Python-<release>.tgz.sig` and `Python-<release>.tgz.pem`. python.org publishes
+a `.sig`, a `.crt` and a `.sigstore` for each release that was checked, 3.13.0,
+3.13.9, 3.14.0, 3.14.4 and 3.14.11, and never a `.pem`, so the feature cannot
+verify a release of 3.14 or later whatever its patch release is. It installs the
+interpreter anyway, prints a warning line that says so, and the devcontainer CLI
+still exits 0. A build pinned to the line 3.14 resolved 3.14.11 and printed that
+line, and its log is kept as a fixture
+(`tests/data/python-feature-unverified-install-3.14.11.txt`). For a line below
+3.14 the feature verifies the download with GPG, and a failure there ends the
+build with no warning line.
+
+The image therefore installs the 3.13 line, the newest the feature verifies, and
+not `latest`, which resolves to the newest release. The `version` of the Python
+feature in `.devcontainer/devcontainer.json` names it. `.python-version` is the
+line `uv` uses for this repository's own environment and is unrelated to the
+image's interpreter, so a bump of that file does not move the image.
+`tests/test_latest_versions.py` fails unless the `version` is written as
+`major.minor`, is below the first line the feature cannot verify, 3.14, and is
+not below the floor of `requires-python` in `pyproject.toml`. Moving the image to
+3.14 waits for the feature, or another way to install the interpreter, to verify
+it, and the bound in `tests/python_version_support.py` moves with that.
+
+Every target that builds the image (build, up, rebuild and the no-cache forms,
+on every engine and with or without a `tool_ref`) runs `devcontainer up` through
+one function, `rd_devcontainer_up` in `.devcontainer/remote-docker/lib.sh`. It
+relays each stream of the CLI's output as the CLI writes it, so each stream
+keeps the CLI's order and the order between the two streams is not kept. With
+both streams relayed the CLI's stdout is not a terminal, so the CLI writes the
+plain log it writes in CI and not the terminal progress view. That was read from
+the source of the pinned release and has not been run on a terminal here. A
+process the CLI leaves running with its output still open delays the end of the
+build until it exits. When the CLI exits 0 and its log holds that warning, the
+build is refused and fails. The refusal quotes the line, names the container and
+the image the run made, and removes nothing. The CI job that builds an image
+runs `make build PROFILE=<name>`, so it refuses the same way and has no separate
+step that reads the log. No setting lets an unverified interpreter through.
+
+What to do when the build is refused:
+
+- Building again changes nothing for a release of 3.14 or later. The `version`
+  of the Python feature in `.devcontainer/devcontainer.json` has to name a line
+  below 3.14, which the feature verifies with GPG and ends the build when that
+  fails, and the golden follows ([the golden of the core's
+  features](#the-golden-of-the-cores-features)). A build of such a line that
+  still prints the warning means python.org or the feature changed.
+- Once the `version` names a line the feature verifies,
+  `make rebuild-no-cache PROFILE=<name>` removes the container, its workspace
+  volume and the image, keeps the Claude state volume, and builds again without
+  the cache, so the feature runs its check again. A plain
+  `make rebuild PROFILE=<name>` can reuse the cached layer that installed the
+  interpreter, and then the feature does not run and the log holds no warning. A
+  plain `make build PROFILE=<name>` is refused while that container is there,
+  and the rebuild its refusal names can reuse the cache too.
+- `make clean PROFILE=<name>` removes the container, both volumes and the image
+  and builds nothing. It does not clear the build cache either, so the next
+  build after it is `make build-no-cache PROFILE=<name>`.
+
+A build whose CLI exits non-zero reports the CLI's own status, whatever its log
+holds. When that log holds the warning, the failure adds a note that quotes the
+line and names `make rebuild-no-cache PROFILE=<name>`, because the layer that
+installed the interpreter is normally cached by the time a later step fails. The
+note also says why building again cannot verify such an interpreter and what to
+set instead.
+
+`Dev Containers: Rebuild Container` in an editor builds the same Python feature
+from the repository's `devcontainer.json` and not from a profile's override
+configuration, so its bundles can differ, and it runs without this check: the
+check is in `rd_devcontainer_up`, which only the targets above run.
 
 ## What owns each tool, extension and setting
 
@@ -1410,8 +1498,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
    - The profile must be saved (a profile folder with uncommitted changes or
      unpushed commits is refused, as
      [profiles.md](profiles.md#selecting-a-profile) says).
-   - The tools must be installed: git, python3 and the devcontainer CLI, which
-     `make devcontainer-cli` installs.
+   - The tools must be installed: git, python3, `tee`, `mkfifo`, `mktemp` and
+     `awk`, which relay the CLI's output and read it for the Python feature's
+     warning, and the devcontainer CLI, which `make devcontainer-cli` installs.
    - A remote engine also needs the branch on origin and no unpushed commits.
    - `.devcontainer` must be committed. The refusal lists each path with git's
      mark for it and offers three ways on. A path marked `??` is not tracked,
@@ -1451,13 +1540,16 @@ PROFILE=<name>` followed by it. It runs, in this order:
    retry is not refused for it, and the run says that it was removed. When a
    container of the profile exists, the volume is kept, since docker does not
    remove a volume a container mounts, and the run names
-   `make rebuild PROFILE=<name>`, which replaces both. When the engine cannot say
-   whether a container exists, the volume is left as it is and the run says so,
-   naming `make rebuild PROFILE=<name>` for a container that exists and
-   `make rebuild PROFILE=<name> FORCE=1` for none, which a plain rebuild refuses.
-   When the removal itself fails, the run names the `docker volume rm` that
-   removes the volume. A volume that is there when the build goes to create it is
-   refused and never removed.
+   `make rebuild PROFILE=<name>`, which replaces both. A build refused for its
+   Python interpreter, or one whose CLI failed with the feature's warning in its
+   log, names `make rebuild-no-cache PROFILE=<name>` instead
+   ([the interpreter](#the-python-interpreter-is-verified-or-the-build-stops)).
+   When the engine cannot say whether a container exists, the volume is left as
+   it is and the run says so, naming `make rebuild PROFILE=<name>` for a
+   container that exists and `make rebuild PROFILE=<name> FORCE=1` for none,
+   which a plain rebuild refuses. When the removal itself fails, the run names
+   the `docker volume rm` that removes the volume. A volume that is there when
+   the build goes to create it is refused and never removed.
    - The local engine clones this checkout, unless the profile pins a
      `tool_ref`. The seed container mounts the checkout read-only. The clone
      holds the checked-out branch, so a commit that is reachable from the
@@ -1523,7 +1615,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
      engine, the local one included ([A pinned
      `tool_ref`](#a-pinned-tool_ref)).
 7. `devcontainer up --override-config …`, which blocks through the image build
-   and postCreate and propagates its exit code.
+   and postCreate and ends the build with its exit code, except that an image
+   whose Python interpreter the feature did not verify is refused
+   ([the interpreter](#the-python-interpreter-is-verified-or-the-build-stops)).
 8. The profile push step, which is last.
 
 A rebuild runs the checks, the override config, the store check and [the label

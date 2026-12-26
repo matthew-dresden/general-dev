@@ -666,16 +666,117 @@ rd_aws_failed() {
   esac
 }
 
-rd_devcontainer_up() {
-  local cli="$1" status=0
-  shift
-  "$cli" up "$@" || status=$?
-  if [ "$status" -eq 0 ]; then
-    return 0
-  fi
+# The line the Python feature prints when it installs an interpreter it could not verify has two parts,
+# named here and nowhere else: the mark every warning of the feature starts with, and the words that say
+# what happened. rd_unverified_install_lines reads them, and so do the tests, which build their logs
+# from them, so that a change of the feature's wording is one edit.
+RD_FEATURE_WARNING_PREFIX='(*) WARNING:'
+RD_UNVERIFIED_INSTALL_MARKER='without signature verification'
 
+# The folder the relays of a running build keep their files in, and empty when none runs. A script that
+# runs rd_devcontainer_up removes it in its exit trap, so that a build that is interrupted leaves
+# nothing behind.
+RD_UP_SCRATCH=""
+
+# The make target that replaces the container of a build that ended before it was finished. It is
+# `rebuild`, and a build whose log holds the warning, whether it is refused or its CLI failed, makes it
+# `rebuild-no-cache`, since a rebuild that reuses the cache can pass the layer that installed the
+# interpreter. The exit trap of a script that builds names it.
+RD_REPLACE_TARGET="rebuild"
+
+# Why a build that reuses the cache is not enough once the feature has warned, said in the refusal and in
+# the failure of a build whose log holds the warning, so that the two cannot drift apart.
+RD_CACHED_LAYER_HAZARD="A build that reuses the cache can pass the layer that installed the interpreter, and
+then the feature does not run, prints no warning, and the interpreter nothing verified passes."
+
+# Why building again cannot verify the interpreter the warning is about, and what has to change instead,
+# said in the refusal and in the failure of a build whose log holds the warning. The Python feature verifies
+# Python 3.14 and later only with cosign, and for that it asks python.org for a certificate file, a .pem,
+# which python.org has not published for any release that was checked (docs/devcontainer.md lists them), so
+# it installs every such release unverified, whatever its patch release is. It verifies a line below 3.14
+# with GPG, and ends the build when that fails, so it prints this warning for no such line: the version of
+# the feature in devcontainer.json is what names the line.
+RD_UNPUBLISHED_FILES="The feature verifies Python 3.14 and later only with cosign, and for that it asks python.org for a
+certificate file, a .pem, that python.org has not published for any release that was checked, so it cannot
+verify one and building again changes nothing. The version of the Python feature in
+.devcontainer/devcontainer.json has to name a line below 3.14, which the feature verifies with GPG and ends
+the build when that fails. When a build of such a line still prints this warning, python.org or the feature
+changed."
+
+# The lines of the files given that hold the feature's warning: the prefix, then the marker, anywhere in
+# the line, because BuildKit's plain progress puts the step and the second in front of every line. They
+# are compared in lower case with every run of blanks as one space, so a change of case or of spacing
+# does not hide one, and a carriage return that ends a line is not part of it. Each is printed as it was
+# written. A file that ends in a line with no line ending is read to its end.
+rd_unverified_install_lines() {
+  awk -v prefix="$RD_FEATURE_WARNING_PREFIX" -v marker="$RD_UNVERIFIED_INSTALL_MARKER" '
+    function squash(text) {
+      text = tolower(text)
+      gsub(/[ \t]+/, " ", text)
+      return text
+    }
+    BEGIN { prefix = squash(prefix); marker = squash(marker) }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      folded = squash(line)
+      at = index(folded, prefix)
+      if (at > 0 && index(substr(folded, at + length(prefix)), marker) > 0) print line
+    }
+  ' "$@"
+}
+
+# The refusal of an image whose interpreter the feature did not verify. $1 is the lines that say so, and
+# $2 the function that says what the build left on the engine; its status says why it has nothing to say,
+# 2 for an engine that holds no container of the profile and any other for one that did not answer. Nothing
+# is removed here: what the build made is the person's to decide about, as every teardown of this project
+# leaves what it did not verify.
+rd_unverified_install_refused() {
+  local lines="$1" leftovers="$2" made left=0
+  RD_REPLACE_TARGET="rebuild-no-cache"
+  made="$("$leftovers")" || left=$?
+  case "$left" in
+    0) made="$(rd_quote "$made")" ;;
+    2) made="  The engine holds no container of profile '${PROFILE:-<name>}', although the CLI exited 0. ${RD_BOLD}make status${RD_RESET} lists what it holds." ;;
+    *) made="  The engine did not say which container and image this run made: ${RD_BOLD}make status${RD_RESET} lists them." ;;
+  esac
+
+  rd_fail "The image build installed an interpreter without verifying its signature" \
+    "The devcontainer CLI exited 0, and the build log holds this line from the Python feature:" \
+    "" \
+    "$(rd_quote "$lines")" \
+    "" \
+    "A download that nothing verified is whatever the host returned, so this run is refused." \
+    "" \
+    "$RD_UNPUBLISHED_FILES" \
+    "" \
+    "What this run made, and left in place:" \
+    "$made" \
+    "" \
+    "Once the version of the Python feature names a line the feature verifies, build again without the cache:" \
+    "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
+    "It removes that container, its workspace volume and the image, keeps the Claude state volume, and" \
+    "builds again." \
+    "$RD_CACHED_LAYER_HAZARD" \
+    "A plain ${RD_BOLD}make build PROFILE=${PROFILE:-<name>}${RD_RESET} is refused while that container is there, and the" \
+    "rebuild that refusal advises can reuse the cache too, so use the command above." \
+    "" \
+    "To remove all of it, the Claude state volume included, and build nothing:" \
+    "  ${RD_BOLD}make clean PROFILE=${PROFILE:-<name>}${RD_RESET}" \
+    "That does not clear the build cache either, so the next build after it must be:" \
+    "  ${RD_BOLD}make build-no-cache PROFILE=${PROFILE:-<name>}${RD_RESET}"
+}
+
+# The failure of a build whose CLI exited non-zero, which carries the CLI's own status whatever its log
+# holds. $1 is that status and the rest is what is added after the text, which is none for a log that
+# holds no warning of the feature. The postCreate remedy names RD_REPLACE_TARGET, which is `rebuild` until
+# a log that holds the warning makes it `rebuild-no-cache`.
+rd_devcontainer_up_failed() {
+  local status="$1"
+  shift
   rd_fail "The devcontainer build failed (exit ${status})" \
-    "The CLI's summary is the last line above, as {\"outcome\":\"error\",\"message\":...}." \
+    "The CLI's summary is one of the lines above, as {\"outcome\":\"error\",\"message\":...}." \
+    "Each stream arrives in the order the CLI wrote it, and the order between the two streams is not kept." \
     "What its message means:" \
     "" \
     "  ${RD_BOLD}Command failed: docker pull ...${RD_RESET}" \
@@ -688,9 +789,89 @@ rd_devcontainer_up() {
     "" \
     "  ${RD_BOLD}a postCreate, onCreate or postStart command${RD_RESET}" \
     "      the image is fine and a command in .devcontainer exited non-zero. Its own" \
-    "      output is above, before the stack trace. Fix it, then: make rebuild PROFILE=${PROFILE:-<name>}" \
+    "      output is above, before the stack trace. Fix it, then: make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}" \
     "" \
     "  ${RD_BOLD}no space left on device${RD_RESET}" \
     "      the engine is full. Reclaim space with: docker system prune" \
-    "      On the remote engine, look first: docker system df"
+    "      On the remote engine, look first: docker system df" \
+    "$@"
+}
+
+# The tools the relay of rd_devcontainer_up is made of, asked for before the CLI is started: a relay that
+# cannot start would leave the CLI waiting for a reader of its output, or a log that is never read. A
+# script that tears a container down before it builds asks for them in its own checks, ahead of the
+# first removal, as it does for every other tool the build needs. The hint names no Homebrew package:
+# macOS ships all four, and Homebrew's coreutils installs them as gtee and the like, which is not the
+# name the build asks for.
+rd_require_relay_tools() {
+  local tool package
+  for tool in tee mkfifo mktemp awk; do
+    package=coreutils
+    [ "$tool" != awk ] || package=gawk
+    rd_require_cmd "$tool" "The build uses it to relay the devcontainer CLI's output and read it for the Python feature's warning. macOS ships it, so a missing one there means PATH has lost /usr/bin; on Linux and WSL, install ${package}: sudo apt-get install -y ${package}."
+  done
+}
+
+# Runs `devcontainer up` and refuses a build that finished around an interpreter nobody verified. $1 is
+# the CLI, $2 the function that prints what a build leaves on the engine, one `name  value` line each, and
+# the rest is what `up` is given.
+#
+# The log is read for the feature's warning, and the build log must still reach the person as it is
+# written, since a build takes minutes. Each stream of the CLI therefore goes through a relay, a `tee` that
+# writes what it reads to where the stream was going and keeps a copy; the copies are read once the CLI has
+# exited. What each stream holds is what the CLI wrote to it and the exit status is the CLI's, since the
+# relays are FIFOs and `||` reads the status of the CLI itself. What is not kept is the order between the
+# two streams, which each relay writes on its own, and the CLI's stdout being a terminal: the CLI picks
+# how it writes by whether it is, so both streams are relayed or neither, never one, and a CLI whose output
+# is relayed takes the plain-log path it takes in CI. That was read from the source of the pinned release
+# and has not been run on a terminal. A relay ends when every process that holds its FIFO has closed it,
+# so a process the CLI leaves running with its output still open delays the end of the build until it
+# exits.
+rd_devcontainer_up() {
+  local cli="$1" leftovers="$2" status=0 stdout_relay stderr_relay lines
+  shift 2
+
+  rd_require_relay_tools
+  RD_UP_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/rd-up.XXXXXX")" || exit $?
+  mkfifo "${RD_UP_SCRATCH}/stdout.fifo" "${RD_UP_SCRATCH}/stderr.fifo" || exit $?
+  tee "${RD_UP_SCRATCH}/stdout.log" < "${RD_UP_SCRATCH}/stdout.fifo" &
+  stdout_relay=$!
+  tee "${RD_UP_SCRATCH}/stderr.log" < "${RD_UP_SCRATCH}/stderr.fifo" >&2 &
+  stderr_relay=$!
+  "$cli" up "$@" > "${RD_UP_SCRATCH}/stdout.fifo" 2> "${RD_UP_SCRATCH}/stderr.fifo" || status=$?
+  if ! wait "$stdout_relay" || ! wait "$stderr_relay"; then
+    rd_fail "The output of the devcontainer CLI could not be relayed" \
+      "A copy of it is kept to look for the Python feature's warning, and the copy could not be kept," \
+      "so the build log cannot be checked and the build is refused. The CLI exited ${status}." \
+      "Check that ${TMPDIR:-/tmp} is writable and has room, then retry."
+  fi
+  lines="$(rd_unverified_install_lines "${RD_UP_SCRATCH}/stdout.log" "${RD_UP_SCRATCH}/stderr.log")" || exit $?
+  rm -rf "$RD_UP_SCRATCH"
+  RD_UP_SCRATCH=""
+
+  if [ "$status" -eq 0 ]; then
+    [ -z "$lines" ] || rd_unverified_install_refused "$lines" "$leftovers"
+    return 0
+  fi
+
+  if [ -z "$lines" ]; then
+    rd_devcontainer_up_failed "$status"
+  fi
+
+  # The CLI's status and text stand. The layer that installed the interpreter is built and cached by the
+  # time a later step fails, and the build that follows the fix can reuse it and print no warning, so
+  # the failure says so and names the build that does not.
+  RD_REPLACE_TARGET="rebuild-no-cache"
+  rd_devcontainer_up_failed "$status" \
+    "" \
+    "The build log above also holds this line from the Python feature, which installed an interpreter" \
+    "it did not verify:" \
+    "" \
+    "$(rd_quote "$lines")" \
+    "" \
+    "$RD_UNPUBLISHED_FILES" \
+    "" \
+    "Whatever else is fixed, build again without the cache once that version is right:" \
+    "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
+    "$RD_CACHED_LAYER_HAZARD"
 }

@@ -50,6 +50,20 @@ RDC_TOOL_COMMIT=""
 # and nothing has looked in, and a build that ends in that state leaves it for the retry to be
 # refused for (rdc_settle_unfinished_volume).
 RDC_UNFINISHED_VOLUME=""
+# The variables that tell git, and a credential helper behind it, never to ask the person at a terminal
+# for a credential: GIT_TERMINAL_PROMPT is git's own, and a helper may ignore it, as Git Credential
+# Manager does until GCM_INTERACTIVE is false. `devcontainer_config/gitcreds.py` tells the same two to
+# every `git credential fill` it makes, and a test holds the two lists to one set.
+RDC_NO_PROMPT_ENV=(GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=false)
+# What a call under the `timeout` command ends with when the time ran out, and what git ends with
+# when it holds no credential and may not ask for one. A status above the first is not the call
+# speaking: the timeout command failed or could not run it, or a signal ended it, which is the status
+# of the signal's number added to the last of these.
+RDC_STATUS_TIMED_OUT=124
+RDC_STATUS_NO_CREDENTIAL=128
+# What a refusal calls the call that asks this machine's git credential helper for the credential of
+# origin, both when the command that bounds it is missing and when the helper does not answer.
+RDC_CREDENTIAL_CALL="the call that asks this machine's git credential helper for the credential of origin"
 
 # Runs when the script ends, however it ends. It removes the override configuration, and settles the
 # workspace volume a build made and did not finish.
@@ -256,6 +270,17 @@ rdc_container_ids() {
 # acts on when there is one, a placeholder when the run has none.
 rdc_make() {
   printf 'make %s PROFILE=%s' "$1" "${PROFILE:-<name>}"
+}
+
+# The targets that open the engine's forward again once `forwards open` has failed, for a remedy to
+# quote. A failed open writes no record and connect-refresh re-runs a recorded command, so
+# connect-start is the one that works on a first-ever open and connect-refresh the one for a forward
+# that was open before. Neither is make remote, which also makes the engine the machine's active
+# docker context.
+rdc_open_forward_remedy() {
+  printf '%s' "${RD_BOLD}make connect-start INSTANCE=${INSTANCE}${RD_RESET}" \
+    " (${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}" \
+    " re-runs the recorded command of a forward that was open before)"
 }
 
 rdc_require_container() {
@@ -558,9 +583,10 @@ rdc_require_build_selection() {
 
 # The command that ends a call after a number of seconds: GNU's `timeout`, which macOS installs as
 # `gtimeout` with coreutils. A machine with neither is refused, as a call that nothing bounds is the
-# call that hangs a build before it has made anything.
+# call that hangs a build before it has made anything. $1 says which call needs the command, and the
+# refusal names it, so the message is true of every caller.
 rdc_timeout_command() {
-  local name
+  local needed="$1" name
   for name in timeout gtimeout; do
     if command -v "$name" > /dev/null 2>&1; then
       printf '%s\n' "$name"
@@ -568,10 +594,29 @@ rdc_timeout_command() {
     fi
   done
   rd_fail "Neither timeout nor gtimeout is installed" \
-    "A profile that pins a tool_ref asks git for it, and that call has to be bounded so that a" \
-    "server that does not answer fails the build instead of holding it." \
+    "A build bounds ${needed}, so that a server or a helper that does not answer fails the build" \
+    "instead of holding it, and the command that bounds it is not on this machine." \
     "" \
     "Install coreutils:  ${RD_BOLD}brew install coreutils${RD_RESET} (macOS) or ${RD_BOLD}apt-get install coreutils${RD_RESET}"
+}
+
+# The value of a variable that bounds a call, which must be a whole number of seconds of 1 or more
+# written as digits: no unit, no sign, no leading zero, no fraction and no white space, and at most
+# 8 digits. The timeout command takes a number with a unit, treats 0 as no limit at all, and reads a
+# number above 100000000 seconds as no limit with a warning (measured on GNU timeout 9.12 on macOS,
+# and not on another system), so each of those is refused here and not handed to it. $1 is the name
+# of the variable, and $2 says what it bounds, which the refusal names. An empty value is refused
+# too, by name. A refusal ends the run before anything is made.
+rdc_require_whole_seconds() {
+  local name="$1" bounds="$2" value
+  value="${!name:-}"
+  [[ "$value" =~ ^[1-9][0-9]{0,7}$ ]] \
+    || rd_fail "${name} is '${value}', which is not a whole number of seconds of 1 or more" \
+      "It bounds ${bounds}. Write it as digits with no unit and no leading zero, such as 120, and at" \
+      "most 8 digits. A 0 is no limit at all to the timeout command, so it is refused too, as are 10s" \
+      "and 1.5." \
+      "" \
+      "Nothing was made. Set it:  ${RD_BOLD}${name}=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
 }
 
 # Asks the resolver for the profile's tool_ref ($1 is origin), once per run: the commit the ref names,
@@ -582,24 +627,17 @@ rdc_timeout_command() {
 # TOOL_RESOLVE_TIMEOUT and git may not prompt. A refusal is the resolver's own message on stderr and
 # exit 1, passed on as it is.
 rdc_resolve_tool_ref() {
-  local origin="$1" timer dev=() answer status=0 key value
+  local origin="$1" bound timer dev=() answer status=0 key value
   [ -z "$RDC_TOOL_CONFIG_ROOT" ] || return 0
-  # The timeout command takes a number with a unit, or zero for no limit, so a value that is not a
-  # whole number of seconds of 1 or more is refused here and not handed to it.
-  [[ "${TOOL_RESOLVE_TIMEOUT:-}" =~ ^[1-9][0-9]*$ ]] \
-    || rd_fail "TOOL_RESOLVE_TIMEOUT is '${TOOL_RESOLVE_TIMEOUT:-}', which is not a whole number of seconds of 1 or more" \
-      "It bounds the call that resolves tool_ref '${TOOL_REF}' on origin. Write it as digits with" \
-      "no unit and no leading zero, such as 120. A 0 is no limit at all to the timeout command, so it" \
-      "is refused too, as are 10s and 1.5." \
-      "" \
-      "Nothing was made. Set it:  ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
-  timer="$(rdc_timeout_command)" || exit $?
+  bound="the call that resolves tool_ref '${TOOL_REF}' on origin"
+  rdc_require_whole_seconds TOOL_RESOLVE_TIMEOUT "$bound"
+  timer="$(rdc_timeout_command "$bound")" || exit $?
   [ "${DEV:-}" != "1" ] || dev=(--dev)
   rd_log "resolving tool_ref '${TOOL_REF}' of profile '${PROFILE}' on origin"
   answer="$(printf '%s\n' "$origin" | GIT_TERMINAL_PROMPT=0 PYTHONPATH="$RD_PYTHONPATH" \
     "$timer" "$TOOL_RESOLVE_TIMEOUT" python3 -m devcontainer_config.cli tool-resolve \
     --ref "$TOOL_REF" --cache-dir "$TOOL_CACHE_DIR" ${dev[@]+"${dev[@]}"})" || status=$?
-  if [ "$status" -eq 124 ]; then
+  if [ "$status" -eq "$RDC_STATUS_TIMED_OUT" ]; then
     rd_fail "Resolving tool_ref '${TOOL_REF}' did not finish within ${TOOL_RESOLVE_TIMEOUT}s" \
       "Nothing was made. The origin did not answer in time, or the cache is on a slow disk." \
       "" \
@@ -608,7 +646,7 @@ rdc_resolve_tool_ref() {
   # Above 124 is not the resolver speaking: its own refusals are 1 and 2. 125 to 127 are the timeout
   # command's (it failed, or could not run the resolver), and above 128 is 128 plus the number of the
   # signal that ended it. Passed on as a bare status it would end the build with no reason.
-  if [ "$status" -gt 124 ]; then
+  if [ "$status" -gt "$RDC_STATUS_TIMED_OUT" ]; then
     rd_fail "Resolving tool_ref '${TOOL_REF}' ended with status ${status}" \
       "The resolver did not answer: the timeout command failed or could not run it (125 to 127), or" \
       "a signal ended it. A status above 128 is 128 plus the number of the signal that ended it," \
@@ -720,15 +758,22 @@ rdc_build_prereqs() {
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
 
+  # A build that clones origin asks git for the credential of origin under a time limit, so the
+  # command that gives the limit is looked for here with the other tools, and not at the first ask,
+  # which comes after the build has read origin and fetched the branch from it.
+  local dirty_config origin clones_origin=0
+  if [ "$(rdc_backend)" = "remote" ] || [ -n "$TOOL_REF" ]; then
+    clones_origin=1
+    rdc_timeout_command "$RDC_CREDENTIAL_CALL" > /dev/null
+  fi
+
   # Every build reads origin: a remote engine and a build of a pinned tool ref clone it, and the
   # local engine names it as the remote of the clone of this checkout. It is read before anything
   # is made, so a password in it is refused before the first volume. A remote engine, and a build of
   # a pinned tool ref, clone origin, and a checkout with no origin remote is refused first: it has no
   # branch on origin either, and the advice to push the branch there could not be followed.
-  local dirty_config origin clones_origin=0
   origin="$(rdc_origin_url)" || exit $?
-  if [ "$(rdc_backend)" = "remote" ] || [ -n "$TOOL_REF" ]; then
-    clones_origin=1
+  if [ "$clones_origin" -eq 1 ]; then
     [ -n "$origin" ] || rdc_refuse_no_origin
   fi
   if [ -n "$TOOL_REF" ]; then
@@ -900,11 +945,12 @@ rdc_url_authority() {
   printf '%s' "${rest%%[/?#]*}"
 }
 
-# A URL without the user-info of its authority: what the build says of an address and what it clones,
-# since the user name in the address only picks the account, and the credential is this machine's,
-# passed on its own. A password is refused before this is reached (rdc_refuse_origin). The user-info
-# ends at the last '@' of the authority, so an '@' in the path or the query stays. An address that is
-# not a URL with a scheme has no authority and is printed as it is.
+# A URL without the user-info of its authority: what the build clones, as the address was written
+# otherwise (its query string and its fragment included), since the user name in the address only
+# picks the account, and the credential is this machine's, passed on its own. A password is refused
+# before this is reached (rdc_refuse_origin). The user-info ends at the last '@' of the authority, so
+# an '@' in the path or the query stays. An address that is not a URL with a scheme has no authority
+# and is given as it is.
 rdc_url_without_userinfo() {
   local url="$1" prefix authority
   authority="$(rdc_url_authority "$url")" || {
@@ -913,6 +959,45 @@ rdc_url_without_userinfo() {
   }
   prefix="$(rdc_url_scheme "$url")"
   printf '%s%s%s' "$prefix" "${authority##*@}" "${url#"$prefix$authority"}"
+}
+
+# What a message says of an address: its scheme, its host and port, and its path, and nothing else.
+# The user-info can be a token, and so can the query string and the fragment, so none of the three is
+# printed, while rdc_url_without_userinfo is what is cloned and keeps the query string and the
+# fragment. The path ends at the first '?' or '#', where the host and the scheme cannot hold one. An
+# address that is not a URL with a scheme, an scp-like one or a path, has no query string and no
+# fragment, so what follows its host is its path and it is printed as it is.
+rdc_url_shown() {
+  local clean
+  rdc_url_scheme "$1" > /dev/null || {
+    printf '%s' "$1"
+    return 0
+  }
+  clean="$(rdc_url_without_userinfo "$1")"
+  printf '%s' "${clean%%[?#]*}"
+}
+
+# `text` with every copy of `needle` in it replaced by `with`, as plain text: no character of either
+# is a pattern. A `needle` that is empty is not found, so the loop ends.
+rdc_replace_all() {
+  local text="$1" needle="$2" with="$3" kept=""
+  while [ "${text#*"$needle"}" != "$text" ]; do
+    kept="${kept}${text%%"$needle"*}${with}"
+    text="${text#*"$needle"}"
+  done
+  printf '%s%s' "$kept" "$text"
+}
+
+# What git printed while it worked on an address, line by line, with every copy of the address that git
+# was given (`given`) replaced by what a message says of it (`shown`, rdc_url_shown). git names the
+# address it was given in some of its lines, as `fatal: unable to access '<address>/': ...` does, and
+# the address holds the query string and the fragment that no message may print. What git is given
+# stays as it is, and its other lines and its exit status are not touched.
+rdc_say_without_address() {
+  local given="$1" shown="$2" line
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$(rdc_replace_all "$line" "$given" "$shown")"
+  done
 }
 
 # The host of an address, with its port when it names one, as the credential helper and the store
@@ -933,32 +1018,86 @@ rdc_remote_host() {
 # owns the repository, not only the host's default. Each answer line is split
 # on its FIRST '=' only; field splitting on '=' would truncate a username or
 # password that itself carries '='.
+#
+# The call is bounded by CREDENTIAL_HELPER_TIMEOUT seconds, since a credential helper can wait for a
+# person, at a dialog or a prompt that git's own GIT_TERMINAL_PROMPT does not reach (RDC_NO_PROMPT_ENV
+# is told to every call), and a build that waits on it has made nothing. A helper that does not answer
+# in time ends the run with a message that names the host, the helper's call and the variable, and
+# never the URL, which can hold a token in its query string.
 rdc_git_credentials() {
+  local url="$1" bound timer answer status=0 host
+  bound="$RDC_CREDENTIAL_CALL"
+  rdc_require_whole_seconds CREDENTIAL_HELPER_TIMEOUT "$bound"
+  timer="$(rdc_timeout_command "$bound")" || exit $?
   # `git credential fill` exits non-zero when no helper holds a credential and it may not prompt,
   # which is the answer "nothing is stored" and not a failure of this function: its caller refuses
   # with the message that says what to do. Read into a variable, a pipeline that ended on git's
-  # status would end the whole script silently instead.
-  local answer
-  answer="$(printf 'url=%s\n\n' "$1" | GIT_TERMINAL_PROMPT=0 git credential fill 2> /dev/null)" || return 0
+  # status would end the whole script silently instead. A status that is the timeout command's own
+  # is no answer at all, and is told apart from git's (RDC_STATUS_TIMED_OUT).
+  answer="$(printf 'url=%s\n\n' "$url" | env "${RDC_NO_PROMPT_ENV[@]}" "$timer" "$CREDENTIAL_HELPER_TIMEOUT" git credential fill 2> /dev/null)" || status=$?
+  if [ "$status" -eq "$RDC_STATUS_TIMED_OUT" ]; then
+    host="$(rdc_remote_host "$url")"
+    rd_fail "This machine's git credential helper did not answer for ${host} within ${CREDENTIAL_HELPER_TIMEOUT}s" \
+      "Nothing was made. The helper held the call, which it does when it waits for a person at a dialog" \
+      "or a prompt, or for a keychain that is locked." \
+      "" \
+      "Store a credential for ${host} so that the helper has it, for example  ${RD_BOLD}gh auth login${RD_RESET}, or allow the helper longer:" \
+      "  ${RD_BOLD}CREDENTIAL_HELPER_TIMEOUT=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
+  fi
+  if [ "$status" -gt "$RDC_STATUS_TIMED_OUT" ] && [ "$status" -ne "$RDC_STATUS_NO_CREDENTIAL" ]; then
+    host="$(rdc_remote_host "$url")"
+    rd_fail "This machine's git credential helper did not answer for ${host}: the call ended with status ${status}" \
+      "Nothing was made. The timeout command failed or could not run git, or a signal ended the call," \
+      "which gives a status of the signal's number added to the status that git gives when it holds no" \
+      "credential, such as a kill or a termination." \
+      "" \
+      "Run it again:  ${RD_BOLD}$(rdc_make "$RDC_COMMAND")${RD_RESET}"
+  fi
+  [ "$status" -eq 0 ] || return 0
   printf '%s\n' "$answer" \
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
 
-# White space or a control character anywhere in a URL of origin is refused. git keeps what it is
-# given, so a leading space hides a scheme from the rest of the rule, and a line feed starts a second
-# key in what `git credential fill` is asked, which is read as another host. The message names the
-# problem and the fix and shows no part of the URL, since its user name can be a token.
-rdc_refuse_unusable_origin() {
+# A URL of origin that starts with '-' is refused: git reads it as an option and not as an address, and
+# `--upload-pack=<command>` is an option that runs a command. It is the first thing of the URL that is
+# read, so whatever else the URL holds, it is refused for this. The message names the problem and the
+# fix and shows no part of the URL, since its user name can be a token.
+rdc_refuse_option_in_origin() {
   case "$1" in
-    *[[:space:][:cntrl:]]*)
-      rd_fail "The URL of origin is not usable: it holds white space or a control character" \
-        "git reads a line break or a space in it differently from this script, so none of it is" \
-        "used, and no part of the URL is printed here, since its user name can be a token." \
-        "" \
-        "Write it on one line with no white space:" \
-        "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
-      ;;
+    -*) ;;
+    *) return 0 ;;
   esac
+  rd_fail "The URL of origin is not usable: it starts with '-', which git would read as an option" \
+    "A value that starts with '-' is an option to git and never an address, so none of it is used, and" \
+    "no part of the URL is printed here, since its user name can be a token." \
+    "" \
+    "Write it as a URL or a path that does not start with '-':" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
+# Every byte of a URL of origin is a printable ASCII character, 0x21 to 0x7E, and anything else is
+# refused: white space, a control character and every character outside ASCII. git keeps what it is
+# given, so a leading space hides a scheme from the rest of the rule, and a line feed starts a second
+# key in what `git credential fill` is asked, which is read as another host. This script cannot tell
+# what Unicode calls white space or non-printable the same way in every locale (a test for
+# `[[:space:][:cntrl:]]` does not match a no-break space under `LC_ALL=C`), and a rule that differs by
+# locale is the defect, so the bytes that are left once `tr`, told the C locale on its own, has
+# deleted the printable ASCII ones are what is refused. The message names the problem and the fix and
+# shows no part of the URL, since its user name can be a token.
+rdc_refuse_unusable_origin() {
+  local rest
+  # An `x` is printed after what is left: a command substitution drops trailing line feeds, and a
+  # URL that ends in one would otherwise read as made of printable characters alone.
+  rest="$(printf '%s' "$1" | LC_ALL=C tr -d '\041-\176' && printf x)" \
+    || rd_die "the characters of the URL of origin could not be checked, since tr failed"
+  [ "$rest" != x ] || return 0
+  rd_fail "The URL of origin is not usable: it holds white space, a control character or a character that is not printable ASCII" \
+    "git reads a line break or a space in it differently from this script, and a character outside" \
+    "ASCII is read differently from one locale to the next, so none of it is used, and no part of the" \
+    "URL is printed here, since its user name can be a token." \
+    "" \
+    "Write it as ASCII, with percent-encoding for any other byte, on one line with no white space:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
 }
 
 # The rule for a password in the URL of origin: a URL with a scheme whose user-info holds a password
@@ -1021,13 +1160,105 @@ rdc_refuse_port_in_origin() {
     "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
 }
 
+# The rule for an address with no scheme that has a ':' before its first '@', as in
+# `user:password@host:path`, or before its first '@[', as in `user:password@[::1]:path`. git reads an
+# address with no scheme as a host and a path on it, unless a '/' comes before its first ':', which
+# makes it a path of this machine. The host ends at the first ':' that follows the ']' of the first
+# '@[' when the address has one, and at its first ':' otherwise. So a ':' before the first '@' ends
+# the host there and the rest, a password included, is a path on the host that the user name names,
+# and a ':' before an '@[' stays in the login that ssh is given. The text before the first '@[', or
+# before the first '@' when there is no '@[', up to its first '/', is what is read. An address such as
+# `host:dir/a@b`, a path on a host with an '@' in it, is refused too when it has a ':' before an
+# '@', since it cannot be told from the first; it is written `ssh://host/dir/a@b`. An address with a
+# scheme has its own rules for a password, above. Nothing of the address is printed, since what
+# stands before the '@' can be a token.
+rdc_refuse_login_without_scheme() {
+  local head anchor="@"
+  if rdc_url_scheme "$1" > /dev/null; then
+    return 0
+  fi
+  case "$1" in
+    *"@["*) anchor="@[" ;;
+    *@*) ;;
+    *) return 0 ;;
+  esac
+  head="${1%%"$anchor"*}"
+  head="${head%%/*}"
+  case "$head" in
+    *:*) ;;
+    *) return 0 ;;
+  esac
+  rd_fail "The URL of origin is not usable: it has no scheme and a ':' before its '@'" \
+    "git reads an address with no scheme as a host and a path, so a password written before its '@'" \
+    "is taken for a path on the host that the user name names, or for part of the login when an '@['" \
+    "follows. No part of the address is printed here, since what stands before the '@' can be a token." \
+    "" \
+    "Write it with a scheme and no password:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
+# The rule for an address with no scheme that has an '@' between a '[' and the ']' that follows
+# it. git reads an address as scp-like when a ':' comes before any '/' of it. A host that starts
+# with '[', at the start of the address or after the first '@' that has a '[' right behind it, ends
+# after its ']', and git hands what stood between the brackets to ssh as the host argument, with the
+# brackets off, whatever it holds, and with whatever stood before that '@' in front of it. So
+# `x@[user:password@host]:path` and `[x@user:password@host]:path` make ssh start with the host
+# argument `x@user:password@host`, which is a login that carries the password. A host in brackets
+# is an IPv6 literal, which holds no '@', so no address that works is refused. Every '[' is read, up
+# to the next ']', wherever it stands, since another pair of brackets before the host in brackets,
+# as in `x[]@[user:password@host]:path`, changes nothing of what git hands to ssh. So an address
+# such as `host:dir/[a@b]`, a path with an '@' between brackets, is refused too, since it cannot be
+# told from the others; it is written `ssh://host/dir/[a@b]`. An address with a '/' before its first
+# ':' is a path of this machine and reaches no host, and so is one with no ':' at all, and a '['
+# with no ']' after it is a bracket of a path. Nothing of the address is printed, since what stands
+# between the brackets can be a token.
+rdc_refuse_login_in_brackets() {
+  local before rest inside
+  if rdc_url_scheme "$1" > /dev/null; then
+    return 0
+  fi
+  before="${1%%:*}"
+  [ "$before" != "$1" ] || return 0
+  case "$before" in
+    */*) return 0 ;;
+  esac
+  rest="$1"
+  while :; do
+    case "$rest" in
+      *\[*) ;;
+      *) return 0 ;;
+    esac
+    rest="${rest#*\[}"
+    inside="${rest%%\]*}"
+    [ "$inside" != "$rest" ] || return 0
+    case "$inside" in
+      *@*) break ;;
+    esac
+    rest="${rest#*\]}"
+  done
+  rd_fail "The URL of origin is not usable: it has no scheme and an '@' between '[' and ']'" \
+    "git hands what stands between '[' and ']' of an address with no scheme to ssh as the host, as it" \
+    "is, so a user name or a password written there is sent as the login. A host in brackets is an" \
+    "IPv6 literal, which holds no '@'. No part of the address is printed here, since what stands" \
+    "between the brackets can be a token." \
+    "" \
+    "Write it with a scheme and no password:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
 # The one rule for the URL of origin, the same as `tool_ref.parse_origin` is for the resolver, and
-# `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for white
-# space or a control character, for a password, and for a port that is not a number, in that order.
+# `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for a leading
+# '-', for a character that is not printable ASCII, for a password, for a port that is not a number,
+# for an address with no scheme that has a ':' before its '@', and for an address with no scheme that
+# has an '@' between '[' and ']', in that order, so a URL that is refused for two reasons is told the
+# first.
 rdc_refuse_origin() {
+  rdc_refuse_option_in_origin "$1"
   rdc_refuse_unusable_origin "$1"
   rdc_refuse_password_in_origin "$1"
   rdc_refuse_port_in_origin "$1"
+  rdc_refuse_login_without_scheme "$1"
+  rdc_refuse_login_in_brackets "$1"
 }
 
 # The origin this checkout pushes to, or nothing when it has none. Every command that reads origin
@@ -1226,10 +1457,12 @@ rdc_refuse_no_origin() {
 
 # This machine's credential for origin, as two lines (user, then secret), for a remote engine's
 # clone. The clone runs on the engine and cannot prompt, so a credential this machine does not hold
-# is a refusal, and it is asked for before a build makes a volume or a rebuild removes one.
+# is a refusal, and it is asked for before a build makes a volume or a rebuild removes one. A helper
+# that does not answer in time is a refusal too (rdc_git_credentials), and the failure of that call
+# ends the run: it is read in a command substitution, which ends only itself.
 rdc_origin_credentials() {
   local url="$1" creds
-  creds="$(rdc_git_credentials "$url")"
+  creds="$(rdc_git_credentials "$url")" || exit $?
   [ -n "$creds" ] || rd_die \
     "no git credentials for $(rdc_remote_host "$url"). The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to $(rdc_remote_host "$url")), then retry. If the URL of origin has a ':' after the user name, take it out."
   printf '%s\n' "$creds"
@@ -1257,9 +1490,11 @@ rdc_origin_checkout_steps() {
 # A build clones origin when the engine is remote, as the machine it runs on cannot read this
 # checkout, and when the profile pins a tool_ref, which is read from origin on every engine. The
 # clone runs on the engine and cannot prompt, so the credential for origin is this machine's, and it
-# reaches the seed container as the standard input of the run, not as an argument.
+# reaches the seed container as the standard input of the run, not as an argument. What the clone
+# prints reaches the screen through rdc_say_without_address, which says the address as a message
+# does, since git names the address it was given in its own lines.
 rdc_seed_clone_from_origin() {
-  local volume="$1" url="$2" ref kind commit host creds git_user git_secret
+  local volume="$1" url="$2" ref kind commit host creds git_user git_secret shown
   [ -n "$url" ] || rdc_refuse_no_origin
   if [ -n "$TOOL_REF" ]; then
     ref="$TOOL_REF" kind="$RDC_TOOL_KIND" commit="$RDC_TOOL_COMMIT"
@@ -1267,15 +1502,17 @@ rdc_seed_clone_from_origin() {
     ref="$(rdc_current_branch)" kind=branch commit=""
   fi
   host="$(rdc_remote_host "$url")"
-  creds="$(rdc_origin_credentials "$url")"
+  creds="$(rdc_origin_credentials "$url")" || exit $?
   git_user="$(rdc_cred_user "$creds")"
   git_secret="$(rdc_cred_secret "$creds")"
-  # The address as it is said and cloned has no user-info: this machine's credential for the whole
-  # address is what the clone uses, and it is written to the store file and nowhere else.
+  # The address that is cloned has no user-info: this machine's credential for the whole address is
+  # what the clone uses, and it is written to the store file and nowhere else. What is said of it is
+  # its scheme, its host and port, and its path, since a token can be in its query string too.
+  shown="$(rdc_url_shown "$url")"
   url="$(rdc_url_without_userinfo "$url")"
 
   rdc_create_volume "$volume"
-  rd_log "cloning ${url} (${ref}) into ${volume}"
+  rd_log "cloning ${shown} (${ref}) into ${volume}"
   # Values are escaped for the heredoc below: it is expanded before the seed container's sh parses it, so a raw single quote in any of them would terminate the quoting around it and run as shell inside the seed container.
   local esc_user esc_secret esc_host esc_ref esc_commit esc_url esc_workspace esc_root checkout_steps
   esc_user="$(rdc_sh_escape "$git_user")"
@@ -1287,7 +1524,7 @@ rdc_seed_clone_from_origin() {
   esc_workspace="$(rdc_sh_escape "$CONTAINER_WORKSPACE")"
   esc_root="$(rdc_sh_escape "$CONTAINER_WORKSPACES_ROOT")"
   checkout_steps="$(rdc_origin_checkout_steps "$esc_ref" "$esc_url" "$esc_workspace" "$kind" "$esc_commit")"
-  docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}" "$CLONE_IMAGE" sh -s <<SEED || {
+  docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}" "$CLONE_IMAGE" sh -s 2>&1 <<SEED | rdc_say_without_address "$url" "$shown" >&2 || {
 set -e
 umask 077
 printf 'https://%s:%s@%s\n' '${esc_user}' '${esc_secret}' '${esc_host}' > /root/.git-credentials
@@ -1303,7 +1540,7 @@ SEED
       gone_heading="branch '${ref}' is not on origin after all"
       gone_fix="${RD_BOLD}git push -u origin ${ref}${RD_RESET}"
     fi
-    rd_fail "Cloning ${url} into the volume failed" \
+    rd_fail "Cloning ${shown} into the volume failed" \
       "git's own message is in the output above. On this engine it is one of three" \
       "things:" \
       "" \
@@ -1733,8 +1970,8 @@ rdc_up() {
         || rd_fail "The ssh forward could not be opened, so the remote engine stays unreachable" \
           "The reason is in the output above." \
           "" \
-          "Reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
+          "Open it again:" \
+          "  $(rdc_open_forward_remedy), then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
           ${ssh_addr_guidance[@]+"${ssh_addr_guidance[@]}"}
       rd_ok "ssh forward open"
     elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "azure" ]; then
@@ -1743,7 +1980,8 @@ rdc_up() {
       # else -- the transport reads the relay address record itself, so
       # no env guard exists on this route. The refusal names the same
       # authentication remedy the relay transport's own 401 diagnosis
-      # names, then the recorded-command refresh both tunnels share.
+      # names, then the pair of targets that open a forward again
+      # (rdc_open_forward_remedy).
       rd_log "remote engine is not answering, opening the azure relay forward"
       PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.forwards open \
@@ -1752,10 +1990,10 @@ rdc_up() {
           "The reason is in the output above." \
           "" \
           "If it is an authentication failure:" \
-          "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}" \
+          "  ${RD_BOLD}az login${RD_RESET}, then $(rdc_open_forward_remedy)" \
           "" \
-          "Otherwise reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
+          "Otherwise open it again:" \
+          "  $(rdc_open_forward_remedy), then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
       rd_ok "azure relay forward open"
     elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "gcp" ]; then
       # The gcp engine's route, mirroring the azure branch's shape: the
@@ -1765,8 +2003,8 @@ rdc_up() {
       # one source of the zone, never a second read of its JSON here. The
       # transport reads the rest of the record itself. The refusal names
       # the same authentication remedy the IAP transport's own child-death
-      # diagnosis names, then the recorded-command refresh both tunnels
-      # share.
+      # diagnosis names, then the pair of targets that open a forward again
+      # (rdc_open_forward_remedy).
       rd_log "remote engine is not answering, opening the gcp IAP tunnel forward"
       gcp_zone="$(PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.cli gcp-zone "$INSTANCE")" \
@@ -1781,10 +2019,10 @@ rdc_up() {
           "The reason is in the output above." \
           "" \
           "If it is an authentication failure:" \
-          "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}" \
+          "  ${RD_BOLD}gcloud auth login${RD_RESET}, then $(rdc_open_forward_remedy)" \
           "" \
-          "Otherwise reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
+          "Otherwise open it again:" \
+          "  $(rdc_open_forward_remedy), then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
       rd_ok "gcp IAP tunnel forward open"
     elif [ "$backend" = "remote" ]; then
       # The daemonized opener, not a foreground `transport connect`: connect
@@ -1803,7 +2041,7 @@ rdc_up() {
           "If it is an authentication failure:" \
           "  ${RD_BOLD}aws sso login --profile ${REMOTE_AWS_PROFILE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
           "" \
-          "If the instance is stopped, start it, then ${RD_BOLD}make connect${RD_RESET}."
+          "If the instance is stopped, start it, then $(rdc_open_forward_remedy)."
       rd_ok "ssm port forward open"
     else
       local diagnosis

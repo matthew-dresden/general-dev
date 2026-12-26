@@ -51,8 +51,9 @@ first, deliberately.
     the ssh diagnosis names the endpoint, the port and, for a socket-path
     destination on a Windows engine, the platform rule.
 - Open the forward for real work
-  - What this skill runs: `make connect-start INSTANCE=<name>` (or
-    `make remote INSTANCE=<name>`, which also switches docker); the engine's own
+  - What this skill runs: `make connect-start INSTANCE=<name>`, which leaves the
+    active docker context alone (or `make remote INSTANCE=<name>`, which also
+    makes the engine's context the active one); the engine's own
     kind selects the ssh transport, so no transport variable is needed. An
     explicit `DEVCONTAINER_TRANSPORT` that contradicts the kind is refused
     naming the conflict
@@ -144,7 +145,8 @@ first, deliberately.
   EC2 kind's provisioning, fleet and teardown (the surfaces the engine-*
   targets deliberately do not touch).
 - `gd-container-remote`: driving a container on a remote engine once the
-  forward is open; this skill hands over after `make remote`.
+  forward is open; this skill hands over once `make connect-start` has opened
+  it.
 - `gd-instance-list`: the per-instance validation verdicts, whose
   reachability check an ssh engine answers through this skill's probe.
 - `gd-help`: the roster index, when the right surface for a goal is

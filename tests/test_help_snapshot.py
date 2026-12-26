@@ -468,6 +468,49 @@ def test_make_help_has_one_dev_1_row_saying_what_it_widens_and_that_inheriting_d
         assert phrase in text, f"the DEV=1 row does not say {phrase!r}: {text}"
 
 
+def _help_row(raw_help_output: str, target: str) -> str:
+    """The text of the one `make help` row that describes `target`."""
+    rows = [
+        collapse(line)
+        for line in _strip_ansi(raw_help_output).splitlines()
+        if line.startswith(f"  {target} ")
+    ]
+    assert len(rows) == 1, f"make help has one row for {target}: {rows}"
+    return rows[0]
+
+
+@pytest.mark.parametrize(
+    ("target", "sentence"),
+    [
+        (
+            "make connect-start",
+            "Leaves the active docker context alone; make remote asks for the "
+            "switch with ACTIVATE_CONTEXT=1.",
+        ),
+        ("make connect-refresh", "Never changes the active docker context."),
+    ],
+)
+def test_the_rows_that_open_a_forward_say_what_they_do_to_the_active_context(
+    raw_help_output: str, target: str, sentence: str
+) -> None:
+    """Opening or reopening a forward leaves the machine's docker context alone, and
+    the row says so. `connect-start` has one exception, the switch `make remote`
+    asks it for with `ACTIVATE_CONTEXT=1`, and its row names that hand-off."""
+    row = _help_row(raw_help_output, target)
+
+    assert sentence in row, row
+
+
+def test_the_remote_row_says_it_makes_the_engine_the_active_context(
+    raw_help_output: str,
+) -> None:
+    """`make remote` is the one target that moves the machine's docker context to the
+    engine, and the row says so."""
+    row = _help_row(raw_help_output, "make remote")
+
+    assert "makes it the active docker context" in row, row
+
+
 def test_no_help_line_exceeds_the_description_cap(raw_help_output: str) -> None:
     """No rendered `make help` line runs past the description column's cap.
 

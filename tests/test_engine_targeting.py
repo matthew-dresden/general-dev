@@ -60,8 +60,8 @@ the caller never chose and refuses a coherent run.
 docker context -- the exact state ENGINE exists to leave untouched -- so
 under ENGINE they refuse with the reason and exit 2.
 
-And `make connect-start` (the forwarding remedy `make remote INSTANCE=<name>`
-stands on) resolves the instance it was asked for -- INSTANCE, or ENGINE
+And `make connect-start` (which `make remote INSTANCE=<name>` calls) resolves
+the instance it was asked for -- INSTANCE, or ENGINE
 when it names one -- through the same lib.sh resolver every remote entry
 point uses, instead of ignoring the variable and forwarding for the
 resolver's default.
@@ -85,12 +85,14 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
+from build_support import command_status
 from conftest import _function_body, _makefile_text, _synthetic_instance_id
 from devcontainer_config.hostprobe import read_positive_seconds
+from docker_stub import STUB_CONTEXT, StubKit, run
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -203,11 +205,15 @@ def test_the_resolver_consumes_engine_when_it_names_an_instance() -> None:
 
 def test_diagnosis_names_the_instance_qualified_forward_remedy() -> None:
     body = _lib_function_body("rd_engine_diagnosis")
-    assert "make remote INSTANCE=" in body, (
-        "under ENGINE, the forward remedy must name the instance this run "
-        "addresses: a bare 'make connect-start' refreshes the resolver's default, "
-        "which is not necessarily this one"
-    )
+    for remedy in (
+        'forward_remedy="make connect-start INSTANCE=${ENGINE}"',
+        'refresh_remedy="make connect-refresh INSTANCE=${ENGINE}"',
+    ):
+        assert remedy in body, (
+            "under ENGINE, the remedies must name the instance this run "
+            "addresses: a bare 'make connect-start' refreshes the resolver's default, "
+            f"which is not necessarily this one ({remedy})"
+        )
     assert '"make connect-start"' in body, (
         "with ENGINE unset the remedy must stay the plain 'make connect-start' it "
         "always was"
@@ -353,6 +359,7 @@ def _fake_resolver_bin(
     forwards_marker: Path | None = None,
     *,
     gcp_zone: str | None = None,
+    forwards_status: int = 0,
 ) -> str:
     """A PATH directory whose python3 answers resolve-instance with `block`.
 
@@ -360,12 +367,13 @@ def _fake_resolver_bin(
     else on the machine's tooling is affected. The real interpreter is
     resolved before the directory is prepended anywhere. When
     `forwards_marker` is given, `devcontainer_config.forwards` invocations
-    are recorded into it (one argv line each) and answered with success
-    instead of reaching the module for real -- the stand-in for a forward
-    that would otherwise need a real ssh endpoint. When `gcp_zone` is
-    given, `devcontainer_config.cli gcp-zone` answers with it -- the
-    stand-in for the engine address record the iap route reads the zone
-    from.
+    are recorded into it (one argv line each) and answered with
+    `forwards_status` instead of reaching the module for real -- the
+    stand-in for a forward that would otherwise need a real ssh endpoint,
+    whose success is also what `forwards open` says for a forward that is
+    already open. When `gcp_zone` is given,
+    `devcontainer_config.cli gcp-zone` answers with it -- the stand-in for
+    the engine address record the iap route reads the zone from.
     """
     real_python = shutil.which("python3")
     assert real_python is not None, "python3 must be installed to run this suite"
@@ -376,7 +384,7 @@ def _fake_resolver_bin(
         record_forwards = (
             'if [ "$1" = "-m" ] && [ "$2" = "devcontainer_config.forwards" ]; then\n'
             '  printf \'%s\\n\' "$*" >> "' + str(forwards_marker) + '"\n'
-            "  exit 0\n"
+            f"  exit {forwards_status}\n"
             "fi\n"
         )
     gcp_zone_branch = ""
@@ -421,23 +429,35 @@ def _run_connect_start_against_fake_engine(
     extra_env: dict[str, str],
     *,
     gcp_zone: str | None = None,
+    target: str = "connect-start",
+    arguments: Sequence[str] = (),
+    stand_ins: StubKit | None = None,
+    forwards_status: int = 0,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
-    """`make connect-start` against a stand-in engine: fake resolver, recorded forwards.
+    """`make <target>` against a stand-in engine: fake resolver, recorded forwards.
 
     The fake python3 answers resolve-instance with `block` and records every
     `devcontainer_config.forwards` invocation into a marker file instead of
     reaching the module, so the run proves the recipe's routing without any
     ssh endpoint, AWS session or daemon. `gcp_zone`, when given, is what the
-    fake answers `cli gcp-zone` with, the iap route's record stand-in. The
+    fake answers `cli gcp-zone` with, the iap route's record stand-in, and
+    `forwards_status` is what the recorded forwards run exits with. The
     environment is stripped of every variable that could select or guard a
     transport on its own (the transport guard, the AWS values and the
     recorded EC2 id), so only the block's KIND and what `extra_env` adds can
-    decide the run. Returns the make result and the marker file.
+    decide the run. `arguments` are `NAME=value` words after the target.
+    `stand_ins`, when given, puts that kit's recording `docker` ahead of the
+    machine's, so the run's docker calls are observed and none reaches an
+    engine. Returns the make result and the marker file.
     """
     marker = tmp_path / "forwards-invocations.txt"
     marker.touch()
     bin_dir = _fake_resolver_bin(
-        tmp_path, block, forwards_marker=marker, gcp_zone=gcp_zone
+        tmp_path,
+        block,
+        forwards_marker=marker,
+        gcp_zone=gcp_zone,
+        forwards_status=forwards_status,
     )
     env = dict(os.environ)
     for inherited in (
@@ -449,10 +469,13 @@ def _run_connect_start_against_fake_engine(
         *_TRANSPORT_GUARD_VARS,
     ):
         env.pop(inherited, None)
-    env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+    folders = [bin_dir, env.get("PATH", "")]
+    if stand_ins is not None:
+        folders.insert(1, str(stand_ins.bin_dir))
+    env["PATH"] = os.pathsep.join(folders)
     env.update(extra_env)
     result = subprocess.run(
-        ["make", "connect-start"],
+        ["make", target, *arguments],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
@@ -798,9 +821,10 @@ def test_every_context_switching_target_carries_the_refusal_in_its_recipe() -> N
 def test_connect_start_resolves_the_instance_it_is_asked_for() -> None:
     """connect honors INSTANCE (else ENGINE): resolution, then that id/context.
 
-    The remedy `make remote INSTANCE=<name>` stands on connect-start, so the
-    variable must reach a real resolution through lib.sh -- not be accepted
-    and ignored while the parse-time config defaults are forwarded.
+    The remedies `make connect-start INSTANCE=<name>` and `make remote
+    INSTANCE=<name>` stand on this recipe, so the variable must reach a real
+    resolution through lib.sh -- not be accepted and ignored while the
+    parse-time config defaults are forwarded.
     """
     recipe = _make_target_recipe("connect-start")
     instance_at = recipe.index('if [ -n "$(INSTANCE)" ]')
@@ -834,7 +858,7 @@ def test_connect_start_refuses_an_unknown_instance_before_opening_anything() -> 
 
 
 def test_remote_passes_the_instance_through_to_connect_start() -> None:
-    """The remedy is real: `make remote INSTANCE=<name>` reaches the resolver.
+    """`make remote INSTANCE=<name>` reaches the resolver.
 
     Before the delegation this failed with the resolver's default instead of
     the named instance, which is what made the remedy hollow. The sub-make
@@ -1358,3 +1382,215 @@ def test_container_up_opens_the_gcp_iap_forward_for_a_gcp_engine() -> None:
     assert '--context "$REMOTE_DOCKER_CONTEXT"' in branch
     for forbidden in ("--instance-id", "--host", "--profile", "--region"):
         assert forbidden not in branch, f"the gcp up route must never carry {forbidden}"
+
+
+# ---------------------------------------------------------------------------
+# Opening a forward leaves the machine's active docker context alone. Only
+# `make remote`, whose purpose is to point the machine at an engine, switches
+# it. The forwards run is recorded and never run, so a forward the stand-in
+# opens and a forward that was already open look the same to the recipe, and
+# the kit's recording `docker` is the one every call reaches: its `context
+# use` calls are the switches, and its `context show` answers what is active.
+# ---------------------------------------------------------------------------
+
+_STAND_IN_REGION = "stand-in-region"
+_STAND_IN_SSO_PROFILE = "stand-in-sso-profile"
+_ACTIVATE = "ACTIVATE_CONTEXT=1"
+
+# One engine of each kind: the address block its resolution prints, the instance
+# it names, the values the ssm form's guards need, and the zone the iap form
+# reads from its record.
+_ENGINE_KINDS: dict[
+    str, tuple[Callable[[Path], str], str, dict[str, str], str | None]
+] = {
+    "ec2": (
+        _fake_resolver_block,
+        "fake-inst",
+        {
+            "REMOTE_AWS_REGION": _STAND_IN_REGION,
+            "REMOTE_AWS_PROFILE": _STAND_IN_SSO_PROFILE,
+        },
+        None,
+    ),
+    "ssh": (_fake_ssh_engine_block, "fake-ssh-engine", {}, None),
+    "azure": (_fake_azure_engine_block, "fake-azure-engine", {}, None),
+    "gcp": (_fake_gcp_engine_block, "fake-gcp-engine", {}, "us-east1-b"),
+}
+
+
+def _engine_kit(tmp_path: Path) -> StubKit:
+    """A kit whose `docker context show` names the engine's context once it was used.
+
+    Before any `docker context use <engine's context>` the kit answers its own
+    context, the one a machine had active before the run.
+    """
+    kit = StubKit(tmp_path)
+    kit.docker.answer(
+        "context",
+        "show",
+        stdout=f"{_RESOLVER_CONTEXT}\n",
+        after=("docker", "context", "use", _RESOLVER_CONTEXT),
+    )
+    return kit
+
+
+def _run_on_engine(
+    tmp_path: Path,
+    kind: str,
+    kit: StubKit,
+    target: str,
+    *,
+    arguments: Sequence[str] = (),
+    extra_env: dict[str, str] | None = None,
+    forwards_status: int = 0,
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    block_of, instance, kind_env, zone = _ENGINE_KINDS[kind]
+    return _run_connect_start_against_fake_engine(
+        tmp_path,
+        block_of(tmp_path),
+        {"INSTANCE": instance, **kind_env, **(extra_env or {})},
+        gcp_zone=zone,
+        target=target,
+        arguments=arguments,
+        stand_ins=kit,
+        forwards_status=forwards_status,
+    )
+
+
+def _context_switches(kit: StubKit) -> list[str]:
+    return [line for line in kit.docker.lines() if line.startswith("context use")]
+
+
+def _active_context(kit: StubKit, tmp_path: Path) -> str:
+    done = run(
+        [str(kit.docker.executable), "context", "show"],
+        kit.environment(),
+        cwd=tmp_path,
+    )
+    return done.stdout.strip()
+
+
+@pytest.mark.parametrize("kind", _ENGINE_KINDS)
+def test_connect_start_leaves_the_active_docker_context_alone(
+    tmp_path: Path, kind: str
+) -> None:
+    """Opening an engine's forward, of any kind, issues no `docker context use`.
+
+    The machine's active context is what every other terminal's plain `docker`
+    talks to, so a forward opened for a profile must not move it.
+    """
+    kit = _engine_kit(tmp_path)
+
+    result, marker = _run_on_engine(tmp_path, kind, kit, "connect-start")
+
+    assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
+    assert len(marker.read_text(encoding="utf-8").strip().splitlines()) == 1, (
+        "the forward was opened once"
+    )
+    assert _context_switches(kit) == []
+    assert _active_context(kit, tmp_path) == STUB_CONTEXT
+
+
+@pytest.mark.parametrize("kind", _ENGINE_KINDS)
+def test_remote_makes_the_engines_context_the_active_one(
+    tmp_path: Path, kind: str
+) -> None:
+    """`make remote` is the target that points the machine at an engine, so it
+    switches.
+
+    The forwards run succeeds without opening anything, which is what a forward
+    that is already open answers, so the switch is shown not to depend on the
+    daemon being started by this run.
+    """
+    kit = _engine_kit(tmp_path)
+
+    result, marker = _run_on_engine(tmp_path, kind, kit, "remote")
+
+    assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
+    assert len(marker.read_text(encoding="utf-8").strip().splitlines()) == 1
+    assert _context_switches(kit) == [f"context use {_RESOLVER_CONTEXT}"]
+    assert _active_context(kit, tmp_path) == _RESOLVER_CONTEXT
+
+
+def test_remote_switches_nothing_when_the_forward_cannot_open(tmp_path: Path) -> None:
+    """A forward that failed to open is never made the machine's engine."""
+    kit = _engine_kit(tmp_path)
+
+    result, _marker = _run_on_engine(tmp_path, "ssh", kit, "remote", forwards_status=1)
+
+    assert result.returncode != 0
+    assert _context_switches(kit) == []
+    assert _active_context(kit, tmp_path) == STUB_CONTEXT
+
+
+def test_remote_names_the_switch_to_make_by_hand_when_docker_refuses_it(
+    tmp_path: Path,
+) -> None:
+    """The forward is open but the switch failed: the run says what to run by hand.
+
+    The context is the one thing left to do, so the message names the exact
+    command, beside the context it could not make the active one.
+    """
+    kit = _engine_kit(tmp_path)
+    kit.docker.answer("context", "use", returncode=1, stderr="stand-in refusal\n")
+
+    result, _marker = _run_on_engine(tmp_path, "ssh", kit, "remote")
+
+    tail = result.stderr[-600:]
+    assert result.returncode != 0
+    refusal = f"docker context {_RESOLVER_CONTEXT} could not be made the active one"
+    assert refusal in result.stderr, tail
+    assert f"docker context use {_RESOLVER_CONTEXT}" in result.stderr, tail
+
+
+def test_connect_start_ignores_a_switch_the_environment_asks_for(
+    tmp_path: Path,
+) -> None:
+    """Only the command line of `make remote`'s sub-make asks connect-start to switch.
+
+    A variable a shell exports is global state of the kind this change removes: it
+    would move the machine's context for every forward the shell opens afterward.
+    """
+    kit = _engine_kit(tmp_path)
+
+    result, marker = _run_on_engine(
+        tmp_path,
+        "ssh",
+        kit,
+        "connect-start",
+        extra_env={"ACTIVATE_CONTEXT": "1"},
+    )
+
+    assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
+    assert len(marker.read_text(encoding="utf-8").strip().splitlines()) == 1
+    assert _context_switches(kit) == []
+    assert _active_context(kit, tmp_path) == STUB_CONTEXT
+
+
+def test_connect_start_refuses_to_switch_the_context_under_engine(
+    tmp_path: Path,
+) -> None:
+    """The one argument that switches is refused where `make remote` is: under ENGINE.
+
+    ENGINE exists so a run never touches the context other terminals share; a
+    caller that asks connect-start for the switch under it is told so, before
+    any forward is opened.
+    """
+    kit = _engine_kit(tmp_path)
+
+    result, marker = _run_on_engine(
+        tmp_path,
+        "ssh",
+        kit,
+        "connect-start",
+        arguments=(_ACTIVATE,),
+        extra_env={"ENGINE": "fake-ssh-engine"},
+    )
+
+    assert command_status(result) == 2, f"stderr={result.stderr[:400]!r}"
+    assert "switches the machine-wide docker context" in result.stderr
+    assert "fake-ssh-engine" in result.stderr
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
+    assert _context_switches(kit) == []

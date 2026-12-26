@@ -38,6 +38,18 @@ SHELL_ENV_SOURCE="${SHELL_ENV_SOURCE:-${REPO_ROOT}/shell.env}"
 # set -u, so it must exist here and not only in container.sh.
 : "${CONTAINER_USER:=vscode}"
 
+# Every docker call of the ssh delivery names the engine this run resolved, by
+# the context the resolver printed. Nothing else pins one: `make connect-start`
+# leaves the machine's active docker context as it was, this target selects no
+# profile, and lib.sh deliberately never exports DOCKER_CONTEXT, so a plain call
+# would reach whichever engine is active and could write the engine's shell.env
+# into a local container that carries the project label. Pinning the three calls
+# keeps the choice visible where they are made; exporting DOCKER_CONTEXT instead
+# would re-aim every later call of the script as well.
+rd_engine_docker() {
+  docker --context "$REMOTE_DOCKER_CONTEXT" "$@"
+}
+
 # The SSH engine's channel is the running container, not Parameter Store:
 # an engine declared by engine.json has no Parameter Store behind it, so the
 # same transformed payload the EC2 path publishes is written straight into
@@ -59,7 +71,7 @@ rd_deliver_config_payload_to_container() {
   local filters=(--filter "label=devcontainer.project=${PROJECT_NAME}")
   rd_require_cmd docker "Install the docker CLI: https://docs.docker.com/engine/install/"
   [ -z "${PROFILE:-}" ] || filters+=(--filter "label=devcontainer.profile=${PROFILE}")
-  ids="$(docker ps -aq "${filters[@]}" --filter "status=running")"
+  ids="$(rd_engine_docker ps -aq "${filters[@]}" --filter "status=running")"
   [ -n "$ids" ] || rd_fail "No running container for project '${PROJECT_NAME}' can receive the configuration" \
     "An SSH engine's config channel is the container itself, so one has to be running." \
     "" \
@@ -89,7 +101,7 @@ rd_deliver_config_payload_into() {
   local id="$1" workspace="$2"
 
   rd_log "Writing shell.env into the running container (${workspace}/shell.env)..."
-  docker exec -i -u "$CONTAINER_USER" "$id" \
+  rd_engine_docker exec -i -u "$CONTAINER_USER" "$id" \
     sh -c "umask 077; cat > '${workspace}/shell.env'" \
     < "${RD_PAYLOAD_DIR}/shell.env" \
     || rd_fail "shell.env could not be written into the container" \
@@ -99,7 +111,7 @@ rd_deliver_config_payload_into() {
 
   # Trust nothing: prove the file landed non-empty, rather than trusting the
   # exec's exit status.
-  docker exec -u "$CONTAINER_USER" "$id" \
+  rd_engine_docker exec -u "$CONTAINER_USER" "$id" \
     sh -c "[ -s '${workspace}/shell.env' ]" \
     || rd_fail "shell.env is missing or empty in the container" \
       "It was written moments ago, so the container's filesystem is misbehaving." \

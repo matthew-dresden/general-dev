@@ -421,15 +421,20 @@ rd_engine_diagnosis() {
   # to, which under ENGINE is not necessarily this one. The refresh remedy
   # prefers a refresh over an open for the same reason an expired SSO
   # session does: refresh re-runs the recorded command, so it can never
-  # point at a different engine than the tunnel that dropped. The ssh and
-  # azure branches share it, because both tunnels are reopened by re-running
-  # their own recorded command.
+  # point at a different engine than the tunnel that dropped. Every kind
+  # shares it, because every tunnel is reopened by re-running its own recorded
+  # command. Neither remedy is `make remote`: that target also makes the
+  # engine the machine's active docker context, which reopening a tunnel does
+  # not need and a run aimed at its engine by name must not do.
   local forward_remedy="make connect-start"
   local refresh_remedy="make connect-refresh INSTANCE=${INSTANCE:-<unresolved>}"
   if [ -n "${ENGINE:-}" ] && [ "$ENGINE" != "local" ]; then
-    forward_remedy="make remote INSTANCE=${ENGINE}"
-    refresh_remedy="make remote INSTANCE=${ENGINE}"
+    forward_remedy="make connect-start INSTANCE=${ENGINE}"
+    refresh_remedy="make connect-refresh INSTANCE=${ENGINE}"
   fi
+  # A refresh re-runs a recorded command and so fails when no forward was ever
+  # opened, and a failed open writes no record; the open is named beside it.
+  local reopen_remedy="${refresh_remedy} reopens it, or ${forward_remedy} if none was ever opened"
   if ! command -v docker > /dev/null 2>&1; then
     printf 'the docker CLI is not installed on this machine.\n'
     printf 'install it: https://docs.docker.com/engine/install/\n'
@@ -455,21 +460,21 @@ rd_engine_diagnosis() {
   fi
   if [ "$(rd_engine_kind)" = "ssh" ]; then
     printf 'the ssh forward to %s has dropped.\n' "${ENGINE_ENDPOINT:-<unresolved>}"
-    printf '%s reopens it\n' "$refresh_remedy"
+    printf '%s\n' "$reopen_remedy"
     return 0
   fi
   if [ "$(rd_engine_kind)" = "azure" ]; then
     printf "the relay forward to %s's endpoint has dropped.\n" "${REMOTE_DOCKER_CONTEXT:-<unresolved>}"
-    printf '%s reopens it\n' "$refresh_remedy"
+    printf '%s\n' "$reopen_remedy"
     return 0
   fi
   if [ "$(rd_engine_kind)" = "gcp" ]; then
     printf "the IAP tunnel to %s's endpoint has dropped.\n" "${REMOTE_DOCKER_CONTEXT:-<unresolved>}"
-    printf '%s reopens it; if the cause is an expired gcloud session, gcloud auth login first\n' "$refresh_remedy"
+    printf '%s; if the cause is an expired gcloud session, gcloud auth login first\n' "$reopen_remedy"
     return 0
   fi
-  printf 'the SSM port forward to %s has dropped.\n' "$REMOTE_INSTANCE_ID"
-  printf '%s opens the forward\n' "$forward_remedy"
+  printf 'the SSM port forward to %s has dropped: an SSM session ends after its idle timeout, so a forward nothing uses does not stay open.\n' "$REMOTE_INSTANCE_ID"
+  printf '%s\n' "$reopen_remedy"
 }
 
 rd_docker_failed() {

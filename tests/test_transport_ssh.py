@@ -687,8 +687,6 @@ def test_main_connect_full_flow_creates_the_plain_context_and_prints_the_connect
                 f"the context must address the allocated port: {command}"
             )
             return ok
-        if command == ("docker", "context", "use", _CONTEXT):
-            return ok
         if command == _version_command(_CONTEXT):
             return transport_ssh.transport.CommandResult(
                 exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
@@ -747,10 +745,11 @@ def test_main_connect_full_flow_creates_the_plain_context_and_prints_the_connect
         assert forbidden not in create_value, (
             "an ssh engine names no certificate material; the endpoint must stay plain"
         )
-    use_index = commands.index(("docker", "context", "use", _CONTEXT))
-    create_index = commands.index(create_commands[0])
-    assert create_index < use_index, (
-        "the context must be created before it is activated"
+    assert not any(
+        command[:3] == ("docker", "context", "use") for command in commands
+    ), (
+        "connect must leave the machine's active docker context alone: `docker "
+        "context use` changes the setting every other terminal shares"
     )
     assert _version_command(_CONTEXT) in commands, "the handshake never ran"
     assert _info_command(_CONTEXT) in commands, "the rootless probe never ran"
@@ -859,8 +858,6 @@ def test_main_connect_stops_the_forward_when_the_handshake_fails_the_api_floor(
             return _no_such_context_result(transport_ssh, _CONTEXT)
         if key[:3] == ("docker", "context", "create"):
             return transport_ssh.transport.CommandResult(exit_code=0)
-        if key == ("docker", "context", "use", _CONTEXT):
-            return transport_ssh.transport.CommandResult(exit_code=0)
         if key == _version_command(_CONTEXT):
             return transport_ssh.transport.CommandResult(
                 exit_code=0, stdout='{"Version":"20.10.0","ApiVersion":"1.41"}'
@@ -888,8 +885,6 @@ def test_main_connect_stops_the_forward_when_the_handshake_never_answers(
         if key == _context_inspect_command(_CONTEXT):
             return _no_such_context_result(transport_ssh, _CONTEXT)
         if key[:3] == ("docker", "context", "create"):
-            return transport_ssh.transport.CommandResult(exit_code=0)
-        if key == ("docker", "context", "use", _CONTEXT):
             return transport_ssh.transport.CommandResult(exit_code=0)
         if key == _version_command(_CONTEXT):
             return transport_ssh.transport.CommandResult(
@@ -989,8 +984,6 @@ def test_main_connect_survives_a_client_that_closes_its_stdout_while_alive(
         if command == _context_inspect_command(_CONTEXT):
             return _no_such_context_result(transport_ssh, _CONTEXT)
         if command[:3] == ("docker", "context", "create"):
-            return ok
-        if command == ("docker", "context", "use", _CONTEXT):
             return ok
         if command == _version_command(_CONTEXT):
             return transport_ssh.transport.CommandResult(
@@ -1226,7 +1219,7 @@ def test_handshake_rejects_an_unparsable_timeout(
 
 
 # ---------------------------------------------------------------------------
-# ensure_context and use_context in isolation: the distinct failure texts.
+# ensure_context in isolation: the distinct failure texts.
 # ---------------------------------------------------------------------------
 
 
@@ -1242,27 +1235,6 @@ def test_ensure_context_wraps_an_inspect_failure_as_its_own_error() -> None:
 
     with pytest.raises(transport_ssh.SSHTransportError, match="docker is not on PATH"):
         transport_ssh.ensure_context(runner, context_name=_CONTEXT, port=1)
-
-
-def test_use_context_failure_names_the_context_and_the_stderr() -> None:
-    transport_ssh = _import_transport_ssh()
-    runner = FakeRunner(
-        {
-            (
-                "docker",
-                "context",
-                "use",
-                _CONTEXT,
-            ): transport_ssh.transport.CommandResult(
-                exit_code=1, stderr="context not found"
-            )
-        }
-    )
-
-    with pytest.raises(transport_ssh.SSHTransportError, match=_CONTEXT) as excinfo:
-        transport_ssh.use_context(runner, _CONTEXT)
-
-    assert "context not found" in str(excinfo.value)
 
 
 # ---------------------------------------------------------------------------
@@ -1297,23 +1269,6 @@ def test_ensure_context_raises_when_docker_is_not_on_path_for_the_create_command
 
     with pytest.raises(transport_ssh.SSHTransportError, match="docker is not on PATH"):
         transport_ssh.ensure_context(runner, context_name=_CONTEXT, port=1)
-
-
-def test_use_context_raises_when_docker_is_not_on_path() -> None:
-    transport_ssh = _import_transport_ssh()
-    runner = FakeRunner(
-        {
-            (
-                "docker",
-                "context",
-                "use",
-                _CONTEXT,
-            ): transport_ssh.transport.CommandResult(exit_code=127, binary_missing=True)
-        }
-    )
-
-    with pytest.raises(transport_ssh.SSHTransportError, match="docker is not on PATH"):
-        transport_ssh.use_context(runner, _CONTEXT)
 
 
 def test_handshake_raises_on_an_unparsable_api_version() -> None:

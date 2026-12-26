@@ -53,7 +53,8 @@ engine the profile names, and refused otherwise.
 - Open the forward
   - What this skill runs: `make connect-start INSTANCE=<name>`
   - Notes: Opens the forward as a background daemon and returns once docker
-    answers through it; idempotent; an already-open forward reports and exits 0.
+    answers through it, leaving the active docker context as it was; idempotent;
+    an already-open forward reports and exits 0.
     The engine's kind selects the transport: on an azure engine the same target
     starts the VM-side relay listener first, so a cold start there can take tens
     of seconds by design.
@@ -99,8 +100,10 @@ engine the profile names, and refused otherwise.
     `az login` before the refresh, gcp adds `gcloud auth login`), then re-probe
     before continuing; a forward that still does not answer is reported, never
     retried silently. On azure, a 404 naming the hybrid connection means the
-    VM-side listener is not running: `make connect-start INSTANCE=<name>` starts
-    it, so run that instead. On gcp, an idle IAP drop reestablishes on its own;
+    VM-side listener is not running: `make connect-refresh INSTANCE=<name>`
+    starts it, since it re-runs the recorded command that starts the listener
+    first (`make connect-start INSTANCE=<name>` does the same only when no
+    forward is open). On gcp, an idle IAP drop reestablishes on its own;
     a call that died exactly at a drop boundary is retried by re-running it.
 - this checkout's branch is on origin with no commit missing there
   - Prevents: a remote container cloned from origin that lacks the branch or the
@@ -110,13 +113,33 @@ engine the profile names, and refused otherwise.
   - Remedy: State the push the refusal names (`git push -u origin <branch>`),
     wait for the operator, then re-run `make build PROFILE=<name>`; never set
     `FORCE=1` on the operator's behalf, because it builds without those commits.
-- the URL of origin holds no password
+- the URL of origin is usable and holds no password
   - Prevents: a password in the URL of origin reaching a volume, a clone or a
-    process
-  - Failure message: `The URL of origin holds a password, so nothing is made`
+    process, and an address that git would read as something else than the
+    repository
+  - Failure message: `The URL of origin holds a password, so nothing is made`,
+    or `The URL of origin is not usable:` with the reason it gives (it starts
+    with `-`, it holds white space or a character that is not printable ASCII,
+    the port of its authority is not a number, or it has no scheme and a `:`
+    before its `@`)
   - Remedy: State the refusal's own text and the `git remote set-url origin` it
     names, wait for the operator, then re-run the command that ran, which the
     refusal names; the rule is in `docs/devcontainer.md`, A pinned `tool_ref`.
+- this machine's git credential helper answers for origin
+  - Prevents: a clone on the engine that cannot authenticate, and a build that
+    waits on a helper that holds a dialog or a prompt
+  - Failure message: `This machine's git credential helper did not answer for
+    <host> within <N>s`, `This machine's git credential helper did not answer
+    for <host>: the call ended with status <N>`, `no git credentials for
+    <host>`, `CREDENTIAL_HELPER_TIMEOUT is '<value>', which is not a whole
+    number of seconds of 1 or more`, or `Neither timeout nor gtimeout is
+    installed`
+  - Remedy: State the refusal's own text and the command it names, wait for the
+    operator, then re-run the command that ran. For a helper that did not
+    answer, the operator stores a credential for the host (`gh auth login`) or
+    runs the same command with `CREDENTIAL_HELPER_TIMEOUT=<seconds>` in front,
+    which is digits with no unit; for a missing timer, the install it prints;
+    the rule is in `docs/devcontainer.md`, Creating the container.
 - the profile's tool_ref resolves on origin, for a profile that sets one
   - Prevents: a build from a ref that origin does not have, or from one that
     moves

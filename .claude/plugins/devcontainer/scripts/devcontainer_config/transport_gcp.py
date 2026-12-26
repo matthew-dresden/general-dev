@@ -57,8 +57,10 @@ and the mTLS context create-or-update at `tcp://127.0.0.1:<port>` -- one
 implementation of that flow, not a second copy of its certificate check,
 its legacy refusal or its context argv builders. The port comes from
 `transport.allocate_local_port` (the same record-is-the-context rule, so
-the context stays stable across reconnects), the context is activated with
-`docker context use`, the tunnel child is spawned, the readiness poll waits
+the context stays stable across reconnects), the tunnel child is spawned (the
+docker CLI's active context stays as it was, which is the machine's and which
+only the switching targets (`make remote`, `make local`, `make disconnect`)
+change), the readiness poll waits
 -- bounded by `GCP_TUNNEL_CONNECT_TIMEOUT` (default 60 seconds, read through
 `hostprobe.read_positive_seconds`), paced by a bounded selector wait like
 `transport_ssh`'s, never a bare sleep -- for the local port to accept a
@@ -80,9 +82,8 @@ spawn and readiness wait, one real `docker --context ... version --format
 {{json .Server}}` call through the freshly ensured context, the verdict
 line, and the child torn down on every path out -- never a tunnel left
 behind. The context is left created (it is the record of the port
-allocation, and the next connect reuses the same port through it) but
-never activated: a proof must not switch the machine-wide docker context
-as a side effect, the same rule the ssh transport's verify applies.
+allocation, and the next connect reuses the same port through it), and the
+machine's active docker context is left as it was, as `connect` leaves it.
 
 gcloud authenticates ambiently (`gcloud auth login`); there is no token
 cache to refresh here because gcloud holds the token. When the ambient
@@ -1109,30 +1110,6 @@ def _validated_pair(name: str, context_name: str) -> Path:
     return root
 
 
-def _use_context(runner: CommandRunner, context_name: str) -> None:
-    """Activate `context_name` as the docker CLI's active context.
-
-    The daemon a subsequent `docker` command targets is whichever context is
-    active, so the context this module just created or updated is activated
-    here rather than left to a caller who might not know it is required --
-    the same call the other transports make. Raises naming the context and
-    the underlying docker stderr, never a bare exit code.
-    """
-    result = runner(("docker", "context", "use", context_name), None)
-    if result.binary_missing:
-        raise GCPTransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
-            "then retry."
-        )
-    if result.exit_code != 0:
-        raise GCPTransportError(
-            f"ERROR: docker context use {context_name!r} failed\n"
-            f"{result.stderr.strip()}\n"
-            "The context was created or updated successfully; only activating it "
-            f"failed. Run 'docker context use {context_name}' by hand, then retry."
-        )
-
-
 def _common_setup(
     name: str, context_name: str
 ) -> tuple[str, str, str, int, CommandRunner]:
@@ -1271,11 +1248,13 @@ def _run_until_interrupted(
 def _run_connect(args: argparse.Namespace) -> int:
     """Handler for `connect`: the IAP tunnel daemon's entry point.
 
-    Runs the shared setup, activates the context, spawns the tunnel child,
-    waits for its port to answer (bounded, child-death-aware), prints the
-    `Connected:` marker `devcontainer_config.forwards` polls for -- only
-    after the port accepts a connection and the context is usable, never
-    before -- and supervises until SIGINT/SIGTERM or child death.
+    Runs the shared setup, spawns the tunnel child, waits for its port to
+    answer (bounded, child-death-aware), prints the `Connected:` marker
+    `devcontainer_config.forwards` polls for -- only after the port accepts a
+    connection and the context is usable, never before -- and supervises
+    until SIGINT/SIGTERM or child death. The docker CLI's active context is
+    left as it was: it is the machine's, and only the switching targets
+    (`make remote`, `make local`, `make disconnect`) change it.
 
     The SIGTERM trap and the stop backstop are installed here, around the
     WHOLE spawn-retry-supervise flow, not only inside the supervise loop:
@@ -1291,10 +1270,9 @@ def _run_connect(args: argparse.Namespace) -> int:
     and the backstop is a no-op, so the child is never terminated twice
     and never left behind.
     """
-    instance_name, zone, project_id, local_port, runner = _common_setup(
+    instance_name, zone, project_id, local_port, _runner = _common_setup(
         args.name, args.context
     )
-    _use_context(runner, args.context)
 
     def _raise_stop(signum: int, frame: object) -> NoReturn:
         del signum, frame  # the signal's identity does not change the stop
@@ -1384,10 +1362,9 @@ def _run_verify(args: argparse.Namespace) -> int:
     that proves the whole path: loopback listener, IAP front end, VM
     daemon, mTLS material. The context is left created (it is the record
     of the port allocation, and the next connect reuses the same port
-    through it) but never activated: a proof must not switch the
-    machine-wide docker context as a side effect, the same rule the ssh
-    transport's verify applies. The child is torn down on every path out,
-    and nothing is left listening.
+    through it), and the machine's active docker context is left as it was,
+    as `connect` leaves it. The child is torn down on every path out, and
+    nothing is left listening.
     """
     instance_name, zone, project_id, local_port, runner = _common_setup(
         args.name, args.context

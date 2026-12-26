@@ -344,7 +344,23 @@ def test_a_resolver_that_does_not_answer_is_ended_by_the_timeout_the_environment
 
 
 @pytest.mark.parametrize(
-    "value", ["0", "inf", "abc", "-1", "10s", "1.5", "010", " 5", "5 "]
+    "value",
+    [
+        "0",
+        "inf",
+        "abc",
+        "-1",
+        "10s",
+        "1.5",
+        "010",
+        " 5",
+        "5 ",
+        # A number the timeout command cannot count is not a bound: it warns and runs
+        # the call with none, so it is refused here, as a number of more digits than it
+        # takes is.
+        "9" * 20,
+        "1" + "0" * 8,
+    ],
 )
 def test_a_timeout_that_is_not_in_whole_seconds_is_refused_before_anything_is_made(
     tmp_path: Path, value: str
@@ -363,7 +379,7 @@ def test_a_timeout_that_is_not_in_whole_seconds_is_refused_before_anything_is_ma
     _no_engine_change_was_made(build)
 
 
-@pytest.mark.parametrize("value", ["1", "7", "120", "3600"])
+@pytest.mark.parametrize("value", ["1", "7", "120", "3600", "99999999"])
 def test_a_timeout_that_is_a_whole_number_of_seconds_is_used(
     tmp_path: Path, value: str
 ) -> None:
@@ -542,9 +558,14 @@ def _stand_in_path(tmp_path: Path, *tools: str) -> Path:
     return folder
 
 
+# What a caller says needed the timeout command, which the refusal of a machine that has
+# none repeats: each caller names its own call, so the message is never about another.
+NEEDED_BY = "the call that a case of this suite says it has to bound"
+
+
 def _timer_named(tmp_path: Path, path: Path) -> subprocess.CompletedProcess[str]:
     """`rdc_timeout_command` run with `path` as its PATH, over the library container.sh
-    sources."""
+    sources, for a call named `NEEDED_BY`."""
     body = _function_body(
         "rdc_timeout_command", _CONTAINER_SH.read_text(encoding="utf-8")
     )
@@ -552,7 +573,7 @@ def _timer_named(tmp_path: Path, path: Path) -> subprocess.CompletedProcess[str]
         "set -euo pipefail\n"
         f'source "{_LIB_SH}"\n'
         f"rdc_timeout_command() {{\n{body}\n}}\n"
-        "rdc_timeout_command\n"
+        f'rdc_timeout_command "{NEEDED_BY}"\n'
     )
     return subprocess.run(
         [shutil.which("bash") or "bash", "-c", script],
@@ -586,6 +607,8 @@ def test_a_machine_with_neither_timeout_nor_gtimeout_is_told_what_to_install(
 
     assert done.returncode != 0
     assert "timeout" in done.stderr and "coreutils" in done.stderr, done.stderr
+    assert NEEDED_BY in done.stderr, "and it says which call needed the command"
+    assert "tool_ref" not in done.stderr, "and no other call is named in its place"
     assert done.stdout.strip() == "", "and no name is printed for a caller to run"
 
 

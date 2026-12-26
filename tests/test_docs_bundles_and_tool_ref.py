@@ -340,7 +340,11 @@ def test_local_skill_never_calls_pinned_reopen_usable_and_says_what_it_needs() -
     assert "already usable" not in flat
     assert "git, python3, `timeout` and an origin that answers" in entry
     assert "It refuses a password in the URL of origin" in entry
-    assert "names `make reopen PROFILE=<name>`" in entry
+    assert "name `make reopen PROFILE=<name>`" in entry
+    assert "the resolver's own messages say what is wrong with the ref" in entry
+    assert "Every refusal of the resolver" not in entry, (
+        "the messages of the resolver name no make command, the call around it does"
+    )
     assert _PINNED_BUILD_HOME in entry, (
         "it does not say where what a pinned run asks is"
     )
@@ -350,10 +354,9 @@ def test_local_skill_never_calls_pinned_reopen_usable_and_says_what_it_needs() -
 def test_the_remote_skill_has_the_operator_run_what_ran_and_not_make_build() -> None:
     flat = _flat(_REMOTE)
 
-    assert flat.count("re-run the command that ran") == 2, (
-        "the remedies of a password in origin and of a ref are for a build, a rebuild, "
-        "an `up` "
-        "and a reopen alike"
+    assert flat.count("re-run the command that ran") == 3, (
+        "the remedies of a password in origin, of a credential helper that does not "
+        "answer and of a ref are for a build, a rebuild, an `up` and a reopen alike"
     )
 
 
@@ -1295,15 +1298,18 @@ def test_versions_section_says_feature_tools_have_no_signature_check() -> None:
     )
 
 
-# How the build refuses a TOOL_RESOLVE_TIMEOUT: the one pattern a value has to match.
-_TIMEOUT_PATTERN = re.compile(r'"\$\{TOOL_RESOLVE_TIMEOUT:-\}" =~ (\S+) \]\]')
+# How the build refuses a TOOL_RESOLVE_TIMEOUT: the one pattern a value has to match,
+# which `rdc_require_whole_seconds` applies to the variable it is given the name of.
+_TIMEOUT_PATTERN = re.compile(r'"\$value" =~ (\S+) \]\]')
 
 
 def test_container_page_lists_only_resolve_timeout_values_the_script_refuses() -> None:
     script = (_ROOT / ".devcontainer/remote-docker/container.sh").read_text(
         encoding="utf-8"
     )
-    (pattern,) = _TIMEOUT_PATTERN.findall(script)
+    found = _TIMEOUT_PATTERN.findall(script)
+    assert len(found) == 1, f"the script holds {len(found)} patterns for a timeout"
+    (pattern,) = found
     item = collapse(
         _item_starting(
             _CONTAINER_PAGE, "- `TOOL_RESOLVE_TIMEOUT`", "### A pinned `tool_ref`"
@@ -1314,6 +1320,12 @@ def test_container_page_lists_only_resolve_timeout_values_the_script_refuses() -
 
     assert "no leading zero" in item, (
         "the script refuses a number that starts with a zero"
+    )
+    width = re.search(r"\{0,(\d+)\}", pattern)
+    assert width is not None, f"the pattern {pattern} does not bound the digits"
+    assert f"at most {1 + int(width.group(1))} digits" in item, (
+        "the page says how many digits the script accepts, which is one more than the "
+        "pattern repeats the digit class after the first"
     )
     assert "010" in values and len(values) >= 3
     assert all(re.fullmatch(pattern[1:-1], value) is None for value in values), values

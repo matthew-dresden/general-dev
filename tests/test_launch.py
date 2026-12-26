@@ -44,6 +44,7 @@ from executable_support import (
     carried_by_working_directory,
     child_timeout_seconds,
     empty_path,
+    ended_at_exit,
     never_answering_tool,
     only_on_path,
     read_report,
@@ -647,14 +648,11 @@ def test_the_start_that_does_not_wait_returns_the_child_running_at_once(
 
     process = launch_background([name])
 
-    try:
+    with ended_at_exit(process):
         elapsed = time.monotonic() - began
         assert isinstance(process, Popen)
         assert process.poll() is None, "the child is still running as the call returns"
         assert elapsed < lifetime
-    finally:
-        process.kill()
-        process.wait(timeout=child_timeout_seconds())
     assert process.poll() is not None
 
 
@@ -665,7 +663,8 @@ def test_a_pipe_for_each_output_and_the_null_device_for_input_reach_the_child(
 
     with standard_input_is_a_pipe():
         process = launch_background(command, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
-    stdout, stderr = process.communicate(timeout=child_timeout_seconds())
+    with ended_at_exit(process):
+        stdout, stderr = process.communicate(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     assert process.returncode == 0
@@ -681,7 +680,8 @@ def test_stderr_sent_to_stdout_arrives_on_the_stdout_pipe_in_the_order_written(
     command, _ = _reporting_command(tmp_path)
 
     process = launch_background(command, stdout=PIPE, stderr=STDOUT)
-    stdout, stderr = process.communicate(timeout=child_timeout_seconds())
+    with ended_at_exit(process):
+        stdout, stderr = process.communicate(timeout=child_timeout_seconds())
 
     assert stdout == (REPORTED_STDOUT + REPORTED_STDERR).encode()
     assert stderr is None
@@ -697,8 +697,9 @@ def test_a_file_the_caller_closes_after_the_start_is_still_the_childs_output(
 
     with log.open("ab") as handle:
         process = launch_background(command, stdin=PIPE, stdout=handle, stderr=STDOUT)
-    assert process.stdin is not None, "the caller holds a pipe to the child's input"
-    process.communicate(input=b"go\n", timeout=child_timeout_seconds())
+    with ended_at_exit(process):
+        assert process.stdin is not None, "the caller holds a pipe to the child's input"
+        process.communicate(input=b"go\n", timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     assert process.returncode == 0
@@ -716,7 +717,8 @@ def test_a_stream_given_nothing_is_the_one_this_process_has(
     with standard_input_is_a_pipe():
         inherited = [stream_identity(descriptor) for descriptor in (0, 1, 2)]
         process = launch_background(command)
-    process.wait(timeout=child_timeout_seconds())
+    with ended_at_exit(process):
+        process.wait(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     captured = capfd.readouterr()
@@ -733,7 +735,8 @@ def test_start_new_session_gives_the_child_a_session_of_its_own(tmp_path: Path) 
     process = launch_background(
         command, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True
     )
-    process.wait(timeout=child_timeout_seconds())
+    with ended_at_exit(process):
+        process.wait(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     assert report["session"] == report["pid"] == process.pid
@@ -747,7 +750,8 @@ def test_without_start_new_session_the_child_stays_in_the_session_of_this_proces
     command, report_file = _reporting_command(tmp_path)
 
     process = launch_background(command, stdout=DEVNULL, stderr=DEVNULL)
-    process.wait(timeout=child_timeout_seconds())
+    with ended_at_exit(process):
+        process.wait(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     assert report["session"] == os.getsid(0)

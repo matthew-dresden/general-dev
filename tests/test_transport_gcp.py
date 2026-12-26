@@ -57,6 +57,7 @@ from executable_support import (
     REPORTED_STDOUT,
     child_timeout_seconds,
     empty_path,
+    ended_at_exit,
     only_on_path,
     read_report,
     standard_input_is_a_pipe,
@@ -852,7 +853,8 @@ def test_default_process_launcher_starts_by_the_path_found_and_pipes_both_output
     with standard_input_is_a_pipe():
         inherited_stdin = stream_identity(0)
         process = transport_gcp.default_process_launcher([name, str(report_file)])
-    stdout, stderr = process.communicate(timeout=child_timeout_seconds())
+    with ended_at_exit(process):
+        stdout, stderr = process.communicate(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     assert started == [[str(directory / name), str(report_file)]]
@@ -886,17 +888,11 @@ def test_the_stderr_tail_drains_the_pipe_of_a_child_the_default_launcher_started
     process = transport_gcp.default_process_launcher(
         [name, str(tmp_path / "report.json")]
     )
-    assert process.stdout is not None and process.stderr is not None
-    try:
+    with ended_at_exit(process):
+        assert process.stdout is not None and process.stderr is not None
         tail = transport_gcp._StderrTail(process.stderr)
         process.wait(timeout=child_timeout_seconds())
         snapshot = tail.snapshot()
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait(timeout=child_timeout_seconds())
-        process.stdout.close()
-        process.stderr.close()
 
     assert snapshot == REPORTED_STDERR
     assert REPORTED_STDERR in capsys.readouterr().err

@@ -83,6 +83,7 @@ from executable_support import (
     Answer,
     StandInTool,
     child_timeout_seconds,
+    ended_at_exit,
     only_on_path,
     read_report,
     standard_input_is_a_pipe,
@@ -1118,11 +1119,12 @@ def test_default_process_launcher_and_stop_forward_terminate_a_real_process() ->
     transport = _import_transport()
 
     process = transport.default_process_launcher(["tail", "-f", "/dev/null"])
-    assert process.poll() is None
+    with ended_at_exit(process):
+        assert process.poll() is None
 
-    transport.stop_forward(process)
+        transport.stop_forward(process)
 
-    assert process.poll() is not None
+        assert process.poll() is not None
 
 
 def test_default_process_launcher_starts_by_the_path_found_and_pipes_only_stdout(
@@ -1138,7 +1140,8 @@ def test_default_process_launcher_starts_by_the_path_found_and_pipes_only_stdout
     with standard_input_is_a_pipe():
         inherited_stdin = stream_identity(0)
         process = transport.default_process_launcher([name, str(report_file)])
-    stdout, stderr = process.communicate(timeout=child_timeout_seconds())
+    with ended_at_exit(process):
+        stdout, stderr = process.communicate(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     assert started == [[str(directory / name), str(report_file)]]

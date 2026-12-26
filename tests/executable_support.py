@@ -23,7 +23,8 @@ fails, and `tool_printing_bytes` the stand-in of one that prints bytes as they a
 `tool_reporting_how_it_was_started` is the stand-in of a program a case asks what it was
 handed: which streams, which session, which path it was started by. `recorded_lookups`
 does the same for `shutil.which`, so a test can say that a tool was looked up once, or
-not at all. `child_timeout_seconds` bounds a wait for a program a test started, and
+not at all. `child_timeout_seconds` bounds a wait for a program a test started,
+`ended_at_exit` ends a child a test started however the test ends, and
 `standard_input_is_a_pipe` makes an inherited standard input something other than the
 null device, so that a start given the null device can be told from one that is not.
 `MISSING_TOOL_ERRORS` are the two errors a runner raises for a program that is not
@@ -331,6 +332,26 @@ def standard_input_is_a_pipe() -> Iterator[None]:
         os.dup2(saved, 0)
         for descriptor in (saved, read_end, write_end):
             os.close(descriptor)
+
+
+@contextlib.contextmanager
+def ended_at_exit(process: subprocess.Popen[Any]) -> Iterator[subprocess.Popen[Any]]:
+    """Hold a child a test started for the length of the block and end it however the
+    block ends.
+
+    A child that is still running at the end is killed, then waited for, and every pipe
+    the test did not read to the end is closed, so a case that fails on an assertion or
+    a timeout leaves nothing running and nothing open.
+    """
+    try:
+        yield process
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=child_timeout_seconds())
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
 
 
 # How a program is missing, for each error a runner raises: a bare name that no entry of

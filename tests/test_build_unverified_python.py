@@ -42,7 +42,10 @@ from build_support import (
 )
 from docker_stub import command_timeout, run
 from held_build_support import (
+    RELEASE_VARIABLE,
+    a_release,
     build_in_its_own_group,
+    ends_within_the_deadline,
     group_of_its_own,
     read_until_all,
 )
@@ -682,7 +685,11 @@ def test_the_check_reads_the_constants_and_holds_no_copy_of_its_own(
 # ---------------------------------------------------------------------------
 
 # A stand-in for `devcontainer` that prints a line on each stream, waits until the case
-# releases it through a FIFO, then goes on as the kit's stand-in does.
+# lets it go, then goes on as the kit's stand-in does. The case lets it go by closing
+# the write end of a pipe it made before the build started
+# (`held_build_support.a_release`), and the stand-in reads the descriptor of the read
+# end, which the environment names, until the end of the file. The pipe exists from the
+# start, so a release that comes before the stand-in reads is still there for it.
 _HOLD_UNTIL_RELEASED = """#!{interpreter}
 import os
 import sys
@@ -690,16 +697,18 @@ import sys
 if sys.argv[1:2] == ["up"]:
     print({first!r}, file=sys.stderr, flush=True)
     print({first_out!r}, flush=True)
-    with open({fifo!r}, "rb") as release:
-        release.read()
+    release = int(os.environ[{variable!r}])
+    while os.read(release, 4096):
+        pass
+    os.close(release)
 os.execv({stand_in!r}, [{stand_in!r}, *sys.argv[1:]])
 """
 
 
-def _hold_until_released(build: Build, first: str, first_out: str, fifo: Path) -> Path:
+def _hold_until_released(build: Build, first: str, first_out: str) -> Path:
     """A folder whose `devcontainer` prints `first` on stderr and `first_out` on stdout,
-    then holds `up` until something is written to `fifo`, and passes every other call
-    on."""
+    then holds `up` until the write end of the pipe `a_release` made is closed, and
+    passes every other call on."""
     folder = build.tmp_path / "hold-bin"
     folder.mkdir()
     holder = folder / "devcontainer"
@@ -708,23 +717,13 @@ def _hold_until_released(build: Build, first: str, first_out: str, fifo: Path) -
             interpreter=sys.executable,
             first=first,
             first_out=first_out,
-            fifo=str(fifo),
+            variable=RELEASE_VARIABLE,
             stand_in=str(build.kit.devcontainer.executable),
         ),
         encoding="utf-8",
     )
     holder.chmod(0o755)
     return folder
-
-
-def _release(fifo: Path) -> None:
-    """Let the held `devcontainer` go on. The FIFO is opened for reading and writing, so
-    the open does not wait for the reader."""
-    descriptor = os.open(fifo, os.O_RDWR)
-    try:
-        os.write(descriptor, b"go")
-    finally:
-        os.close(descriptor)
 
 
 def test_a_line_of_the_build_log_reaches_the_person_before_the_build_has_ended(
@@ -736,21 +735,29 @@ def test_a_line_of_the_build_log_reaches_the_person_before_the_build_has_ended(
     first, first_out = f"first-{uuid.uuid4().hex}", f"first-out-{uuid.uuid4().hex}"
     second = f"second-{uuid.uuid4().hex}"
     _prints(build, Log(stderr=f"{second}\n"))
-    fifo = tmp_path / "release"
-    os.mkfifo(fifo)
 
-    with build_in_its_own_group(
-        build, _hold_until_released(build, first, first_out, fifo)
-    ) as process:
+    with (
+        a_release() as release,
+        build_in_its_own_group(
+            build,
+            _hold_until_released(build, first, first_out),
+            env=release.environment,
+            pass_fds=release.pass_fds,
+        ) as process,
+    ):
+        release.started()
         seen = read_until_all(
             process, [first, first_out], "the first line of each stream of the log"
         )
         assert second not in seen, "the CLI has not printed its second line yet"
-        _release(fifo)
-        rest, _ = process.communicate(timeout=command_timeout())
+        release.release()
+        output = ends_within_the_deadline(
+            process, "the release, which the case gave, to reach the held CLI"
+        )
 
-    assert process.returncode == 0, rest.decode()[-600:]
-    printed = seen + rest.decode()
+    rest = output.decode()
+    assert process.returncode == 0, rest[-600:]
+    printed = seen + rest
     assert printed.index(first) < printed.index(second)
 
 
@@ -777,16 +784,19 @@ def test_an_interrupted_build_leaves_none_of_its_relay_files_behind(
 ) -> None:
     build = Build(tmp_path)
     first, first_out = f"first-{uuid.uuid4().hex}", f"first-out-{uuid.uuid4().hex}"
-    fifo = tmp_path / "release"
-    os.mkfifo(fifo)
     temporary = tmp_path / "temporary"
     temporary.mkdir()
 
-    with build_in_its_own_group(
-        build,
-        _hold_until_released(build, first, first_out, fifo),
-        env={"TMPDIR": str(temporary)},
-    ) as process:
+    with (
+        a_release() as release,
+        build_in_its_own_group(
+            build,
+            _hold_until_released(build, first, first_out),
+            env={"TMPDIR": str(temporary), **release.environment},
+            pass_fds=release.pass_fds,
+        ) as process,
+    ):
+        release.started()
         read_until_all(
             process, [first, first_out], "the first line of each stream of the log"
         )
@@ -794,13 +804,11 @@ def test_an_interrupted_build_leaves_none_of_its_relay_files_behind(
             "the relay of a running build keeps its files in a folder of its own"
         )
         os.killpg(process.pid, signal.SIGINT)
-        try:
-            process.communicate(timeout=command_timeout())
-        except subprocess.TimeoutExpired:
-            pytest.fail(
-                "a process of the build's group still holds its output after the "
-                "interrupt: a relay of the CLI's output outlived the CLI"
-            )
+        ends_within_the_deadline(
+            process,
+            "a process of the build's group that still holds its output after the "
+            "interrupt: a relay of the CLI's output outlived the CLI",
+        )
 
     assert process.returncode != 0
     assert sorted(path.name for path in temporary.glob(RELAY_FOLDERS)) == []

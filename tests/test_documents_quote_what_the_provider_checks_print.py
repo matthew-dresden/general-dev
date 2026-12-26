@@ -192,8 +192,8 @@ FRAGMENT_RULES = {
         "be exported."
     ),
     "the names an export may have": (
-        "An export of another name, such as `PATH` or `BASH_ENV`, is not understood, "
-        "because it can change how the rest of the file runs."
+        "An export of another name, such as `BASH_ENV` or `PROMPT_COMMAND`, is not "
+        "understood, because it can change how the rest of the file runs."
     ),
     "a value of white space": (
         "A value of white space only, one space or one newline, is a value, as it is "
@@ -201,7 +201,7 @@ FRAGMENT_RULES = {
     ),
     "what stays unproved of the other fragments": (
         "It does not prove that another file of `~/.hostcreds` exports no other "
-        "name, `PATH` for one."
+        "name, `BASH_ENV` for one."
     ),
     "a byte the reader cannot hold": (
         "A file that holds a NUL byte or an SOH byte is not understood, and neither "

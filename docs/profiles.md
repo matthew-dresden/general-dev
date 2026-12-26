@@ -955,6 +955,15 @@ it parses to the end:
   profile, and `fi`. The lines of the block are the ones
   `devcontainer_config.hostcreds` names and renders, so the renderer and the
   check cannot differ.
+- The block exports at least one name, because a shell stops reading a file at
+  a `then` that `else` follows at once, and what comes after it would not be
+  exported.
+- Every export is of a name the renderer writes in the fragment of a session:
+  the three AWS variables the SDKs read, and `AWS_EXPORT_<PROFILE>`, the
+  variable of the raw document, for the AWS profile of the profile
+  (`aws_fragment_names` in `devcontainer_config.hostcreds`). An export of
+  another name, such as `BASH_ENV` or `PROMPT_COMMAND`, is not understood,
+  because it can change how the rest of the file runs.
 - A value in single quotes goes on over the lines it holds, as the document the
   CLI prints does, and the escape of a quote, which is the quote closed, a
   quote and the quote opened again, is one character of the value.
@@ -979,11 +988,13 @@ short has its expiry line and is not understood all the same:
 
 An understood fragment passes only when it exports the access key and its
 secret with a value each, the last export of a name being the one that counts:
-`export AWS_ACCESS_KEY_ID=` and `export AWS_SECRET_ACCESS_KEY=`. With one guard
-block it then passes when the clock of the container is before its epoch, and a
-session token it exports needs a value too. With no guard block it passes only
-as the fragment of a long-lived access key, which has no end to compare with the
-clock and no `export AWS_SESSION_TOKEN=`. A fragment with a session token and no
+`export AWS_ACCESS_KEY_ID=` and `export AWS_SECRET_ACCESS_KEY=`. A value of
+white space only, one space or one newline, is a value, as it is to the test of
+the key check. With one guard block it then passes when the clock of the
+container is before its epoch, and a session token it exports needs a value
+too. With no guard block it passes only as the fragment of a long-lived access
+key, which has no end to compare with the clock and no
+`export AWS_SESSION_TOKEN=`. A fragment with a session token and no
 guard, or without both exports of a key, is reported as `has no expiry line`
 too. Several lines that read as the expiry line, and an expiry line whose epoch
 is not digits, are reported with their own sentences, whatever else the file
@@ -1020,16 +1031,19 @@ proof ends:
   provider checks read.
 - The key check proves that the login shell exports the variable the provider
   reads, set and not empty. The session check proves that the fragment is, to
-  its last byte, only comments, closed exports and the one block the renderer
-  writes, that it exports the access key and its secret with a value, and that
-  the clock of the container is before the epoch of the block, or that it is the
-  exports of a long-lived key, which is compared with no clock. Neither proves
-  that the value is a valid key or that the session is accepted, or that a shell
-  opened another way, such as a plain `docker exec`, exports the variable. The
-  session check does not prove that the clock of the container is right: a clock
-  behind real time reads an ended session as unexpired, and the guard of the
-  fragment reads it the same way. It reads an `export` of any name, so it does
-  not prove that no other variable is exported.
+  its last byte, only comments, closed exports of the names the renderer writes
+  and the one block the renderer writes with an export in it, that it exports
+  the access key and its secret with a value, and that the clock of the
+  container is before the epoch of the block, or that it is the exports of a
+  long-lived key, which is compared with no clock. It refuses, as not
+  understood, any other line, an export of another name and a block with
+  nothing in it. Neither proves that the value is a valid key or that the
+  session is accepted, or that a shell opened another way, such as a plain
+  `docker exec`, exports the variable. The session check does not prove that the
+  clock of the container is right: a clock behind real time reads an ended
+  session as unexpired, and the guard of the fragment reads it the same way. It
+  does not prove that another file of `~/.hostcreds` exports no other name,
+  `BASH_ENV` for one.
 - The include check proves the identity include is in `~/.gitconfig` and is the
   last thing in it. It does not prove that git applies it in a given
   repository, or that nothing overrides it.

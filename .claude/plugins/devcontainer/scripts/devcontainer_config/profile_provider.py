@@ -16,13 +16,17 @@ checks of the files, since a file that those report is one finding and not two:
   login prints one notice and exports nothing. The check reads that epoch out of the
   fragment and compares it with the container's own clock, so nothing of the fragment
   but one number leaves it and no clock of this machine is used. It reads the fragment
-  only when all of it parses (`_READ_AWK` says how): a fragment that was cut short,
-  edited by hand or written by another program is not understood, and so no verdict is
-  drawn from a part of it. What it passes is a fragment that exports the access key and
-  its secret with a value, and a session token with a value when it exports one at all,
-  which is what a shell makes a session of. The fragment of a long-lived access key has
-  no epoch, since the key has no end, and passes as that shape and no other: both
-  exports of the key, no session token and no guard.
+  only when all of it parses (`_READ_AWK` says how). It refuses, as not understood, a
+  fragment that was cut short, any line the renderer does not write, an export of a name
+  the renderer does not write in a fragment of a session
+  (`hostcreds.aws_fragment_names`), a guard block with no export in it and a file that
+  holds a NUL or an SOH byte, so no verdict is drawn from a part of a file. What it
+  passes is a fragment that exports the access key and its secret with a value, and a
+  session token with a value when it exports one at all, which is what a shell makes a
+  session of. The fragment of a long-lived access key has no epoch, since the key has no
+  end, and passes as that shape and no other: both exports of the key, no session token
+  and no guard. What it does not prove is that another file of `~/.hostcreds` exports no
+  other name, a startup file such as `BASH_ENV` for one: a secret may have that name.
 
 The login shell is the shell of the container user's `passwd` entry, started as a login
 and as an interactive shell (`-lic`), which is how `userEnvProbe` in `devcontainer.json`
@@ -188,7 +192,11 @@ _NOT_UNDERSTOOD = "not-understood"
 # it, and the escape of a quote, which is the quote closed, a quote and the quote opened
 # again, is one character of the value and not three quotes. Any other line, a carriage
 # return anywhere, a quote still open at the end, a block not closed and a last line
-# with no newline make the fragment not understood.
+# with no newline make the fragment not understood. So does an export of a name that is
+# not in `GUARD_NAMES`, the names the renderer writes in a fragment of a session, since
+# an export of `PATH` or of a startup file changes how the rest of the file runs, and a
+# block with no export in it: a shell stops reading a file at a `then` that `else`
+# follows at once, and what comes after it is not exported.
 #
 # The words are then these. Several lines that read as a guard line are `several`, and a
 # guard line whose epoch is not digits of the size an epoch has is `bad-epoch`, whatever
@@ -248,12 +256,16 @@ function export_of(s, p,    n, q) {
     return
   }
   current = substr(s, p, q - p)
+  if (!(current in allowed)) {
+    bad = 1
+    return
+  }
   seen[current] = 1
   chars = 0
   inside = 1
   scan(s, q + 2)
 }
-function understood(    n, lines, i, s, state, noticed, deep) {
+function understood(    n, lines, i, s, state, noticed, deep, exports) {
   if (index(text, "\r") > 0) return 0
   if (substr(text, length(text), 1) != "\n") return 0
   n = split(text, lines, "\n") - 1
@@ -275,8 +287,10 @@ function understood(    n, lines, i, s, state, noticed, deep) {
       }
     } else if (state == 1) {
       if (s == other) {
+        if (!exports) return 0
         state = 2
       } else if (substr(s, 1, deep - 1) == (indent "export ")) {
+        exports++
         export_of(s, deep)
       } else {
         return 0
@@ -322,6 +336,8 @@ BEGIN {
   indent = ENVIRON["GUARD_INDENT"]
   notice = ENVIRON["GUARD_NOTICE"]
   digits = ENVIRON["GUARD_DIGITS"] + 0
+  n = split(ENVIRON["GUARD_NAMES"], names, " ")
+  for (i = 1; i <= n; i++) allowed[names[i]] = 1
   first = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
   later = first "0123456789"
 }
@@ -341,12 +357,13 @@ END { print answer() }
 
 # Arguments: the path of the fragment from the home folder, the five texts of the guard
 # block (its two halves around the epoch, `else`, `fi` and the indent), the notice line,
-# the awk program and the most digits of an epoch. The program's word becomes what the
-# script prints or the status it ends with. It prints two lines for a fragment with a
-# guard, the epoch it holds and the container's clock, each a number of seconds, and the
-# comparison is made by the check; or the word `static` for the fragment of a long-lived
-# key, which has no epoch to compare. An answer of the program that is none of its words
-# prints nothing, which the check does not understand.
+# the awk program, the most digits of an epoch and the names a fragment may export,
+# which `hostcreds` says and this script does not repeat. The program's word becomes
+# what the script prints or the status it ends with. It prints two lines for a fragment
+# with a guard, the epoch it holds and the container's clock, each a number of seconds,
+# and the comparison is made by the check; or the word `static` for the fragment of a
+# long-lived key, which has no epoch to compare. An answer of the program that is none
+# of its words prints nothing, which the check does not understand.
 #
 # Before the program, the file is compared with itself less a NUL byte and a byte of
 # value 1: the first ends a record in some `awk`, and the second is what the program
@@ -365,7 +382,8 @@ done
 { [ -f "$target" ] && [ -r "$target" ]; } || exit @NOT_READABLE@
 tr -d '\000\001' < "$target" | cmp -s - "$target" || exit @NO_GUARD_STATUS@
 answer="$(GUARD_BEFORE="$2" GUARD_AFTER="$3" GUARD_ELSE="$4" GUARD_END="$5" \
-  GUARD_INDENT="$6" GUARD_NOTICE="$7" GUARD_DIGITS="$9" awk "$8" "$target")" \
+  GUARD_INDENT="$6" GUARD_NOTICE="$7" GUARD_DIGITS="$9" GUARD_NAMES="${10}" \
+  awk "$8" "$target")" \
   || exit @AWK_FAILED@
 case "$answer" in
   @STATIC@) printf '@STATIC@\n'; exit 0 ;;
@@ -514,6 +532,7 @@ class SessionUnexpiredCheck:
                 ),
                 _READ_AWK,
                 str(_EPOCH_DIGITS),
+                " ".join(hostcreds.aws_fragment_names(self.aws_profile)),
             ]
         )
         if done.returncode != 0:

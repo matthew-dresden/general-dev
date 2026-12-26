@@ -888,6 +888,39 @@ def test_an_exported_session_is_named_after_its_aws_profile(
     assert hc.aws_export_name(aws_profile) == name
 
 
+@pytest.mark.parametrize("aws_profile", ["example-dev", "a.b c", "Prod_1"])
+@pytest.mark.parametrize("with_a_session", [True, False])
+def test_a_fragment_exports_only_the_names_the_fragment_names_list(
+    aws_profile: str, with_a_session: bool
+) -> None:
+    """The check of a fragment in a container understands an export of the names that
+    `aws_fragment_names` lists and of no other, so a name the renderer writes and the
+    list leaves out would make a real fragment one that check does not understand."""
+    hc = _import_hostcreds()
+    document = {"AccessKeyId": "AKI", "SecretAccessKey": "SK"}
+    if with_a_session:
+        document["SessionToken"] = "ST"
+    credential = _resolved(
+        hc,
+        hc.aws_export_name(aws_profile),
+        hc.SOURCE_AWS_EXPORT,
+        {"profile": aws_profile},
+        json.dumps(document),
+        expires_at="2030-06-01T12:00:00+00:00" if with_a_session else None,
+    )
+
+    fragment = hc.render_env_fragment(credential, _PROFILE)
+
+    exported = set(
+        re.findall(r"^ *export ([A-Za-z_][A-Za-z0-9_]*)=", fragment, re.MULTILINE)
+    )
+    names = hc.aws_fragment_names(aws_profile)
+    assert len(set(names)) == len(names)
+    assert exported <= set(names)
+    if with_a_session:
+        assert exported == set(names)
+
+
 @pytest.mark.parametrize(
     "profile",
     ["", "Upper", "two words", 'quote"', "semi;colon", "$(command)", "a/b", "-lead"],

@@ -1103,6 +1103,14 @@ def aws_export_name(aws_profile: str) -> str:
     )
 
 
+def aws_fragment_names(aws_profile: str) -> tuple[str, ...]:
+    """Every name the fragment of the exported session of `aws_profile` can export: the
+    three AWS variables the SDKs read and `AWS_EXPORT_<PROFILE>`, the variable of the
+    raw document. The provider check reads a fragment against this tuple, so an export
+    of any other name is a fragment it does not understand."""
+    return (*sorted(secret_entry.AWS_ENVIRONMENT_VARS), aws_export_name(aws_profile))
+
+
 def secret_fragment_filename(name: str) -> str:
     """The file in the store directory that holds the secret `name`: `<NAME>.env`.
 

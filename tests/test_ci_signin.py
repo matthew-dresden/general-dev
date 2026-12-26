@@ -34,7 +34,7 @@ import shutil
 import stat
 import subprocess
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -42,6 +42,7 @@ import pytest
 from devcontainer_config import gitcreds, hostcreds
 from devcontainer_config.profile_checks import git_usernames
 from docker_stub import run
+from executable_support import MISSING_TOOL_ERRORS
 from gd_kit.profile import load_profile
 from gd_kit.profile.render_git import CREDENTIALS_PATH, GITHUB_HOST
 from gitfixtures import run_cli
@@ -327,13 +328,24 @@ def test_a_failed_git_config_leaves_no_credential_file_and_says_nothing_of_the_t
 
 
 def _runner_without_git(
-    argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
-    raise FileNotFoundError(argv[0])
+    missing: Callable[[str], Exception],
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    """A runner for a machine with no git: it raises what a runner raises for a program
+    that is not there."""
+
+    def runner(
+        argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        raise missing(argv[0])
+
+    return runner
 
 
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 def test_a_runner_with_no_git_is_refused_naming_git_and_leaves_no_credential_file(
-    tmp_path: Path,
+    tmp_path: Path, missing: Callable[[str], Exception]
 ) -> None:
     signin = signin_module()
     home = _home(tmp_path)
@@ -344,7 +356,7 @@ def test_a_runner_with_no_git_is_refused_naming_git_and_leaves_no_credential_fil
             SENTINEL,
             home=home,
             environ=_actions_environment(),
-            runner=_runner_without_git,
+            runner=_runner_without_git(missing),
         )
 
     assert "git is not on PATH" in str(refused.value)

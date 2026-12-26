@@ -39,11 +39,11 @@ push cannot read, are reported as that read is, each with a line of its own.
 
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit.launch import PROGRAM_NOT_FOUND, CompletedProcess
 from gd_kit.profile.model import Profile
 from gd_kit.profile.render_git import GITHUB_HOST
 from gd_kit.runner import CommandError
@@ -282,10 +282,10 @@ def _installed(runner: hostcreds.Runner) -> hostcreds.Runner:
 
     def run(
         argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CompletedProcess[str]:
         try:
             return runner(argv, stdin) if env is None else runner(argv, stdin, env=env)
-        except FileNotFoundError as error:
+        except PROGRAM_NOT_FOUND as error:
             raise ReadinessError(
                 f"ERROR: the command {argv[0]!r} is not on PATH, so this machine "
                 "cannot be asked "
@@ -318,7 +318,7 @@ def check(profile: Profile, runner: hostcreds.Runner, *, committed: bool) -> Rea
     return Readiness(tuple(ready), tuple(missing))
 
 
-def _git(runner: GitRunner, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _git(runner: GitRunner, root: Path, *args: str) -> CompletedProcess[str]:
     """`git -C <root> <args>`; a git that is not installed is the one named failure."""
     try:
         return run_command(runner, ["git", "-C", str(root), *args])
@@ -329,7 +329,7 @@ def _git(runner: GitRunner, root: Path, *args: str) -> subprocess.CompletedProce
         ) from error
 
 
-def _git_failed(done: subprocess.CompletedProcess[str]) -> ReadinessError:
+def _git_failed(done: CompletedProcess[str]) -> ReadinessError:
     lines = done.stderr.strip().splitlines()
     return ReadinessError(
         "ERROR: git cannot read the profiles repository: "

@@ -582,11 +582,12 @@ def test_the_exec_recipe_never_puts_cmd_in_a_shell_line() -> None:
     assert "CMD" not in _recipe("exec")
 
 
-# Each string holds a function of make that runs a command, prints, or stops make when
-# make reads it. Make reads every variable of its command line to put it into the
-# environment of a recipe, so unless `CMD` is left out of that environment, the text is
-# read on this machine before any container is looked for. `EFFECT` stands for the path
-# of a file that only a run on this machine would create.
+# Each string holds something that make acts on when it reads it: a function that runs a
+# command or prints, one that stops make, a reference of `CMD` to itself, and a rule
+# defined while a recipe is being started. Make reads every variable of its command line
+# to put it into the environment of a recipe, so unless `CMD` is left out of that
+# environment, the text is read on this machine before any container is looked for.
+# `EFFECT` stands for the path of a file that only a run on this machine would create.
 _MAKE_FUNCTIONS = [
     pytest.param("echo $(shell touch EFFECT)", id="shell"),
     pytest.param("echo $(call shell,touch EFFECT)", id="call"),
@@ -594,6 +595,8 @@ _MAKE_FUNCTIONS = [
     pytest.param("echo $(eval $(shell touch EFFECT))", id="eval-shell"),
     pytest.param("echo $(eval $(info HOSTX))", id="eval-info"),
     pytest.param("echo $(eval HOSTX=1)", id="eval-assignment"),
+    pytest.param("echo $(eval exec: ; @touch EFFECT)", id="eval-rule"),
+    pytest.param("echo $(CMD)", id="self-reference"),
     pytest.param("echo $(info HOSTX)", id="info"),
     pytest.param("echo $(warning HOSTX)", id="warning"),
     pytest.param("echo $(error HOSTX)", id="error"),
@@ -643,6 +646,30 @@ def test_leading_white_space_of_cmd_is_not_kept_and_trailing_white_space_is(
 
     assert done.returncode == 0, done.stderr[-600:]
     assert _exec_call(build).argv[-1] == "echo tab  "
+
+
+@pytest.mark.parametrize("given", ["in the environment", "on the command line"])
+def test_no_recipe_of_the_makefile_is_started_with_cmd_in_its_environment(
+    tmp_path: Path, given: str
+) -> None:
+    """`unexport CMD` is global: the recipe of any target, not only `exec`, is started
+    without a `CMD`, whether it was only in the environment of make or on its command
+    line. The recipe is one that a second makefile adds to the repository's, which
+    prints what it finds of `CMD`."""
+    build = _a_running_container(tmp_path)
+    extra = tmp_path / "show-cmd.mk"
+    extra.write_text("show-cmd:\n\t@printf '%s' \"[$$CMD]\"\n", encoding="utf-8")
+    in_the_environment = given == "in the environment"
+    argv, environment = build.invocation(
+        "exec", env={"CMD": "ambient"} if in_the_environment else None
+    )
+    words = [*argv[: argv.index("exec")], "-f", "Makefile", "-f", str(extra)]
+    words += ["show-cmd"] if in_the_environment else ["show-cmd", "CMD=typed"]
+
+    done = run(words, environment, cwd=build.root)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert done.stdout == "[]"
 
 
 @pytest.mark.parametrize("status", [1, 2, 7, 126, 127])

@@ -23,9 +23,10 @@ where `GD_PROFILES_DIR=tests/data` finds a profile (`docs/profiles.md`):
   `ci-local` leaves the image to its defaults, so it builds this checkout's own
   `.devcontainer` with every default bundle; `ci-bundles` selects some of the bundles,
   every one the default lacks among them, so what those install is built and what the
-  others install is shown to be absent; `ci-pinned` pins the oldest release this tool
-  builds from, with the default bundles listed. Each is `ci-local` and the keys that
-  make it that kind, so a profile never differs in anything else.
+  others install is shown to be absent; `ci-pinned` pins the first release whose Python
+  feature the build does not refuse, with the default bundles listed. Each is
+  `ci-local` and the keys that make it that kind, so a profile never differs in
+  anything else.
 """
 
 from __future__ import annotations
@@ -35,7 +36,9 @@ import re
 from collections.abc import Collection, Iterable
 from pathlib import Path
 
+from build_support import lib_constant
 from devcontainer_config import repo
+from devcontainer_config.tool_ref import RELEASE_PREFIX
 from gd_kit.profile import Profile, load_profile
 from gd_kit.profile.bundles import BUNDLES, DEFAULT_BUNDLES
 from gd_kit.profile.model import (
@@ -44,6 +47,7 @@ from gd_kit.profile.model import (
     SCHEMA_VERSION,
     TOOL_REF_FLOOR,
 )
+from gd_kit.semver import version_of
 from workflow_steps import make_commands
 
 WORKFLOW = "integration.yml"
@@ -58,6 +62,10 @@ CI_PREFIX = "ci-"
 DEFAULT_PROFILE = "ci-local"
 BUNDLES_PROFILE = "ci-bundles"
 PINNED_PROFILE = "ci-pinned"
+
+# The constant of `lib.sh` that names the first release whose Python feature is given a
+# line the feature verifies.
+FIRST_RELEASE_WITH_THE_PIN = "RD_FIRST_RELEASE_WITH_THE_PIN"
 
 # The two keys that choose what the image holds, and so the only ones a CI profile adds.
 IMAGE_KEYS = ("bundles", "tool_ref")
@@ -203,12 +211,36 @@ def test_workflow_builds_a_profile_that_selects_some_bundles_and_pins_nothing() 
     )
 
 
-def test_workflow_builds_a_profile_pinned_to_the_floor_with_default_bundles() -> None:
+def _release(tag: str) -> tuple[int, int, int]:
+    """The version a release tag names."""
+    version = version_of(tag, RELEASE_PREFIX)
+    assert version is not None, f"{tag!r} is not a release tag of {RELEASE_PREFIX}"
+    return version
+
+
+def test_the_release_that_carries_the_python_pin_is_not_older_than_the_floor() -> None:
+    """A profile that names it must validate, which a ref older than the floor does
+    not."""
+    first = lib_constant(FIRST_RELEASE_WITH_THE_PIN)
+
+    assert _release(first) >= _release(TOOL_REF_FLOOR[SCHEMA_VERSION])
+
+
+def test_workflow_builds_a_profile_pinned_to_a_release_that_carries_the_pin() -> None:
+    """The build refuses an image whose Python interpreter the feature did not verify,
+    which the Python feature of every release before the pin is, so the profile that
+    pins a release names one at or after the first release that holds the pin and not
+    the floor."""
     document = _document(PINNED_PROFILE)
     profile = _load(PINNED_PROFILE)
+    first = lib_constant(FIRST_RELEASE_WITH_THE_PIN)
 
     assert _without_the_image_keys(document) == _document(DEFAULT_PROFILE)
-    assert profile.tool_ref == TOOL_REF_FLOOR[profile.schema]
+    assert profile.tool_ref is not None, f"{PINNED_PROFILE} pins no release"
+    assert _release(profile.tool_ref) >= _release(first), (
+        f"{PINNED_PROFILE} names {profile.tool_ref}, whose Python feature is at "
+        f"`latest`, so a build of it is refused: name {first} or a later release"
+    )
     assert profile.bundles == DEFAULT_BUNDLES
     assert document.get("bundles") == list(DEFAULT_BUNDLES), (
         "the profile lists the bundles the release it pins shipped files for, because "

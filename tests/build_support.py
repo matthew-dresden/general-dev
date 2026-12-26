@@ -58,6 +58,30 @@ REPO_CONFIG_DIR = _ROOT / ".devcontainer"
 # a test.
 CORE_GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "core-features.json"
 
+# The functions and constants the scripts of a build share, which a case reads from the
+# file and does not copy.
+REMOTE_DOCKER_LIB = REPO_CONFIG_DIR / "remote-docker" / "lib.sh"
+
+
+def lib_constant(name: str) -> str:
+    """The value `lib.sh` gives the constant `name`."""
+    done = run(
+        [
+            "bash",
+            "-c",
+            '. "$1" && printf %s "${!2}"',
+            "bash",
+            str(REMOTE_DOCKER_LIB),
+            name,
+        ],
+        {"PATH": os.environ["PATH"]},
+        cwd=_ROOT,
+    )
+    assert done.returncode == 0, f"lib.sh defines no {name}: {done.stderr.strip()}"
+    assert done.stdout, f"lib.sh gives {name} no value"
+    return done.stdout
+
+
 # What a build runs, relative to the repository root.
 _COPIED = (
     "Makefile",

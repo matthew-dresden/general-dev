@@ -39,6 +39,7 @@ from build_support import (
     Build,
     command_status,
     engine_changes,
+    lib_constant,
 )
 from docker_stub import command_timeout, run
 from held_build_support import (
@@ -92,21 +93,9 @@ def _shell(script: str, *arguments: str, cwd: Path = _ROOT) -> str:
     return done.stdout
 
 
-def _constant(name: str) -> str:
-    """The value `lib.sh` gives the constant `name`."""
-    done = run(
-        ["bash", "-c", '. "$1" && printf %s "${!2}"', "bash", str(_LIB), name],
-        {"PATH": os.environ["PATH"]},
-        cwd=_ROOT,
-    )
-    assert done.returncode == 0, f"lib.sh defines no {name}: {done.stderr.strip()}"
-    assert done.stdout, f"lib.sh gives {name} no value"
-    return done.stdout
-
-
 def _warning(version: str) -> str:
     """The line the feature prints when it installs `version` without verifying it."""
-    prefix, marker = _constant(PREFIX_NAME), _constant(MARKER_NAME)
+    prefix, marker = lib_constant(PREFIX_NAME), lib_constant(MARKER_NAME)
     return f"{prefix} Installing Python {version} {marker}"
 
 
@@ -351,7 +340,7 @@ def test_a_real_build_log_is_refused_quoting_its_line_and_printed_in_full(
 
 def _line_to_leave_alone(kind: str) -> str:
     """A line near the warning that the check must not count, by what it lacks."""
-    prefix, marker = _constant(PREFIX_NAME), _constant(MARKER_NAME)
+    prefix, marker = lib_constant(PREFIX_NAME), lib_constant(MARKER_NAME)
     version = _version()
     lines = {
         "no warning at all": f"#9 {uuid.uuid4().hex}",
@@ -510,7 +499,7 @@ def _flattened(path: Path) -> str:
 def test_each_name_of_the_line_is_spelled_once_in_the_scripts_of_a_build(
     name: str,
 ) -> None:
-    assert _copies(_constant(name)) == {"lib.sh": 1}, (
+    assert _copies(lib_constant(name)) == {"lib.sh": 1}, (
         f"{name} is spelled out outside its constant"
     )
 
@@ -565,7 +554,7 @@ _STALE_IN_A_MESSAGE = [
 
 @pytest.mark.parametrize("name", _SHARED_SENTENCES)
 def test_a_sentence_both_messages_say_is_spelled_once(name: str) -> None:
-    assert _copies(_constant(name)) == {"lib.sh": 1}, (
+    assert _copies(lib_constant(name)) == {"lib.sh": 1}, (
         "the refusal and the failure refer to one sentence and do not each hold a copy"
     )
 
@@ -585,13 +574,13 @@ def test_each_message_about_a_warned_build_says_what_to_know_before_building_aga
         _prints(build, log, returncode=status)
         said = _failed(_make(build), status)
 
-    assert collapse(said).count(collapse(_constant(name))) == 1, (
+    assert collapse(said).count(collapse(lib_constant(name))) == 1, (
         "the message says the sentence once"
     )
 
 
 def test_the_sentence_on_unverifiable_lines_says_what_the_version_has_to_name() -> None:
-    said = collapse(_constant(UNPUBLISHED_NAME))
+    said = collapse(lib_constant(UNPUBLISHED_NAME))
 
     assert said.startswith(UNPUBLISHED_HEAD)
     for wanted in (
@@ -640,7 +629,7 @@ def test_a_message_about_a_warned_build_says_what_to_set_before_it_says_to_build
         _prints(build, log, returncode=status)
         said = collapse(_failed(_make(build), status))
 
-    sentence = collapse(_constant(UNPUBLISHED_NAME))
+    sentence = collapse(lib_constant(UNPUBLISHED_NAME))
     uncached = f"make rebuild-no-cache PROFILE={PROFILE}"
     after_it = said.index(sentence) + len(sentence)
     assert uncached in said[after_it:], (
@@ -670,7 +659,7 @@ def test_the_check_reads_the_constants_and_holds_no_copy_of_its_own(
 ) -> None:
     """A line is found by what the constants say at that moment: another value finds
     another line, and the line the first value found is no longer one."""
-    prefix, marker = _constant(PREFIX_NAME), _constant(MARKER_NAME)
+    prefix, marker = lib_constant(PREFIX_NAME), lib_constant(MARKER_NAME)
     other = f"other-{uuid.uuid4().hex}"
     real, changed = f"{prefix} one {marker}", f"{prefix} two {other}"
     log = f"{real}\n{changed}\n"

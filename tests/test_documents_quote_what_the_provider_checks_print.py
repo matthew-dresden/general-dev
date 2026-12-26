@@ -187,9 +187,14 @@ FRAGMENT_RULES = {
         "each, the last export of a name being the one that counts"
     ),
     "a block with nothing in it": (
-        "The block exports at least one name, because a shell stops reading a file "
-        "at a `then` that `else` follows at once, and what comes after it would not "
-        "be exported."
+        "The block exports at least one name, because a block with nothing in it is "
+        "not one the renderer writes, and bash and dash stop reading a file at a "
+        "`then` that `else` follows at once, so what comes after it is not "
+        "exported, while zsh reads on."
+    ),
+    "where the proof finds what is refused": (
+        "The session check proves that the fragment is understood by [the rules by "
+        "which a fragment is read](#the-provider-checks), to its last byte"
     ),
     "the names an export may have": (
         "An export of another name, such as `BASH_ENV` or `PROMPT_COMMAND`, is not "
@@ -223,3 +228,15 @@ def test_the_page_states_each_rule_by_which_a_fragment_is_read(rule: str) -> Non
     text = collapse((_ROOT / PAGE).read_text(encoding="utf-8"))
 
     assert FRAGMENT_RULES[rule] in text, f"{PAGE} does not say: {rule}"
+
+
+# What a fragment is refused for is listed once, with the rules by which it is read, and
+# the proof of the check links to that list. These words are the ones the list uses for
+# the two refusals that the proof used to repeat, so a second mention is a second list.
+@pytest.mark.parametrize(
+    "words", ["export of another name", "a block with nothing in it"]
+)
+def test_the_page_lists_each_refusal_of_a_fragment_once(words: str) -> None:
+    text = collapse((_ROOT / PAGE).read_text(encoding="utf-8"))
+
+    assert text.count(words) == 1, f"{PAGE} says {words!r} more or less than once"

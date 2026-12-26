@@ -16,7 +16,10 @@ Makefile, and holds the document to it, so the sentence and the code cannot part
   things in;
 - the flag the keychain store carries, the fix a missing item prints, the targets that
   accept an unsaved profile, the advice for a bare repository, and the line for an
-  unreadable folder.
+  unreadable folder;
+- the instance type the scaffold of an EC2 engine writes, which the sizing text names
+  and quotes no price or ranking for, and the troubleshooting entry for a forward that
+  ended on inactivity.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ import pytest
 from devcontainer_config import (
     cli,
     hostcreds,
+    instance_ops,
     profile_push,
     profile_ready,
     profile_select,
@@ -44,6 +48,7 @@ from gd_kit.profile.redaction import REDACTED
 from gd_kit.profile.render_git import GITHUB_HOST
 from gd_kit.profile.secret_entry import GITHUB_TOKEN_NAMES, RESERVED_SECRET_NAMES
 from markdown_blocks import blocks, collapse
+from sizing_text_support import prices_in, rankings_in
 from test_allow_unsaved_targets import ACCEPT_AN_UNSAVED_PROFILE
 
 _ROOT = find_root(Path(__file__).resolve().parent)
@@ -53,6 +58,8 @@ _ENVIRONMENT_SETUP = "docs/environment-setup.md"
 _PROFILES = "docs/profiles.md"
 _DEVCONTAINER = "docs/devcontainer.md"
 _CONTAINER_SH = ".devcontainer/remote-docker/container.sh"
+_REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
+_REMOTE_INSTANCES = "remote-instances/README.md"
 _HELP_SNAPSHOT = "tests/data/make-help.txt"
 
 _HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*$", re.MULTILINE)
@@ -67,9 +74,9 @@ def _collapsed(relative: str) -> str:
     return collapse(_text(relative))
 
 
-def _section(relative: str, heading: str) -> str:
+def _section_source(relative: str, heading: str) -> str:
     """The text under `heading`, up to the next heading of the same or a higher
-    level."""
+    level, with its line breaks kept."""
     text = _text(relative)
     start = re.search(
         rf"^(#{{1,6}})[ \t]+{re.escape(heading)}[ \t]*$", text, re.MULTILINE
@@ -78,7 +85,12 @@ def _section(relative: str, heading: str) -> str:
     level = len(start.group(1))
     later = re.search(rf"^#{{1,{level}}}[ \t]", text[start.end() :], re.MULTILINE)
     end = start.end() + later.start() if later else len(text)
-    return collapse(text[start.end() : end])
+    return text[start.end() : end]
+
+
+def _section(relative: str, heading: str) -> str:
+    """The text under `heading`, with its line breaks collapsed."""
+    return collapse(_section_source(relative, heading))
 
 
 def _backticked(text: str) -> set[str]:
@@ -570,4 +582,128 @@ def test_each_outcome_the_devcontainer_page_lists_for_an_unfinished_volume_is_a_
         f"{_CONTAINER_SH} no longer says that a volume {message}, which "
         f"{_DEVCONTAINER} lists "
         "as one of what becomes of the volume a build made"
+    )
+
+
+# ---------------------------------------------------------------------------
+# What the sizing text of an EC2 engine states
+# ---------------------------------------------------------------------------
+
+_SIZING_HEADING = "Sizing: the default instance type"
+_AWS_ON_DEMAND_PRICES = "https://aws.amazon.com/ec2/pricing/on-demand/"
+_MEASURED_BUILD = "t4g.medium"
+
+
+def _comment_above(source: str, assignment: str) -> str:
+    """The comment lines that sit directly above the line starting `assignment`."""
+    found = re.search(rf"((?:^#.*\n)+){re.escape(assignment)}", source, re.MULTILINE)
+    assert found is not None, f"no comment sits above {assignment!r}"
+    return collapse(found.group(1))
+
+
+def _sizing_texts() -> dict[str, str]:
+    return {
+        f"the Sizing section of {_REMOTE_INSTANCES}": _section(
+            _REMOTE_INSTANCES, _SIZING_HEADING
+        ),
+        "the comment above DEFAULT_INSTANCE_TYPE": _comment_above(
+            inspect.getsource(instance_ops), "DEFAULT_INSTANCE_TYPE = "
+        ),
+    }
+
+
+@pytest.mark.parametrize("where", list(_sizing_texts()))
+def test_the_sizing_text_quotes_no_price_and_ranks_no_instance_type(
+    where: str,
+) -> None:
+    text = _sizing_texts()[where]
+
+    assert not prices_in(text), (
+        f"{where} quotes a price, which goes stale: point at {_AWS_ON_DEMAND_PRICES}"
+    )
+    assert not rankings_in(text), (
+        f"{where} ranks an instance type, which nothing here measured"
+    )
+
+
+def test_the_sizing_section_names_the_type_the_scaffold_writes() -> None:
+    section = _section(_REMOTE_INSTANCES, _SIZING_HEADING)
+
+    assert f'instance_type = "{instance_ops.DEFAULT_INSTANCE_TYPE}"' in section
+
+
+def test_the_sizing_section_points_at_the_aws_price_page() -> None:
+    assert _AWS_ON_DEMAND_PRICES in _section(_REMOTE_INSTANCES, _SIZING_HEADING)
+
+
+def test_the_sizing_section_states_the_measured_build_and_no_size_that_fails() -> None:
+    section = _section(_REMOTE_INSTANCES, _SIZING_HEADING)
+
+    assert re.search(
+        rf"`{re.escape(_MEASURED_BUILD)}`[^.]*4 GiB[^.]*out-of-memory", section
+    ), f"the Sizing section does not state the build on a 4 GiB {_MEASURED_BUILD}"
+    assert not re.search(r"\bOOM\b", section), (
+        "the Sizing section says a size runs out of memory, which no record measures"
+    )
+
+
+# ---------------------------------------------------------------------------
+# What the troubleshooting entry says about a forward that ended on inactivity
+# ---------------------------------------------------------------------------
+
+_INACTIVITY_MESSAGE = "session timed out due to inactivity"
+_UNREACHABLE_TITLE = "A remote target reports the engine unreachable"
+_UNREACHABLE_ENTRY = f"- **{_UNREACHABLE_TITLE}"
+_REFRESH = "make connect-refresh INSTANCE=<name>"
+_VERIFY = "make verify-container PROFILE=<name>"
+
+
+def _troubleshooting_entry(relative: str, opening: str) -> str:
+    """The one top-level item of the Troubleshooting section that opens with
+    `opening`, with its nested items."""
+    entries = [
+        block
+        for block in blocks(_section_source(relative, "Troubleshooting"))
+        if block.startswith(opening)
+    ]
+    assert len(entries) == 1, f"{relative} has {len(entries)} entries of {opening!r}"
+    return entries[0]
+
+
+def test_the_entry_for_an_unreachable_engine_says_an_idle_forward_ended() -> None:
+    entry = _troubleshooting_entry(_ENVIRONMENT_SETUP, _UNREACHABLE_ENTRY)
+
+    assert f'"{_INACTIVITY_MESSAGE}"' in entry
+    assert f"`{_VERIFY}` reports the engine unreachable" in entry
+    assert "The instance is not at fault" in entry
+    assert _REFRESH in entry
+
+
+def test_the_entry_names_the_aws_preference_that_sets_the_idle_limit() -> None:
+    entry = _troubleshooting_entry(_ENVIRONMENT_SETUP, _UNREACHABLE_ENTRY)
+
+    assert (
+        "https://docs.aws.amazon.com/systems-manager/latest/userguide/"
+        "session-preferences-timeout.html" in entry
+    )
+    assert not re.search(r"\b\d+ minutes\b", entry), (
+        "the entry states a duration, which AWS documents and an account may change"
+    )
+
+
+def test_the_remote_docker_troubleshooting_list_sends_an_idle_end_to_the_entry() -> (
+    None
+):
+    entries = [
+        block
+        for block in blocks(_section_source(_REMOTE_DOCKER_README, "Troubleshooting"))
+        if _INACTIVITY_MESSAGE in block
+    ]
+
+    assert len(entries) == 1, f"{_REMOTE_DOCKER_README} has {len(entries)} such entries"
+    assert f"`{_VERIFY}` reports the engine unreachable" in entries[0]
+    assert _REFRESH in entries[0]
+    assert "(../../docs/environment-setup.md#troubleshooting)" in entries[0]
+    assert f'"{_UNREACHABLE_TITLE}"' in entries[0], (
+        "the link lands on the section, so the bullet names the entry to look for"
     )

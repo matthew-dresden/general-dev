@@ -566,6 +566,12 @@ What to do when the build is refused:
   the interpreter, and then the feature does not run and the log holds no
   warning. A plain `make build PROFILE=<name>` is refused while that container
   is there, and the rebuild its refusal names can reuse the cache too.
+- When the log says a certificate or signature file is not available for the
+  release, building again changes nothing until the files of that release are
+  published, or the interpreter line moves to a release that has them: it is an
+  edit of `.python-version` and of the `version` of the Python feature in
+  `.devcontainer/devcontainer.json`, and the golden follows
+  ([the golden of the core's features](#the-golden-of-the-cores-features)).
 - `make clean PROFILE=<name>` removes the container, both volumes and the image
   and builds nothing. It does not clear the build cache either, so the next
   build after it is `make build-no-cache PROFILE=<name>`.
@@ -573,7 +579,9 @@ What to do when the build is refused:
 A build whose CLI exits non-zero reports the CLI's own status, whatever its log
 holds. When that log holds the warning, the failure adds a note that quotes the
 line and names `make rebuild-no-cache PROFILE=<name>`, because the layer that
-installed the interpreter is normally cached by the time a later step fails.
+installed the interpreter is normally cached by the time a later step fails. The
+note also says what the refusal says about a release whose files are not
+published.
 
 `Dev Containers: Rebuild Container` in an editor builds the same Python feature
 from the repository's `devcontainer.json` and not from a profile's override

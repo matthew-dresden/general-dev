@@ -689,6 +689,14 @@ RD_REPLACE_TARGET="rebuild"
 RD_CACHED_LAYER_HAZARD="A build that reuses the cache can pass the layer that installed the interpreter, and
 then the feature does not run, prints no warning, and the interpreter nothing verified passes."
 
+# What building again cannot change, said in the refusal and in the failure of a build whose log holds the
+# warning, for the case the person meets when the release is newer than its signature files: the log says
+# a certificate or signature file is not available for it. Only the release's files being published, or a
+# line of the interpreter whose release has them, ends that.
+RD_UNPUBLISHED_FILES="When the log says a certificate or signature file is not available for the release, building
+again changes nothing until the files of that release are published, or the interpreter line moves to a
+release that has them: .python-version, and the version of the Python feature in .devcontainer/devcontainer.json."
+
 # The lines of the files given that hold the feature's warning: the prefix, then the marker, anywhere in
 # the line, because BuildKit's plain progress puts the step and the second in front of every line. They
 # are compared in lower case with every run of blanks as one space, so a change of case or of spacing
@@ -747,6 +755,8 @@ rd_unverified_install_refused() {
     "$RD_CACHED_LAYER_HAZARD" \
     "A plain ${RD_BOLD}make build PROFILE=${PROFILE:-<name>}${RD_RESET} is refused while that container is there, and the" \
     "rebuild that refusal advises can reuse the cache too, so use the command above." \
+    "" \
+    "$RD_UNPUBLISHED_FILES" \
     "" \
     "To remove all of it, the Claude state volume included, and build nothing:" \
     "  ${RD_BOLD}make clean PROFILE=${PROFILE:-<name>}${RD_RESET}" \
@@ -856,5 +866,7 @@ rd_devcontainer_up() {
     "" \
     "Whatever is fixed first, build again without the cache:" \
     "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
-    "$RD_CACHED_LAYER_HAZARD"
+    "$RD_CACHED_LAYER_HAZARD" \
+    "" \
+    "$RD_UNPUBLISHED_FILES"
 }

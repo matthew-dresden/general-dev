@@ -685,6 +685,22 @@ The provider a container holds is found by comparing the managed settings,
 byte for byte, with the render for the profile's own provider. A file that
 differs is a changed provider, and no stamp is kept beside it.
 
+Three different things prove a provider works, and each stops where the next
+starts:
+
+- The tests of the templates render each one into the managed settings, and
+  prove the file a push writes and the refusals above. They start no provider
+  and need no key.
+- `make verify-container PROFILE=<name>` proves, for a provider that reads a
+  key, that the container user's login shell exports the variable the key is
+  read from, and for `bedrock` that the exported AWS session has not expired
+  ([the provider checks](#the-provider-checks)). It never makes a request, so a
+  key that is exported and wrong passes.
+- Only a run with a real key, or with a real Bedrock session, proves that the
+  provider accepts the credential and answers. No test and no check of this
+  repository makes that request, so the first run of a profile with a new
+  provider is the one that finds it.
+
 ### Entries that need a rebuild
 
 The bundles and the ref are what a container's environment records of how it
@@ -751,12 +767,13 @@ each file exists, is not empty, has its mode and its directory's mode, and, when
 it holds no secret, is exactly the text the profile renders. It also checks
 that the container's own git store answers for each account with no VS Code
 window attached, that `gh` is signed in as each account with the default active,
-and that the include is the last thing in `~/.gitconfig`. It probes the bundles,
-which is described below. Then it compares the container with the desired state:
-what the container holds and the profile does not declare is a finding, and so
-is an entry that needs a rebuild ([Entries that need a
-rebuild](#entries-that-need-a-rebuild)): a bundle or the ref. A
-finding for one reads `FAIL <section> <name>: differs from the container's
+and that the include is the last thing in `~/.gitconfig`. It probes the bundles
+and, for a provider that reads a key and for `bedrock`, asks a login shell and
+the clock about the provider's credential. Both are described below. Then it
+compares the container with the desired state: what the container holds and the
+profile does not declare is a finding, and so is an entry that needs a rebuild
+([Entries that need a rebuild](#entries-that-need-a-rebuild)): a bundle or the
+ref. A finding for one reads `FAIL <section> <name>: differs from the container's
 environment, which only a rebuild changes`, such as these two:
 
 - `FAIL bundles terraform: differs from the container's environment, which only
@@ -863,16 +880,168 @@ never repeats what the container answered:
   answer for that sample, nothing at all included. It names the number of the
   sample and nothing of what the sample held or of what `awk` printed
 
-A `PASS` proves files, modes, text and the answers git gives. It does not prove
-that a shell exports a secret, or that an AWS session has not expired. Each
-check says where its proof ends:
+#### The provider checks
+
+The provider of the profile (`claude.provider`) decides whether a check is made
+of what a login shell and the clock say about its credential
+(`provider_checks` in `devcontainer_config.profile_provider`). A file check finds
+the fragment of a secret in the container, not empty and of its mode, and says
+nothing of whether a shell uses it:
+
+- A provider that reads a key, `anthropic-api-key`, `zai` or `openrouter`, has
+  `login shell exports <VARIABLE>`. The variable is the one `PROVIDER_SECRETS` in
+  `gd_kit.profile.model` gives for the provider, which the provider's template
+  reads with `printenv` as its `apiKeyHelper`. The item passes when the variable
+  is set and not empty in the container user's login shell.
+- `bedrock` has `aws export <aws-profile> unexpired`. It passes when the
+  container's own clock is before the epoch that the exported fragment,
+  `~/.hostcreds/aws-export-<aws-profile>.env`, carries on its expiry line, which
+  is the instant its exports stop. No request goes to AWS and the clock of this
+  machine is not read. The fragment's own guard compares the container's clock
+  with the same epoch, so the check and the shell agree.
+- `anthropic-oauth`, the default, has neither. It reads no key and signs in
+  interactively.
+
+The login shell is the shell of the container user's `passwd` entry, started as
+a login and as an interactive shell, which is how `userEnvProbe` in
+`.devcontainer/devcontainer.json` starts the one VS Code reads the environment
+from. The startup block that sources `~/.hostcreds` is at the end of `~/.bashrc`
+and of `~/.zshenv` ([provisioning
+flow](devcontainer.md#provisioning-flow-postcreate)), and a `~/.bashrc` can
+stop before it for a shell that is not interactive, so a login alone would not
+reach it.
+
+The variable is tested by a program the login shell starts, which writes one
+word to a descriptor opened before the shell started, while the shell's standard
+output is discarded and its standard error is never read. So a message of the
+day or a word `set` in a startup script is never read as the answer, and the
+value is in no argument, no output and no log. A key that is set but empty fails
+as not set. A finding names the variable and the provider and never a value, a
+prefix or a length, and a session that has expired names the fragment and prints
+nothing of it but that. The two lines are for `zai` and for an AWS profile
+`example-dev`:
+
+- `FAIL login shell exports ZAI_API_KEY: ZAI_API_KEY is not set in the container
+  user's login shell, which the zai provider reads as its key`
+- `FAIL aws export example-dev unexpired: the session in
+  ~/.hostcreds/aws-export-example-dev.env has expired: run make push-creds
+  PROFILE=<name> to replace it`
+
+A check that could not look fails and says why, and never passes. These are the
+sentences, with the status the check ended with when it has one:
+
+- for a key: `could not be checked: the container user has no login shell`,
+  `could not be checked: the container lacks getent, id, cut or sh`, `could not
+  be checked (the check exited 42): the login shell did not run the probe to its
+  end` and `could not be checked: the container's answer was not understood`
+- for a session: `could not be checked: the container lacks date, awk, tr or
+  cmp`, `could not be checked: ~/.hostcreds/aws-export-example-dev.env is not a
+  readable file`, `could not be checked: ~/.hostcreds/aws-export-example-dev.env
+  has no expiry line, so when the session ends is not known`, `could not be
+  checked: ~/.hostcreds/aws-export-example-dev.env has more than one expiry
+  line`, `could not be checked: the expiry line of
+  ~/.hostcreds/aws-export-example-dev.env holds no epoch this check can read`,
+  `could not be checked (the check exited 56): awk failed in the container` and
+  `could not be checked (the check exited 57): date failed in the container`
+
+The session check reads the fragment whole, with one `awk`, and draws a verdict
+only from a fragment it understands. A fragment is understood only when all of
+it parses to the end:
+
+- Every line is blank, a comment that starts with `#`, an `export NAME='...'`
+  at the start of a line, or a line of the one block the renderer writes around
+  the exports of a session: the expiry line, the exports indented by two spaces,
+  `else`, the notice that names the credential and the refresh command of the
+  profile, and `fi`. The lines of the block are the ones
+  `devcontainer_config.hostcreds` names and renders, so the renderer and the
+  check cannot differ.
+- The block exports at least one name, because a block with nothing in it is
+  not one the renderer writes, and bash and dash stop reading a file at a
+  `then` that `else` follows at once, so what comes after it is not exported,
+  while zsh reads on.
+- Every export is of a name the renderer writes in the fragment of a session:
+  the three AWS variables the SDKs read, and `AWS_EXPORT_<PROFILE>`, the
+  variable of the raw document, for the AWS profile of the profile
+  (`aws_fragment_names` in `devcontainer_config.hostcreds`). An export of
+  another name, such as `BASH_ENV` or `PROMPT_COMMAND`, is not understood,
+  because it can change how the rest of the file runs.
+- A value in single quotes goes on over the lines it holds, as the document the
+  CLI prints does, and the escape of a quote, which is the quote closed, a
+  quote and the quote opened again, is one character of the value.
+- No quote is left open, the block is closed by its `fi`, the last line ends
+  with a newline, and every line ends in a bare newline, so a file with CRLF
+  line endings is not understood.
+
+A file that holds a NUL byte or an SOH byte is not understood, and neither is
+one that `tr` and `cmp` fail to compare. They look for those two bytes before
+`awk` reads the file, so the verdict does not depend on what an `awk` does with
+them.
+
+Any other line makes the fragment not understood: an assignment that is not
+exported, `unset`, `exit`, `return`, `echo`, the start of the word `export` and
+nothing more, a line with leading spaces. So does a fragment that was cut short
+anywhere. A fragment that is not understood is reported as `has no expiry
+line`, because the check has no expiry it can trust in it. That sentence is
+exact only for a fragment with no expiry line. A fragment that was pushed under
+another profile name or for another AWS profile, was edited by hand or was cut
+short has its expiry line and is not understood all the same:
+`make push-creds PROFILE=<name>` writes it again.
+
+An understood fragment passes only when it exports the access key and its
+secret with a value each, the last export of a name being the one that counts:
+`export AWS_ACCESS_KEY_ID=` and `export AWS_SECRET_ACCESS_KEY=`. A value of
+white space only, one space or one newline, is a value, as it is to the test of
+the key check. With one guard block it then passes when the clock of the
+container is before its epoch, and a session token it exports needs a value
+too. With no guard block it passes only as the fragment of a long-lived access
+key, which has no end to compare with the clock and no
+`export AWS_SESSION_TOKEN=`. A fragment with a session token and no
+guard, or without both exports of a key, is reported as `has no expiry line`
+too. Several lines that read as the expiry line, and an expiry line whose epoch
+is not digits, are reported with their own sentences, whatever else the file
+holds.
+
+The `awk` prints one word, `static`, `guarded` and an epoch, `several`,
+`bad-epoch` or `not-understood`, and nothing of the fragment but the digits of
+the one expiry line. The word decides: no status of the program stands for a
+verdict, a program that fails is a failure whatever it printed, and any other
+output is not understood. An epoch of more digits than the year 9999 has, such
+as a count of milliseconds, is not read, and the comparison with the clock is
+made by the check and not by `awk`.
+
+Neither check runs for a file whose own check failed. A fragment that is
+missing, empty or of the wrong mode is one finding, with the remedy of the file,
+and not a second one about what a shell makes of it. Every finding of the key
+check, one that could not be made included, is in the group that only a rebuild
+applies, because the fragment is there and the startup block that sources it is
+written when the container is built. Every finding of the session check is in
+the group that a push fixes, which writes the fragment again from the session of
+this machine ([Running it from make](#running-it-from-make)).
+
+A `PASS` proves files, modes, text, the answers git gives and, for a provider
+that reads a key or is `bedrock`, what a login shell and the clock say of its
+credential. It does not prove that a key or a session is accepted by the
+provider ([provider templates](#provider-templates)). Each check says where its
+proof ends:
 
 - A file check proves a regular file that is not empty, with its mode, the mode
   of its directory where one is declared, and, for a file that holds no secret,
   the exact text the profile renders. It does not prove that a secret fragment,
-  `~/.git-credentials` or `hosts.yml` holds the right or a current value, that
-  an exported AWS session is unexpired, who owns the file, or that any shell
-  sources a fragment.
+  `~/.git-credentials` or `hosts.yml` holds the right or a current value, who
+  owns the file, or that a shell sources a fragment other than the one the
+  provider checks read.
+- The key check proves that the login shell exports the variable the provider
+  reads, set and not empty. The session check proves that the fragment is
+  understood by [the rules by which a fragment is read](#the-provider-checks),
+  to its last byte, that it exports the access key and its secret with a value,
+  and that the clock of the container is before the epoch of the block, or that
+  it is the exports of a long-lived key, which is compared with no clock.
+  Neither proves that the value is a valid key or that the session is accepted,
+  or that a shell opened another way, such as a plain `docker exec`, exports the
+  variable. The session check does not prove that the clock of the container is
+  right: a clock behind real time reads an ended session as unexpired, and the
+  guard of the fragment reads it the same way. It does not prove that another
+  file of `~/.hostcreds` exports no other name, `BASH_ENV` for one.
 - The include check proves the identity include is in `~/.gitconfig` and is the
   last thing in it. It does not prove that git applies it in a given
   repository, or that nothing overrides it.
@@ -923,10 +1092,13 @@ and no value is ever on its command line.
   to run, in three groups so that no item is sent to a command that cannot fix
   it. `For <items>: push the profile again, then check again:` has
   `make push-creds PROFILE=<name>` and `make verify-container PROFILE=<name>`,
-  for what a push writes. `For <items>: only a rebuild applies it, then check
+  for what a push writes, and for the check of an exported AWS session, which
+  a push writes again. `For <items>: only a rebuild applies it, then check
   again:` has `make rebuild PROFILE=<name>` and `make verify-container
   PROFILE=<name>`, for a bundle, the ref, every bundle probe, a probe that could
-  not be run included, and a token in the block of another host of `hosts.yml`.
+  not be run included, a token in the block of another host of `hosts.yml`, and
+  a key that the login shell does not export, a check that could not be run
+  included ([the provider checks](#the-provider-checks)).
   `For <items>: remove that entry from ~/.config/gh/hosts.yml in the container
   by hand, or rebuild, then check again:` has the same two commands, for an
   account of `gh` that is named by something that is not a GitHub user name,

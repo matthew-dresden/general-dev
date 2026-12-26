@@ -62,10 +62,11 @@ instead.
     push output naming the credential.
   - Verification: `security find-generic-password -s <service>` by hand
     confirms the item exists, and `make verify-container PROFILE=<name>`
-    confirms that its fragment is in the container, not empty and of its mode;
-    a `PASS` does not prove that the fragment holds the current value or that a
-    shell exports it (`docs/profiles.md`, Verifying), and a store is never
-    trusted from `stored:` alone.
+    confirms that its fragment is in the container, not empty and of its mode,
+    and, when it is the key of the profile's provider, that the login shell
+    exports it; a `PASS` does not prove that the fragment holds the current
+    value or that a shell exports any other secret (`docs/profiles.md`,
+    Verifying), and a store is never trusted from `stored:` alone.
 - List
   - What this skill runs: Read the profile itself:
     `jq '.secrets | keys' <profile.json>` (or `python3 -m json.tool` and read

@@ -101,7 +101,8 @@ JQ_WHY = (
     "workspace with jq"
 )
 FRAGMENT_WHY = (
-    "verify-container does not read a secret fragment or prove that a shell exports it"
+    "verify-container does not read the value in a secret fragment, and the only "
+    "secret it proves a shell exports is the key of the profile's provider"
 )
 STORES_AS_IT_GOES = (
     "creds-init stores each missing secret as it goes, so a refused read stops it with "

@@ -65,10 +65,12 @@ the push step.
     applies is a failure that says so. After the count of
     failures it names, for each group of items, the command that fixes them,
     with the profile: `make push-creds PROFILE=<name>` for what a push writes and
-    `make rebuild PROFILE=<name>` for a bundle, the ref and a bundle's commands,
-    followed by this check again. A `PASS` proves files, modes, text and git's
-    answers, not that a shell exports a secret or that an AWS session is
-    unexpired (`docs/profiles.md`, Verifying).
+    for an AWS session that has expired, and `make rebuild PROFILE=<name>` for a
+    bundle, the ref, a bundle's commands and a provider's key that the login
+    shell does not export, followed by this check again. A `PASS` proves files,
+    modes, text, git's answers and what a login shell and the clock say of the
+    provider's credential, not that the provider accepts it
+    (`docs/profiles.md`, Verifying).
 - Rebuild
   - What this skill runs: `make rebuild PROFILE=<name>`
   - Notes: Only when a runtime change needs it, such as a bundle or the ref. It

@@ -174,8 +174,9 @@ rather than probing a second store.
   - Source: `make verify-container PROFILE=<name>` (the container-side check
     `make push-creds PROFILE=<name>` delivers: each file is there, not empty and
     of its mode, the text of a file that holds no secret, `gh` and the git store
-    for each account). A `PASS` does not prove that a fragment holds the current
-    value or that a shell exports it (`docs/profiles.md`, Verifying)
+    for each account, and for a provider's key that the login shell exports
+    it). A `PASS` does not prove that a fragment holds the current value or that
+    a shell exports any other secret (`docs/profiles.md`, Verifying)
   - Remedy: A credential that failed to resolve failed
     `make push-creds PROFILE=<name>` naming itself and its remedy (an expired SSO
     session for `aws.export`, remedied by `aws sso login`, or a missing keychain

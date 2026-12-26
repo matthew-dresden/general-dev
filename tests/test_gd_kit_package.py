@@ -28,6 +28,7 @@ _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 _EXPECTED_MODULES = (
     "conventional",
+    "coverage_shards",
     "executables",
     "gitcmd",
     "github_settings",

@@ -355,7 +355,12 @@ def _steps_with_a_condition(workflow: dict[str, Any]) -> list[str]:
     what fails the check, and the combine is what applies the floor, so neither may be
     skippable, and no step has a reason to be.
     """
-    return []
+    steps = _jobs(workflow)[_COMBINE_JOB]["steps"]
+    return [
+        str(step.get("name") or step.get("uses") or f"step {number}")
+        for number, step in enumerate(steps, start=1)
+        if "if" in step
+    ]
 
 
 def test_no_step_of_the_check_named_test_has_a_condition_of_its_own() -> None:

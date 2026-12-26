@@ -175,3 +175,34 @@ def test_the_page_names_the_fragment_of_an_exported_session_with_a_placeholder()
     text = collapse((_ROOT / PAGE).read_text(encoding="utf-8"))
 
     assert f"`{shown}`" in text, f"{PAGE} does not name the fragment {shown!r}"
+
+
+# What the page says of the rule by which the session check reads a fragment, each
+# sentence once. The refresh command is the one the code makes, with the placeholder
+# the page writes for a profile. A reword of the page fails here, so it is a decision.
+PUSH_AGAIN = hostcreds.make_command("push-creds", NAME)
+FRAGMENT_RULES = {
+    "what a passing fragment exports": (
+        "passes only when it exports the access key and its secret with a value "
+        "each, the last export of a name being the one that counts"
+    ),
+    "a byte the reader cannot hold": (
+        "A file that holds a NUL byte or an SOH byte is not understood, and neither "
+        "is one that `tr` and `cmp` fail to compare. They look for those two bytes "
+        "before `awk` reads the file, so the verdict does not depend on what an "
+        "`awk` does with them."
+    ),
+    "what a fragment that is not understood needs": (
+        "That sentence is exact only for a fragment with no expiry line. A "
+        "fragment that was pushed under another profile name or for another AWS "
+        "profile, was edited by hand or was cut short has its expiry line and is "
+        f"not understood all the same: `{PUSH_AGAIN}` writes it again."
+    ),
+}
+
+
+@pytest.mark.parametrize("rule", list(FRAGMENT_RULES))
+def test_the_page_states_each_rule_by_which_a_fragment_is_read(rule: str) -> None:
+    text = collapse((_ROOT / PAGE).read_text(encoding="utf-8"))
+
+    assert FRAGMENT_RULES[rule] in text, f"{PAGE} does not say: {rule}"

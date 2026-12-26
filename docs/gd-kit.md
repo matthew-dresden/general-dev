@@ -105,10 +105,10 @@ Each module has one job. The import name is `gd_kit`.
   for a program that is not there (`ExecutableNotFoundError` for a name, and
   `FileNotFoundError` for an absolute path that is gone), which a caller that
   words the failure for its own command catches. `PATH` is read at every call
-  and nothing is kept. `runner` and `gitcmd`, and the `repo`, `hostcreds` and
-  `containers` modules of `devcontainer_config`, start their processes through
-  it. The modules that start a process of their own are the
-  certificate, instance, transport and forward modules of
+  and nothing is kept. `runner` and `gitcmd`, and the `repo`, `hostcreds`,
+  `containers` and `certs` modules of `devcontainer_config`, start their
+  processes through it. The modules that start a process of their own are the
+  instance, transport and forward modules of
   `devcontainer_config`, and four files that cannot import the kit: the two
   scripts the `executables` entry names, the relay listener the Azure module
   ships to a VM that has the standard library alone, and `workspace_guard`,

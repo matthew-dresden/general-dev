@@ -169,8 +169,6 @@ import hashlib
 import json
 import os
 import secrets
-import shutil
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
@@ -179,6 +177,8 @@ from pathlib import Path
 from typing import NoReturn
 
 from gd_kit import pathlook
+from gd_kit.executables import ExecutableNotFoundError, resolve_executable
+from gd_kit.launch import PROGRAM_NOT_FOUND, CompletedProcess, launch
 
 from devcontainer_config import instances, repo
 
@@ -557,24 +557,22 @@ class ParameterStoreUnclassifiedError(ParameterStoreError):
 
 # The Runner a ParameterStoreClient is constructed with: given the full
 # argv and an optional stdin document, return a completed process.
-# Injected rather than called internally via `subprocess.run` directly, so
-# every test substitutes a fake runner instead of patching this module.
-Runner = Callable[[Sequence[str], "str | None"], subprocess.CompletedProcess[str]]
+# Injected rather than started directly, so every test substitutes a fake
+# runner instead of patching this module.
+Runner = Callable[[Sequence[str], "str | None"], CompletedProcess[str]]
 
 
-def subprocess_runner(
-    argv: Sequence[str], stdin: str | None
-) -> subprocess.CompletedProcess[str]:
+def subprocess_runner(argv: Sequence[str], stdin: str | None) -> CompletedProcess[str]:
     """The production Runner: a real subprocess, fed `stdin` on its stdin.
 
     This is what a caller outside the test suite constructs a
-    `ParameterStoreClient` with. `ParameterStoreClient` itself never calls
-    `subprocess.run`, so nothing here needs patching to be tested
-    hermetically.
+    `ParameterStoreClient` with. It starts the process through `gd_kit.launch`,
+    so a program that is not on `PATH` is `ExecutableNotFoundError`, which the
+    clients below word as their own unavailable error, and output is decoded as
+    UTF-8. `ParameterStoreClient` itself never starts a process, so nothing here
+    needs patching to be tested hermetically.
     """
-    return subprocess.run(
-        list(argv), input=stdin, capture_output=True, text=True, check=False
-    )
+    return launch(argv, input=stdin)
 
 
 def _unavailable_no_binary_message(path: str) -> str:
@@ -738,7 +736,7 @@ class ParameterStoreClient:
 
     def _invoke(
         self, argv: list[str], stdin: str | None, path: str, *, operation: str
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CompletedProcess[str]:
         """Run `argv` through the injected runner and translate any failure.
 
         The one place every operation's error handling passes through, so
@@ -751,7 +749,7 @@ class ParameterStoreClient:
         """
         try:
             result = self._runner(argv, stdin)
-        except FileNotFoundError as exc:
+        except PROGRAM_NOT_FOUND as exc:
             raise ParameterStoreUnavailableError(
                 _unavailable_no_binary_message(path)
             ) from exc
@@ -1056,7 +1054,7 @@ class KeyVaultClient:
 
     def _invoke(
         self, argv: list[str], secret_name: str, *, operation: str
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CompletedProcess[str]:
         """Run `argv` through the injected runner and translate any failure.
 
         The one place every operation's error handling passes through, the
@@ -1066,7 +1064,7 @@ class KeyVaultClient:
         """
         try:
             result = self._runner(argv, None)
-        except FileNotFoundError as exc:
+        except PROGRAM_NOT_FOUND as exc:
             raise KeyVaultUnavailableError(
                 _keyvault_unavailable_no_binary_message(secret_name)
             ) from exc
@@ -1347,7 +1345,7 @@ class SecretManagerClient:
 
     def _invoke(
         self, argv: list[str], secret_id: str, *, operation: str
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CompletedProcess[str]:
         """Run `argv` through the injected runner and translate any failure.
 
         The one place every operation's error handling passes through, the
@@ -1358,7 +1356,7 @@ class SecretManagerClient:
         """
         try:
             result = self._runner(argv, None)
-        except FileNotFoundError as exc:
+        except PROGRAM_NOT_FOUND as exc:
             raise SecretManagerUnavailableError(
                 _secret_unavailable_no_binary_message(secret_id)
             ) from exc
@@ -1610,8 +1608,13 @@ def _require_openssl() -> None:
     Error Handling Contract, path 1: this check runs first in every function
     below that creates material, ahead of any `mkdir` or `os.open`, so a
     missing `openssl` never leaves a half-created instance directory behind.
+    It looks the program up the way the launcher that starts it does
+    (`gd_kit.executables.resolve_executable`), so a program the check finds is
+    one the launcher starts.
     """
-    if shutil.which(OPENSSL_EXECUTABLE) is None:
+    try:
+        resolve_executable(OPENSSL_EXECUTABLE)
+    except ExecutableNotFoundError as exc:
         raise CertsError(
             "ERROR: openssl is not installed\n"
             "certs.py shells out to the openssl binary for every certificate "
@@ -1619,23 +1622,18 @@ def _require_openssl() -> None:
             "PATH.\n"
             "Install openssl: 'brew install openssl' (macOS) or 'apt-get "
             "install openssl' (Linux/WSL), then retry."
-        )
+        ) from exc
 
 
 def _run_openssl(args: Sequence[str]) -> None:
     """Run `openssl <args>` and raise, carrying its stderr, on a non-zero exit.
 
-    The single subprocess-construction site both `create_ca` and
-    `_issue_certificate` use (TDD REFACTOR step of this task's own Approach),
-    so the argument-list-only invocation (`shell=True` never appears here)
-    and the error-message shape are defined exactly once.
+    The single process-start site both `create_ca` and `_issue_certificate`
+    use (TDD REFACTOR step of this task's own Approach), so the
+    argument-list-only invocation (`gd_kit.launch` has no shell) and the
+    error-message shape are defined exactly once.
     """
-    result = subprocess.run(
-        [OPENSSL_EXECUTABLE, *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = launch([OPENSSL_EXECUTABLE, *args])
     if result.returncode != 0:
         raise CertsError(
             f"ERROR: openssl {args[0]} failed (exit {result.returncode})\n"
@@ -2505,12 +2503,11 @@ def not_after(cert_path: Path) -> datetime.datetime:
     Raises:
         CertsError: `cert_path` cannot be read or is not a parseable
             certificate.
+        ExecutableNotFoundError: no `openssl` is on `PATH`. A caller that can
+            tell the operator what to install catches it; none is caught here.
     """
-    result = subprocess.run(
-        [OPENSSL_EXECUTABLE, "x509", "-noout", "-enddate", "-in", str(cert_path)],
-        capture_output=True,
-        text=True,
-        check=False,
+    result = launch(
+        [OPENSSL_EXECUTABLE, "x509", "-noout", "-enddate", "-in", str(cert_path)]
     )
     if result.returncode != 0:
         raise CertsError(

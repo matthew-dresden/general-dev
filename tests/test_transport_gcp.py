@@ -871,6 +871,33 @@ def test_default_process_launcher_raises_a_missing_tool_error_for_either_kind(
         transport_gcp.default_process_launcher([program])
 
 
+def test_the_stderr_tail_drains_the_pipe_of_a_child_the_default_launcher_started(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    name = f"gcloud-stand-in-{uuid.uuid4().hex}"
+    only_on_path(monkeypatch, tool_reporting_how_it_was_started(tmp_path, name))
+    process = transport_gcp.default_process_launcher(
+        [name, str(tmp_path / "report.json")]
+    )
+    assert process.stdout is not None and process.stderr is not None
+    try:
+        tail = transport_gcp._StderrTail(process.stderr)
+        process.wait(timeout=child_timeout_seconds())
+        snapshot = tail.snapshot()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=child_timeout_seconds())
+        process.stdout.close()
+        process.stderr.close()
+
+    assert snapshot == REPORTED_STDERR
+    assert REPORTED_STDERR in capsys.readouterr().err
+
+
 def test_main_connect_retries_a_backend_refusal_then_connects(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

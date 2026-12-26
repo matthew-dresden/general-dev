@@ -18,9 +18,11 @@ checks of the files, since a file that those report is one finding and not two:
   but one number leaves it and no clock of this machine is used. It reads the fragment
   only when all of it parses (`_READ_AWK` says how): a fragment that was cut short,
   edited by hand or written by another program is not understood, and so no verdict is
-  drawn from a part of it. The fragment of a long-lived access key has no epoch, since
-  the key has no end, and passes as that shape and no other: both exports of the key
-  with a value, no session token and no guard.
+  drawn from a part of it. What it passes is a fragment that exports the access key and
+  its secret with a value, and a session token with a value when it exports one at all,
+  which is what a shell makes a session of. The fragment of a long-lived access key has
+  no epoch, since the key has no end, and passes as that shape and no other: both
+  exports of the key, no session token and no guard.
 
 The login shell is the shell of the container user's `passwd` entry, started as a login
 and as an interactive shell (`-lic`), which is how `userEnvProbe` in `devcontainer.json`
@@ -100,7 +102,11 @@ AWK_FAILED_STATUS = 56
 CLOCK_FAILED_STATUS = 57
 
 _KEY_TOOLS = ("getent", "id", "cut", "sh")
-_SESSION_TOOLS = ("date", "awk")
+# `tr` and `cmp` look for the two bytes the reader cannot hold (`_SESSION_SCRIPT`). The
+# token check of the same container needs the same pair (`profile_tokens`), so no tool
+# is asked of the image that a check does not ask of it already, and `tr` is a part of
+# `coreutils` as `cut`, `id` and `date` are.
+_SESSION_TOOLS = ("date", "awk", "tr", "cmp")
 
 # The two words the key check understands, each with the line it is printed as.
 _SET = "set"
@@ -186,14 +192,20 @@ _NOT_UNDERSTOOD = "not-understood"
 #
 # The words are then these. Several lines that read as a guard line are `several`, and a
 # guard line whose epoch is not digits of the size an epoch has is `bad-epoch`, whatever
-# the rest of the file is. A fragment that is understood and has one guard block is
-# `guarded` and the epoch, which the check compares with the clock. An understood
-# fragment with no guard block is `static` when it exports the access key and its secret
-# with a value and no session token, which is the fragment of a long-lived key, and is
-# `not-understood` otherwise. Nothing of the fragment is printed but the digits of the
-# one guard line. The texts it compares with come by the environment, since a value of
-# `-v` has its backslashes read, and no part of it is an interval expression, which not
-# every `awk` has.
+# the rest of the file is. A fragment that is understood has to export the access key
+# and its secret with a value, the last export of a name being what a shell ends with,
+# or it is `not-understood`. With one guard block it is then `guarded` and the epoch,
+# which the check compares with the clock, unless it exports a session token that has no
+# value. With no guard block it is `static` when it exports no session token, which is
+# the fragment of a long-lived key, and `not-understood` when it does. Nothing of the
+# fragment is printed but the digits of the one guard line.
+#
+# The program takes the file as one record, which a file with no byte of value 1 is. The
+# script that runs it has refused a file with that byte, or with a NUL byte, before, so
+# no verdict depends on what an `awk` does with either. The texts the program compares
+# with come by the environment, since a value of `-v` has its backslashes read, and it
+# uses only what every `awk` has: no interval expression, no `getline` and no `printf`,
+# and `substr` only from a position of 1 or more.
 _READ_AWK = (
     (
         r"""function is_guard(s,    size) {
@@ -242,7 +254,7 @@ function export_of(s, p,    n, q) {
   scan(s, q + 2)
 }
 function understood(    n, lines, i, s, state, noticed, deep) {
-  if (records != 1 || index(text, "\r") > 0) return 0
+  if (index(text, "\r") > 0) return 0
   if (substr(text, length(text), 1) != "\n") return 0
   n = split(text, lines, "\n") - 1
   deep = length(indent) + 8
@@ -253,7 +265,7 @@ function understood(    n, lines, i, s, state, noticed, deep) {
     } else if (state == 0) {
       if (s == "" || substr(s, 1, 1) == "#") continue
       if (is_guard(s)) {
-        if (guards++ > 0) return 0
+        guards++
         guard_epoch = epoch_of(s)
         state = 1
       } else if (substr(s, 1, 7) == "export ") {
@@ -281,7 +293,7 @@ function understood(    n, lines, i, s, state, noticed, deep) {
   }
   return !inside && state == 0
 }
-function answer(    n, lines, i, found, body) {
+function answer(    n, lines, i, found, body, token) {
   n = split(text, lines, "\n")
   for (i = 1; i <= n; i++) {
     if (is_guard(lines[i])) {
@@ -292,10 +304,14 @@ function answer(    n, lines, i, found, body) {
   if (found > 1) return "@SEVERAL@"
   if (found == 1 && (body !~ /^[0-9]+$/ || length(body) > digits)) return "@BAD_EPOCH@"
   if (!understood()) return "@NOT_UNDERSTOOD@"
-  if (guards == 1) return "@GUARDED@ " guard_epoch
-  if (held["@ACCESS@"] > 0 && held["@SECRET@"] > 0 && !("@TOKEN@" in seen))
-    return "@STATIC@"
-  return "@NOT_UNDERSTOOD@"
+  if (!(held["@ACCESS@"] > 0 && held["@SECRET@"] > 0)) return "@NOT_UNDERSTOOD@"
+  token = ("@TOKEN@" in seen)
+  if (guards == 1) {
+    if (token && !(held["@TOKEN@"] > 0)) return "@NOT_UNDERSTOOD@"
+    return "@GUARDED@ " guard_epoch
+  }
+  if (token) return "@NOT_UNDERSTOOD@"
+  return "@STATIC@"
 }
 BEGIN {
   RS = "\001"
@@ -309,7 +325,7 @@ BEGIN {
   first = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
   later = first "0123456789"
 }
-{ text = $0; records++ }
+{ text = $0 }
 END { print answer() }
 """
     )
@@ -331,6 +347,12 @@ END { print answer() }
 # comparison is made by the check; or the word `static` for the fragment of a long-lived
 # key, which has no epoch to compare. An answer of the program that is none of its words
 # prints nothing, which the check does not understand.
+#
+# Before the program, the file is compared with itself less a NUL byte and a byte of
+# value 1: the first ends a record in some `awk`, and the second is what the program
+# reads a record by. A file that differs, and a `tr` or a `cmp` that fails, is a
+# fragment that is not understood, so the program is never given a file it could read
+# as less than the file holds. The token check does the same for a NUL byte.
 _SESSION_SCRIPT = (
     (
         r"""set -u
@@ -341,6 +363,7 @@ for tool in @TOOLS@; do
   command -v "$tool" > /dev/null 2>&1 || exit @TOOL_MISSING@
 done
 { [ -f "$target" ] && [ -r "$target" ]; } || exit @NOT_READABLE@
+tr -d '\000\001' < "$target" | cmp -s - "$target" || exit @NO_GUARD_STATUS@
 answer="$(GUARD_BEFORE="$2" GUARD_AFTER="$3" GUARD_ELSE="$4" GUARD_END="$5" \
   GUARD_INDENT="$6" GUARD_NOTICE="$7" GUARD_DIGITS="$9" awk "$8" "$target")" \
   || exit @AWK_FAILED@
@@ -518,7 +541,7 @@ class SessionUnexpiredCheck:
         said = {
             SESSION_TOOL_MISSING_STATUS: (
                 f"could not be checked: the container lacks "
-                f"{' or '.join(_SESSION_TOOLS)}"
+                f"{', '.join(_SESSION_TOOLS[:-1])} or {_SESSION_TOOLS[-1]}"
             ),
             NOT_READABLE_STATUS: (
                 f"could not be checked: {fragment} is not a readable file"

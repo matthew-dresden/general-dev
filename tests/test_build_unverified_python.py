@@ -922,11 +922,12 @@ RELAY_PACKAGES = {
 
 def _how_to_install(package: str) -> str:
     """What a person who lacks one of the tools is told, true on both systems: macOS
-    ships all four, so a missing one there is a path that lost the system folders, and
-    Homebrew's coreutils installs them under other names (`gtee`), so it is not the
-    advice; on Linux and WSL the package is the one that holds the tool."""
+    ships all four in `/usr/bin` and none in `/bin`, so a missing one there is a path
+    that lost `/usr/bin`, and Homebrew's coreutils installs them under other names
+    (`gtee`), so it is not the advice; on Linux and WSL the package is the one that
+    holds the tool."""
     return (
-        "macOS ships it, so a missing one there means PATH has lost /usr/bin and /bin; "
+        "macOS ships it, so a missing one there means PATH has lost /usr/bin; "
         f"on Linux and WSL, install {package}: sudo apt-get install -y {package}."
     )
 

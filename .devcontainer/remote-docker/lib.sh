@@ -797,13 +797,15 @@ rd_devcontainer_up_failed() {
 # The tools the relay of rd_devcontainer_up is made of, asked for before the CLI is started: a relay that
 # cannot start would leave the CLI waiting for a reader of its output, or a log that is never read. A
 # script that tears a container down before it builds asks for them in its own checks, ahead of the
-# first removal, as it does for every other tool the build needs.
+# first removal, as it does for every other tool the build needs. The hint names no Homebrew package:
+# macOS ships all four, and Homebrew's coreutils installs them as gtee and the like, which is not the
+# name the build asks for.
 rd_require_relay_tools() {
   local tool package
   for tool in tee mkfifo mktemp awk; do
     package=coreutils
     [ "$tool" != awk ] || package=gawk
-    rd_require_cmd "$tool" "The build uses it to relay the devcontainer CLI's output and read it for the Python feature's warning. Install ${package}: brew install ${package} (macOS) or sudo apt-get install -y ${package} (Linux, WSL)."
+    rd_require_cmd "$tool" "The build uses it to relay the devcontainer CLI's output and read it for the Python feature's warning. macOS ships it, so a missing one there means PATH has lost /usr/bin and /bin; on Linux and WSL, install ${package}: sudo apt-get install -y ${package}."
   done
 }
 

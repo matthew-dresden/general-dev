@@ -3,20 +3,29 @@ their own are named in one list.
 
 A module that imports `subprocess` has a way to start a process of its own, with a bare
 name looked up by the operating system and no look at its arguments. The launcher is the
-one module that is meant to import it. The modules below it, each of which starts a
-process the launcher does not yet start, are listed once, with why. A change that moves
-one of them to the launcher takes its entry out of the list, and the test fails on an
-entry whose module has already moved, so the list cannot go on naming modules that no
-longer start anything.
+one module that is meant to import it. The modules below it, each of which imports
+`subprocess` for a process the launcher does not yet start or for a type, are listed
+once, with why. A change that moves one of them to the launcher takes its entry out of
+the list, and the test fails on an entry whose module has already moved, so the list
+cannot go on naming modules that no longer import it. The list can only shrink: a test
+pins the most entries it may hold, and a change that removes one lowers the number.
 
-The scan reads the tracked Python outside `tests/` as syntax, so it needs no import. A
-second set of cases feeds the detector the forms an import takes, so the scan cannot
-pass by finding nothing.
+`import subprocess` is one way to start a process. The others (`os.system`, `os.exec*`,
+`os.spawn*`, `os.posix_spawn*`, `os.fork`, `asyncio.create_subprocess_*`, `pty.spawn`,
+`multiprocessing`, `ctypes`, and an import of `subprocess` by a name that is a literal)
+are searched for in the same tracked Python, and none occurs in it today, so the test
+asks for none. A module that needs one starts the process with `gd_kit.launch`, or the
+change that adds it says why in a list of its own, as the one above does.
+
+The scans read the tracked Python outside `tests/` as syntax, so they need no import. A
+further set of cases feeds each detector the forms it must find and the ones it must
+leave alone, so a scan cannot pass by finding nothing.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -31,18 +40,26 @@ _LAUNCHER = "packages/gd-kit/src/gd_kit/launch.py"
 
 _SCRIPTS = ".claude/plugins/devcontainer/scripts/devcontainer_config"
 
+# The most entries `_START_THEIR_OWN` may hold. A change that takes a module out of the
+# list lowers this number with it, and nothing raises it.
+_MOST_THAT_MAY_IMPORT = 12
+
 # The modules that still import `subprocess`, and why. Taking a module out of this list
 # is part of the change that moves its starts to `gd_kit.launch`.
 _START_THEIR_OWN: dict[str, str] = {
     f"{_SCRIPTS}/certs.py": "the certificate commands start their own processes",
     f"{_SCRIPTS}/instance_ops.py": "the instance commands start their own processes",
-    f"{_SCRIPTS}/state_store.py": "the state store commands start their own processes",
+    f"{_SCRIPTS}/state_store.py": (
+        "annotations only, it starts nothing: its runner is `instance_ops`'s"
+    ),
     f"{_SCRIPTS}/state_store_gcp.py": (
-        "the state store commands start their own processes"
+        "annotations only, it starts nothing: its runner is `instance_ops`'s"
     ),
     f"{_SCRIPTS}/transport.py": "the transport commands start their own processes",
     f"{_SCRIPTS}/transport_gcp.py": "the transport commands start their own processes",
-    f"{_SCRIPTS}/transport_ssh.py": "the transport commands hold their own processes",
+    f"{_SCRIPTS}/transport_ssh.py": (
+        "annotations only, it starts nothing: `transport` starts the forward it holds"
+    ),
     f"{_SCRIPTS}/forwards.py": "the forward commands start their own processes",
     f"{_SCRIPTS}/workspace_guard.py": (
         "it uses the standard library alone, and a test pins that"
@@ -76,17 +93,128 @@ def _imports_subprocess(source: str) -> bool:
     return False
 
 
-def _importers() -> set[str]:
-    """The tracked Python outside `tests/` that imports `subprocess`."""
+# What starts a process when it is called or when it is the module imported: the
+# functions of `os` that run a program or fork, the two of `asyncio` and the one of
+# `pty` that do, and the modules that run a program or a function in another process.
+_STARTING_FUNCTIONS = re.compile(
+    r"os\.(system|popen|fork|forkpty|posix_spawnp?"
+    r"|exec(l|le|lp|lpe|v|ve|vp|vpe)|spawn(l|le|lp|lpe|v|ve|vp|vpe))"
+    r"|asyncio\.create_subprocess_(exec|shell)"
+    r"|pty\.spawn"
+)
+_STARTING_MODULES = frozenset({"multiprocessing", "ctypes"})
+
+# The functions that import a module by a name given as text.
+_IMPORTING_BY_NAME = frozenset({"importlib.import_module", "__import__"})
+
+
+def _origins(tree: ast.AST) -> dict[str, str]:
+    """What every name an import binds stands for: `{"o": "os"}` for `import os as o`
+    and `{"system": "os.system"}` for `from os import system`."""
+    origins: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    origins[alias.asname] = alias.name
+                else:
+                    root = alias.name.split(".")[0]
+                    origins[root] = root
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            for alias in node.names:
+                origins[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    return origins
+
+
+def _resolved(node: ast.AST, origins: dict[str, str]) -> str | None:
+    """The dotted name a name or an attribute chain stands for, with the head read
+    through the imports; `None` for anything else, such as the result of a call."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    parts.append(origins.get(node.id, node.id))
+    return ".".join(reversed(parts))
+
+
+def _starting_imports(node: ast.Import | ast.ImportFrom) -> set[str]:
+    """What an import statement brings in that starts a process: a module of
+    `_STARTING_MODULES` or `asyncio.subprocess`, written `import <module>`."""
+    if isinstance(node, ast.Import):
+        modules = [alias.name for alias in node.names]
+    elif node.level == 0 and node.module:
+        modules = [node.module, *(f"{node.module}.{a.name}" for a in node.names)]
+    else:
+        return set()
+    found: set[str] = set()
+    for module in modules:
+        root = module.split(".")[0]
+        if root in _STARTING_MODULES:
+            found.add(f"import {root}")
+        if module == "asyncio.subprocess" or module.startswith("asyncio.subprocess."):
+            found.add("import asyncio.subprocess")
+    return found
+
+
+def _other_starts(source: str) -> set[str]:
+    """Every way `source` starts a process other than by importing `subprocess`.
+
+    Each is a dotted name (`os.system`, `os.execv`, `asyncio.create_subprocess_exec`),
+    an `import` of a module that runs programs (`import ctypes`), or an import of
+    `subprocess` by a name that is text (`importlib.import_module("subprocess")`).
+    """
+    tree = ast.parse(source)
+    origins = _origins(tree)
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            found |= _starting_imports(node)
+        elif isinstance(node, ast.Name | ast.Attribute):
+            dotted = _resolved(node, origins)
+            if dotted is not None and _STARTING_FUNCTIONS.fullmatch(dotted):
+                found.add(dotted)
+        if isinstance(node, ast.Call) and node.args:
+            callee = _resolved(node.func, origins)
+            first = node.args[0]
+            if (
+                callee in _IMPORTING_BY_NAME
+                and isinstance(first, ast.Constant)
+                and isinstance(first.value, str)
+                and first.value.split(".")[0] == "subprocess"
+            ):
+                found.add(f'{callee}("subprocess")')
+    return found
+
+
+def _tracked_python() -> tuple[Path, list[str]]:
+    """The checkout root and the tracked Python outside `tests/`, relative to it."""
     root = find_root(Path(__file__).resolve().parent)
     timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
     names = tracked_files(root, "*.py", timeout=timeout)
     assert names, f"git lists no tracked Python in {root}"
+    return root, [name for name in names if not name.startswith("tests/")]
+
+
+def _importers() -> set[str]:
+    """The tracked Python outside `tests/` that imports `subprocess`."""
+    root, names = _tracked_python()
     return {
         name
         for name in names
-        if not name.startswith("tests/")
-        and _imports_subprocess((root / name).read_text(encoding="utf-8"))
+        if _imports_subprocess((root / name).read_text(encoding="utf-8"))
+    }
+
+
+def _other_ways() -> set[tuple[str, str]]:
+    """Each (path, what) of a way other than `import subprocess` that the tracked Python
+    outside `tests/` starts a process."""
+    root, names = _tracked_python()
+    return {
+        (name, what)
+        for name in names
+        for what in _other_starts((root / name).read_text(encoding="utf-8"))
     }
 
 
@@ -111,6 +239,136 @@ def test_every_listed_module_still_imports_subprocess() -> None:
         "these modules no longer import `subprocess`; remove them from the list: "
         f"{moved}"
     )
+
+
+def test_the_list_of_modules_that_import_subprocess_only_shrinks() -> None:
+    assert len(_START_THEIR_OWN) <= _MOST_THAT_MAY_IMPORT, (
+        "a module does not go on this list; start its process with `gd_kit.launch`. "
+        "A change that takes a module off lowers `_MOST_THAT_MAY_IMPORT` with it"
+    )
+
+
+def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -> None:
+    found = sorted(_other_ways())
+
+    assert found == [], (
+        f"start the process with `gd_kit.launch.launch` (or `launch_bytes`): {found}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("import os\nos.system('a')", {"os.system"}),
+        ("import os\nos.popen('a')", {"os.popen"}),
+        ("import os\nos.posix_spawn('a', ['a'], {})", {"os.posix_spawn"}),
+        ("import os\nos.posix_spawnp('a', ['a'], {})", {"os.posix_spawnp"}),
+        ("import os\nos.execvp('a', ['a'])", {"os.execvp"}),
+        ("import os\nos.execle('a', 'a', {})", {"os.execle"}),
+        ("import os\nos.spawnlp(os.P_WAIT, 'a', 'a')", {"os.spawnlp"}),
+        ("import os\nos.spawnvpe(os.P_WAIT, 'a', ['a'], {})", {"os.spawnvpe"}),
+        ("import os\nos.fork()", {"os.fork"}),
+        ("import os\nos.forkpty()", {"os.forkpty"}),
+        ("import os as o\no.system('a')", {"os.system"}),
+        ("from os import system\nsystem('a')", {"os.system"}),
+        ("from os import execv as go\ngo('a', [])", {"os.execv"}),
+        (
+            "import asyncio\nasyncio.create_subprocess_exec('a')",
+            {"asyncio.create_subprocess_exec"},
+        ),
+        (
+            "import asyncio\nasyncio.create_subprocess_shell('a')",
+            {"asyncio.create_subprocess_shell"},
+        ),
+        (
+            "from asyncio import create_subprocess_exec as c\nc('a')",
+            {"asyncio.create_subprocess_exec"},
+        ),
+        ("import asyncio.subprocess", {"import asyncio.subprocess"}),
+        ("from asyncio import subprocess", {"import asyncio.subprocess"}),
+        ("from asyncio.subprocess import PIPE", {"import asyncio.subprocess"}),
+        ("import pty\npty.spawn(['a'])", {"pty.spawn"}),
+        ("import multiprocessing", {"import multiprocessing"}),
+        ("import multiprocessing.pool", {"import multiprocessing"}),
+        ("from multiprocessing import Process", {"import multiprocessing"}),
+        ("import ctypes", {"import ctypes"}),
+        ("from ctypes import CDLL", {"import ctypes"}),
+        (
+            "import importlib\nimportlib.import_module('subprocess')",
+            {'importlib.import_module("subprocess")'},
+        ),
+        (
+            "from importlib import import_module\nimport_module('subprocess')",
+            {'importlib.import_module("subprocess")'},
+        ),
+        ("__import__('subprocess')", {'__import__("subprocess")'}),
+        ("def f():\n    import os\n    return os.system\n", {"os.system"}),
+    ],
+    ids=[
+        "os-system",
+        "os-popen",
+        "os-posix-spawn",
+        "os-posix-spawnp",
+        "os-exec-vp",
+        "os-exec-le",
+        "os-spawn-lp",
+        "os-spawn-vpe",
+        "os-fork",
+        "os-forkpty",
+        "os-under-an-alias",
+        "a-name-taken-from-os",
+        "a-name-taken-from-os-with-an-alias",
+        "asyncio-exec",
+        "asyncio-shell",
+        "asyncio-name-taken-with-an-alias",
+        "import-asyncio-subprocess",
+        "from-asyncio-import-subprocess",
+        "from-asyncio-subprocess-import",
+        "pty-spawn",
+        "import-multiprocessing",
+        "import-a-multiprocessing-module",
+        "from-multiprocessing",
+        "import-ctypes",
+        "from-ctypes",
+        "import-module-by-name",
+        "import-module-taken-from-importlib",
+        "dunder-import",
+        "a-reference-that-is-not-called",
+    ],
+)
+def test_the_scan_finds_every_other_way_to_start_a_process(
+    source: str, found: set[str]
+) -> None:
+    assert _other_starts(source) == found
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.environ.get('A')\nos.path.join('a', 'b')\nos.getcwd()\n",
+        "import asyncio\nasyncio.run(main())\n",
+        "from gd_kit.launch import launch\nlaunch(['a'])\n",
+        "import importlib\nimportlib.import_module('json')\n",
+        "x = __import__('json')\n",
+        "import os\nx = 'os.system'\n# os.fork()\n",
+        "import multiprocessing_support\nimport ctypes_helpers\n",
+        "def system():\n    pass\nsystem()\n",
+        "from . import ctypes\n",
+    ],
+    ids=[
+        "os-that-starts-nothing",
+        "asyncio-that-starts-nothing",
+        "the-launcher",
+        "another-module-by-name",
+        "dunder-import-of-another-module",
+        "text-and-comment",
+        "longer-names",
+        "a-function-named-like-one",
+        "relative-import",
+    ],
+)
+def test_the_scan_leaves_what_does_not_start_a_process_alone(source: str) -> None:
+    assert _other_starts(source) == set()
 
 
 @pytest.mark.parametrize(

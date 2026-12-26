@@ -14,9 +14,11 @@ For a script that starts with a `#!` line the kernel replaces it with the path o
 script, so a call that named `git` and a call that named `/usr/bin/git` look the same
 from inside.
 
-`started_timeouts` does the same for the deadline each command was given,
-`never_answering_tool` is the stand-in of a command that outlives it, and
-`tool_that_fails_on` the stand-in of one whose single subcommand fails.
+`started_timeouts` does the same for the deadline each command was given, and
+`started_process_ids` for the id of each child, which a test reads without the child
+having to write it down. `never_answering_tool` is the stand-in of a command that
+outlives its deadline, `tool_that_fails_on` the stand-in of one whose single subcommand
+fails, and `tool_printing_bytes` the stand-in of one that prints bytes as they are.
 `recorded_lookups` does the same for `shutil.which`, so a test can say that a tool was
 looked up once, or not at all. `child_timeout_seconds` bounds a wait for a program a
 test started. `MISSING_TOOL_ERRORS` are the two errors a runner raises for a program
@@ -201,6 +203,24 @@ def tool_that_fails_on(
     return directory
 
 
+def tool_printing_bytes(root: Path, name: str, payload: bytes) -> Path:
+    """A directory that holds an executable `name` which prints `payload`, byte for
+    byte, on its standard output whatever it is asked; the directory.
+
+    It is the stand-in of a program whose answer is not text, as a `git` that names a
+    path with a byte no encoding maps. The directory is the one to put on `PATH`.
+    """
+    directory = root / f"{name}-bin-{uuid.uuid4().hex}"
+    directory.mkdir()
+    program = directory / name
+    program.write_text(
+        f"#!{sys.executable}\nimport sys\nsys.stdout.buffer.write({payload!r})\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    return directory
+
+
 def only_on_path(monkeypatch: pytest.MonkeyPatch, *directories: Path) -> None:
     """Make `directories` the whole of `PATH`, in order."""
     monkeypatch.setenv("PATH", ":".join(str(directory) for directory in directories))
@@ -288,3 +308,21 @@ def started_timeouts(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
         monkeypatch, lambda command, options: timeouts.append(options.get("timeout"))
     )
     return timeouts
+
+
+def started_process_ids(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The id of every child `subprocess.run` starts from now on, in the order started.
+
+    The id is read as the child starts, before it has run a line, so it exists however
+    slow the machine is and whatever the child does. A test that must say a child is
+    gone after a timeout reads it here and does not wait for the child to write it down.
+    """
+    ids: list[int] = []
+
+    class RecordingPopen(subprocess.Popen[Any]):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            ids.append(self.pid)
+
+    monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
+    return ids

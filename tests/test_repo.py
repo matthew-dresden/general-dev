@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import errno
 import importlib
+import os
 import re
 import subprocess
 import uuid
@@ -60,6 +61,7 @@ from executable_support import (
     only_on_path,
     started_commands,
     started_timeouts,
+    tool_printing_bytes,
 )
 from gitfixtures import commit_text, generated_root, init_repo
 from refusal_support import name_too_long, raised_error
@@ -235,6 +237,42 @@ def test_find_root_starts_the_git_it_found_on_path_by_its_absolute_path(
     arguments = ["-C", str(start), "rev-parse", "--show-toplevel"]
     assert started == [[str(git.path), *arguments]]
     assert git.calls == [arguments]
+
+
+def test_find_root_returns_a_path_with_a_byte_no_encoding_maps_as_the_bytes_git_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path is the bytes the file system names it by, which are not always text of the
+    encoding the locale names. `os.fsdecode` reads them with the file system encoding of
+    the process, whatever it is, and `os.fsencode` gives the same bytes back, so a
+    checkout under such a name is found and no decode error is raised."""
+    repo = _import_repo()
+    start = generated_root(tmp_path)
+    printed = os.fsencode(generated_root(tmp_path)) + b"-\xff"
+    git = tool_printing_bytes(tmp_path, "git", printed + b"\n")
+    only_on_path(monkeypatch, git)
+
+    top = repo.find_root(start)
+
+    assert os.fsencode(top) == printed
+
+
+def test_repo_slug_refuses_an_origin_of_bytes_no_encoding_maps_with_the_rule_for_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The URL of origin is text of printable ASCII. A byte that is not is read as the
+    file system reads it, so the rule for origin refuses it with its own message, which
+    shows no part of the URL, and not a decode error."""
+    repo = _import_repo()
+    root = generated_root(tmp_path)
+    git = tool_printing_bytes(tmp_path, "git", b"https://host/org/repo-\xff.git\n")
+    only_on_path(monkeypatch, git)
+
+    with pytest.raises(repo.RepoError) as raised:
+        repo.repo_slug(root)
+
+    assert "not printable ASCII" in str(raised.value)
+    assert "host/org" not in str(raised.value)
 
 
 def test_find_root_raises_when_start_is_outside_any_repository(tmp_path: Path) -> None:

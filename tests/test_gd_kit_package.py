@@ -200,28 +200,103 @@ def test_the_readme_says_how_to_pin_the_kit_from_another_repository() -> None:
     assert "#subdirectory=packages/gd-kit" in readme
 
 
-def _calls_to(module: Path, dotted: str) -> list[int]:
-    """The line of every call whose callee is spelled `dotted`, such as
-    `subprocess.run`."""
-    tree = ast.parse(module.read_text(encoding="utf-8"))
+def _subprocess_callees(source: str) -> list[str]:
+    """The callee of every call in `source` made through `subprocess`, as it is spelled.
+
+    A call counts whatever the member of the module it names (`run`, `Popen`,
+    `check_output`, `call`) and however the module is imported: `subprocess.run`, an
+    alias of it (`sp.run`), or a name taken from it (`from subprocess import Popen`,
+    `Popen(...)`).
+    """
+    tree = ast.parse(source)
+    modules: set[str] = set()
+    members: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "subprocess"
+            )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module == "subprocess"
+        ):
+            members.update(alias.asname or alias.name for alias in node.names)
+    callees = [
+        ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)
+    ]
     return [
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == dotted
+        callee
+        for callee in callees
+        if callee.split(".")[0] in modules or callee in members
     ]
 
 
 def test_the_kit_starts_a_process_in_one_call_of_one_module() -> None:
     """`launch` starts every process the kit starts, `gitcmd` and `runner` through it;
-    no other path."""
-    calls = {
-        module.name: _calls_to(module, "subprocess.run")
+    no other path, and in `launch` the single `run`, with no `Popen`, `check_output` or
+    `call` beside it."""
+    callees = {
+        module.name: _subprocess_callees(module.read_text(encoding="utf-8"))
         for module in _modules()
-        if _calls_to(module, "subprocess.run")
     }
 
-    assert list(calls) == ["launch.py"]
-    assert len(calls["launch.py"]) == 1
+    assert {name: found for name, found in callees.items() if found} == {
+        "launch.py": ["subprocess.run"]
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "callee"),
+    [
+        ("import subprocess\nsubprocess.run(['a'])\n", "subprocess.run"),
+        ("import subprocess\nsubprocess.Popen(['a'])\n", "subprocess.Popen"),
+        (
+            "import subprocess\nsubprocess.check_output(['a'])\n",
+            "subprocess.check_output",
+        ),
+        ("import subprocess\nsubprocess.call(['a'])\n", "subprocess.call"),
+        ("import subprocess as sp\nsp.run(['a'])\n", "sp.run"),
+        ("from subprocess import Popen\nPopen(['a'])\n", "Popen"),
+        ("from subprocess import run as go\ngo(['a'])\n", "go"),
+        (
+            "import subprocess\ndef f():\n    return subprocess.getoutput('a')\n",
+            "subprocess.getoutput",
+        ),
+    ],
+    ids=[
+        "run",
+        "popen",
+        "check-output",
+        "call",
+        "alias",
+        "member-taken-from-the-module",
+        "member-with-an-alias",
+        "in-a-function",
+    ],
+)
+def test_the_scan_for_starts_sees_every_call_made_through_subprocess(
+    source: str, callee: str
+) -> None:
+    assert _subprocess_callees(source) == [callee]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import subprocess\nCompleted = subprocess.CompletedProcess\n",
+        "import os\nos.system('a')\n",
+        "from gd_kit.launch import launch\nlaunch(['a'])\n",
+        "x = 'subprocess.run'\nprint(x)\n",
+    ],
+    ids=["no-call", "another-module", "the-launcher", "a-string"],
+)
+def test_the_scan_for_starts_leaves_what_is_not_a_call_through_subprocess_alone(
+    source: str,
+) -> None:
+    assert _subprocess_callees(source) == []
 
 
 def test_the_repository_environment_variable_name_is_defined_once() -> None:

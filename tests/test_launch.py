@@ -32,6 +32,8 @@ from executable_support import (
     only_on_path,
     recorded_lookups,
     started_commands,
+    started_process_ids,
+    started_timeouts,
 )
 from gd_kit import launch as launch_module
 from gd_kit.executables import ExecutableNotFoundError
@@ -65,13 +67,8 @@ _PRINTS_BYTES_THAT_ARE_NOT_TEXT = (
     "getattr(sys, sys.argv[1]).flush()\n"
 )
 
-# A program that records its process id in the file its first argument names, then
-# waits as long as its second argument says.
-_RECORDS_ITS_ID_THEN_WAITS = (
-    "import os\nimport sys\nimport time\nfrom pathlib import Path\n"
-    "Path(sys.argv[1]).write_text(str(os.getpid()))\n"
-    "time.sleep(float(sys.argv[2]))\n"
-)
+# A program that waits as long as its first argument says.
+_WAITS = "import sys\nimport time\ntime.sleep(float(sys.argv[1]))\n"
 
 
 def _tool_name() -> str:
@@ -96,11 +93,8 @@ def _is_alive(pid: int) -> bool:
 
 
 def _run(starter: Callable[..., Any], argv: list[str]) -> Any:
-    """`argv` through `starter`, with the deadline of a test's child where one is
-    taken."""
-    if starter is launch:
-        return starter(argv, timeout=child_timeout_seconds())
-    return starter(argv)
+    """`argv` through `starter`, with the deadline of a test's child."""
+    return starter(argv, timeout=child_timeout_seconds())
 
 
 def _in_the_form_of(starter: Callable[..., Any], text: str) -> str | bytes:
@@ -310,8 +304,9 @@ def test_importing_the_launcher_looks_nothing_up(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
 def test_the_working_directory_and_the_environment_reach_the_child(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     work = tmp_path / "work"
     work.mkdir()
@@ -319,7 +314,7 @@ def test_the_working_directory_and_the_environment_reach_the_child(
     monkeypatch.setenv(parent, "from the parent")
     program = _program(tmp_path, _REPORTS_ITS_SURROUNDINGS)
 
-    done = launch(
+    done = starter(
         [*program, seen, parent],
         cwd=work,
         env={"PATH": os.environ["PATH"], seen: "given"},
@@ -332,14 +327,15 @@ def test_the_working_directory_and_the_environment_reach_the_child(
     assert reported["parent"] is None, "env is the whole environment of the child"
 
 
+@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
 def test_a_child_with_no_environment_given_inherits_this_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen = f"SEEN_{uuid.uuid4().hex}"
     monkeypatch.setenv(seen, "inherited")
     program = _program(tmp_path, _REPORTS_ITS_SURROUNDINGS)
 
-    done = launch([*program, seen, seen], timeout=child_timeout_seconds())
+    done = _run(starter, [*program, seen, seen])
 
     assert json.loads(done.stdout)["seen"] == "inherited"
     assert Path(json.loads(done.stdout)["cwd"]).resolve() == Path.cwd().resolve()
@@ -366,25 +362,56 @@ def test_launch_bytes_feeds_bytes_to_the_child_and_returns_its_output_as_bytes(
     assert done.stderr == b""
 
 
+@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
 def test_a_timeout_ends_the_child_and_is_the_timeout_of_the_standard_library(
-    tmp_path: Path,
+    starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pid_file = tmp_path / "pid"
-    program = _program(tmp_path, _RECORDS_ITS_ID_THEN_WAITS)
-    argv = [*program, str(pid_file), str(stand_in_lifetime_seconds())]
+    program = _program(tmp_path, _WAITS)
+    argv = [*program, str(stand_in_lifetime_seconds())]
+    children = started_process_ids(monkeypatch)
     began = time.monotonic()
 
     with pytest.raises(TimeoutExpired) as raised:
-        launch(argv, timeout=deadline_seconds())
+        starter(argv, timeout=deadline_seconds())
 
     elapsed = time.monotonic() - began
     assert raised.value.timeout == deadline_seconds()
     assert elapsed < stand_in_lifetime_seconds()
-    assert not _is_alive(int(pid_file.read_text(encoding="utf-8")))
+    assert len(children) == 1, "one child started"
+    assert not _is_alive(children[0]), "and the timeout ended it"
 
 
-def test_the_launcher_gives_a_command_no_deadline_of_its_own() -> None:
-    assert inspect.signature(launch).parameters["timeout"].default is None
+@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+def test_a_command_given_no_timeout_is_given_no_deadline_of_its_own(
+    starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The launcher adds no deadline of its own, so a caller that wants none gets the
+    wait of the child. What `subprocess.run` is handed is what is read, so a default
+    anywhere between the call and `subprocess.run` shows."""
+    name = _tool_name()
+    stand_in = StandInTool(tmp_path, name, Answer())
+    only_on_path(monkeypatch, stand_in.directory)
+    timeouts = started_timeouts(monkeypatch)
+
+    done = starter([name])
+
+    assert done.returncode == 0
+    assert timeouts == [None]
+
+
+@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+def test_a_timeout_a_caller_gives_is_handed_on_unchanged(
+    starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _tool_name()
+    stand_in = StandInTool(tmp_path, name, Answer())
+    only_on_path(monkeypatch, stand_in.directory)
+    timeouts = started_timeouts(monkeypatch)
+    given = child_timeout_seconds()
+
+    starter([name], timeout=given)
+
+    assert timeouts == [given]
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])

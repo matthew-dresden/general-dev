@@ -264,20 +264,71 @@ def test_the_page_says_base_is_latest_ubuntu_lts_and_every_version_is_latest() -
     assert "latest at build time" in section
 
 
-def test_the_page_says_python_is_the_one_line_that_python_version_names() -> None:
-    """The page names the file and not the number, so a bump of the file leaves the
-    page true, and the section before its subsections names no version."""
+def test_the_page_says_python_is_the_newest_line_its_feature_can_verify() -> None:
+    """The page says it without a number, so the section before its subsections names no
+    version, and says what bounds the option and that `.python-version` is not it."""
     section = _versions_section()
     first_bullets = section.split("\n### ", 1)[0]
 
     bullets = collapse(first_bullets)
-    assert "the interpreter line that `.python-version` names" in bullets
-    assert "unless that file holds the line as `major.minor`" in bullets, (
-        "the page says what shape the file holds the line in"
-    )
+    assert "the newest line its feature can verify" in bullets
+    assert (
+        "fails unless that option is written as `major.minor`, is below the first "
+        "line the feature cannot verify and is not below the floor `requires-python` "
+        "gives"
+    ) in bullets, "the page says what bounds the option"
+    assert (
+        "`.python-version` is the line `uv` uses for this repository's own "
+        "environment and does not name the image's interpreter"
+    ) in bullets, "the page says what the file is for"
     assert "The Python feature installs the `latest` release" not in section, (
         "the page no longer says the Python feature is at latest"
     )
+
+
+_INTERPRETER_HEADING = "### The Python interpreter is verified or the build stops"
+
+
+def _interpreter_section() -> str:
+    page = _PAGE.read_text(encoding="utf-8")
+    assert f"\n{_INTERPRETER_HEADING}\n" in page, (
+        f"{_PAGE} has no section {_INTERPRETER_HEADING!r}"
+    )
+    return collapse(
+        page.split(f"\n{_INTERPRETER_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+    )
+
+
+def test_the_section_on_the_interpreter_names_the_line_the_feature_is_given() -> None:
+    line = ".".join(map(str, _python_line()))
+    first = ".".join(map(str, FIRST_LINE_THE_FEATURE_CANNOT_VERIFY))
+
+    section = _interpreter_section()
+    assert f"installs the {line} line, the newest the feature verifies" in section, (
+        "the section names the line the core gives the feature"
+    )
+    assert f"is below the first line the feature cannot verify, {first}" in section
+    assert "`.python-version` is the line `uv` uses" in section
+    assert "is unrelated to the image's interpreter" in section
+
+
+def test_the_section_on_the_interpreter_gives_what_was_measured_once() -> None:
+    """The files the feature asks python.org for, and the releases python.org was asked
+    about, are the evidence of the bound, and they are said once, in that section."""
+    measured = (
+        "python.org publishes a `.sig`, a `.crt` and a `.sigstore` for each release "
+        "that was checked, 3.13.0, 3.13.9, 3.14.0, 3.14.4 and 3.14.11, and never a "
+        "`.pem`"
+    )
+
+    assert measured in _interpreter_section()
+    assert "`Python-<release>.tgz.pem`" in _interpreter_section()
+    said = [
+        str(path.relative_to(_ROOT))
+        for path in _prose_files()
+        if "3.14.0, 3.14.4 and 3.14.11" in collapse(path.read_text(encoding="utf-8"))
+    ]
+    assert said == ["docs/devcontainer.md"], f"the measurements are said in {said}"
 
 
 def test_page_records_the_npm_exception_once_with_evidence_and_a_revisit_note() -> None:
@@ -327,12 +378,12 @@ _THE_REASON = "devcontainer.md#the-python-interpreter-is-verified-or-the-build-s
 _PAGES_THAT_NAME_THE_PYTHON_LINE = [
     pytest.param(
         "README.md",
-        "except Python, which is the line `.python-version` names",
+        "except Python, which is the newest line its feature can verify",
         id="the readme",
     ),
     pytest.param(
         "docs/environment-setup.md",
-        "the Python line `.python-version` names",
+        "the newest Python line its feature can verify",
         id="the setup page",
     ),
     pytest.param(
@@ -341,9 +392,24 @@ _PAGES_THAT_NAME_THE_PYTHON_LINE = [
         id="the lock file item of the container page",
     ),
     pytest.param(
+        "docs/devcontainer.md",
+        "except that Python is the newest line its feature can verify",
+        id="the features item of the container page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "and that Python is the newest line its feature can verify",
+        id="the versions section",
+    ),
+    pytest.param(
         "docs/adr/0004-bundles-and-tool-ref.md",
         "the one option that names a release is the `version` of the Python feature",
         id="the decision of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "which names the newest line the feature can verify",
+        id="the line the record names",
     ),
     pytest.param(
         "docs/adr/0004-bundles-and-tool-ref.md",
@@ -357,7 +423,7 @@ _PAGES_THAT_NAME_THE_PYTHON_LINE = [
     ),
     pytest.param(
         "docs/devcontainer.md",
-        "Besides Python, which is the interpreter line `.python-version` names "
+        "Besides Python, which is the newest line its feature can verify "
         "([the Python interpreter section]"
         "(#the-python-interpreter-is-verified-or-the-build-stops) says why)",
         id="the npm section",
@@ -408,6 +474,86 @@ _SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST = [
     ),
 ]
 
+# What the pages said while the image took the line `.python-version` names, and what
+# the section said of a pin that narrows a risk: the image's line is the one its
+# feature can verify, `.python-version` is the line of the developer's own environment,
+# and a newer patch release of a line the feature verifies has no signature files to
+# wait for. Each sentence is false now.
+_SENTENCES_THAT_TIE_THE_IMAGE_TO_THE_PYTHON_VERSION_FILE = [
+    pytest.param(
+        "README.md",
+        "except Python, which is the line `.python-version` names",
+        id="the readme",
+    ),
+    pytest.param(
+        "docs/environment-setup.md",
+        "and the Python line `.python-version` names",
+        id="the setup page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "except that Python is the interpreter line `.python-version` names",
+        id="the features item of the container page",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "and that Python is the interpreter line that `.python-version` names",
+        id="the versions section",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "The Python feature installs the interpreter line that `.python-version` names",
+        id="the versions bullet",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Besides Python, which is the interpreter line `.python-version` names",
+        id="the npm section",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "The image installs the interpreter line that `.python-version` names",
+        id="the interpreter section",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "Pinning the line narrows that and does not remove it",
+        id="the pin that narrows a risk",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "a new patch release of the line that has no signature files yet stops the "
+        "build the same way",
+        id="a patch release without signature files",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "A release whose signature files are not published yet stops the build, which "
+        "is why `latest` is not used",
+        id="why latest is not used",
+    ),
+    pytest.param(
+        "docs/devcontainer.md",
+        "it is an edit of `.python-version` and of the `version` of the Python feature",
+        id="what moves the line",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "which is the interpreter line `.python-version` names",
+        id="the decision of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "besides Python, which `.python-version` pins",
+        id="the npm bullet of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "release of the interpreter line `.python-version` names and not the next line",
+        id="the consequence of the record",
+    ),
+]
+
 
 def _flat_page(relative: str) -> str:
     return collapse((_ROOT / relative).read_text(encoding="utf-8"))
@@ -424,6 +570,15 @@ def test_a_page_that_says_what_a_build_installs_names_the_python_line(
     ("relative", "phrase"), _SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST
 )
 def test_no_page_says_python_is_the_latest_or_that_nothing_is_pinned(
+    relative: str, phrase: str
+) -> None:
+    assert phrase not in _flat_page(relative), f"{relative} still says: {phrase}"
+
+
+@pytest.mark.parametrize(
+    ("relative", "phrase"), _SENTENCES_THAT_TIE_THE_IMAGE_TO_THE_PYTHON_VERSION_FILE
+)
+def test_no_page_says_the_image_follows_the_python_version_file(
     relative: str, phrase: str
 ) -> None:
     assert phrase not in _flat_page(relative), f"{relative} still says: {phrase}"

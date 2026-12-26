@@ -1171,31 +1171,70 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
             id="when the layer is cached",
         ),
         pytest.param(
-            "The image installs the interpreter line that `.python-version` names and "
-            "not `latest`",
-            id="which interpreter the image installs",
-        ),
-        pytest.param(
-            "A release whose signature files are not published yet stops the build, "
-            "which is why `latest` is not used",
+            "and not `latest`, which resolves to the newest release",
             id="why latest is not used",
         ),
         pytest.param(
-            "fails unless that file holds the line as `major.minor` and the feature's "
-            "`version` option equals it",
-            id="what shape the file holds the line in",
+            "fails unless the `version` is written as `major.minor`, is below the "
+            f"first line the feature cannot verify, {FIRST_UNVERIFIABLE}, and is not "
+            "below the floor of `requires-python` in `pyproject.toml`",
+            id="what bounds the version",
         ),
-        pytest.param(UNPUBLISHED_HEAD, id="what building again changes"),
         pytest.param(
-            "or until the interpreter line moves to a release that has them: it is an "
-            "edit of `.python-version` and of the `version` of the Python feature in "
-            "`.devcontainer/devcontainer.json`",
-            id="what moves the line",
+            f"For Python {FIRST_UNVERIFIABLE} and later the Python feature verifies a "
+            "download only with cosign, and for that it asks python.org for two "
+            "files of the release",
+            id="what the feature asks python.org for",
+        ),
+        pytest.param(
+            "so the feature cannot verify a release of "
+            f"{FIRST_UNVERIFIABLE} or later whatever its patch release is",
+            id="why no patch release helps",
+        ),
+        pytest.param(
+            f"For a line below {FIRST_UNVERIFIABLE} the feature verifies the download "
+            "with GPG, and a failure there ends the build with no warning line",
+            id="what verifies a lower line",
+        ),
+        pytest.param(
+            f"Building again changes nothing for a release of {FIRST_UNVERIFIABLE} or "
+            "later. The `version` of the Python feature in "
+            "`.devcontainer/devcontainer.json` has to name a line below "
+            f"{FIRST_UNVERIFIABLE}, which the feature verifies with GPG and ends the "
+            "build when that fails",
+            id="what building again changes and what to set",
+        ),
+        pytest.param(
+            "A build of such a line that still prints the warning means python.org or "
+            "the feature changed",
+            id="what a warning on a lower line means",
+        ),
+        pytest.param(
+            "The note also says why building again cannot verify such an interpreter "
+            "and what to set instead",
+            id="what the failure note says",
         ),
     ],
 )
 def test_the_section_on_the_interpreter_says(phrase: str) -> None:
     assert phrase in collapse(_section(_DOCUMENT, _SECTION))
+
+
+# What the section said before, and each part of which is false of the image now: that
+# the log says why cosign was not used, that a build without the cache fetches cosign
+# again, and that the files of a release can be waited for.
+_STALE_IN_THE_SECTION = [
+    "says why cosign was not used",
+    "fetches cosign again",
+    "not published or not reachable",
+    "until they are",
+    "newer than its signature",
+]
+
+
+@pytest.mark.parametrize("phrase", _STALE_IN_THE_SECTION)
+def test_the_section_on_the_interpreter_does_not_say(phrase: str) -> None:
+    assert phrase not in collapse(_section(_DOCUMENT, _SECTION))
 
 
 def test_the_section_does_not_say_that_an_editor_builds_the_same_image() -> None:

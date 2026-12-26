@@ -37,6 +37,7 @@ _EXPECTED_MODULES = (
     "runner",
     "secrets_scan",
     "semver",
+    "shards",
 )
 
 

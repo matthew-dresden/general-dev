@@ -38,10 +38,16 @@ from typing import TYPE_CHECKING
 import pytest
 from devcontainer_config import instances, state_store, state_store_gcp
 from devcontainer_config.state_store_gcp import StateStoreGCPError
+from executable_support import MISSING_TOOL_ERRORS
+from missing_tool_support import MissingOn
 from refusal_support import raised_error, refused_link
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
+
+_MISSING = pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 
 # The committed suffix this suite's root-gcp.hcl fixture carries: the value
 # the slice reports for the gcp root's locals, used verbatim so the fixture
@@ -424,6 +430,28 @@ def test_confirmed_missing_bucket_answers_the_bootstrap_form(
     )
 
     assert state_store_gcp.init_form(root, instance, runner) == "bootstrap"
+
+
+@_MISSING
+def test_a_host_without_the_gcloud_cli_cannot_probe_the_bucket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: Callable[[str], Exception]
+) -> None:
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    project = _project_id()
+    _seed_gcp_instance(root, instance, tmp_path, project)
+    runner = MissingOn(missing)
+
+    with pytest.raises(StateStoreGCPError) as exc_info:
+        state_store_gcp.init_form(root, instance, runner)
+
+    name = _expected_name(instance, project)
+    assert (
+        f"could not run gcloud for the bucket probe for {name!r}: {missing('gcloud')}"
+        in str(exc_info.value)
+    )
+    assert len(runner.refused) == 1
 
 
 def test_a_probe_failure_that_is_not_missing_raises(

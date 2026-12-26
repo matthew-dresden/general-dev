@@ -457,11 +457,10 @@ a container on this machine's engine or on a remote instance's.
 
 Every tool the container installs is the latest at build time, except that the
 base image and Node are the latest LTS, which is not always the newest release,
-and that Python is the newest line its feature can verify ([the Python
-interpreter section](#the-python-interpreter-is-verified-or-the-build-stops)
-says which and why). Nothing
-else in this repository pins a version, so what a build resolves is whatever
-is current when it runs and is not recorded here. A `tool_ref`
+and that Python is the newest line its feature can verify ([the Python line
+section](#the-python-line-is-the-newest-one-its-feature-verifies) says which and
+why). Nothing else in this repository pins a version, so what a build resolves
+is whatever is current when it runs and is not recorded here. A `tool_ref`
 pins the definition of the container, the files of one release, and
 not the image, since a feature at `latest` still resolves when the image is
 built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
@@ -482,13 +481,9 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   `common-utils` declares none, so the core gives it none.
 - The Python feature installs the line its `version` option names and not
   `latest`, and installs no tool of its own: the `python` bundle adds the tools.
-  `tests/test_latest_versions.py` fails unless that option is written as
-  `major.minor`, is below the first line the feature cannot verify and is not
-  below the floor `requires-python` gives. `.python-version` is the line `uv`
-  uses for this repository's own environment and does not name the image's
-  interpreter. A build refuses an image whose interpreter the feature did not
-  verify ([the Python interpreter is verified or the build
-  stops](#the-python-interpreter-is-verified-or-the-build-stops)).
+  [The Python line section](#the-python-line-is-the-newest-one-its-feature-verifies)
+  says what bounds the option. A build refuses an image whose interpreter the
+  feature did not verify ([the refusal](#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
   with Corepack where the Node release ships it and as Yarn Classic from npm
@@ -511,10 +506,10 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 
 The Node feature's `npmVersion` is `none`, so the container uses the npm that
 ships with Node LTS and not the latest npm. Besides Python, which is the newest
-line its feature can verify ([the Python interpreter
-section](#the-python-interpreter-is-verified-or-the-build-stops) says why), it is
-the one tool that is not the latest, and the base image and Node are the latest
-LTS. In a throwaway `node:lts` container, the latest npm (12.2.3 was what
+line its feature can verify ([the Python line
+section](#the-python-line-is-the-newest-one-its-feature-verifies) says why), it
+is the one tool that is not the latest, and the base image and Node are the
+latest LTS. In a throwaway `node:lts` container, the latest npm (12.2.3 was what
 `latest` resolved to) left Claude Code with a "native binary not installed"
 error after `npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
 `tests/test_latest_versions.py` pins the value, and it is to be revisited when
@@ -531,17 +526,18 @@ after reviewing a change with:
 jq .features .devcontainer/devcontainer.json > tests/data/core-features.json
 ```
 
-### The Python interpreter is verified or the build stops
+### The Python line is the newest one its feature verifies
 
 For Python 3.14 and later the Python feature verifies a download only with
 cosign, and for that it asks python.org for two files of the release,
-`Python-<release>.tgz.sig` and `Python-<release>.tgz.pem`. python.org publishes
-a `.sig`, a `.crt` and a `.sigstore` for each release that was checked, 3.13.0,
-3.13.9, 3.14.0, 3.14.4 and 3.14.11, and never a `.pem`, so the feature cannot
-verify a release of 3.14 or later whatever its patch release is. It installs the
-interpreter anyway, prints a warning line that says so, and the devcontainer CLI
-still exits 0. A build pinned to the line 3.14 resolved 3.14.11 and printed that
-line, and its log is kept as a fixture
+`Python-<release>.tgz.sig` and `Python-<release>.tgz.pem`. HEAD requests to
+python.org answered 200 for a `.sig`, a `.crt` and a `.sigstore` and 404 for the
+`.pem` of every release that was checked, 3.13.0, 3.13.9, 3.14.0, 3.14.4,
+3.14.11 and 3.15.3, so the feature cannot verify a release of 3.14 or later
+whatever its patch release is. It installs the interpreter anyway, prints a
+warning line that says so, and the devcontainer CLI still exits 0. A build with
+the version pinned to the line 3.14 resolved 3.14.11 and printed that line, and
+an excerpt of its log is kept as a fixture
 (`tests/data/python-feature-unverified-install-3.14.11.txt`). For a line below
 3.14 the feature verifies the download with GPG, and a failure there ends the
 build with no warning line.
@@ -557,20 +553,26 @@ not below the floor of `requires-python` in `pyproject.toml`. Moving the image t
 3.14 waits for the feature, or another way to install the interpreter, to verify
 it, and the bound in `tests/python_version_support.py` moves with that.
 
-Every target that builds the image (build, up, rebuild and the no-cache forms,
-on every engine and with or without a `tool_ref`) runs `devcontainer up` through
-one function, `rd_devcontainer_up` in `.devcontainer/remote-docker/lib.sh`. It
-relays each stream of the CLI's output as the CLI writes it, so each stream
-keeps the CLI's order and the order between the two streams is not kept. With
-both streams relayed the CLI's stdout is not a terminal, so the CLI writes the
-plain log it writes in CI and not the terminal progress view. That was read from
-the source of the pinned release and has not been run on a terminal here. A
-process the CLI leaves running with its output still open delays the end of the
-build until it exits. When the CLI exits 0 and its log holds that warning, the
-build is refused and fails. The refusal quotes the line, names the container and
-the image the run made, and removes nothing. The CI job that builds an image
-runs `make build PROFILE=<name>`, so it refuses the same way and has no separate
-step that reads the log. No setting lets an unverified interpreter through.
+### A build refuses an interpreter the feature did not verify
+
+The Python feature prints a warning line when it installs an interpreter it did
+not verify, and [the Python line
+section](#the-python-line-is-the-newest-one-its-feature-verifies) says when and
+what was measured. Every target that builds the image (build, up, rebuild and
+the no-cache forms, on every engine and with or without a `tool_ref`) runs
+`devcontainer up` through one function, `rd_devcontainer_up` in
+`.devcontainer/remote-docker/lib.sh`. It relays each stream of the CLI's output
+as the CLI writes it, so each stream keeps the CLI's order and the order between
+the two streams is not kept. With both streams relayed the CLI's stdout is not a
+terminal, so the CLI writes the plain log it writes in CI and not the terminal
+progress view. That was read from the source of the pinned release and has not
+been run on a terminal here. A process the CLI leaves running with its output
+still open delays the end of the build until it exits. When the CLI exits 0 and
+its log holds that warning, the build is refused and fails. The refusal quotes
+the line, names the container and the image the run made, and removes nothing.
+The CI job that builds an image runs `make build PROFILE=<name>`, so it refuses
+the same way and has no separate step that reads the log. No setting lets an
+unverified interpreter through.
 
 What to do when the build is refused:
 
@@ -1543,7 +1545,7 @@ PROFILE=<name>` followed by it. It runs, in this order:
    `make rebuild PROFILE=<name>`, which replaces both. A build refused for its
    Python interpreter, or one whose CLI failed with the feature's warning in its
    log, names `make rebuild-no-cache PROFILE=<name>` instead
-   ([the interpreter](#the-python-interpreter-is-verified-or-the-build-stops)).
+   ([the refusal](#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
    When the engine cannot say whether a container exists, the volume is left as
    it is and the run says so, naming `make rebuild PROFILE=<name>` for a
    container that exists and `make rebuild PROFILE=<name> FORCE=1` for none,
@@ -1617,7 +1619,7 @@ PROFILE=<name>` followed by it. It runs, in this order:
 7. `devcontainer up --override-config …`, which blocks through the image build
    and postCreate and ends the build with its exit code, except that an image
    whose Python interpreter the feature did not verify is refused
-   ([the interpreter](#the-python-interpreter-is-verified-or-the-build-stops)).
+   ([the refusal](#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
 8. The profile push step, which is last.
 
 A rebuild runs the checks, the override config, the store check and [the label

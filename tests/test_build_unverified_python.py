@@ -1139,7 +1139,7 @@ def test_a_rebuild_on_a_host_without_a_tool_of_the_relay_removes_nothing(
 # ---------------------------------------------------------------------------
 
 _DOCUMENT = "docs/devcontainer.md"
-_SECTION = "### The Python interpreter is verified or the build stops"
+_SECTION = "### A build refuses an interpreter the feature did not verify"
 _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
 
 
@@ -1177,32 +1177,6 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
             "the layer that installed the interpreter is normally cached by the time "
             "a later step fails",
             id="when the layer is cached",
-        ),
-        pytest.param(
-            "and not `latest`, which resolves to the newest release",
-            id="why latest is not used",
-        ),
-        pytest.param(
-            "fails unless the `version` is written as `major.minor`, is below the "
-            f"first line the feature cannot verify, {FIRST_UNVERIFIABLE}, and is not "
-            "below the floor of `requires-python` in `pyproject.toml`",
-            id="what bounds the version",
-        ),
-        pytest.param(
-            f"For Python {FIRST_UNVERIFIABLE} and later the Python feature verifies a "
-            "download only with cosign, and for that it asks python.org for two "
-            "files of the release",
-            id="what the feature asks python.org for",
-        ),
-        pytest.param(
-            "so the feature cannot verify a release of "
-            f"{FIRST_UNVERIFIABLE} or later whatever its patch release is",
-            id="why no patch release helps",
-        ),
-        pytest.param(
-            f"For a line below {FIRST_UNVERIFIABLE} the feature verifies the download "
-            "with GPG, and a failure there ends the build with no warning line",
-            id="what verifies a lower line",
         ),
         pytest.param(
             f"Building again changes nothing for a release of {FIRST_UNVERIFIABLE} or "

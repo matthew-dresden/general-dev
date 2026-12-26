@@ -75,6 +75,8 @@ def test_a_major_and_a_minor_number_are_an_interpreter_line(
         "3.14\n3.13",
         "3.14 # the line",
         "\u0663.\u0661\u0664",
+        "3.1\u0664",
+        "3\u0663.14",
         "3.014",
         "03.14",
         "3.14\n",
@@ -93,6 +95,8 @@ def test_a_major_and_a_minor_number_are_an_interpreter_line(
         "two lines",
         "a comment",
         "digits that are not ASCII",
+        "a minor number that ends in a digit that is not ASCII",
+        "a major number that ends in a digit that is not ASCII",
         "a minor number with a leading zero",
         "a major number with a leading zero",
         "a newline after the line",
@@ -124,7 +128,18 @@ def test_a_floor_of_requires_python_is_read_as_its_major_and_minor_number(
 
 @pytest.mark.parametrize(
     "requires_python",
-    [">3.11", "~=3.11", ">=3", ">=3.11,<4", "3.11", "", ">=3.011", ">=\u0663.11"],
+    [
+        ">3.11",
+        "~=3.11",
+        ">=3",
+        ">=3.11,<4",
+        "3.11",
+        "",
+        ">=3.011",
+        ">=\u0663.11",
+        ">=3.1\u0661",
+        ">=3\u0663.11",
+    ],
 )
 def test_anything_but_a_floor_of_two_numbers_is_refused_naming_it(
     requires_python: str,

@@ -179,17 +179,24 @@ def test_the_page_names_the_modules_that_start_a_process_their_own_way() -> None
     text = _launch_entry()
 
     assert "`workspace_guard`" in text
-    assert "certificate, instance, transport and forward modules" in text
+    assert "transport and forward modules" in text
+    assert "instance, transport" not in text
     assert "`tests/test_one_launcher.py`" in text
+
+
+def test_the_page_names_the_modules_that_start_a_process_through_the_launcher() -> None:
+    text = _launch_entry()
+
+    assert (
+        "`repo`, `hostcreds`, `containers`, `certs` and `instance_ops` modules"
+    ) in text
 
 
 def test_the_page_says_which_listed_modules_import_subprocess_for_a_type_only() -> None:
     text = _launch_entry()
 
-    assert (
-        "`state_store`, `state_store_gcp` and `transport_ssh` import `subprocess` "
-        "for a type and start nothing"
-    ) in text
+    assert "`transport_ssh` imports `subprocess` for a type and starts nothing" in text
+    assert "`state_store`" not in text
 
 
 def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> None:

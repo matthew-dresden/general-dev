@@ -49,19 +49,11 @@ _SCRIPTS = ".claude/plugins/devcontainer/scripts/devcontainer_config"
 
 # The most entries `_START_THEIR_OWN` may hold. A change that takes a module out of the
 # list lowers this number with it, and nothing raises it.
-_MOST_THAT_MAY_IMPORT = 12
+_MOST_THAT_MAY_IMPORT = 8
 
 # The modules that still import `subprocess`, and why. Taking a module out of this list
 # is part of the change that moves its starts to `gd_kit.launch`.
 _START_THEIR_OWN: dict[str, str] = {
-    f"{_SCRIPTS}/certs.py": "the certificate commands start their own processes",
-    f"{_SCRIPTS}/instance_ops.py": "the instance commands start their own processes",
-    f"{_SCRIPTS}/state_store.py": (
-        "annotations only, it starts nothing: its runner is `instance_ops`'s"
-    ),
-    f"{_SCRIPTS}/state_store_gcp.py": (
-        "annotations only, it starts nothing: its runner is `instance_ops`'s"
-    ),
     f"{_SCRIPTS}/transport.py": "the transport commands start their own processes",
     f"{_SCRIPTS}/transport_gcp.py": "the transport commands start their own processes",
     f"{_SCRIPTS}/transport_ssh.py": (

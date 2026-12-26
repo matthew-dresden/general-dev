@@ -31,15 +31,15 @@ FIRST_LINE_THE_FEATURE_CANNOT_VERIFY = (3, 14)
 major and its minor number, and the one place a test names it.
 
 For Python 3.14 and later the feature verifies a download only with cosign, and asks
-python.org for `Python-<release>.tgz.sig` and `Python-<release>.tgz.pem`. python.org
-publishes the `.sig`, a `.crt` and a `.sigstore`, and no `.pem`, for every release that
-was measured: 3.13.0, 3.13.9, 3.14.0, 3.14.4 and 3.14.11. So the feature installs
-3.14 and later without verifying them and prints a warning line, whatever the patch
-release is, and a real build of 3.14.11 was refused for that reason
-(`tests/data/python-feature-unverified-install-3.14.11.txt`). A line below this one is
-verified with GPG, which ends the build when it fails. The image stays on a line below
-this one until the feature, or another way to install the interpreter, verifies this
-line.
+python.org for a `.sig` and a `.pem` file of the release. python.org does not publish
+the `.pem`, so the feature installs such an interpreter without verifying it and prints
+a warning line, whatever the patch release is. A line below this one is verified with
+GPG, which ends the build when it fails. The image stays on a line below this one until
+the feature, or another way to install the interpreter, verifies this line.
+
+`docs/devcontainer.md` gives what was measured, once. A real log of a build that
+warned for this line is `tests/data/python-feature-unverified-install-3.14.11.txt`, and
+a test holds this constant to the real logs in that folder.
 """
 
 # The line of an interpreter as the Python feature of the image takes it: the major and

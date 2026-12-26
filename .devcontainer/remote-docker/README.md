@@ -709,7 +709,7 @@ relayed together or not at all.
 - The copies are read once the CLI has exited, for the Python feature's warning
   that it installed an interpreter without verifying it. A build whose log holds
   that line is refused
-  ([the Python interpreter](../../docs/devcontainer.md#the-python-interpreter-is-verified-or-the-build-stops)
+  ([the refusal](../../docs/devcontainer.md#a-build-refuses-an-interpreter-the-feature-did-not-verify)
   says what the person does).
 - Relay both streams or neither. Capturing only stdout to parse its JSON summary
   made the log arrive without carriage returns, so every line started where the

@@ -19,13 +19,14 @@ import inspect
 import json
 import subprocess
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 from devcontainer_config import certs, instances
+from executable_support import MISSING_TOOL_ERRORS
 from legacy_store_support import (
     AWS_ACCESS_DENIED,
     AWS_FAILURE_QUOTING_A_404,
@@ -115,7 +116,11 @@ class _RunnerThatMustNotRun:
 
 
 class _RunnerWithoutTheCli:
-    """A Runner for a machine that does not have the CLI installed."""
+    """A Runner for a machine that does not have the CLI installed: it raises the error
+    its test picks from `MISSING_TOOL_ERRORS`."""
+
+    def __init__(self, missing: Callable[[str], Exception]) -> None:
+        self._missing = missing
 
     def __call__(
         self,
@@ -124,7 +129,12 @@ class _RunnerWithoutTheCli:
         *,
         env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        raise FileNotFoundError(2, "No such file or directory", argv[0])
+        raise self._missing(argv[0])
+
+
+_MISSING = pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 
 
 # ---------------------------------------------------------------------------
@@ -346,7 +356,10 @@ def test_ec2_a_failure_that_quotes_the_marker_word_is_not_an_absent_entry(
     assert aws.parameters == {legacy, *others}
 
 
-def test_ec2_a_machine_without_the_aws_cli_stops_naming_it(tmp_path: Path) -> None:
+@_MISSING
+def test_ec2_a_machine_without_the_aws_cli_stops_naming_it(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
     ops = _ec2_ops()
     root, name = _repository(tmp_path, _EC2)
 
@@ -356,7 +369,7 @@ def test_ec2_a_machine_without_the_aws_cli_stops_naming_it(tmp_path: Path) -> No
             name,
             region=_region(),
             profile=_profile(),
-            runner=_RunnerWithoutTheCli(),
+            runner=_RunnerWithoutTheCli(missing),
         )
 
 
@@ -585,12 +598,17 @@ def test_azure_a_failure_of_the_delete_stops_with_its_cause(
     assert _verbs(az) == ["list", "delete"], "no verification of a delete that failed"
 
 
-def test_azure_a_machine_without_the_az_cli_stops_naming_it(tmp_path: Path) -> None:
+@_MISSING
+def test_azure_a_machine_without_the_az_cli_stops_naming_it(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
     ops = _ops()
     root, name, _ = _azure_instance(tmp_path)
 
     with pytest.raises(ops.LegacyRemovalError, match="az"):
-        ops.remove_legacy_entry(root, name, region=None, runner=_RunnerWithoutTheCli())
+        ops.remove_legacy_entry(
+            root, name, region=None, runner=_RunnerWithoutTheCli(missing)
+        )
 
 
 def test_azure_without_an_address_record_names_the_deploy_and_runs_nothing(
@@ -734,12 +752,17 @@ def test_gcp_a_real_failure_stops_with_its_cause_and_is_never_absent(
     assert gcloud.secrets == {legacy, *others}
 
 
-def test_gcp_a_machine_without_the_gcloud_cli_stops_naming_it(tmp_path: Path) -> None:
+@_MISSING
+def test_gcp_a_machine_without_the_gcloud_cli_stops_naming_it(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
     ops = _ops()
     root, name, _, _ = _gcp_instance(tmp_path)
 
     with pytest.raises(ops.LegacyRemovalError, match="gcloud"):
-        ops.remove_legacy_entry(root, name, region=None, runner=_RunnerWithoutTheCli())
+        ops.remove_legacy_entry(
+            root, name, region=None, runner=_RunnerWithoutTheCli(missing)
+        )
 
 
 def test_gcp_without_an_address_record_names_the_deploy_and_runs_nothing(

@@ -4,10 +4,10 @@ The container is built from the latest Ubuntu LTS with every feature at its `lat
 and every option that picks a release set to `latest`, to `lts` for Node, or to `none`
 where the option means "what the base or the runtime ships" (`docs/devcontainer.md`,
 "Versions"). A number in a feature id or in an option is drift, except a pin the caller
-names on purpose (the interpreter line of the Python feature, which `.python-version`
-holds). `pin_problems` finds the drift and returns what it found as lines of text, an
-empty list when there is none, so a test can hold the real files to it and a test can
-show that it fails when it should.
+names on purpose (the interpreter line of the Python feature, whose value other tests
+hold to its shape and its bounds). `pin_problems` finds the drift and returns what it
+found as lines of text, an empty list when there is none, so a test can hold the real
+files to it and a test can show that it fails when it should.
 """
 
 from __future__ import annotations

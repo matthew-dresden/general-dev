@@ -7,8 +7,8 @@ Node, `none` where the option installs nothing or means what the runtime ships).
 tools are not taken at their latest release. The npm of Node LTS is used and not the
 latest, which `docs/devcontainer.md` records with its evidence, and that exception is
 pinned here as `npmVersion: "none"` so it cannot drift either way unseen. The Python
-feature installs the interpreter line `.python-version` names, and a test holds the two
-equal.
+feature installs a line below the first one it cannot verify, and the tests hold its
+`version` to its shape, to that bound and to the floor `requires-python` gives.
 
 - The base image is named in two places that must agree: the Dockerfile builds from it,
   and the remote scripts clone a workspace into a volume with it (`CLONE_IMAGE`). Both
@@ -40,7 +40,11 @@ from build_support import (
 from gd_kit.profile.bundles import BUNDLES
 from markdown_blocks import collapse
 from pins_support import LATEST, names_a_release, pin_problems, tag_of
-from python_version_support import interpreter_line, python_version_text
+from python_version_support import (
+    FIRST_LINE_THE_FEATURE_CANNOT_VERIFY,
+    interpreter_line,
+    requires_python_floor,
+)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _DOCKERFILE = REPO_CONFIG_DIR / "Dockerfile"
@@ -119,17 +123,26 @@ def test_base_image_is_the_unversioned_ubuntu_tag_that_moves_to_each_lts() -> No
 _PYTHON_FEATURE = "ghcr.io/devcontainers/features/python"
 
 
-def _python_line() -> str:
-    """The interpreter line the repository pins, which `.python-version` holds as a
-    major and a minor number and the Python feature of the core installs. A file that
-    holds anything else fails here, with what it holds, and not in a build."""
-    return interpreter_line(python_version_text())
+_PYTHON_VERSION_SOURCE = "the version option of the Python feature of the core"
+
+
+def _python_line() -> tuple[int, int]:
+    """The interpreter line the Python feature of the core installs, as the major and
+    the minor number of its `version` option. An option that is not written as
+    `major.minor` fails here, with what it holds, and not in a build."""
+    version = _core_options("python")["version"]
+    assert isinstance(version, str), (
+        f"{_PYTHON_VERSION_SOURCE} is {version!r}, which is not text"
+    )
+    return interpreter_line(version, _PYTHON_VERSION_SOURCE)
 
 
 def test_every_feature_of_the_core_is_at_latest_and_no_option_names_a_release() -> None:
-    """The one pin is the interpreter line of the Python feature, named by the id the
-    core gives it, without its tag."""
-    allowed = {_PYTHON_FEATURE: {"version": _python_line()}}
+    """The one pin is the `version` of the Python feature, named by the id the core
+    gives it, without its tag. The pin rule finds that the option is set and that no
+    other option or feature names a release, and what the value may be is held by the
+    three tests that follow."""
+    allowed = {_PYTHON_FEATURE: {"version": str(_core_options("python")["version"])}}
 
     assert pin_problems(static_features(), allowed=allowed) == []
 
@@ -162,16 +175,33 @@ def test_the_node_feature_names_where_each_package_manager_comes_from() -> None:
     assert node["installYarnUsingApt"] is False
 
 
-def test_python_is_the_interpreter_line_that_python_version_names() -> None:
-    """The image installs the repository's own interpreter line and never `latest`: the
-    newest release can be one whose cosign files are not published yet, which the
-    feature installs without verifying and the build then refuses. One value is the
-    source, so a bump of either file fails this test until the other follows."""
-    version = _core_options("python")["version"]
+def test_python_is_given_an_interpreter_line_written_as_major_and_minor() -> None:
+    """The image installs a line and never `latest`: the newest release is one the
+    feature cannot verify, which it installs without verifying and the build then
+    refuses. `.python-version` is the line `uv` uses for the developer's own
+    environment and is not read here."""
+    assert _core_options("python")["version"] != LATEST, (
+        "the Python feature is not given `latest`"
+    )
+    _python_line()
 
-    assert version != LATEST, "the Python feature is not given `latest`"
-    assert version == _python_line(), (
-        "the version option of the Python feature is the line `.python-version` holds"
+
+def test_python_is_below_the_first_line_the_feature_cannot_verify() -> None:
+    first = ".".join(map(str, FIRST_LINE_THE_FEATURE_CANNOT_VERIFY))
+
+    assert _python_line() < FIRST_LINE_THE_FEATURE_CANNOT_VERIFY, (
+        f"{_PYTHON_VERSION_SOURCE} names a line the feature cannot verify: for {first} "
+        "and later it asks python.org for a certificate file that python.org does not "
+        "publish, so it installs the interpreter without verifying it and the build "
+        "is refused (`FIRST_LINE_THE_FEATURE_CANNOT_VERIFY` in "
+        "tests/python_version_support.py says how that was measured)"
+    )
+
+
+def test_python_is_not_below_the_floor_requires_python_gives() -> None:
+    assert _python_line() >= requires_python_floor(), (
+        f"{_PYTHON_VERSION_SOURCE} names a line below the oldest one `requires-python` "
+        "in pyproject.toml allows"
     )
 
 

@@ -690,9 +690,10 @@ RD_CACHED_LAYER_HAZARD="A build that reuses the cache can pass the layer that in
 then the feature does not run, prints no warning, and the interpreter nothing verified passes."
 
 # The first release whose `.devcontainer/devcontainer.json` gives the Python feature a version that names a
-# line the feature verifies. Every release before it gives the feature `latest`, so a profile whose
-# `tool_ref` names one of them builds an image the build refuses, and is pointed at this release or a later
-# one instead.
+# line the feature verifies. Every release from the floor to the one before it gives the feature `latest`,
+# so a profile whose `tool_ref` names one of them builds an image the build refuses, and is pointed at this
+# release or a later one instead. tests/data/python-feature-by-release.json holds what each release gives,
+# and a test holds this constant to it.
 RD_FIRST_RELEASE_WITH_THE_PIN="devcontainer--v3.4.3"
 
 # Why building again cannot verify the interpreter the warning is about, said in the refusal and in the
@@ -721,10 +722,20 @@ the first, and a later release does too. When a build of such a release still pr
 or the feature changed."
 RD_CONDITION_IN_THE_TOOL_REF="tool_ref names a release that carries the pin"
 
-# The remedy and the condition of what builds the image: TOOL_REF is empty for a profile that sets none, and
-# is the release or the ref it names for one that does.
+# make tells a build what builds its image: TOOL_REF is empty for a profile that sets none, and is the
+# release or the ref it names for one that does. A build that was not told is not read as one that sets
+# none, since the remedy of a refused interpreter depends on which it is, so it is refused before the CLI
+# is started, and the two functions below read TOOL_REF as it is, with no default.
+rd_require_tool_ref_selection() {
+  [ -n "${TOOL_REF+set}" ] || rd_fail "TOOL_REF is not set, so the build cannot say what builds the image" \
+    "make gives a build the tool ref of its profile, empty when the profile sets none, and what to do about" \
+    "an interpreter that nothing verified depends on it. A build starts from make:" \
+    "  ${RD_BOLD}make build PROFILE=<name>${RD_RESET}"
+}
+
+# The remedy and the condition of what builds the image.
 rd_unverifiable_remedy() {
-  if [ -n "${TOOL_REF:-}" ]; then
+  if [ -n "$TOOL_REF" ]; then
     printf '%s' "$RD_REMEDY_IN_THE_TOOL_REF"
   else
     printf '%s' "$RD_REMEDY_IN_THE_CHECKOUT"
@@ -732,7 +743,7 @@ rd_unverifiable_remedy() {
 }
 
 rd_unverifiable_condition() {
-  if [ -n "${TOOL_REF:-}" ]; then
+  if [ -n "$TOOL_REF" ]; then
     printf '%s' "$RD_CONDITION_IN_THE_TOOL_REF"
   else
     printf '%s' "$RD_CONDITION_IN_THE_CHECKOUT"
@@ -869,6 +880,7 @@ rd_devcontainer_up() {
   shift 2
 
   rd_require_relay_tools
+  rd_require_tool_ref_selection
   RD_UP_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/rd-up.XXXXXX")" || exit $?
   mkfifo "${RD_UP_SCRATCH}/stdout.fifo" "${RD_UP_SCRATCH}/stderr.fifo" || exit $?
   tee "${RD_UP_SCRATCH}/stdout.log" < "${RD_UP_SCRATCH}/stdout.fifo" &

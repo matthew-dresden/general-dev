@@ -1454,6 +1454,13 @@ def test_the_readme_of_the_scripts_says_when_the_relay_tools_are_checked() -> No
     assert "before a rebuild removes anything" in collapse(_text(_REMOTE_DOCKER_README))
 
 
+def test_the_readme_of_the_scripts_says_a_build_must_be_given_its_tool_ref() -> None:
+    assert (
+        "`rd_devcontainer_up` refuses a build that was not given `TOOL_REF` before it "
+        "starts the CLI"
+    ) in collapse(_text(_REMOTE_DOCKER_README))
+
+
 def test_the_readme_of_the_scripts_says_the_streams_are_not_kept_in_order() -> None:
     assert "the order between the two streams is not kept" in collapse(
         _text(_REMOTE_DOCKER_README)

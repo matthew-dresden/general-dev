@@ -710,7 +710,10 @@ relayed together or not at all.
   that it installed an interpreter without verifying it. A build whose log holds
   that line is refused
   ([the refusal](../../docs/devcontainer.md#a-build-refuses-an-interpreter-the-feature-did-not-verify)
-  says what the person does).
+  says what the person does). What it says depends on whether the profile sets
+  a `tool_ref`, which make gives as `TOOL_REF`, empty when it sets none, so
+  `rd_devcontainer_up` refuses a build that was not given `TOOL_REF` before it
+  starts the CLI.
 - Relay both streams or neither. Capturing only stdout to parse its JSON summary
   made the log arrive without carriage returns, so every line started where the
   previous one ended. The CLI chooses between a terminal build and a plain one

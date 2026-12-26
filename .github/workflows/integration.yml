@@ -510,11 +510,11 @@ jobs:
         shell: bash
         run: make clean PROFILE=ci-bundles CONFIRM=destroy FORCE=1
 
-      # A profile pinned to the oldest release this tool builds from: the build
-      # resolves the tag on origin, reads the .devcontainer of that tag, and
-      # clones origin at the tag, with the credential the sign-in above wrote.
-      # It is built after the others so a failure of the pinned path leaves the
-      # builds of this checkout reported.
+      # A profile pinned to the first release whose Python feature names a line
+      # the feature verifies: the build resolves the tag on origin, reads the
+      # .devcontainer of that tag, and clones origin at the tag, with the
+      # credential the sign-in above wrote. It is built after the others so a
+      # failure of the pinned path leaves the builds of this checkout reported.
       - name: Build the container of the profile pinned to a release
         shell: bash
         run: make build PROFILE=ci-pinned FORCE=1

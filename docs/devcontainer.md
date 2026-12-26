@@ -589,6 +589,9 @@ What to do when the build is refused depends on what builds the image:
   names a line below 3.14. Every release from the floor to the one before it
   gives the feature `latest`, so a profile that names one of them is refused
   until its `tool_ref` is changed.
+  `tests/data/python-feature-by-release.json` lists the `version` of the Python
+  feature in each release, and a test holds the first release that carries the
+  pin to it.
 - A build of such a line or release that still prints the warning means
   python.org or the feature changed.
 - Once the `version` names a line the feature verifies, or the `tool_ref`

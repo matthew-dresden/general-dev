@@ -285,7 +285,7 @@ never read as the default.
 origin. A profile that leaves it out uses the checkout it is run from.
 
 - A release tag, `devcontainer--v<major>.<minor>.<patch>`, with no leading zero,
-  such as `devcontainer--v2.0.0`. It is the pinned form, and the only kind that
+  such as `devcontainer--v3.4.3`. It is the pinned form, and the only kind that
   is built without `DEV=1`.
 - A branch. A branch moves, so a build of one is refused without `DEV=1`.
 - A commit, written as the 40 or 64 lower-case hexadecimal digits of its id. A
@@ -301,7 +301,7 @@ either, and is built only with `DEV=1`.
 ```json
 {
   "bundles": ["aws", "node", "terraform"],
-  "tool_ref": "devcontainer--v2.0.0"
+  "tool_ref": "devcontainer--v3.4.3"
 }
 ```
 
@@ -316,7 +316,11 @@ with `.lock`. Whether the ref exists on origin, whether it is a tag, a branch or
 a commit, whether `DEV=1` is needed, and whether it is no older than
 `devcontainer--v2.0.0`, the oldest release this tool builds from, needs origin
 and is not a schema rule. `gd_kit.profile.model.TOOL_REF_FLOOR` holds that
-release for each schema version. [A pinned
+release for each schema version. A release between that floor and
+`devcontainer--v3.4.3` passes the schema, and a build of one is refused, because
+the Python feature of its image is not verified
+([the refusal](devcontainer.md#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
+[A pinned
 `tool_ref`](devcontainer.md#a-pinned-tool_ref) says how `DEV=1` is given and
 what a pinned build needs.
 

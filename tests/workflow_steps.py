@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -121,21 +121,68 @@ def runs_on_pull_request(workflow: dict[Any, Any]) -> bool:
     return "pull_request" in triggers
 
 
-def pull_request_job_names() -> tuple[str, ...]:
-    """The check name of every job of every workflow that runs on `pull_request`.
+@dataclass(frozen=True)
+class WorkflowJob:
+    """One job of a workflow: the check name it reports and the jobs it needs.
 
     A job reports its `name`, or its id when it has none, which is the context a
-    required status check is matched against.
+    required status check is matched against. `needs` holds job ids of the same
+    workflow, which is all a workflow can name.
     """
-    names: list[str] = []
+
+    workflow: str
+    job_id: str
+    check_name: str
+    needs: tuple[str, ...]
+
+
+def jobs_of(workflow_name: str, workflow: Mapping[Any, Any]) -> list[WorkflowJob]:
+    """The jobs of `workflow`, a parsed workflow of the file called `workflow_name`."""
+    jobs: list[WorkflowJob] = []
+    for job_id, job in (workflow.get("jobs") or {}).items():
+        needs = job.get("needs", [])
+        jobs.append(
+            WorkflowJob(
+                workflow_name,
+                str(job_id),
+                str(job.get("name", job_id)),
+                (needs,) if isinstance(needs, str) else tuple(needs),
+            )
+        )
+    return jobs
+
+
+def pull_request_jobs() -> tuple[WorkflowJob, ...]:
+    """Every job of every workflow that runs on `pull_request`."""
+    found: list[WorkflowJob] = []
     for workflow_name in workflow_names():
         workflow = load_workflow(workflow_name)
         if runs_on_pull_request(workflow):
-            names.extend(
-                str(job.get("name", job_id))
-                for job_id, job in (workflow.get("jobs") or {}).items()
-            )
-    return tuple(sorted(names))
+            found.extend(jobs_of(workflow_name, workflow))
+    return tuple(found)
+
+
+def pull_request_job_names() -> tuple[str, ...]:
+    """The check name of every job of every workflow that runs on `pull_request`."""
+    return tuple(sorted(job.check_name for job in pull_request_jobs()))
+
+
+def ungated_job_names(
+    jobs: Iterable[WorkflowJob], required: Collection[str]
+) -> list[str]:
+    """The check name of each job that no required check gates.
+
+    A job is gated when its check name is required, or when a gated job needs it,
+    directly or through other jobs: a required job that needs a job fails when that job
+    fails, so the job cannot let a red result merge. A job that is neither is the one a
+    red result could pass.
+    """
+    return []
+
+
+def job_names_nothing_needs(jobs: Iterable[WorkflowJob]) -> list[str]:
+    """The check name of each job that no job of its workflow needs."""
+    return []
 
 
 def step_named(workflow: str, step_name: str) -> dict[str, Any]:

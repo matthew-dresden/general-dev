@@ -20,8 +20,10 @@ from gitignore_check import repo_root
 PYTHON_VERSION_FILE = ".python-version"
 
 # The line of an interpreter as the Python feature of the image takes it: the major and
-# the minor number.
-_INTERPRETER_LINE = re.compile(r"\d+\.\d+")
+# the minor number, in ASCII digits and without a leading zero, as a release tag is
+# written (`3.14`, and not `3.014` or `03.14`).
+_NUMBER = r"(?:0|[1-9][0-9]*)"
+_INTERPRETER_LINE = re.compile(rf"{_NUMBER}\.{_NUMBER}")
 
 # What gives uv an interpreter of its own: UV_PYTHON, or `--python` and `-p` on a uv
 # command.

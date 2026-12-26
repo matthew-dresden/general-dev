@@ -689,16 +689,19 @@ RD_REPLACE_TARGET="rebuild"
 RD_CACHED_LAYER_HAZARD="A build that reuses the cache can pass the layer that installed the interpreter, and
 then the feature does not run, prints no warning, and the interpreter nothing verified passes."
 
-# What building again cannot change, said in the refusal and in the failure of a build whose log holds the
-# warning, for the case the person meets when the release is newer than its signature files: the log says
-# a certificate or signature file is not available for it. The feature prints that line when the file is
-# not published and also when its download failed, which a second build can cure, so the sentence is about
-# the build without the cache that prints it again: only the release's files being published or reachable,
-# or a line of the interpreter whose release has them, ends that.
-RD_UNPUBLISHED_FILES="When the log says a certificate or signature file is not available for the release and the build
-without the cache says it again, the files of that release are not published or not reachable, and building
-again changes nothing until they are, or until the interpreter line moves to a release that has them:
-.python-version, and the version of the Python feature in .devcontainer/devcontainer.json."
+# Why building again cannot verify the interpreter the warning is about, and what has to change instead,
+# said in the refusal and in the failure of a build whose log holds the warning. The Python feature verifies
+# Python 3.14 and later only with cosign, and for that it asks python.org for a certificate file, a .pem,
+# which python.org has not published for any release that was checked (docs/devcontainer.md lists them), so
+# it installs every such release unverified, whatever its patch release is. It verifies a line below 3.14
+# with GPG, and ends the build when that fails, so it prints this warning for no such line: the version of
+# the feature in devcontainer.json is what names the line.
+RD_UNPUBLISHED_FILES="The feature verifies Python 3.14 and later only with cosign, and for that it asks python.org for a
+certificate file, a .pem, that python.org has not published for any release that was checked, so it cannot
+verify one and building again changes nothing. The version of the Python feature in
+.devcontainer/devcontainer.json has to name a line below 3.14, which the feature verifies with GPG and ends
+the build when that fails. When a build of such a line still prints this warning, python.org or the feature
+changed."
 
 # The lines of the files given that hold the feature's warning: the prefix, then the marker, anywhere in
 # the line, because BuildKit's plain progress puts the step and the second in front of every line. They
@@ -743,23 +746,20 @@ rd_unverified_install_refused() {
     "" \
     "$(rd_quote "$lines")" \
     "" \
-    "The feature verifies Python 3.14 and later with cosign, which it fetches from a release host while" \
-    "the image builds. When that fetch fails, on a rate limit or an outage, or the release is newer than" \
-    "its signature, it installs the interpreter anyway and says so. A download that nothing verified is" \
-    "whatever the host returned, so this run is refused. The build log above says why cosign was not used." \
+    "A download that nothing verified is whatever the host returned, so this run is refused." \
+    "" \
+    "$RD_UNPUBLISHED_FILES" \
     "" \
     "What this run made, and left in place:" \
     "$made" \
     "" \
-    "Run the build again without the cache, which fetches cosign again and verifies the interpreter:" \
+    "Once the version of the Python feature names a line the feature verifies, build again without the cache:" \
     "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
     "It removes that container, its workspace volume and the image, keeps the Claude state volume, and" \
     "builds again." \
     "$RD_CACHED_LAYER_HAZARD" \
     "A plain ${RD_BOLD}make build PROFILE=${PROFILE:-<name>}${RD_RESET} is refused while that container is there, and the" \
     "rebuild that refusal advises can reuse the cache too, so use the command above." \
-    "" \
-    "$RD_UNPUBLISHED_FILES" \
     "" \
     "To remove all of it, the Claude state volume included, and build nothing:" \
     "  ${RD_BOLD}make clean PROFILE=${PROFILE:-<name>}${RD_RESET}" \
@@ -869,9 +869,9 @@ rd_devcontainer_up() {
     "" \
     "$(rd_quote "$lines")" \
     "" \
-    "Whatever is fixed first, build again without the cache:" \
-    "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
-    "$RD_CACHED_LAYER_HAZARD" \
+    "$RD_UNPUBLISHED_FILES" \
     "" \
-    "$RD_UNPUBLISHED_FILES"
+    "Whatever else is fixed, build again without the cache once that version is right:" \
+    "  ${RD_BOLD}make ${RD_REPLACE_TARGET} PROFILE=${PROFILE:-<name>}${RD_RESET}" \
+    "$RD_CACHED_LAYER_HAZARD"
 }

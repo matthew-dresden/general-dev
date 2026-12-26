@@ -16,17 +16,14 @@ checks of the files, since a file that those report is one finding and not two:
   login prints one notice and exports nothing. The check reads that epoch out of the
   fragment and compares it with the container's own clock, so nothing of the fragment
   but one number leaves it and no clock of this machine is used. It reads the fragment
-  only when all of it parses (`_READ_AWK` says how). It refuses, as not understood, a
-  fragment that was cut short, any line the renderer does not write, an export of a name
-  the renderer does not write in a fragment of a session
-  (`hostcreds.aws_fragment_names`), a guard block with no export in it and a file that
-  holds a NUL or an SOH byte, so no verdict is drawn from a part of a file. What it
-  passes is a fragment that exports the access key and its secret with a value, and a
-  session token with a value when it exports one at all, which is what a shell makes a
-  session of. The fragment of a long-lived access key has no epoch, since the key has no
-  end, and passes as that shape and no other: both exports of the key, no session token
-  and no guard. What it does not prove is that another file of `~/.hostcreds` exports no
-  other name, a startup file such as `BASH_ENV` for one: a secret may have that name.
+  only when all of it parses, by the rules that `docs/profiles.md` states once, under
+  "The provider checks", with what the check refuses and what it does not prove
+  (`_READ_AWK` is where they are enforced), so no verdict is drawn from a part of a
+  file. What it passes is a fragment that exports the access key and its secret with a
+  value, and a session token with a value when it exports one at all, which is what a
+  shell makes a session of. The fragment of a long-lived access key has no epoch, since
+  the key has no end, and passes as that shape and no other: both exports of the key,
+  no session token and no guard.
 
 The login shell is the shell of the container user's `passwd` entry, started as a login
 and as an interactive shell (`-lic`), which is how `userEnvProbe` in `devcontainer.json`
@@ -184,19 +181,11 @@ _NOT_UNDERSTOOD = "not-understood"
 # The awk program that reads the fragment, which it takes whole. It is understood only
 # when every line of it is read to the end, and then it answers with a word.
 #
-# A line is blank, a comment (it starts with `#`), an `export NAME='...'` at the start
-# of a line, or a line of the one block the renderer writes around the exports of a
-# session: the guard line (the halves `GUARD_BEFORE` and `GUARD_AFTER` around digits),
-# its exports indented by `GUARD_INDENT`, `GUARD_ELSE`, the one notice line
-# `GUARD_NOTICE` and `GUARD_END`. A value in single quotes goes on over the newlines in
-# it, and the escape of a quote, which is the quote closed, a quote and the quote opened
-# again, is one character of the value and not three quotes. Any other line, a carriage
-# return anywhere, a quote still open at the end, a block not closed and a last line
-# with no newline make the fragment not understood. So does an export of a name that is
-# not in `GUARD_NAMES`, the names the renderer writes in a fragment of a session, since
-# an export of `PATH` or of a startup file changes how the rest of the file runs, and a
-# block with no export in it: a shell stops reading a file at a `then` that `else`
-# follows at once, and what comes after it is not exported.
+# What is understood is stated once, on the page `docs/profiles.md` under "The provider
+# checks", and is not repeated here. The texts of the block come by the environment as
+# `GUARD_BEFORE` and `GUARD_AFTER` (around the digits of the epoch), `GUARD_INDENT`,
+# `GUARD_ELSE`, `GUARD_NOTICE` and `GUARD_END`, and the names an export may have as
+# `GUARD_NAMES`.
 #
 # The words are then these. Several lines that read as a guard line are `several`, and a
 # guard line whose epoch is not digits of the size an epoch has is `bad-epoch`, whatever

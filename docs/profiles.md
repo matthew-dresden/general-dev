@@ -959,7 +959,8 @@ it parses to the end:
   CLI prints does, and the escape of a quote, which is the quote closed, a
   quote and the quote opened again, is one character of the value.
 - No quote is left open, the block is closed by its `fi`, the last line ends
-  with a newline, and no line holds a carriage return.
+  with a newline, and every line ends in a bare newline, so a file with CRLF
+  line endings is not understood.
 
 Any other line makes the fragment not understood: an assignment that is not
 exported, `unset`, `exit`, `return`, `echo`, the start of the word `export` and
@@ -969,10 +970,10 @@ line`, because the check has no expiry it can trust in it. An understood
 fragment with one guard block passes when the clock of the container is before
 its epoch. An understood fragment with no guard block passes only when it is
 the fragment of a long-lived access key, which has no end to compare with the
-clock: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` exported with a value
-each, and no `AWS_SESSION_TOKEN` export. A fragment with a session token and no
-guard, or without both exports of a key, is reported as `has no expiry line`
-too. Several lines that read as the expiry line, and an expiry line whose epoch
+clock: `export AWS_ACCESS_KEY_ID=` and `export AWS_SECRET_ACCESS_KEY=` with a
+value each, and no `export AWS_SESSION_TOKEN=`. A fragment with a session token
+and no guard, or without both exports of a key, is reported as `has no expiry
+line` too. Several lines that read as the expiry line, and an expiry line whose epoch
 is not digits, are reported with their own sentences, whatever else the file
 holds.
 

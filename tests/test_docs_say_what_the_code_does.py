@@ -980,6 +980,16 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         r"WORKSPACE_GUARD_REPORT_LIMIT`?[^.]{0,120}\b\d+\b",
         (),
     ),
+    (
+        "that a forward ended on inactivity is no fault of the instance",
+        r"The instance is not at fault",
+        ("docs/environment-setup.md",),
+    ),
+    (
+        "the AWS preference that sets how long an SSM session may sit idle",
+        r"session-preferences-timeout",
+        ("docs/environment-setup.md",),
+    ),
 ]
 
 

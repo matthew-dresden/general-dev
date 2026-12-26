@@ -37,6 +37,7 @@ import io
 import os
 import signal
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -49,6 +50,20 @@ from typing import Any
 import pytest
 from devcontainer_config import certs, instances, repo
 from devcontainer_config.hostprobe import CommandResult
+from executable_support import (
+    MISSING_PROGRAMS,
+    MISSING_TOOL_ERRORS,
+    REPORTED_STDERR,
+    REPORTED_STDOUT,
+    child_timeout_seconds,
+    empty_path,
+    only_on_path,
+    read_report,
+    started_commands,
+    stream_identity,
+    tool_reporting_how_it_was_started,
+)
+from gd_kit.launch import PROGRAM_NOT_FOUND
 from repo_origin_support import context_name, enter_origin_repo
 
 _NAME = "gcpvm"
@@ -751,6 +766,109 @@ def test_main_connect_child_death_during_readiness_names_the_remedy(
     assert "gcloud auth login" in captured.err
     assert f"make connect-refresh INSTANCE={_NAME}" in captured.err
     assert "Connected:" not in captured.out
+
+
+@pytest.mark.parametrize(
+    "make_error", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_main_connect_words_a_missing_gcloud_for_either_missing_tool_error(
+    make_error: Callable[[str], Exception],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    _issue_client_material(_NAME)
+    _write_engine_address(_NAME)
+    runner = _docker_runner(_CONTEXT, recorded_port=None)
+    monkeypatch.setattr(transport_gcp.transport, "subprocess_command_runner", runner)
+
+    def launcher(argv: Sequence[str]) -> object:
+        raise make_error(argv[0])
+
+    monkeypatch.setattr(transport_gcp, "default_process_launcher", launcher)
+
+    exit_code = transport_gcp.main(_connect_argv(_CONTEXT))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "could not run gcloud" in captured.err
+    assert "brew install google-cloud-sdk" in captured.err
+    assert "Connected:" not in captured.out
+
+
+def test_the_tunnel_spawn_with_no_gcloud_on_path_says_how_to_install_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The production launcher, with nothing named `gcloud` on `PATH`."""
+    transport_gcp = _import_transport_gcp()
+    empty_path(monkeypatch, tmp_path)
+
+    with pytest.raises(transport_gcp.GCPTransportError) as raised:
+        transport_gcp._spawn_tunnel(
+            transport_gcp.default_process_launcher,
+            [transport_gcp.GCLOUD_BINARY, "compute"],
+        )
+
+    message = str(raised.value)
+    assert "could not run gcloud" in message
+    assert "gcloud was not found on PATH" in message
+    assert "brew install google-cloud-sdk" in message
+
+
+@pytest.mark.parametrize(
+    "make_error", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_read_guest_attribute_words_a_missing_gcloud_for_either_missing_tool_error(
+    make_error: Callable[[str], Exception],
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    _write_engine_address(_NAME)
+    record = instances.engine_address(_root(), _NAME)
+
+    def runner(argv: Sequence[str], stdin: str | None) -> object:
+        raise make_error(argv[0])
+
+    with pytest.raises(transport_gcp.GCPTransportError) as raised:
+        transport_gcp.read_guest_attribute(
+            record, runner, instance=_NAME, key="tls-checksum"
+        )
+
+    message = str(raised.value)
+    assert "could not run gcloud for the guest attribute" in message
+    assert "brew install google-cloud-sdk" in message
+
+
+def test_default_process_launcher_starts_by_the_path_found_and_pipes_both_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    name = f"gcloud-stand-in-{uuid.uuid4().hex}"
+    directory = tool_reporting_how_it_was_started(tmp_path, name)
+    only_on_path(monkeypatch, directory)
+    started = started_commands(monkeypatch)
+    report_file = tmp_path / "report.json"
+
+    process = transport_gcp.default_process_launcher([name, str(report_file)])
+    stdout, stderr = process.communicate(timeout=child_timeout_seconds())
+
+    report = read_report(report_file)
+    assert started == [[str(directory / name), str(report_file)]]
+    assert process.returncode == 0
+    assert (stdout, stderr) == (REPORTED_STDOUT.encode(), REPORTED_STDERR.encode())
+    assert report["streams"][1]["mode"] == stat.S_IFIFO
+    assert report["streams"][2]["mode"] == stat.S_IFIFO
+    assert report["streams"][0] == stream_identity(0), "stdin is this process's"
+
+
+@pytest.mark.parametrize("kind", MISSING_PROGRAMS)
+def test_default_process_launcher_raises_a_missing_tool_error_for_either_kind(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    program = MISSING_PROGRAMS[kind](tmp_path, monkeypatch)
+
+    with pytest.raises(PROGRAM_NOT_FOUND):
+        transport_gcp.default_process_launcher([program])
 
 
 def test_main_connect_retries_a_backend_refusal_then_connects(

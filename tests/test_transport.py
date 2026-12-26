@@ -29,9 +29,10 @@ so it stays local to this file rather than being folded into
 `tests/conftest.py`. No test in this file invokes a real `aws` or `docker`
 binary (AC-TEST-005): every AWS/docker call in this file goes through
 `FakeRunner` or `_SequencedRunner`, and the one test that exercises the
-module's real subprocess-backed seams (`subprocess_command_runner`,
+module's real process-starting seams (`subprocess_command_runner`,
 `default_process_launcher`) drives them with harmless, network-free host
-binaries (`echo`, `tail -f /dev/null`), never a real `aws` or `docker`. The
+binaries (`echo`, `tail -f /dev/null`) and with stand-in executables on a `PATH` of
+the test's own (`tests/executable_support.py`), never a real `aws` or `docker`. The
 two tests that need a real TCP peer create and control that peer
 themselves, as a loopback listener this file opens and closes -- never a
 connection to anything outside this process. Every `x509`/TLS stderr
@@ -62,9 +63,11 @@ import inspect
 import os
 import re
 import socket
+import stat
 import subprocess
 import threading
 import time
+import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -73,6 +76,21 @@ from typing import BinaryIO
 import pytest
 from conftest import FakeRunner, _repo_root, _synthetic_instance_id
 from devcontainer_config import certs
+from executable_support import (
+    MISSING_PROGRAMS,
+    REPORTED_STDERR,
+    REPORTED_STDOUT,
+    Answer,
+    StandInTool,
+    child_timeout_seconds,
+    only_on_path,
+    read_report,
+    started_commands,
+    stream_identity,
+    tool_reporting_how_it_was_started,
+)
+from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.launch import PROGRAM_NOT_FOUND
 from refusal_support import (
     NEEDS_A_PERMISSION_REFUSAL,
     name_too_long,
@@ -1030,12 +1048,34 @@ def test_subprocess_command_runner_invokes_a_real_process_and_captures_output() 
     assert result.binary_missing is False
 
 
-def test_subprocess_command_runner_reports_binary_missing() -> None:
+def test_subprocess_command_runner_starts_a_bare_name_by_the_path_it_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     transport = _import_transport()
-
-    result = transport.subprocess_command_runner(
-        ["definitely-not-a-real-binary-xyz"], None
+    name = f"runner-tool-{uuid.uuid4().hex}"
+    stand_in = StandInTool(
+        tmp_path, name, Answer(stdout="out\n", stderr="err\n", exit_code=3)
     )
+    only_on_path(monkeypatch, stand_in.directory)
+    started = started_commands(monkeypatch)
+
+    result = transport.subprocess_command_runner([name, "--flag"], None)
+
+    assert started == [[str(stand_in.path), "--flag"]]
+    assert stand_in.calls == [["--flag"]]
+    assert (result.exit_code, result.stdout, result.stderr) == (3, "out\n", "err\n")
+    assert result.binary_missing is False
+    assert result.timed_out is False
+
+
+@pytest.mark.parametrize("kind", MISSING_PROGRAMS)
+def test_subprocess_command_runner_reports_binary_missing_for_either_missing_tool_error(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport = _import_transport()
+    program = MISSING_PROGRAMS[kind](tmp_path, monkeypatch)
+
+    result = transport.subprocess_command_runner([program], None)
 
     assert result.binary_missing is True
     assert result.exit_code == 127
@@ -1058,6 +1098,54 @@ def test_default_process_launcher_and_stop_forward_terminate_a_real_process() ->
     transport.stop_forward(process)
 
     assert process.poll() is not None
+
+
+def test_default_process_launcher_starts_by_the_path_found_and_pipes_only_stdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    transport = _import_transport()
+    name = f"forward-tool-{uuid.uuid4().hex}"
+    directory = tool_reporting_how_it_was_started(tmp_path, name)
+    only_on_path(monkeypatch, directory)
+    started = started_commands(monkeypatch)
+    report_file = tmp_path / "report.json"
+
+    process = transport.default_process_launcher([name, str(report_file)])
+    stdout, stderr = process.communicate(timeout=child_timeout_seconds())
+
+    report = read_report(report_file)
+    assert started == [[str(directory / name), str(report_file)]]
+    assert process.returncode == 0
+    assert stdout == REPORTED_STDOUT.encode()
+    assert stderr is None, "stderr is not piped"
+    assert report["streams"][1]["mode"] == stat.S_IFIFO
+    assert report["streams"][0] == stream_identity(0), "stdin is this process's"
+    assert report["streams"][2] == stream_identity(2), "stderr is this process's"
+    assert REPORTED_STDERR in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("kind", MISSING_PROGRAMS)
+def test_default_process_launcher_raises_a_missing_tool_error_for_either_kind(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport = _import_transport()
+    program = MISSING_PROGRAMS[kind](tmp_path, monkeypatch)
+
+    with pytest.raises(PROGRAM_NOT_FOUND):
+        transport.default_process_launcher([program])
+
+
+def test_default_process_launcher_starts_nothing_for_a_name_that_is_not_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport = _import_transport()
+    program = MISSING_PROGRAMS["not-on-path"](tmp_path, monkeypatch)
+    started = started_commands(monkeypatch)
+
+    with pytest.raises(ExecutableNotFoundError, match=program):
+        transport.default_process_launcher([program])
+
+    assert started == []
 
 
 class _StubbornFakeProcess:

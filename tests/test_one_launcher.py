@@ -49,7 +49,7 @@ _SCRIPTS = ".claude/plugins/devcontainer/scripts/devcontainer_config"
 
 # The most entries `_START_THEIR_OWN` may hold. A change that takes a module out of the
 # list lowers this number with it, and nothing raises it.
-_MOST_THAT_MAY_IMPORT = 12
+_MOST_THAT_MAY_IMPORT = 8
 
 # The modules that still import `subprocess`, and why. Taking a module out of this list
 # is part of the change that moves its starts to `gd_kit.launch`.
@@ -62,12 +62,6 @@ _START_THEIR_OWN: dict[str, str] = {
     f"{_SCRIPTS}/state_store_gcp.py": (
         "annotations only, it starts nothing: its runner is `instance_ops`'s"
     ),
-    f"{_SCRIPTS}/transport.py": "the transport commands start their own processes",
-    f"{_SCRIPTS}/transport_gcp.py": "the transport commands start their own processes",
-    f"{_SCRIPTS}/transport_ssh.py": (
-        "annotations only, it starts nothing: `transport` starts the forward it holds"
-    ),
-    f"{_SCRIPTS}/forwards.py": "the forward commands start their own processes",
     f"{_SCRIPTS}/workspace_guard.py": (
         "it uses the standard library alone, and a test pins that"
     ),
@@ -254,8 +248,10 @@ def test_only_the_launcher_and_the_listed_modules_import_subprocess() -> None:
 
     unlisted = sorted(importers - {_LAUNCHER, *_START_THEIR_OWN})
     assert unlisted == [], (
-        "start the process with `gd_kit.launch.launch` (or `launch_bytes`) and import "
-        f"`CompletedProcess` and `TimeoutExpired` from it: {unlisted}"
+        "start the process with `gd_kit.launch.launch` (or `launch_bytes`, or "
+        "`launch_background` for one that is not waited for) and import "
+        "`CompletedProcess`, `Popen`, `TimeoutExpired` and the pipe constants from "
+        f"it: {unlisted}"
     )
 
 
@@ -455,6 +451,8 @@ def test_the_scan_finds_every_other_way_to_start_a_process(
         "import posixpath\nposixpath.join('a', 'b')\n",
         "from gd_kit import launch\nlaunch.launch(['a'])\nlaunch.launch_bytes(['a'])\n",
         "from gd_kit.launch import CompletedProcess, TimeoutExpired\n",
+        "from gd_kit.launch import DEVNULL, PIPE, STDOUT, Popen, launch_background\n"
+        "launch_background(['a'], stdout=PIPE, stderr=STDOUT, stdin=DEVNULL)\n",
     ],
     ids=[
         "os-that-starts-nothing",
@@ -471,6 +469,7 @@ def test_the_scan_finds_every_other_way_to_start_a_process(
         "posixpath-is-not-posix",
         "the-launchers-functions",
         "the-launchers-types",
+        "the-launchers-start-that-does-not-wait",
     ],
 )
 def test_the_scan_leaves_what_does_not_start_a_process_alone(source: str) -> None:

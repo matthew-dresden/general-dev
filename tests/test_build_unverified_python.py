@@ -910,11 +910,13 @@ RELAY_PACKAGES = {
 
 
 def _how_to_install(package: str) -> str:
-    """The line that tells a person how to install `package`, in the words the other
-    requirements of the scripts use."""
+    """What a person who lacks one of the tools is told, true on both systems: macOS
+    ships all four, so a missing one there is a path that lost the system folders, and
+    Homebrew's coreutils installs them under other names (`gtee`), so it is not the
+    advice; on Linux and WSL the package is the one that holds the tool."""
     return (
-        f"Install {package}: brew install {package} (macOS) or "
-        f"sudo apt-get install -y {package} (Linux, WSL)"
+        "macOS ships it, so a missing one there means PATH has lost /usr/bin and /bin; "
+        f"on Linux and WSL, install {package}: sudo apt-get install -y {package}."
     )
 
 
@@ -975,7 +977,8 @@ def test_a_build_without_a_tool_of_its_relay_says_so_before_it_starts_the_cli(
     assert process.returncode == 1, said
     assert f"'{tool}' is required but not installed" in said
     assert "Python feature" in said, "and the message says what the tool is for"
-    assert _how_to_install(package) in said, "and how to install it"
+    assert _how_to_install(package) in said, "and what to do about it"
+    assert "brew install" not in said, "no advice that does not give the tool its name"
     assert not started.exists(), "the CLI is not started"
     assert sorted(path.name for path in temporary.glob(RELAY_FOLDERS)) == []
 

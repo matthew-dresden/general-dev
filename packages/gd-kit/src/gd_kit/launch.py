@@ -1,8 +1,9 @@
 """The one place the kit starts a process.
 
 A process started from an argument list is the program its first word names. Every start
-in the kit goes through `launch` (text) or `launch_bytes` (raw bytes), so that word is
-looked at in one place, before anything starts:
+in the kit goes through `launch` (text), `launch_bytes` (raw bytes) or
+`launch_background` (a child that is not waited for), so that word is looked at in one
+place, before anything starts:
 
 - every word is a `str`, and the first names a program. A word of another type is
   `LaunchError`, which names its position and its type and never its value, since a
@@ -23,6 +24,14 @@ itself. The launcher adds no deadline: `timeout`, where a caller gives one, ends
 child and is raised as `TimeoutExpired`, the error of the standard library, which this
 module hands on with `CompletedProcess` so that a caller does not import `subprocess`.
 
+`launch_background` checks and resolves the command the same way and returns the
+running child at once, for a caller that holds it for as long as it works: a forward
+whose output it reads, a daemon whose output is a log. It takes only what those callers
+hand a child: where its three streams go (`stdin`, `stdout`, `stderr`) and
+`start_new_session`. The child is the caller's to read from, wait for and end. `Popen`
+and the three constants that name a stream's destination (`PIPE`, `DEVNULL`, `STDOUT`)
+are handed on like `CompletedProcess`, for the same reason.
+
 Nothing is cached and nothing is read when the module is imported: `PATH` is read at
 every call.
 """
@@ -36,9 +45,10 @@ from typing import IO, Any
 
 from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 
-# What a finished process is, and what a command that outlives its deadline raises: the
-# standard library's own, so a caller reads a result and catches a timeout as it always
-# has, and no caller imports `subprocess` for either.
+# What a finished process is, what a command that outlives its deadline raises, what a
+# running process is and the three constants that say where one of its streams goes:
+# the standard library's own, so a caller reads a result, catches a timeout and holds a
+# child as it always has, and no caller imports `subprocess` for any of them.
 CompletedProcess = subprocess.CompletedProcess
 TimeoutExpired = subprocess.TimeoutExpired
 Popen = subprocess.Popen
@@ -175,9 +185,24 @@ def launch_background(
     stderr: int | IO[bytes] | None = None,
     start_new_session: bool = False,
 ) -> Popen[bytes]:
-    """Start `argv` as it is given, with no check and no look-up, and return it."""
+    """Start `argv` and return the running process, without waiting for it.
+
+    The command is checked and resolved as `launch` does (see the module's own text).
+    `stdin`, `stdout` and `stderr` say where each stream of the child goes: `PIPE`, for
+    a pipe the caller reads or writes through the returned process; `DEVNULL`, for the
+    null device; an open file, which the child inherits and the caller may close once
+    this returns; and, for `stderr`, `STDOUT`, for wherever `stdout` goes. A stream left
+    out is this process's own. `start_new_session` puts the child in a session of its
+    own, so that a signal sent to this process's group does not reach it. The returned
+    process is the caller's to read from, wait for and end.
+
+    Raises:
+        LaunchError: the command was refused, and nothing was started.
+        ExecutableNotFoundError: the program is not on `PATH`.
+        FileNotFoundError: an absolute path names a program that is gone.
+    """
     return subprocess.Popen(
-        list(argv),
+        _command(argv),
         stdin=stdin,
         stdout=stdout,
         stderr=stderr,

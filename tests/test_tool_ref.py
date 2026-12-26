@@ -29,7 +29,12 @@ from pathlib import Path
 import pytest
 from gd_kit.runner import Runner, subprocess_runner
 from gitfixtures import generated_root
-from origin_password_cases import PASSWORD_REFUSAL, PORT_REFUSAL, UNUSABLE_REFUSAL
+from origin_password_cases import (
+    OPTION_REFUSAL,
+    PASSWORD_REFUSAL,
+    PORT_REFUSAL,
+    UNUSABLE_REFUSAL,
+)
 from refusal_support import name_too_long, raised_error, refused_link
 from tool_ref_support import (
     CONFIG,
@@ -1123,11 +1128,7 @@ def test_a_user_name_is_taken_out_of_what_git_prints_however_the_url_encoded_it(
         ("  /some/path.git\n", UNUSABLE_REFUSAL),
         ("https://github.com/owner/repo.git\n", UNUSABLE_REFUSAL),
         ("https://github.com/owner/my repo.git", UNUSABLE_REFUSAL),
-        (
-            "--upload-pack=touch /tmp/x",
-            "ERROR: the URL of origin is not usable: "
-            "it starts with '-', which git would read as an option",
-        ),
+        ("--upload-pack=touch /tmp/x", OPTION_REFUSAL),
         ("/one\n/two", UNUSABLE_REFUSAL),
         ("https://someone:abc/def@github.com/owner/repo.git", PORT_REFUSAL),
         ("https://github.com:80x/owner/repo.git", PORT_REFUSAL),

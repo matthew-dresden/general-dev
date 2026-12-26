@@ -17,29 +17,16 @@ Python parts of the URL.
 
 from __future__ import annotations
 
-import os
-import re
 import shlex
-import shutil
-import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
 from build_support import Build
-from conftest import _function_body
-from docker_stub import command_timeout
 from origin_password_cases import ACCEPTED, CASES, Case, made_for_the_run
+from origin_shell_support import run_function, text
 from profile_select_support import git
 from test_profile_build_pinned import REF, _clone
-
-_ROOT = Path(__file__).resolve().parents[1]
-_CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
-_LIB_SH = _ROOT / ".devcontainer" / "remote-docker" / "lib.sh"
-# The functions that take an address apart: every one of `rdc_url_*` and the one that
-# names its host, defined together so that a helper they gain is in the run without this
-# file naming it.
-_URL_FUNCTION = re.compile(r"^(rdc_url_\w+|rdc_remote_host)\(\)\s*\{", re.MULTILINE)
 
 # What a pinned build gets as far as the clone with: an https URL that no rule refuses,
 # and whose user name is not given an empty password. git reads `user:@host` as a user
@@ -165,27 +152,9 @@ def test_a_second_host_after_a_query_or_a_fragment_is_never_the_host_of_the_cred
 def _function(name: str, tmp_path: Path, url: str) -> str:
     """The text `name` of `container.sh` prints for `url`, run alone with the functions
     it uses."""
-    text = _CONTAINER_SH.read_text(encoding="utf-8")
-    names = _URL_FUNCTION.findall(text)
-    definitions = "".join(
-        f"{each}() {{\n{_function_body(each, text)}\n}}\n"
-        for each in dict.fromkeys(names)
-    )
-    script = tmp_path / "host.sh"
-    script.write_text(
-        f'set -euo pipefail\nsource "{_LIB_SH}"\n{definitions}{name} "$1"\n'
-    )
-    done = subprocess.run(
-        [shutil.which("bash") or "bash", str(script), url],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
-        check=False,
-        timeout=command_timeout(),
-    )
-    assert done.returncode == 0, done.stderr
-    return done.stdout
+    stdout, stderr = text(run_function(tmp_path, name, url))
+    assert not stderr, stderr
+    return stdout
 
 
 _URL_ROWS = [

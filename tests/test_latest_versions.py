@@ -343,21 +343,26 @@ def test_the_page_names_no_resolved_version_outside_the_npm_exception() -> None:
 
 def test_the_page_says_python_is_the_newest_line_its_feature_can_verify() -> None:
     """The page says it without a number, so the section before its subsections names no
-    version, and says what bounds the option and that `.python-version` is not it."""
+    version, and points at the section that says what bounds the option and what
+    `.python-version` is for, without saying either again."""
     section = _versions_section()
     first_bullets = section.split("\n### ", 1)[0]
 
     bullets = collapse(first_bullets)
     assert "the newest line its feature can verify" in bullets
     assert (
-        "fails unless that option is written as `major.minor`, is below the first "
-        "line the feature cannot verify and is not below the floor `requires-python` "
-        "gives"
-    ) in bullets, "the page says what bounds the option"
+        "The Python feature installs the line its `version` option names and not "
+        "`latest`"
+    ) in bullets
     assert (
-        "`.python-version` is the line `uv` uses for this repository's own "
-        "environment and does not name the image's interpreter"
-    ) in bullets, "the page says what the file is for"
+        "[The Python line section]"
+        "(#the-python-line-is-the-newest-one-its-feature-verifies) says what bounds "
+        "the option"
+    ) in bullets, "the bullet points at the section that holds the bounds"
+    assert "major.minor" not in bullets, "the bounds are said in the section only"
+    assert "`.python-version`" not in bullets, (
+        "what the file is for is said in the section only"
+    )
     assert "The Python feature installs the `latest` release" not in section, (
         "the page no longer says the Python feature is at latest"
     )
@@ -382,9 +387,33 @@ def test_the_section_on_the_python_line_names_the_line_the_feature_is_given() ->
     assert f"installs the {line} line, the newest the feature verifies" in section, (
         "the section names the line the core gives the feature"
     )
-    assert f"is below the first line the feature cannot verify, {first}" in section
+    assert (
+        "fails unless the `version` is written as `major.minor`, is below the first "
+        f"line the feature cannot verify, {first}, and is not below the floor of "
+        "`requires-python` in `pyproject.toml`"
+    ) in section, "the section says what bounds the option"
     assert "`.python-version` is the line `uv` uses" in section
     assert "is unrelated to the image's interpreter" in section
+    assert "an excerpt of its log is kept as a fixture" in section, (
+        "the fixture is lines of a log and not the log"
+    )
+
+
+def test_the_bounds_and_what_the_version_file_is_for_are_said_once() -> None:
+    """Each is a fact that a change of the check would have to edit, so the page says it
+    in the section on the Python line and nowhere else, and the other places link."""
+    page = collapse(_PAGE.read_text(encoding="utf-8"))
+    said_once = [
+        "is below the first line the feature cannot verify",
+        "`.python-version` is the line `uv` uses",
+        "is unrelated to the image's interpreter",
+    ]
+
+    counts = {phrase: page.count(phrase) for phrase in said_once}
+    assert counts == dict.fromkeys(said_once, 1), f"the page says these: {counts}"
+    assert "does not name the image's interpreter" not in page, (
+        "the second wording of what the file is for is gone"
+    )
 
 
 def test_the_section_on_the_python_line_gives_what_was_measured_once() -> None:
@@ -468,6 +497,13 @@ _PAGES_THAT_NAME_THE_PYTHON_LINE = [
     ),
     pytest.param(
         "docs/adr/0004-bundles-and-tool-ref.md",
+        "The golden copy of the core's features, which a test holds equal to the "
+        "core, repeats that option, and no other file of this repository names a "
+        "version for the image",
+        id="the record names the golden copy",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
         "No feature tag is pinned, `node` included",
         id="the consequence of the record",
     ),
@@ -524,6 +560,11 @@ _SENTENCES_THAT_SAY_PYTHON_IS_THE_LATEST = [
         "docs/adr/0004-bundles-and-tool-ref.md",
         "no file of this repository names a version",
         id="the decision of the record",
+    ),
+    pytest.param(
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "can verify. No other file of this repository names a version for the image",
+        id="the record leaves out the golden copy",
     ),
     pytest.param(
         "docs/adr/0004-bundles-and-tool-ref.md",

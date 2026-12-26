@@ -497,10 +497,18 @@ UNPUBLISHED_NAME = "RD_UNPUBLISHED_FILES"
 _SHARED_SENTENCES = [HAZARD_NAME, UNPUBLISHED_NAME]
 
 # What the sentence on unpublished files says first. The page says it in the same words.
+# The line is also printed when the download of the file failed and a second build
+# cures that, so the sentence is about the build that prints it again.
 UNPUBLISHED_HEAD = (
     "When the log says a certificate or signature file is not available for the "
-    "release, building again changes nothing until the files of that release are "
-    "published"
+    "release and the build without the cache says it again, the files of that "
+    "release are not published or not reachable, and building again changes nothing "
+    "until they are"
+)
+
+# What the sentence said before, which is not so for a download that failed once.
+_ABSOLUTE = (
+    "building again changes nothing until the files of that release are published"
 )
 
 
@@ -537,8 +545,9 @@ def test_the_sentence_on_unpublished_files_says_what_to_wait_for_and_what_to_mov
     said = collapse(_constant(UNPUBLISHED_NAME))
 
     assert said.startswith(UNPUBLISHED_HEAD)
+    assert _ABSOLUTE not in said, "the sentence is not absolute"
     for moved in (
-        "or the interpreter line moves to a release that has them",
+        "or until the interpreter line moves to a release that has them",
         ".python-version",
         "the version of the Python feature in .devcontainer/devcontainer.json",
     ):
@@ -1100,8 +1109,8 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
         ),
         pytest.param(UNPUBLISHED_HEAD, id="what building again changes"),
         pytest.param(
-            "or the interpreter line moves to a release that has them: it is an edit "
-            "of `.python-version` and of the `version` of the Python feature in "
+            "or until the interpreter line moves to a release that has them: it is an "
+            "edit of `.python-version` and of the `version` of the Python feature in "
             "`.devcontainer/devcontainer.json`",
             id="what moves the line",
         ),
@@ -1109,6 +1118,12 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
 )
 def test_the_section_on_the_interpreter_says(phrase: str) -> None:
     assert phrase in collapse(_section(_DOCUMENT, _SECTION))
+
+
+def test_the_section_does_not_say_that_building_again_never_cures_a_missing_file() -> (
+    None
+):
+    assert _ABSOLUTE not in collapse(_section(_DOCUMENT, _SECTION))
 
 
 def test_the_section_does_not_say_that_an_editor_builds_the_same_image() -> None:

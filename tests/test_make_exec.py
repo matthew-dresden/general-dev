@@ -830,6 +830,37 @@ def test_the_document_says_make_does_not_evaluate_cmd_and_nothing_runs_here() ->
     assert "Make takes nothing out of it" not in section
 
 
+def test_the_document_says_a_parent_make_reads_cmd_before_this_one_starts() -> None:
+    """That nothing in `CMD` runs here holds for this Makefile alone. A `make` that
+    runs this one expands what it is given before this one starts, unless it also leaves
+    `CMD` out of the environment of its recipes, and the document says so once, next to
+    the rule."""
+    section = _exec_section()
+
+    assert re.search(r"^unexport CMD$", _makefile_text(), re.MULTILINE)
+    assert (
+        "This holds for this Makefile alone: a parent `make` that does not "
+        "`unexport CMD` expands the `$(...)` in a `CMD` it is given, on its command "
+        "line or in its `MAKEFLAGS`, before this one starts, so the text of `CMD` is "
+        "input to that parent `make` as well."
+    ) in section
+    assert section.count("a parent `make` that does not `unexport CMD`") == 1
+
+
+def test_the_document_says_an_ambient_cmd_is_out_of_every_recipe() -> None:
+    """The directive is global, so a `CMD` that is only in the environment is gone from
+    the recipe of every target, which the document says in the sentence that says such
+    a `CMD` is ignored, and that nothing in the repository reads one."""
+    section = _exec_section()
+
+    assert (
+        "A `CMD` that is only in the environment, as a CI job may export for its own "
+        "reasons, is ignored and the target opens a shell. `unexport CMD` also takes "
+        "it out of the environment of the recipe of every target of this Makefile; "
+        "nothing in the repository reads one."
+    ) in section
+
+
 def test_the_document_says_what_bash_does_not_see_under_the_command_form() -> None:
     """The default shell is the one the document names, and the fact about the other
     one is stated, not left to the image."""

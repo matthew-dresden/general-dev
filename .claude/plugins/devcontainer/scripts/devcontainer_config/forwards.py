@@ -67,13 +67,13 @@ import json
 import os
 import signal
 import socket
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Protocol
 
+from gd_kit.launch import DEVNULL, STDOUT, Popen, TimeoutExpired, launch_background
 from gd_kit.nesting import TooDeepError, parse_json
 
 from devcontainer_config import (
@@ -185,7 +185,7 @@ class StoppableChild(Protocol):
     """What stopping a spawned daemon uses of its handle: the pid to signal and a
     bounded wait.
 
-    `subprocess.Popen` satisfies it, and so does a double that has no process behind it.
+    `Popen` satisfies it, and so does a double that has no process behind it.
     """
 
     @property
@@ -471,8 +471,13 @@ def _log_tail(log_file: Path) -> str:
     )
 
 
-def _default_spawner(argv: Sequence[str], log_file: Path) -> subprocess.Popen[bytes]:
+def _default_spawner(argv: Sequence[str], log_file: Path) -> Popen[bytes]:
     """Spawn the daemon detached: its own session, stdin closed, output to the log.
+
+    The process is started by `gd_kit.launch.launch_background`. A program that is
+    not there (`gd_kit.launch.PROGRAM_NOT_FOUND`) is raised out of this function after
+    the log is closed; the argv names this interpreter running a transport module, so
+    nothing here words it.
 
     The log's parent directory is created here, at the one place the log is
     opened: a first-ever forward on a machine has no per-instance state
@@ -486,11 +491,11 @@ def _default_spawner(argv: Sequence[str], log_file: Path) -> subprocess.Popen[by
     log_file.parent.mkdir(parents=True, exist_ok=True)
     handle = open(log_file, "ab")
     try:
-        return subprocess.Popen(
-            list(argv),
-            stdin=subprocess.DEVNULL,
+        return launch_background(
+            argv,
+            stdin=DEVNULL,
             stdout=handle,
-            stderr=subprocess.STDOUT,
+            stderr=STDOUT,
             start_new_session=True,
         )
     finally:
@@ -572,7 +577,7 @@ def _stop_child(process: StoppableChild) -> None:
         try:
             process.wait(timeout=5)
             return
-        except subprocess.TimeoutExpired:
+        except TimeoutExpired:
             continue
     process.wait()
 

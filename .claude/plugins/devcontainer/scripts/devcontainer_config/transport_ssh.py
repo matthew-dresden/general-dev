@@ -90,12 +90,13 @@ import argparse
 import contextlib
 import json
 import selectors
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, NoReturn, cast
+
+from gd_kit.launch import Popen
 
 from devcontainer_config import instances, transport
 from devcontainer_config.hostprobe import (
@@ -792,7 +793,7 @@ def handshake(runner: CommandRunner, *, context_name: str) -> HandshakeResult:
 class _EstablishedForward:
     """A ready ssh forward: the launched process, its readable stdout, and the port."""
 
-    process: subprocess.Popen[bytes]
+    process: Popen[bytes]
     forward_output: IO[bytes]
     local_port: int
 
@@ -862,7 +863,7 @@ def _establish_forward(
 
 
 @contextlib.contextmanager
-def _teardown_forward_on_error(process: subprocess.Popen[bytes]) -> Iterator[None]:
+def _teardown_forward_on_error(process: Popen[bytes]) -> Iterator[None]:
     """Stop `process` if the wrapped block raises anything, then re-raise.
 
     The same discipline `transport._teardown_forward_on_error` enforces for
@@ -881,7 +882,7 @@ def _teardown_forward_on_error(process: subprocess.Popen[bytes]) -> Iterator[Non
         raise
 
 
-def _run_until_interrupted(process: subprocess.Popen[bytes]) -> None:
+def _run_until_interrupted(process: Popen[bytes]) -> None:
     """Hold the forward open until it exits or the operator interrupts, then stop it.
 
     Mirrors `transport._run_until_interrupted`: the child's stdout is

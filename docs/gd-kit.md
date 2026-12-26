@@ -112,17 +112,18 @@ Each module has one job. The import name is `gd_kit`.
   `PROGRAM_NOT_FOUND` is the two errors a runner raises for a program that is
   not there (`ExecutableNotFoundError` for a name, and `FileNotFoundError` for
   an absolute path that is gone), which a caller that words the failure for its
-  own command catches. `PATH` is read at every call
-  and nothing is kept. `runner` and `gitcmd`, and the `repo`, `hostcreds` and
-  `containers` modules of `devcontainer_config`, start their processes through
-  it. The modules that start a process of their own are the
-  certificate, instance, transport and forward modules of
+  own command catches. `PATH` is read at every call and nothing is kept.
+  `runner` and `gitcmd`, and the `repo`, `hostcreds`, `containers`,
+  `transport`, `transport_gcp` and `forwards` modules of `devcontainer_config`,
+  start their processes through it; `transport` and `transport_gcp` start a
+  forward and `forwards` its daemon with `launch_background`. The modules that
+  start a process of their own are the certificate and instance modules of
   `devcontainer_config`, and four files that cannot import the kit: the two
   scripts the `executables` entry names, the relay listener the Azure module
   ships to a VM that has the standard library alone, and `workspace_guard`,
-  which uses the standard library alone and a test pins that. `state_store`,
-  `state_store_gcp` and `transport_ssh` import `subprocess` for a type and
-  start nothing. `tests/test_one_launcher.py` holds the list of the modules
+  which uses the standard library alone and a test pins that. `state_store` and
+  `state_store_gcp` import `subprocess` for a type and start nothing.
+  `tests/test_one_launcher.py` holds the list of the modules
   that import `subprocess`, which can only shrink, and fails when a module that
   is not on it imports `subprocess`, or when one on it does not. It also fails
   when a tracked Python file outside the tests names another way of starting a

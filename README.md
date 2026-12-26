@@ -338,7 +338,8 @@ Deeper on each step:
   when [a volume is left with no
   container](docs/devcontainer.md#a-volume-with-no-container)
 - `make exec PROFILE=<name>`: a shell inside the container, the only shell
-  available
+  available; with `CMD='<command>'` it runs one command with no terminal
+  ([A shell or one command](docs/devcontainer.md#a-shell-or-one-command-in-the-container))
 - `make cert-status`: client and CA expiry per instance
 - `make disconnect`: point docker back at the local engine
 

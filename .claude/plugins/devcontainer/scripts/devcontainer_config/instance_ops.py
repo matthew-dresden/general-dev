@@ -86,13 +86,14 @@ import datetime
 import json
 import re
 import shutil
-import subprocess
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from gd_kit import pathlook
+from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.launch import CompletedProcess, launch
 
 from devcontainer_config import (
     certs,
@@ -286,32 +287,33 @@ _ENGINE_REACH_DOCKER_FORMAT = "{{.Server.Version}}"
 # document and, optionally, a replacement environment, return a completed
 # process. Mirrors `devcontainer_config.hostcreds.Runner` exactly (including
 # the optional keyword-only `env`), so a runner built for either module
-# works for both. Injected rather than called internally via `subprocess.run`
+# works for both. Injected rather than started internally through `launch`
 # directly, so every test substitutes a fake runner instead of patching this
 # module.
-Runner = Callable[..., subprocess.CompletedProcess[str]]
+Runner = Callable[..., CompletedProcess[str]]
+
+# The errors a Runner raises for a command it could not start: the launcher's
+# `ExecutableNotFoundError` for a name that is on no absolute entry of `PATH`, and the
+# `OSError` the operating system raises for anything else that stops the start (a
+# path that is gone, a file that is not executable). A caller that words the failure
+# for its own command catches this tuple, so that a missing program is a worded error
+# whichever of the two the runner raised.
+CANNOT_START = (ExecutableNotFoundError, OSError)
 
 
 def subprocess_runner(
     argv: Sequence[str], stdin: str | None, *, env: dict[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """The production Runner: a real subprocess, fed `stdin` on its stdin.
 
     This is what a caller outside the test suite passes to every function in
     this module. Decoding is pinned to UTF-8 with strict errors, so command
     output decodes identically on every host regardless of the ambient
     locale (the same convention `devcontainer_config.hostcreds`
-    .subprocess_runner establishes).
+    .subprocess_runner establishes). A program that is not on `PATH` is
+    `ExecutableNotFoundError`, which names it.
     """
-    return subprocess.run(
-        list(argv),
-        input=stdin,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-        env=env,
-    )
+    return launch(argv, input=stdin, env=env)
 
 
 # ---------------------------------------------------------------------------
@@ -617,7 +619,7 @@ def _default_ami(runner: Runner, region: str) -> str:
     ]
     try:
         result = runner(argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise ScaffoldError(
             f"ERROR: could not run {argv[0]} to resolve the default AMI\n"
             f"{exc}\n"
@@ -1283,11 +1285,11 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def _probe_run(runner: Runner, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+def _probe_run(runner: Runner, argv: Sequence[str]) -> CompletedProcess[str]:
     """Run one probe argv, turning every failure mode into `_ProbeFailure`."""
     try:
         result = runner(argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise _ProbeFailure(_one_line(str(exc))) from exc
     if result.returncode != 0:
         raise _ProbeFailure(
@@ -1419,7 +1421,7 @@ def _azure_secrets_present(runner: Runner, vault_name: str) -> bool:
         ]
         try:
             result = runner(argv, None)
-        except OSError as exc:
+        except CANNOT_START as exc:
             raise _ProbeFailure(_one_line(str(exc))) from exc
         if result.returncode != 0:
             if certs.SECRET_NOT_FOUND_MARKER in result.stderr:
@@ -1505,7 +1507,7 @@ def _gcp_secrets_present(runner: Runner, prefix: str, project_id: str) -> bool:
         ]
         try:
             result = runner(argv, None)
-        except OSError as exc:
+        except CANNOT_START as exc:
             raise _ProbeFailure(_one_line(str(exc))) from exc
         if result.returncode != 0:
             if any(
@@ -1569,7 +1571,7 @@ def _engine_reachable(
     argv = _engine_reach_argv(values, timeout)
     try:
         result = runner(argv, None)
-    except OSError:
+    except CANNOT_START:
         # ssh itself could not be spawned (not on PATH, or unexecutable):
         # the engine could not be reached, which is the probe's answer.
         return False, None
@@ -1755,7 +1757,7 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
             client_cert_days_left = certs.days_remaining(
                 certs.not_after(client_cert_path), _utc_now()
             )
-        except (certs.CertsError, OSError) as exc:
+        except (certs.CertsError, *CANNOT_START) as exc:
             record(exc)
 
     context_exists: bool | None = None
@@ -1765,7 +1767,7 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
         inspected = runner(
             [DOCKER_EXECUTABLE, "context", "inspect", context_name], None
         )
-    except OSError as exc:
+    except CANNOT_START as exc:
         record(exc)
     else:
         context_exists = inspected.returncode == 0
@@ -1774,7 +1776,7 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
                 forward_port = instances.forwarded_port(
                     root, name, _command_adapter(runner)
                 )
-            except (instances.InstancesError, OSError) as exc:
+            except (instances.InstancesError, *CANNOT_START) as exc:
                 record(exc)
 
     return InstanceState(
@@ -1836,12 +1838,12 @@ def _require_instance_id(root: Path, name: str) -> str:
 
 def _run_power_aws(
     runner: Runner, operation_args: Sequence[str]
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Run one aws command in the power path, raising `PowerError` on any failure."""
     argv = [AWS_EXECUTABLE, *operation_args]
     try:
         result = runner(argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise PowerError(
             f"ERROR: could not run {' '.join(argv)}\n"
             f"{_one_line(str(exc))}\n"
@@ -1974,12 +1976,12 @@ def _azure_power_targets(root: Path, name: str) -> tuple[str, str]:
 
 def _run_power_az(
     runner: Runner, operation_args: Sequence[str]
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Run one az command in the power path, raising `PowerError` on any failure."""
     argv = [AZ_EXECUTABLE, *operation_args]
     try:
         result = runner(argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise PowerError(
             f"ERROR: could not run {' '.join(argv)}\n"
             f"{_one_line(str(exc))}\n"
@@ -2109,12 +2111,12 @@ def _gcp_power_targets(root: Path, name: str) -> tuple[str, str, str]:
 
 def _run_power_gcp(
     runner: Runner, operation_args: Sequence[str]
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Run one gcloud command in the power path, raising `PowerError` on any failure."""
     argv = [GCLOUD_EXECUTABLE, *operation_args]
     try:
         result = runner(argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise PowerError(
             f"ERROR: could not run {' '.join(argv)}\n"
             f"{_one_line(str(exc))}\n"
@@ -2414,11 +2416,11 @@ def _context_absent(stderr: str) -> bool:
 # own in, so one helper serves both.
 def _attempt(
     runner: Runner, failures: list[str], operation: str, argv: Sequence[str]
-) -> subprocess.CompletedProcess[str] | None:
+) -> CompletedProcess[str] | None:
     """Run one removal command; record a failure and return None on any failure."""
     try:
         result = runner(list(argv), None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         failures.append(f"{operation}: {_one_line(str(exc))}")
         return None
     if result.returncode != 0:
@@ -2447,7 +2449,7 @@ def _remove_docker_context(
     inspect_argv = [DOCKER_EXECUTABLE, "context", "inspect", context]
     try:
         inspected = runner(list(inspect_argv), None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         failures.append(f"inspect docker context {context}: {_one_line(str(exc))}")
         return
     if inspected.returncode == 0:
@@ -2540,7 +2542,7 @@ def _delete_gcp_secret(
     ]
     try:
         result = runner(list(argv), None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         failures.append(
             f"delete secret {secret_id}: {_one_line(str(exc))}\n"
             f"  delete it by hand: gcloud secrets delete {secret_id} --project "
@@ -2641,7 +2643,7 @@ def _cleanup_gcp_secrets(
     )
     try:
         result = runner(list(listed_argv), None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         failures.append(
             f"list Secret Manager secrets under {prefix}-: {_one_line(str(exc))}\n"
             f"  list what is there: {' '.join(listed_argv)}\n"
@@ -2858,7 +2860,7 @@ class LegacyRemoval:
 
 
 def _legacy_failure(
-    name: str, entry: str, argv: Sequence[str], result: subprocess.CompletedProcess[str]
+    name: str, entry: str, argv: Sequence[str], result: CompletedProcess[str]
 ) -> LegacyRemovalError:
     """The error for a store CLI that answered a failure the removal does not read as
     an absent entry, carrying the cause as the CLI said it."""
@@ -2872,11 +2874,11 @@ def _legacy_failure(
 
 def _legacy_run(
     runner: Runner, name: str, entry: str, argv: Sequence[str]
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Run one store command, turning a CLI that cannot be started into the error."""
     try:
         return runner(list(argv), None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise LegacyRemovalError(
             f"ERROR: {argv[0]} could not be run to remove the legacy entry {entry} of "
             f"instance {name!r}: {_one_line(str(exc))}\n"
@@ -3183,7 +3185,7 @@ def _verify_engine_holds_no_container(
     ]
     try:
         result = runner(ps_argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise EngineRemoveError(
             f"ERROR: could not check the containers on engine {name!r} (context "
             f"{context!r})\n"

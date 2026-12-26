@@ -35,12 +35,18 @@ from typing import TYPE_CHECKING
 import pytest
 from devcontainer_config import state_store
 from devcontainer_config.state_store import StateStoreError
+from executable_support import MISSING_TOOL_ERRORS
+from missing_tool_support import MissingOn, containing
 from refusal_support import raised_error, refused_link
 
 _PRINCIPAL_ID_HINT = f"00000000-0000-0000-0000-{1:012d}"
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
+
+_MISSING = pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 
 # The committed suffix this suite's root-azure.hcl fixture carries: the
 # value the slice reports for the azure root's locals, used verbatim so the
@@ -454,6 +460,37 @@ def test_the_live_not_found_wording_answers_the_bootstrap_form(tmp_path: Path) -
     runner.queue(_err("ERROR: Storage account 'tgstatex' not found.", returncode=2))
 
     assert state_store.init_form(root, instance, runner) == "bootstrap"
+
+
+@_MISSING
+def test_a_host_without_the_az_cli_cannot_look_the_subscription_up(
+    missing: Callable[[str], Exception],
+) -> None:
+    with pytest.raises(StateStoreError) as exc_info:
+        state_store.subscription_id(MissingOn(missing))
+
+    assert f"could not run az for the subscription id lookup: {missing('az')}" in str(
+        exc_info.value
+    )
+
+
+@_MISSING
+def test_a_host_without_the_az_cli_cannot_probe_the_account(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    _seed_azure_instance(root, instance)
+    inner = _FakeRunner()
+    inner.queue(_ok(f"{_subscription()}\n"))
+    runner = MissingOn(missing, inner=inner, when=containing("storage"))
+
+    with pytest.raises(StateStoreError) as exc_info:
+        state_store.init_form(root, instance, runner)
+
+    assert "could not run az for the storage account probe" in str(exc_info.value)
+    assert str(missing("az")) in str(exc_info.value)
+    assert len(runner.refused) == 1
 
 
 def test_a_provisioning_state_that_is_not_succeeded_raises(tmp_path: Path) -> None:

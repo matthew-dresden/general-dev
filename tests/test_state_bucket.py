@@ -35,10 +35,16 @@ from typing import TYPE_CHECKING
 import pytest
 from devcontainer_config import state_bucket
 from devcontainer_config.state_bucket import StateBucketError
+from executable_support import MISSING_TOOL_ERRORS
+from missing_tool_support import MissingOn, containing
 from refusal_support import name_too_long, raised_error
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
+
+_MISSING = pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 
 # The template is composed from concatenated pieces so no source line
 # exceeds the lint limit; the pieces join into the same single line
@@ -301,36 +307,121 @@ def test_unexpected_probe_failure_raises_with_the_raw_output(tmp_path: Path) -> 
     assert raw in str(exc_info.value)
 
 
-def test_missing_head_bucket_binary_raises(tmp_path: Path) -> None:
+@_MISSING
+def test_missing_head_bucket_binary_raises(
+    tmp_path: Path, missing: Callable[[str], Exception]
+) -> None:
     """A host without the aws CLI fails loudly, not as a missing bucket.
 
     The runner answers the account lookup normally and fails only when the
     head-bucket probe runs, so the error names the probe, not the lookup.
     """
-
-    class _HeadBucketRaisingRunner:
-        def __init__(self, inner: _FakeRunner) -> None:
-            self._inner = inner
-
-        def __call__(
-            self,
-            argv: Sequence[str],
-            stdin: str | None,
-            *,
-            env: Mapping[str, str] | None = None,
-        ) -> subprocess.CompletedProcess[str]:
-            if "head-bucket" in argv:
-                raise FileNotFoundError(2, "No such file or directory", argv[0])
-            return self._inner(argv, stdin, env=env)
-
     root = _root_with_root_hcl(tmp_path)
-    runner = _FakeRunner()
-    runner.queue(_ok(f"{_account_id()}\n"))
+    inner = _FakeRunner()
+    inner.queue(_ok(f"{_account_id()}\n"))
+    runner = MissingOn(missing, inner=inner, when=containing("head-bucket"))
 
-    with pytest.raises(StateBucketError, match="head-bucket"):
-        state_bucket.init_form(
-            root, _instance_name(), "us-east-1", _HeadBucketRaisingRunner(runner)
-        )
+    with pytest.raises(StateBucketError, match="head-bucket") as exc_info:
+        state_bucket.init_form(root, _instance_name(), "us-east-1", runner)
+
+    assert str(missing("aws")) in str(exc_info.value)
+
+
+@_MISSING
+def test_a_host_without_the_aws_cli_cannot_look_the_account_up(
+    missing: Callable[[str], Exception],
+) -> None:
+    with pytest.raises(StateBucketError) as exc_info:
+        state_bucket.account_id(MissingOn(missing))
+
+    assert f"could not run aws for the account id lookup: {missing('aws')}" in str(
+        exc_info.value
+    )
+
+
+@_MISSING
+def test_a_host_without_the_aws_cli_cannot_list_the_buckets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: Callable[[str], Exception]
+) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    monkeypatch.setenv("REMOTE_AWS_REGION", "us-east-1")
+    inner = _FakeRunner()
+    inner.queue(_ok(f"{_account_id()}\n"))
+    runner = MissingOn(missing, inner=inner, when=containing("list-buckets"))
+
+    with pytest.raises(StateBucketError) as exc_info:
+        state_bucket.list_buckets(root, runner)
+
+    assert f"could not run aws to list buckets: {missing('aws')}" in str(exc_info.value)
+
+
+def _a_bucket_name() -> str:
+    return _bucket_listing_name(_instance_name(), "us-east-1", _account_id())
+
+
+@_MISSING
+def test_a_host_without_the_aws_cli_cannot_probe_a_bucket_to_delete(
+    missing: Callable[[str], Exception],
+) -> None:
+    bucket = _a_bucket_name()
+
+    with pytest.raises(StateBucketError) as exc_info:
+        state_bucket.delete_bucket(bucket, "us-east-1", MissingOn(missing))
+
+    assert f"could not run aws for {bucket!r}: {missing('aws')}" in str(exc_info.value)
+
+
+@_MISSING
+def test_a_host_without_the_aws_cli_cannot_list_the_versions_to_purge(
+    missing: Callable[[str], Exception],
+) -> None:
+    bucket = _a_bucket_name()
+    inner = _FakeRunner()
+    inner.queue(_ok(""))  # head-bucket: exists
+    runner = MissingOn(missing, inner=inner, when=containing("list-object-versions"))
+
+    with pytest.raises(StateBucketError) as exc_info:
+        state_bucket.delete_bucket(bucket, "us-east-1", runner)
+
+    assert f"could not run aws for {bucket!r}: {missing('aws')}" in str(exc_info.value)
+    assert len(runner.refused) == 1
+
+
+@_MISSING
+def test_a_host_without_the_aws_cli_cannot_purge_the_versions_it_listed(
+    missing: Callable[[str], Exception],
+) -> None:
+    bucket = _a_bucket_name()
+    versions = json.dumps({"Versions": [{"Key": "state", "VersionId": "v1"}]})
+    inner = _FakeRunner()
+    inner.queue(_ok(""))  # head-bucket: exists
+    inner.queue(_ok(versions))  # list-object-versions
+    runner = MissingOn(missing, inner=inner, when=containing("delete-objects"))
+
+    with pytest.raises(StateBucketError) as exc_info:
+        state_bucket.delete_bucket(bucket, "us-east-1", runner)
+
+    assert f"could not run aws to purge {bucket!r}: {missing('aws')}" in str(
+        exc_info.value
+    )
+    assert len(runner.refused) == 1
+
+
+@_MISSING
+def test_a_host_without_the_aws_cli_cannot_delete_the_emptied_bucket(
+    missing: Callable[[str], Exception],
+) -> None:
+    bucket = _a_bucket_name()
+    inner = _FakeRunner()
+    inner.queue(_ok(""))  # head-bucket: exists
+    inner.queue(_ok(""))  # list-object-versions: nothing to purge
+    runner = MissingOn(missing, inner=inner, when=containing("delete-bucket"))
+
+    with pytest.raises(StateBucketError) as exc_info:
+        state_bucket.delete_bucket(bucket, "us-east-1", runner)
+
+    assert f"could not run aws for {bucket!r}: {missing('aws')}" in str(exc_info.value)
+    assert len(runner.refused) == 1
 
 
 # ---------------------------------------------------------------------------

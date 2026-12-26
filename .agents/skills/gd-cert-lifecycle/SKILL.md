@@ -404,9 +404,10 @@ which operation in `## Operations` clears a given line.
   any `mkdir` or `os.open` in every operation above, so a missing binary leaves
   no half-created instance directory or file behind; the reported error names
   the tool and its install command (`brew install openssl` on macOS,
-  `apt-get install openssl` on Linux/WSL). `_require_openssl` checks only that a
-  binary named `openssl` is on `PATH`, not that it supports the flags `certs.py`
-  uses, so a *present but too old* `openssl` fails opaquely instead:
+  `apt-get install openssl` on Linux/WSL). `_require_openssl` looks `openssl` up
+  on the absolute entries of `PATH` (a relative entry is skipped, as the launcher
+  that starts it skips it) and does not check that it supports the flags
+  `certs.py` uses, so a *present but too old* `openssl` fails opaquely instead:
   `_issue_certificate`'s signing step passes `x509 -req -copy_extensions copy`,
   an OpenSSL 3.0+-only flag, and a pre-3.0 `openssl` (including the LibreSSL
   binary macOS ships at `/usr/bin/openssl`, still on `PATH` on an unconfigured

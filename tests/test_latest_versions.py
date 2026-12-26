@@ -3,10 +3,12 @@ pins one.
 
 The base image is the latest Ubuntu LTS, every feature of the core and of each bundle is
 at its `latest` tag, and every option that picks a release says `latest` (`lts` for
-Node, `none` where the option installs nothing or means what the runtime ships). The one
-exception is npm: the npm of Node LTS is used and not the latest, which
-`docs/devcontainer.md` records with its evidence, and the exception is pinned here as
-`npmVersion: "none"` so it cannot drift either way unseen.
+Node, `none` where the option installs nothing or means what the runtime ships). Two
+tools are not taken at their latest release. The npm of Node LTS is used and not the
+latest, which `docs/devcontainer.md` records with its evidence, and that exception is
+pinned here as `npmVersion: "none"` so it cannot drift either way unseen. The Python
+feature installs a line below the first one it cannot verify, and the tests hold its
+`version` to its shape, to that bound and to the floor `requires-python` gives.
 
 - The base image is named in two places that must agree: the Dockerfile builds from it,
   and the remote scripts clone a workspace into a volume with it (`CLONE_IMAGE`). Both
@@ -37,6 +39,11 @@ from build_support import (
 )
 from gd_kit.profile.bundles import BUNDLES
 from pins_support import LATEST, names_a_release, pin_problems, tag_of
+from python_version_support import (
+    FIRST_LINE_THE_FEATURE_CANNOT_VERIFY,
+    interpreter_line,
+    requires_python_floor,
+)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _DOCKERFILE = REPO_CONFIG_DIR / "Dockerfile"
@@ -111,8 +118,31 @@ def test_base_image_is_the_unversioned_ubuntu_tag_that_moves_to_each_lts() -> No
     )
 
 
+# The id of the Python feature in `.devcontainer/devcontainer.json`, without its tag.
+_PYTHON_FEATURE = "ghcr.io/devcontainers/features/python"
+
+_PYTHON_VERSION_SOURCE = "the version option of the Python feature of the core"
+
+
+def _python_line() -> tuple[int, int]:
+    """The interpreter line the Python feature of the core installs, as the major and
+    the minor number of its `version` option. An option that is not written as
+    `major.minor` fails here, with what it holds, and not in a build."""
+    version = _core_options("python")["version"]
+    assert isinstance(version, str), (
+        f"{_PYTHON_VERSION_SOURCE} is {version!r}, which is not text"
+    )
+    return interpreter_line(version, _PYTHON_VERSION_SOURCE)
+
+
 def test_every_feature_of_the_core_is_at_latest_and_no_option_names_a_release() -> None:
-    assert pin_problems(static_features()) == []
+    """The one pin is the `version` of the Python feature, named by the id the core
+    gives it, without its tag. The pin rule finds that the option is set and that no
+    other option or feature names a release, and what the value may be is held by the
+    three tests that follow."""
+    allowed = {_PYTHON_FEATURE: {"version": str(_core_options("python")["version"])}}
+
+    assert pin_problems(static_features(), allowed=allowed) == []
 
 
 @pytest.mark.parametrize("name", BUNDLES)
@@ -143,8 +173,75 @@ def test_the_node_feature_names_where_each_package_manager_comes_from() -> None:
     assert node["installYarnUsingApt"] is False
 
 
-def test_python_is_the_latest_release() -> None:
-    assert _core_options("python")["version"] == LATEST
+def test_python_is_given_an_interpreter_line_written_as_major_and_minor() -> None:
+    """The image installs a line and never `latest`: the newest release is one the
+    feature cannot verify, which it installs without verifying. `.python-version` is the
+    line `uv` uses for the developer's own environment and is not read here."""
+    assert _core_options("python")["version"] != LATEST, (
+        "the Python feature is not given `latest`"
+    )
+    _python_line()
+
+
+def test_python_is_below_the_first_line_the_feature_cannot_verify() -> None:
+    first = ".".join(map(str, FIRST_LINE_THE_FEATURE_CANNOT_VERIFY))
+
+    assert _python_line() < FIRST_LINE_THE_FEATURE_CANNOT_VERIFY, (
+        f"{_PYTHON_VERSION_SOURCE} names a line the feature cannot verify: for {first} "
+        "and later it asks python.org for a certificate file that python.org does not "
+        "publish, so it installs the interpreter without verifying it "
+        "(`FIRST_LINE_THE_FEATURE_CANNOT_VERIFY` in tests/python_version_support.py "
+        "says how that was measured)"
+    )
+
+
+def test_python_is_not_below_the_floor_requires_python_gives() -> None:
+    assert _python_line() >= requires_python_floor(), (
+        f"{_PYTHON_VERSION_SOURCE} names a line below the oldest one `requires-python` "
+        "in pyproject.toml allows"
+    )
+
+
+# What the Python feature printed in the logs of real builds that installed an
+# interpreter without verifying it, one file for each release, named by it.
+_REAL_LOGS = sorted(
+    (_ROOT / "tests" / "data").glob("python-feature-unverified-install-*.txt")
+)
+_UNVERIFIED_INSTALL = re.compile(
+    r"WARNING: Installing Python (\d+)\.(\d+)\.(\d+) without signature verification"
+)
+
+
+def _warned_release(path: Path) -> tuple[int, int, int]:
+    """The release the one warning of a real log says was installed without
+    verification."""
+    warned = [
+        match
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if (match := _UNVERIFIED_INSTALL.search(line))
+    ]
+    assert len(warned) == 1, f"{path.name} holds {len(warned)} lines that warn"
+    major, minor, patch = (int(number) for number in warned[0].groups())
+    return major, minor, patch
+
+
+def test_there_is_a_real_log_to_hold_the_first_unverifiable_line_to() -> None:
+    assert _REAL_LOGS != [], "tests/data holds no real log of a build that warned"
+
+
+@pytest.mark.parametrize("path", _REAL_LOGS, ids=lambda path: path.name)
+def test_each_real_log_is_named_by_the_release_its_warning_says(path: Path) -> None:
+    release = ".".join(map(str, _warned_release(path)))
+
+    assert path.name == f"python-feature-unverified-install-{release}.txt"
+
+
+def test_the_first_unverifiable_line_is_the_lowest_a_real_build_warned_for() -> None:
+    """The constant the tests bound the image's line with is held to evidence: a real
+    log of a build of that line warned, and none of a lower line did."""
+    warned = {_warned_release(path)[:2] for path in _REAL_LOGS}
+
+    assert min(warned) == FIRST_LINE_THE_FEATURE_CANNOT_VERIFY
 
 
 def test_common_utils_feature_gets_no_version_because_its_manifest_has_none() -> None:
@@ -363,3 +460,67 @@ def test_every_pin_of_every_feature_is_found_in_the_order_the_features_are_given
         "tool-a",
         "tool-b",
     ]
+
+
+_PIN = {_FEATURE: {"version": "3.14"}}
+
+
+def test_a_pin_the_caller_names_is_no_problem_when_the_option_holds_it() -> None:
+    features = {f"{_FEATURE}:latest": {"version": "3.14", "other": "latest"}}
+
+    assert pin_problems(features, allowed=_PIN) == []
+
+
+@pytest.mark.parametrize("value", ["latest", "3.13", "3.14.1", "", 3.14])
+def test_an_option_the_caller_pins_is_a_problem_holding_anything_else(
+    value: object,
+) -> None:
+    features = {f"{_FEATURE}:latest": {"version": value}}
+
+    problems = pin_problems(features, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert "the option version" in problems[0] and "pins '3.14'" in problems[0]
+
+
+def test_an_option_the_caller_pins_is_a_problem_when_the_feature_does_not_set_it() -> (
+    None
+):
+    problems = pin_problems({f"{_FEATURE}:latest": {}}, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert "the pinned option version is not set" in problems[0]
+
+
+def test_a_pin_allows_nothing_to_the_other_features_or_the_other_options() -> None:
+    features = {
+        f"{_FEATURE}:latest": {"version": "3.14", "helm": "v3.1.0"},
+        f"{_FEATURE}-two:latest": {"version": "3.14"},
+    }
+
+    problems = pin_problems(features, allowed=_PIN)
+
+    assert [problem for problem in problems if "the option helm" in problem] != []
+    assert [problem for problem in problems if "tool-two" in problem] != [], (
+        "the pin is for the one feature it names"
+    )
+    assert len(problems) == 2
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "ghcr.io/other/features/tool:latest",
+        "registry.example/features/tool:latest",
+        "ghcr.io/example/other/tool:latest",
+    ],
+    ids=["another namespace", "another registry", "another path"],
+)
+def test_a_pin_is_for_the_id_it_names_and_not_for_a_feature_that_ends_in_the_same_name(
+    other: str,
+) -> None:
+    problems = pin_problems({other: {"version": "3.14"}}, allowed=_PIN)
+
+    assert len(problems) == 1
+    assert other in problems[0]
+    assert "the option version is '3.14', a release" in problems[0]

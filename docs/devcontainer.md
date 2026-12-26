@@ -1813,36 +1813,44 @@ the engine the profile names, as the container user. It has two forms.
     image that does not ship it.
 - One command: `make exec PROFILE=<name> CMD='<command line>'` runs that one
   command line and allocates no terminal.
-  - `CMD` counts only when it is given on the command line of `make`. A `CMD`
-    that is only in the environment, as a CI job may export for its own reasons,
-    is ignored and the target opens a shell.
+  - `CMD` counts only when it is given on the command line of `make`, or in
+    the `MAKEFLAGS` of a parent make, which carries the command line it was
+    given. A `CMD` that is only in the environment, as a CI job may export for
+    its own reasons, is ignored and the target opens a shell.
   - The container's `CONTAINER_SHELL` parses the line, once, as the argument of
-    `-lc --`. Make, the shell that started it and docker do not read it again,
-    so quotes, `$`, backticks, `;`, `&&`, a glob, a backslash, a newline and a
-    leading dash mean what they mean when typed into that shell. Make takes
-    nothing out of it, so `$HOME` is written `$HOME`, not `$$HOME`. The one
-    change is that spaces before the first character are lost, as they are from
-    the value of any variable of `make`. `CONTAINER_SHELL=/bin/bash make exec
-    PROFILE=<name> CMD='<command line>'` has bash parse it.
+    `-lc --`. Make does not evaluate it, so a `$(shell ...)`, `$(info ...)` or
+    `$(error ...)` in it runs, prints and stops nothing on this machine, and
+    the shell that started `make` and docker do not read it again. Quotes, `$`,
+    backticks, `;`, `&&`, a glob, a backslash, a newline and a leading dash
+    mean what they mean when typed into that shell, and `$HOME` is written
+    `$HOME`, not `$$HOME`. The one change is that leading white space (spaces
+    and tabs) is lost, as it is from the value of any variable of `make`;
+    white space at the end is kept.
+  - The line is part of the command line of `make` and of `docker exec` on this
+    machine, so it is in the process list while they run and in the history of
+    the shell it was typed into. No secret belongs in `CMD`; a credential is
+    named by its variable, which the container's shell expands.
   - The shell is a login shell (`-l`), as the check of a bundle's commands runs
     it, because the node feature sets the path of the global npm tools for a
-    login and a plain `docker exec` does not have it. zsh reads `~/.zshenv`,
+    login and a plain `docker exec` does not have it. The default
+    `CONTAINER_SHELL` is zsh, which reads `~/.zshenv` in every invocation,
     where the startup block sources the credentials a profile pushes
-    ([Secrets model](#secrets-model)), in every invocation. The block is
-    appended to `~/.bashrc` as well, but whether a bash that is not interactive
-    reads that file depends on the image's own startup files, so under
-    `CONTAINER_SHELL=/bin/bash` try a command that needs a credential before
-    relying on it.
+    ([Secrets model](#secrets-model)) and `shell.env`, so a command given with
+    `-lc` sees them. With `CONTAINER_SHELL=/bin/bash` a command given with
+    `-lc` sees neither, because the image's `~/.bashrc`, where the block is
+    appended for bash, returns early for a shell that is not interactive. Use
+    the default shell for a command.
   - Standard input is passed through, so a pipe into the target reaches the
     command, as in `printf x | make exec PROFILE=<name> CMD=cat`. With no
     terminal, the command's standard output and error stay two streams and come
     through as written. What the shell's startup files print comes first, such
     as the `notice:` line of an expired credential.
   - The target exits as the command does and prints nothing of its own on
-    success. When the command fails, the line `make: *** [exec] Error N`
-    appears with `N` the status the command exited with. Make itself exits 2
-    whatever `N` is, so a caller that needs the status reads it from that line
-    and never from the status of `make`.
+    success. When the command fails, the output ends with an `Error N` line,
+    with `N` the status the command exited with; the words in front of it
+    depend on the version of make. Make itself exits 2 whatever `N` is, so a
+    caller that needs the status reads it from that line and never from the
+    status of `make`.
   - A blank `CMD` is refused with `CMD is empty` before a container is looked
     for. `CMD` without `PROFILE` gets the refusal every acting target gives, and
     a profile with no container gets the message of the other container

@@ -44,9 +44,14 @@ _EXPORTS = (
 
 _PYTHON = "ghcr.io/devcontainers/features/python"
 
+# The `version` the synthetic core gives the Python feature. The merge passes it through
+# and reads none of it, so it is a value that is no line of Python, and it is not
+# mistaken for what the real core pins.
+_VERSION = "synthetic-version"
+
 CORE_FEATURES: dict[str, object] = {
     "ghcr.io/example/features/core-one:1": {"version": "latest"},
-    _PYTHON + ":1": {"version": "3.14", "installTools": "false"},
+    _PYTHON + ":1": {"version": _VERSION, "installTools": "false"},
     "ghcr.io/example/features/core-two:2": {},
 }
 
@@ -243,7 +248,7 @@ def test_the_python_feature_installs_the_tools_and_says_so() -> None:
     result = _merge().with_pipx_tools(CORE_FEATURES, ("bandit", "ruff"))
 
     assert result[_PYTHON + ":1"] == {
-        "version": "3.14",
+        "version": _VERSION,
         "installTools": "true",
         "toolsToInstall": "bandit,ruff",
     }
@@ -260,7 +265,7 @@ def test_the_tools_are_joined_in_the_order_given() -> None:
 def test_no_tool_leaves_the_python_feature_installing_none_and_naming_none() -> None:
     held = {
         _PYTHON + ":1": {
-            "version": "3.14",
+            "version": _VERSION,
             "installTools": "true",
             "toolsToInstall": "old",
         }
@@ -268,7 +273,7 @@ def test_no_tool_leaves_the_python_feature_installing_none_and_naming_none() -> 
 
     result = _merge().with_pipx_tools(held, ())
 
-    assert result[_PYTHON + ":1"] == {"version": "3.14", "installTools": "false"}
+    assert result[_PYTHON + ":1"] == {"version": _VERSION, "installTools": "false"}
 
 
 def test_the_other_features_are_untouched_and_keep_their_places() -> None:
@@ -292,13 +297,13 @@ def test_the_features_the_caller_holds_are_not_changed() -> None:
     "tag", [":1", ":2", ":3.0.1", ""], ids=["one", "two", "exact", "none"]
 )
 def test_the_python_feature_is_found_whatever_its_tag(tag: str) -> None:
-    held: dict[str, object] = {_PYTHON + tag: {"version": "3.14"}}
+    held: dict[str, object] = {_PYTHON + tag: {"version": _VERSION}}
 
     result = _merge().with_pipx_tools(held, ("ruff",))
 
     assert result == {
         _PYTHON + tag: {
-            "version": "3.14",
+            "version": _VERSION,
             "installTools": "true",
             "toolsToInstall": "ruff",
         }

@@ -133,14 +133,20 @@ Each module has one job. The import name is `gd_kit`.
   `subprocess_shell`, `pty.spawn`, `pty.fork`, an import of `multiprocessing`,
   `ctypes`, `posix` or `_posixsubprocess`, an import of `subprocess` by a name
   given as text, or the `subprocess` module reached by way of another module
-  (`launch.subprocess`). The scan reads names and cannot see what a program
-  computes: `getattr` on a module, `globals()`, `vars(os)`, `sys.modules` and
-  computed `importlib` names, so `sys.modules["subprocess"].Popen`, and the
-  same read through `globals()`, pass every guard in `launch`. Bandit flags
-  `eval` and `exec` of a string. `tests/test_gd_kit_package.py` fails when
-  `launch` calls anything in `subprocess` but `run` and `Popen`, or reads
-  anything from the module by name but `run`, `Popen`, `CompletedProcess`,
-  `TimeoutExpired`, `PIPE`, `DEVNULL` and `STDOUT`.
+  (`launch.subprocess`). It also finds the `Popen` that `launch` hands on used
+  for more than a type: a call, a subclass, a copy of it or a method of it, by
+  any import of `launch`; an annotation and a type alias are left alone. The
+  scan reads names and cannot see what a program computes: `getattr` on a
+  module, `globals()`, `vars(os)`, `sys.modules` and computed `importlib`
+  names, so `sys.modules["subprocess"].Popen`, and the same read through
+  `globals()`, pass every guard in `launch`. A `Popen` taken from `launch` by a
+  computed name, as `getattr(launch, "Popen")`, is out of sight in the same
+  way. Bandit flags `eval` and `exec` of a string.
+  `tests/test_gd_kit_package.py` fails when `launch` calls anything in
+  `subprocess` but `run` and `Popen`, or reads anything from the module by name
+  but `run`, `Popen`, `CompletedProcess`, `TimeoutExpired`, `PIPE`, `DEVNULL`
+  and `STDOUT`. A name `launch` binds to one of them counts the same when it is
+  used for more than an annotation.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

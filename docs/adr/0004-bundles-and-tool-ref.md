@@ -65,17 +65,16 @@ by name and carry no value.
   `latest`, `lts` for Node or `none`. The requirement is the latest Ubuntu LTS
   and Node LTS and the latest stable of everything else, not a pin, so what a
   build installs is the latest at build time, and the one option that names a
-  release is the `version` of the Python feature, which is the interpreter line
-  `.python-version` names. No other file of this repository names a version for
+  release is the `version` of the Python feature, which names the newest line
+  the feature can verify. No other file of this repository names a version for
   the image ([Versions](../devcontainer.md#versions)), and [the reason Python is
   the exception](../devcontainer.md#the-python-interpreter-is-verified-or-the-build-stops)
   is stated there once.
-- The npm that ships with Node is an exception of its own, besides Python, which
-  `.python-version` pins. `npmVersion` is `none`, so the container uses the npm
-  that ships with Node LTS and not the latest npm.
-  [The container
-  page](../devcontainer.md#npm-is-the-one-that-ships-with-node) holds the reason
-  and the evidence, and the value is to be revisited.
+- The npm that ships with Node is an exception of its own, besides Python, whose
+  `version` is the one option that names a release. `npmVersion` is `none`, so
+  the container uses the npm that ships with Node LTS and not the latest npm.
+  [The container page](../devcontainer.md#npm-is-the-one-that-ships-with-node)
+  holds the reason and the evidence, and the value is to be revisited.
 - A setting stays only if something reads it. A key of
   `customizations.vscode.settings` has to be registered with a scope the machine
   settings honor, since that is the file the settings reach, and has to hold a
@@ -208,7 +207,7 @@ by name and carry no value.
   bundles ([Versions](../devcontainer.md#versions)). A rebuild can therefore
   pick up a release that breaks something. The one pin is an option and not a
   tag, the `version` of the Python feature, so a rebuild can pick up a new
-  release of the interpreter line `.python-version` names and not the next line.
+  release of the line that option names and not the next line.
   A `tool_ref` pins the definition of the container and not the image, since a
   feature at `latest` resolves when the image is built.
 - A config with no `bundles` folder is refused whatever the profile lists,

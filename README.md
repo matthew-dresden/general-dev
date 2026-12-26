@@ -403,7 +403,7 @@ clones under clones visible: the Definition section of
   `make keybindings` has run on the machine.
 - Python, Node LTS and docker-in-docker are in every image, by devcontainer
   features, on the latest Ubuntu LTS. Each is the latest at build time, except
-  Python, which is the line `.python-version` names
+  Python, which is the newest line its feature can verify
   ([Versions](docs/devcontainer.md#versions)). The AWS CLI, the Azure CLI,
   kubectl + helm (minikube removed) and Terraform are there by bundle, which
   the profile's `bundles` key chooses ([`bundles`](docs/profiles.md#bundles)).

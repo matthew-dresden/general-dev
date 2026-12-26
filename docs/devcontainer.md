@@ -90,7 +90,7 @@ a container on this machine's engine or on a remote instance's.
 - Features: the file holds the core, the features every container has: Python,
   Node LTS with pnpm and yarn, common-utils, github-cli, docker-in-docker,
   claude-code, uv and apt-packages (`jq` is in its list), each at its latest
-  release, except that Python is the interpreter line `.python-version` names
+  release, except that Python is the newest line its feature can verify
   ([Versions](#versions)). The core's Python feature installs no tool
   of its own: its `installTools` is `"false"` and it has no `toolsToInstall`.
   The bundles are the optional groups of tools a profile adds on top of the
@@ -457,7 +457,9 @@ a container on this machine's engine or on a remote instance's.
 
 Every tool the container installs is the latest at build time, except that the
 base image and Node are the latest LTS, which is not always the newest release,
-and that Python is the interpreter line that `.python-version` names. Nothing
+and that Python is the newest line its feature can verify ([the Python
+interpreter section](#the-python-interpreter-is-verified-or-the-build-stops)
+says which and why). Nothing
 else in this repository pins a version, so what a build resolves is whatever
 is current when it runs and is not recorded here. A `tool_ref`
 pins the definition of the container, the files of one release, and
@@ -478,14 +480,15 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   number, apart from the `version` of the Python feature, which is the one pin
   below. A feature is given a `version` only where its manifest declares one:
   `common-utils` declares none, so the core gives it none.
-- The Python feature installs the interpreter line that `.python-version` names
-  and not `latest`, and installs no tool of its own: the `python` bundle adds the
-  tools. `tests/test_latest_versions.py` fails unless that file holds the line as
-  `major.minor` and the feature's `version` equals it, so a bump of one fails
-  until the other follows. A build
-  refuses an image whose interpreter the feature did not verify ([the Python
-  interpreter is verified or the
-  build stops](#the-python-interpreter-is-verified-or-the-build-stops)).
+- The Python feature installs the line its `version` option names and not
+  `latest`, and installs no tool of its own: the `python` bundle adds the tools.
+  `tests/test_latest_versions.py` fails unless that option is written as
+  `major.minor`, is below the first line the feature cannot verify and is not
+  below the floor `requires-python` gives. `.python-version` is the line `uv`
+  uses for this repository's own environment and does not name the image's
+  interpreter. A build refuses an image whose interpreter the feature did not
+  verify ([the Python interpreter is verified or the build
+  stops](#the-python-interpreter-is-verified-or-the-build-stops)).
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
   with Corepack where the Node release ships it and as Yarn Classic from npm
@@ -507,8 +510,8 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 ### npm is the one that ships with Node
 
 The Node feature's `npmVersion` is `none`, so the container uses the npm that
-ships with Node LTS and not the latest npm. Besides Python, which is the
-interpreter line `.python-version` names ([the Python interpreter
+ships with Node LTS and not the latest npm. Besides Python, which is the newest
+line its feature can verify ([the Python interpreter
 section](#the-python-interpreter-is-verified-or-the-build-stops) says why), it is
 the one tool that is not the latest, and the base image and Node are the latest
 LTS. In a throwaway `node:lts` container, the latest npm (12.2.3 was what
@@ -530,19 +533,29 @@ jq .features .devcontainer/devcontainer.json > tests/data/core-features.json
 
 ### The Python interpreter is verified or the build stops
 
-The Python feature verifies Python 3.14 and later with cosign, which it fetches
-from a release host while the image builds. When it cannot fetch cosign, or the
-release is newer than its signature, it installs the interpreter anyway and
-prints a warning line that says so, and the devcontainer CLI still exits 0.
+For Python 3.14 and later the Python feature verifies a download only with
+cosign, and for that it asks python.org for two files of the release,
+`Python-<release>.tgz.sig` and `Python-<release>.tgz.pem`. python.org publishes
+a `.sig`, a `.crt` and a `.sigstore` for each release that was checked, 3.13.0,
+3.13.9, 3.14.0, 3.14.4 and 3.14.11, and never a `.pem`, so the feature cannot
+verify a release of 3.14 or later whatever its patch release is. It installs the
+interpreter anyway, prints a warning line that says so, and the devcontainer CLI
+still exits 0. A build pinned to the line 3.14 resolved 3.14.11 and printed that
+line, and its log is kept as a fixture
+(`tests/data/python-feature-unverified-install-3.14.11.txt`). For a line below
+3.14 the feature verifies the download with GPG, and a failure there ends the
+build with no warning line.
 
-The image installs the interpreter line that `.python-version` names and not
-`latest`, and `tests/test_latest_versions.py` fails unless that file holds the
-line as `major.minor` and the feature's `version` option equals it. A release
-whose signature files are not published yet stops the build, which is why
-`latest` is not used: it resolves to the newest release, and the newest release
-can be one whose files are not published yet. Pinning the line narrows that and
-does not remove it, since a new patch release of the line that has no signature
-files yet stops the build the same way.
+The image therefore installs the 3.13 line, the newest the feature verifies, and
+not `latest`, which resolves to the newest release. The `version` of the Python
+feature in `.devcontainer/devcontainer.json` names it. `.python-version` is the
+line `uv` uses for this repository's own environment and is unrelated to the
+image's interpreter, so a bump of that file does not move the image.
+`tests/test_latest_versions.py` fails unless the `version` is written as
+`major.minor`, is below the first line the feature cannot verify, 3.14, and is
+not below the floor of `requires-python` in `pyproject.toml`. Moving the image to
+3.14 waits for the feature, or another way to install the interpreter, to verify
+it, and the bound in `tests/python_version_support.py` moves with that.
 
 Every target that builds the image (build, up, rebuild and the no-cache forms,
 on every engine and with or without a `tool_ref`) runs `devcontainer up` through
@@ -561,21 +574,20 @@ step that reads the log. No setting lets an unverified interpreter through.
 
 What to do when the build is refused:
 
-- The build log above the refusal says why cosign was not used.
-- `make rebuild-no-cache PROFILE=<name>` removes the container, its workspace
+- Building again changes nothing for a release of 3.14 or later. The `version`
+  of the Python feature in `.devcontainer/devcontainer.json` has to name a line
+  below 3.14, which the feature verifies with GPG and ends the build when that
+  fails, and the golden follows ([the golden of the core's
+  features](#the-golden-of-the-cores-features)). A build of such a line that
+  still prints the warning means python.org or the feature changed.
+- Once the `version` names a line the feature verifies,
+  `make rebuild-no-cache PROFILE=<name>` removes the container, its workspace
   volume and the image, keeps the Claude state volume, and builds again without
-  the cache, so the feature fetches cosign again and runs its check again. A
-  plain `make rebuild PROFILE=<name>` can reuse the cached layer that installed
-  the interpreter, and then the feature does not run and the log holds no
-  warning. A plain `make build PROFILE=<name>` is refused while that container
-  is there, and the rebuild its refusal names can reuse the cache too.
-- When the log says a certificate or signature file is not available for the
-  release and the build without the cache says it again, the files of that
-  release are not published or not reachable, and building again changes nothing
-  until they are, or until the interpreter line moves to a release that has them:
-  it is an edit of `.python-version` and of the `version` of the Python feature
-  in `.devcontainer/devcontainer.json`, and the golden follows
-  ([the golden of the core's features](#the-golden-of-the-cores-features)).
+  the cache, so the feature runs its check again. A plain
+  `make rebuild PROFILE=<name>` can reuse the cached layer that installed the
+  interpreter, and then the feature does not run and the log holds no warning. A
+  plain `make build PROFILE=<name>` is refused while that container is there,
+  and the rebuild its refusal names can reuse the cache too.
 - `make clean PROFILE=<name>` removes the container, both volumes and the image
   and builds nothing. It does not clear the build cache either, so the next
   build after it is `make build-no-cache PROFILE=<name>`.
@@ -584,8 +596,8 @@ A build whose CLI exits non-zero reports the CLI's own status, whatever its log
 holds. When that log holds the warning, the failure adds a note that quotes the
 line and names `make rebuild-no-cache PROFILE=<name>`, because the layer that
 installed the interpreter is normally cached by the time a later step fails. The
-note also says what the refusal says about a release whose files are not
-published.
+note also says why building again cannot verify such an interpreter and what to
+set instead.
 
 `Dev Containers: Rebuild Container` in an editor builds the same Python feature
 from the repository's `devcontainer.json` and not from a profile's override

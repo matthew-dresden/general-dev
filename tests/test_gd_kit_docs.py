@@ -43,6 +43,8 @@ _MODULES = (
     "pathlook",
     "executables",
     "profile",
+    "shards",
+    "coverage_shards",
 )
 
 

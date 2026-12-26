@@ -358,6 +358,11 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
             "from .launch import subprocess\nsubprocess.run(['a'])",
             {"from .launch import subprocess"},
         ),
+        (
+            "import importlib\n"
+            "importlib.import_module('gd_kit.launch').subprocess.Popen(['a'])",
+            {".subprocess"},
+        ),
         ("import os\nos.fexecve(0, ['a'], {})", {"os.fexecve"}),
         ("import posix\nposix.system('a')", {"import posix"}),
         ("from posix import system\nsystem('a')", {"import posix"}),
@@ -408,6 +413,7 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
         "the-launchers-subprocess-attribute",
         "the-launchers-subprocess-attribute-by-package",
         "the-launchers-own-subprocess-name-relative",
+        "the-launchers-subprocess-attribute-of-a-call",
         "os-fexecve",
         "import-posix",
         "from-posix",

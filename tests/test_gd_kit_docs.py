@@ -198,6 +198,7 @@ def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> Non
     assert "names another way of starting a process" in text
     for way in (
         "`os.system`",
+        "`os.popen`",
         "`os.fexecve`",
         "`asyncio.create_subprocess_*`",
         "`subprocess_exec`",
@@ -208,15 +209,25 @@ def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> Non
     ):
         assert way in text, way
     assert "`tests/test_gd_kit_package.py`" in text
-    assert "reads anything from the module but `run`" in text
+    assert "reads anything from the module by name but `run`" in text
 
 
 def test_the_page_says_what_the_scan_of_other_starts_cannot_see() -> None:
     text = _launch_entry()
 
     assert "The scan reads names and cannot see what a program computes" in text
-    for form in ("`getattr` on a module", "`vars(os)`", "`sys.modules`", "`importlib`"):
+    for form in (
+        "`getattr` on a module",
+        "`globals()`",
+        "`vars(os)`",
+        "`sys.modules`",
+        "`importlib`",
+    ):
         assert form in text, form
+    assert (
+        '`sys.modules["subprocess"].Popen` and `globals()["subprocess"].Popen` '
+        "in `launch` pass every guard"
+    ) in text
     assert "Bandit flags `eval` and `exec` of a string" in text
     assert "any tracked Python" not in text, (
         "the scan names forms, it cannot promise any"

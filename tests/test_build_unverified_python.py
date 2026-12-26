@@ -752,7 +752,7 @@ def test_a_line_of_the_build_log_reaches_the_person_before_the_build_has_ended(
         assert second not in seen, "the CLI has not printed its second line yet"
         release.release()
         output = ends_within_the_deadline(
-            process, "the release, which the case gave, to reach the held CLI"
+            process, "the end of the release pipe, which the case ends by closing it"
         )
 
     rest = output.decode()

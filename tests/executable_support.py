@@ -7,22 +7,25 @@ operating system started, not a function a test replaced. `only_on_path` and
 `empty_path` give a test the `PATH` it asks about, and `carried_by_working_directory`
 a stand-in that only a relative `PATH` entry would find.
 
-`started_commands` wraps `subprocess.run`, records each command and still runs it, so a
-test can assert on the first word of the argument list: the absolute path of the
+`started_commands` wraps `subprocess.Popen`, which every start goes through, the run
+that waits and the start that does not. It records each command and still starts it, so
+a test can assert on the first word of the argument list: the absolute path of the
 stand-in, with the rest handed to it. A stand-in script cannot report that word itself.
 For a script that starts with a `#!` line the kernel replaces it with the path of the
 script, so a call that named `git` and a call that named `/usr/bin/git` look the same
 from inside.
 
-`started_timeouts` does the same for the deadline each command was given, and
-`started_process_ids` for the id of each child, which a test reads without the child
-having to write it down. `never_answering_tool` is the stand-in of a command that
+`started_timeouts` wraps `subprocess.run` for the deadline each command was given, and
+`started_process_ids` `Popen` for the id of each child, which a test reads without the
+child having to write it down. `never_answering_tool` is the stand-in of a command that
 outlives its deadline, `tool_that_fails_on` the stand-in of one whose single subcommand
 fails, and `tool_printing_bytes` the stand-in of one that prints bytes as they are.
-`recorded_lookups` does the same for `shutil.which`, so a test can say that a tool was
-looked up once, or not at all. `child_timeout_seconds` bounds a wait for a program a
-test started. `MISSING_TOOL_ERRORS` are the two errors a runner raises for a program
-that is not there.
+`tool_reporting_how_it_was_started` is the stand-in of a program a case asks what it was
+handed: which streams, which session, which path it was started by. `recorded_lookups`
+does the same for `shutil.which`, so a test can say that a tool was looked up once, or
+not at all. `child_timeout_seconds` bounds a wait for a program a test started.
+`MISSING_TOOL_ERRORS` are the two errors a runner raises for a program that is not
+there, and `MISSING_PROGRAMS` the programs that make the real launcher raise each.
 
 Like `tests/gitfixtures.py`, this is a sibling module under `tests/` that pytest's
 prepend import mode makes importable by name.
@@ -31,7 +34,9 @@ prepend import mode makes importable by name.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import uuid
@@ -221,6 +226,109 @@ def tool_printing_bytes(root: Path, name: str, payload: bytes) -> Path:
     return directory
 
 
+# A program that reports how it was started, as JSON in the file its first argument
+# names: its arguments, its process, session and group ids, what each of its three
+# standard streams is, and whether its standard input is the null device. Then it writes
+# one line to its standard output and one to its standard error and ends. With
+# `after-stdin` as its second argument it reads a line from its standard input first,
+# so a case can say what the program wrote after the caller had let go of something.
+REPORTS_HOW_IT_WAS_STARTED = """\
+import json
+import os
+import stat
+import sys
+
+
+def identity(descriptor):
+    status = os.fstat(descriptor)
+    return {
+        "device": status.st_dev,
+        "inode": status.st_ino,
+        "mode": stat.S_IFMT(status.st_mode),
+    }
+
+
+null = os.stat(os.devnull)
+standard_input = os.fstat(0)
+report = {
+    "arguments": sys.argv[1:],
+    "pid": os.getpid(),
+    "session": os.getsid(0),
+    "group": os.getpgid(0),
+    "streams": [identity(0), identity(1), identity(2)],
+    "stdin_is_the_null_device": stat.S_ISCHR(standard_input.st_mode)
+    and standard_input.st_rdev == null.st_rdev,
+}
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    json.dump(report, handle)
+if sys.argv[2:3] == ["after-stdin"]:
+    sys.stdin.readline()
+sys.stdout.write("to-stdout\\n")
+sys.stdout.flush()
+sys.stderr.write("to-stderr\\n")
+sys.stderr.flush()
+"""
+
+# What the program above writes to its standard output and its standard error.
+REPORTED_STDOUT = "to-stdout\n"
+REPORTED_STDERR = "to-stderr\n"
+
+
+def tool_reporting_how_it_was_started(root: Path, name: str) -> Path:
+    """A directory that holds an executable `name` which runs
+    `REPORTS_HOW_IT_WAS_STARTED`; the directory.
+
+    It is the stand-in of a program a module starts by a bare name, for a case about
+    what the child was handed: the streams, the session, the path it was started by. The
+    directory is the one to put on `PATH`.
+    """
+    directory = root / f"{name}-bin-{uuid.uuid4().hex}"
+    directory.mkdir()
+    program = directory / name
+    program.write_text(
+        f"#!{sys.executable}\n{REPORTS_HOW_IT_WAS_STARTED}", encoding="utf-8"
+    )
+    program.chmod(0o755)
+    return directory
+
+
+def stream_identity(descriptor: int) -> dict[str, int]:
+    """What this process's `descriptor` is, in the form the reporting program writes:
+    the device and inode it names and the kind of file it is."""
+    status = os.fstat(descriptor)
+    return {
+        "device": status.st_dev,
+        "inode": status.st_ino,
+        "mode": stat.S_IFMT(status.st_mode),
+    }
+
+
+def read_report(path: Path) -> dict[str, Any]:
+    """The report a reporting program wrote to `path`."""
+    report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return report
+
+
+# How a program is missing, for each error a runner raises: a bare name that no entry of
+# `PATH` holds, and an absolute path that is gone. Each takes the directory to work in
+# and the test's `monkeypatch`, leaves `PATH` as the case needs it, and returns the
+# program, so that a case that starts the real launcher with it meets the error of that
+# key of `MISSING_TOOL_ERRORS`.
+def _missing_by_name(root: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    empty_path(monkeypatch, root)
+    return f"missing-{uuid.uuid4().hex}"
+
+
+def _missing_by_path(root: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    return str(root / f"gone-{uuid.uuid4().hex}")
+
+
+MISSING_PROGRAMS: dict[str, Callable[[Path, pytest.MonkeyPatch], str]] = {
+    "not-on-path": _missing_by_name,
+    "file-not-found": _missing_by_path,
+}
+
+
 def only_on_path(monkeypatch: pytest.MonkeyPatch, *directories: Path) -> None:
     """Make `directories` the whole of `PATH`, in order."""
     monkeypatch.setenv("PATH", ":".join(str(directory) for directory in directories))
@@ -285,15 +393,42 @@ def _recording_run(
     monkeypatch.setattr(subprocess, "run", recording_run)
 
 
-def started_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """Every command handed to `subprocess.run` from now on, first word included.
+def _recording_popen(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    before: Callable[[Sequence[str], Mapping[str, Any]], None] | None = None,
+    after: Callable[[subprocess.Popen[Any]], None] | None = None,
+) -> None:
+    """Hand every child `subprocess.Popen` starts from now on to the recorders.
 
-    The command still runs. The list is filled as the code under test calls, so a test
-    reads it after the call, and a test that expects no process to start asserts it is
-    empty.
+    `before` sees the command and the keywords as the child is about to start, so a
+    start that fails is recorded too. `after` sees the child that started. Every start
+    goes through `Popen`, those of `subprocess.run` as well as those that do not wait.
+    """
+
+    class RecordingPopen(subprocess.Popen[Any]):
+        def __init__(self, command: Any, *args: Any, **kwargs: Any) -> None:
+            if before is not None:
+                before(command, kwargs)
+            super().__init__(command, *args, **kwargs)
+            if after is not None:
+                after(self)
+
+    monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
+
+
+def started_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """Every command handed to `subprocess.Popen` from now on, first word included.
+
+    A call of `subprocess.run` and a start that does not wait both go through `Popen`.
+    The command still starts. The list is filled as the code under test calls, so a
+    test reads it after the call, and a test that expects no process to start asserts
+    it is empty.
     """
     started: list[list[str]] = []
-    _recording_run(monkeypatch, lambda command, options: started.append(list(command)))
+    _recording_popen(
+        monkeypatch, before=lambda command, options: started.append(list(command))
+    )
     return started
 
 
@@ -311,18 +446,12 @@ def started_timeouts(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
 
 
 def started_process_ids(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """The id of every child `subprocess.run` starts from now on, in the order started.
+    """The id of every child `subprocess.Popen` starts from now on, in order.
 
     The id is read as the child starts, before it has run a line, so it exists however
     slow the machine is and whatever the child does. A test that must say a child is
     gone after a timeout reads it here and does not wait for the child to write it down.
     """
     ids: list[int] = []
-
-    class RecordingPopen(subprocess.Popen[Any]):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            ids.append(self.pid)
-
-    monkeypatch.setattr(subprocess, "Popen", RecordingPopen)
+    _recording_popen(monkeypatch, after=lambda child: ids.append(child.pid))
     return ids

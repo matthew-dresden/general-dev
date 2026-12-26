@@ -168,11 +168,27 @@ def test_the_page_says_what_launch_refuses_resolves_and_returns() -> None:
         "`TimeoutExpired`",
         "`CompletedProcess`",
         "`PROGRAM_NOT_FOUND`",
+        "`launch_background`",
+        "`Popen`",
+        "`PIPE`",
+        "`DEVNULL`",
+        "`STDOUT`",
     ):
         assert name in text, name
     assert "no shell and no option for one" in text
     assert "returned and not raised" in text
     assert "a relative entry of `PATH` is never searched" in text
+
+
+def test_the_page_says_what_the_start_that_does_not_wait_takes_and_returns() -> None:
+    text = _launch_entry()
+
+    assert "`launch_background` starts a process and returns it running" in text
+    assert "without waiting for it" in text
+    assert (
+        "takes `stdin`, `stdout`, `stderr` and `start_new_session` and no other option"
+    ) in text
+    assert "refuses and resolves a command as `launch` does" in text
 
 
 def test_the_page_names_the_modules_that_start_a_process_their_own_way() -> None:
@@ -209,7 +225,11 @@ def test_the_page_says_the_guards_see_the_other_ways_to_start_a_process() -> Non
     ):
         assert way in text, way
     assert "`tests/test_gd_kit_package.py`" in text
-    assert "reads anything from the module by name but `run`" in text
+    assert (
+        "fails when `launch` calls anything in `subprocess` but `run` and `Popen`, or "
+        "reads anything from the module by name but `run`, `Popen`, "
+        "`CompletedProcess`, `TimeoutExpired`, `PIPE`, `DEVNULL` and `STDOUT`"
+    ) in text
 
 
 def test_the_page_says_what_the_scan_of_other_starts_cannot_see() -> None:

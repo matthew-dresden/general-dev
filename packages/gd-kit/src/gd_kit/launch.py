@@ -32,7 +32,7 @@ from __future__ import annotations
 import os
 import subprocess
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import IO, Any
 
 from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 
@@ -41,6 +41,10 @@ from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 # has, and no caller imports `subprocess` for either.
 CompletedProcess = subprocess.CompletedProcess
 TimeoutExpired = subprocess.TimeoutExpired
+Popen = subprocess.Popen
+PIPE = subprocess.PIPE
+DEVNULL = subprocess.DEVNULL
+STDOUT = subprocess.STDOUT
 
 # What a runner raises when the program it was asked to start is not there: the error
 # for a bare name that is on no absolute entry of `PATH`, and the operating system's for
@@ -161,3 +165,21 @@ def launch_bytes(
     child that outlives `timeout`, and nothing for output that is not text.
     """
     return _start(argv, encoding=None, input=input, cwd=cwd, env=env, timeout=timeout)
+
+
+def launch_background(
+    argv: Sequence[str],
+    *,
+    stdin: int | IO[bytes] | None = None,
+    stdout: int | IO[bytes] | None = None,
+    stderr: int | IO[bytes] | None = None,
+    start_new_session: bool = False,
+) -> Popen[bytes]:
+    """Start `argv` as it is given, with no check and no look-up, and return it."""
+    return subprocess.Popen(
+        list(argv),
+        stdin=stdin,
+        stdout=stdout,
+        stderr=stderr,
+        start_new_session=start_new_session,
+    )

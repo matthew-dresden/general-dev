@@ -59,14 +59,15 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from gd_kit.launch import CompletedProcess
+
 from devcontainer_config import instances, repo, state_store
-from devcontainer_config.instance_ops import Runner, subprocess_runner
+from devcontainer_config.instance_ops import CANNOT_START, Runner, subprocess_runner
 from devcontainer_config.state_store import _INTERPOLATION_TOKEN, _SUFFIX_PATTERN
 
 # The one external command this module asks a runner to invoke; every argv
@@ -294,18 +295,18 @@ def bucket_name(root: Path, instance: str) -> str:
     return compose_from_root_hcl(root_hcl_text, instance, zone, project_id)
 
 
-def _combined_output(result: subprocess.CompletedProcess[str]) -> str:
+def _combined_output(result: CompletedProcess[str]) -> str:
     """The probe's stderr and stdout joined, the way gcloud reports its errors."""
     return f"{result.stderr.strip()}\n{result.stdout.strip()}".strip()
 
 
 def _probe_result(
     runner: Runner, argv: Sequence[str], what: str
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Run one probe argv, turning only a spawn failure into an error."""
     try:
         return runner(list(argv), None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise StateStoreGCPError(f"could not run {argv[0]} for {what}: {exc}") from exc
 
 

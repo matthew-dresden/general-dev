@@ -35,7 +35,7 @@ from pathlib import Path
 from gd_kit import pathlook
 
 from devcontainer_config import instances, repo
-from devcontainer_config.instance_ops import Runner, subprocess_runner
+from devcontainer_config.instance_ops import CANNOT_START, Runner, subprocess_runner
 
 # The one external command this module asks a runner to invoke; every argv
 # below starts with it.
@@ -164,7 +164,7 @@ def _probe_text(runner: Runner, argv: Sequence[str], what: str) -> str:
     """Run one aws command and return its stripped stdout, loudly on any failure."""
     try:
         result = runner(list(argv), None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise StateBucketError(f"could not run {argv[0]} for {what}: {exc}") from exc
     value = result.stdout.strip()
     if result.returncode != 0 or not value or value == "None":
@@ -235,7 +235,7 @@ def init_form(root: Path, instance: str, aws_region: str, runner: Runner) -> str
     ]
     try:
         result = runner(list(argv), None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise StateBucketError(
             f"could not run {' '.join(argv)} to probe the backend bucket: {exc}"
         ) from exc
@@ -351,7 +351,7 @@ def list_buckets(root: Path, runner: Runner) -> tuple[BucketListing, ...]:
     argv = [AWS_EXECUTABLE, "s3api", "list-buckets", "--output", "json"]
     try:
         result = runner(argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise StateBucketError(
             f"could not run {argv[0]} to list buckets: {exc}"
         ) from exc
@@ -427,7 +427,7 @@ def _purge_versions(bucket: str, runner: Runner) -> int:
     ]
     try:
         result = runner(argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise StateBucketError(
             f"could not run {argv[0]} for {bucket!r}: {exc}"
         ) from exc
@@ -466,7 +466,7 @@ def _purge_versions(bucket: str, runner: Runner) -> int:
         ]
         try:
             delete_result = runner(delete_argv, None)
-        except OSError as exc:
+        except CANNOT_START as exc:
             raise StateBucketError(
                 f"could not run {argv[0]} to purge {bucket!r}: {exc}"
             ) from exc
@@ -521,7 +521,7 @@ def delete_bucket(bucket: str, region: str, runner: Runner) -> str:
     ]
     try:
         head = runner(head_argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise StateBucketError(
             f"could not run {head_argv[0]} for {bucket!r}: {exc}"
         ) from exc
@@ -552,7 +552,7 @@ def delete_bucket(bucket: str, region: str, runner: Runner) -> str:
     ]
     try:
         deleted = runner(delete_argv, None)
-    except OSError as exc:
+    except CANNOT_START as exc:
         raise StateBucketError(
             f"could not run {delete_argv[0]} for {bucket!r}: {exc}"
         ) from exc

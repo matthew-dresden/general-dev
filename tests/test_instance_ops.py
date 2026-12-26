@@ -3807,9 +3807,12 @@ def test_state_with_no_openssl_on_path_records_it_for_the_certificate(
     runner = _FakeRunner()
     runner.queue(_params_result([]))
     runner.queue(_err("no such context: anything"))
-    empty_path(monkeypatch, tmp_path)
+    # `state` reads the repository slug through git, so `PATH` stays whole and the
+    # one program the certificate read asks for is a name that is on none of it.
+    absent = f"openssl-absent-{uuid.uuid4().hex}"
+    monkeypatch.setattr(certs, "OPENSSL_EXECUTABLE", absent)
     with pytest.raises(ExecutableNotFoundError) as not_found:
-        resolve_executable(certs.OPENSSL_EXECUTABLE)
+        resolve_executable(absent)
 
     snapshot = ops.state(root, name, runner=runner)
 

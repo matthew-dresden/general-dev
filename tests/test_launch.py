@@ -3,8 +3,14 @@
 Every case starts a real program: a stand-in executable on a `PATH` of the test's own,
 or the interpreter running the suite, which a small script turns into a program that
 reports what it was started with. `started_commands` records what is handed to
-`subprocess.run` and still runs it, so a case can say that the first word of a command
-was an absolute path, and that a refused command started nothing.
+`subprocess.Popen`, which every start goes through, and still starts it, so a case can
+say that the first word of a command was an absolute path, and that a refused command
+started nothing.
+
+`launch` and `launch_bytes` wait for the child. `launch_background` does not, and
+returns it running. What a command has to satisfy to be started at all is the same for
+the three, so those cases run for all of them, the third through `_start_and_wait`,
+which waits for the child the case started.
 """
 
 from __future__ import annotations
@@ -15,6 +21,8 @@ import inspect
 import json
 import os
 import signal
+import stat
+import subprocess
 import sys
 import time
 import uuid
@@ -25,30 +33,65 @@ from typing import Any
 import pytest
 from command_wait_support import deadline_seconds, stand_in_lifetime_seconds
 from executable_support import (
+    MISSING_PROGRAMS,
+    MISSING_TOOL_ERRORS,
     RELATIVE_ENTRIES,
+    REPORTED_STDERR,
+    REPORTED_STDOUT,
+    REPORTS_HOW_IT_WAS_STARTED,
     Answer,
     StandInTool,
     carried_by_working_directory,
     child_timeout_seconds,
     empty_path,
+    ended_at_exit,
+    never_answering_tool,
     only_on_path,
+    read_report,
     recorded_lookups,
+    standard_input_is_a_pipe,
     started_commands,
     started_process_ids,
     started_timeouts,
+    stream_identity,
 )
 from gd_kit import launch as launch_module
 from gd_kit.executables import ExecutableNotFoundError
 from gd_kit.launch import (
+    DEVNULL,
+    PIPE,
+    PROGRAM_NOT_FOUND,
+    STDOUT,
+    CompletedProcess,
     LaunchError,
+    Popen,
     TimeoutExpired,
     launch,
+    launch_background,
     launch_bytes,
 )
+
+
+def _start_and_wait(
+    argv: Any, *, timeout: float | None = None
+) -> CompletedProcess[Any]:
+    """`launch_background` for a case written for the starts that wait: start the child
+    with both output pipes, wait for it and return what it printed, as bytes."""
+    process = launch_background(argv, stdout=PIPE, stderr=PIPE)
+    stdout, stderr = process.communicate(timeout=timeout)
+    return CompletedProcess(argv, process.returncode, stdout, stderr)
+
 
 _LAUNCHERS: dict[str, Callable[..., Any]] = {
     "launch": launch,
     "launch_bytes": launch_bytes,
+}
+
+# The three starts, for what a command has to satisfy before anything starts and how a
+# program is found. The third is the start that does not wait, seen through the wait.
+_STARTERS: dict[str, Callable[..., Any]] = {
+    **_LAUNCHERS,
+    "launch_background": _start_and_wait,
 }
 
 # A program that reports where it runs and what it was given, as JSON on its stdout.
@@ -134,7 +177,7 @@ def _in_the_form_of(starter: Callable[..., Any], text: str) -> str | bytes:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 @pytest.mark.parametrize(
     ("position", "word"),
     [
@@ -169,7 +212,7 @@ def test_a_word_that_is_not_a_str_is_refused_naming_its_position_and_nothing_sta
     assert stand_in.calls == []
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 @pytest.mark.parametrize(
     "argv",
     [
@@ -189,7 +232,7 @@ def test_a_command_that_names_no_program_is_refused_and_nothing_starts(
     assert started == []
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 @pytest.mark.parametrize(
     ("program", "from_subdirectory"),
     [
@@ -223,7 +266,7 @@ def test_a_relative_path_with_a_separator_is_refused_even_when_a_program_is_ther
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 def test_a_bare_name_is_looked_up_once_and_started_by_the_absolute_path_found(
     starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -240,7 +283,7 @@ def test_a_bare_name_is_looked_up_once_and_started_by_the_absolute_path_found(
     assert stand_in.calls == [["--flag", "value"]]
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 def test_an_absolute_path_is_used_as_given_and_looked_up_nowhere(
     starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -257,7 +300,26 @@ def test_an_absolute_path_is_used_as_given_and_looked_up_nowhere(
     assert stand_in.calls == [["one"]]
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
+@pytest.mark.parametrize("kind", MISSING_PROGRAMS)
+def test_a_missing_program_raises_the_error_of_its_kind_which_program_not_found_names(
+    starter: Callable[..., Any],
+    kind: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A name on no entry of `PATH` is `ExecutableNotFoundError`, and an absolute path
+    that is gone is the operating system's `FileNotFoundError`: the two errors a caller
+    that words a missing program catches, `PROGRAM_NOT_FOUND`."""
+    program = MISSING_PROGRAMS[kind](tmp_path, monkeypatch)
+
+    with pytest.raises(PROGRAM_NOT_FOUND) as raised:
+        starter([program])
+
+    assert isinstance(raised.value, type(MISSING_TOOL_ERRORS[kind](program)))
+
+
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 def test_a_tool_that_is_not_on_path_raises_the_error_that_names_it_and_starts_nothing(
     starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -272,7 +334,7 @@ def test_a_tool_that_is_not_on_path_raises_the_error_that_names_it_and_starts_no
     assert started == []
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 @pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
 def test_a_relative_entry_of_path_is_not_searched(
     starter: Callable[..., Any],
@@ -493,7 +555,7 @@ def test_launch_bytes_returns_output_that_is_not_text_as_it_is(tmp_path: Path) -
     assert done.stdout == b"\xff\xfe"
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 def test_a_non_zero_exit_is_returned_with_both_streams_and_not_raised(
     starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -515,12 +577,14 @@ def test_a_non_zero_exit_is_returned_with_both_streams_and_not_raised(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize(
+    "starter", [launch, launch_bytes, launch_background], ids=lambda f: f.__name__
+)
 def test_the_launcher_takes_no_shell_option(starter: Callable[..., Any]) -> None:
     assert "shell" not in inspect.signature(starter).parameters
 
 
-@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+@pytest.mark.parametrize("starter", _STARTERS.values(), ids=list(_STARTERS))
 def test_shell_syntax_in_an_argument_reaches_the_program_as_plain_text(
     starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -534,3 +598,161 @@ def test_shell_syntax_in_an_argument_reaches_the_program_as_plain_text(
 
     assert stand_in.calls == [[argument]]
     assert not marker.exists()
+
+
+# ---------------------------------------------------------------------------
+# The start that does not wait
+# ---------------------------------------------------------------------------
+
+
+def _reporting_command(root: Path, *after: str) -> tuple[list[str], Path]:
+    """The command of a program that reports how it was started, and the file it writes
+    the report to; `after` is what follows the file in its arguments."""
+    report = root / f"report-{uuid.uuid4().hex}.json"
+    return [*_program(root, REPORTS_HOW_IT_WAS_STARTED), str(report), *after], report
+
+
+def test_the_start_that_does_not_wait_takes_the_streams_and_the_session_only() -> None:
+    parameters = inspect.signature(launch_background).parameters
+
+    assert list(parameters) == [
+        "argv",
+        "stdin",
+        "stdout",
+        "stderr",
+        "start_new_session",
+    ]
+    assert all(
+        parameter.kind is inspect.Parameter.KEYWORD_ONLY
+        for name, parameter in parameters.items()
+        if name != "argv"
+    )
+
+
+def test_the_launcher_hands_on_the_popen_type_and_the_three_pipe_constants() -> None:
+    assert launch_module.Popen is subprocess.Popen
+    assert (PIPE, DEVNULL, STDOUT) == (
+        subprocess.PIPE,
+        subprocess.DEVNULL,
+        subprocess.STDOUT,
+    )
+
+
+def test_the_start_that_does_not_wait_returns_the_child_running_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _tool_name()
+    lifetime = stand_in_lifetime_seconds()
+    only_on_path(monkeypatch, never_answering_tool(tmp_path, name, lifetime))
+    began = time.monotonic()
+
+    process = launch_background([name])
+
+    with ended_at_exit(process):
+        elapsed = time.monotonic() - began
+        assert isinstance(process, Popen)
+        assert process.poll() is None, "the child is still running as the call returns"
+        assert elapsed < lifetime
+    assert process.poll() is not None
+
+
+def test_a_pipe_for_each_output_and_the_null_device_for_input_reach_the_child(
+    tmp_path: Path,
+) -> None:
+    command, report_file = _reporting_command(tmp_path)
+
+    with standard_input_is_a_pipe():
+        process = launch_background(command, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+    with ended_at_exit(process):
+        stdout, stderr = process.communicate(timeout=child_timeout_seconds())
+
+    report = read_report(report_file)
+    assert process.returncode == 0
+    assert (stdout, stderr) == (REPORTED_STDOUT.encode(), REPORTED_STDERR.encode())
+    assert report["stdin_is_the_null_device"]
+    assert report["streams"][1]["mode"] == stat.S_IFIFO
+    assert report["streams"][2]["mode"] == stat.S_IFIFO
+
+
+def test_stderr_sent_to_stdout_arrives_on_the_stdout_pipe_in_the_order_written(
+    tmp_path: Path,
+) -> None:
+    command, _ = _reporting_command(tmp_path)
+
+    process = launch_background(command, stdout=PIPE, stderr=STDOUT)
+    with ended_at_exit(process):
+        stdout, stderr = process.communicate(timeout=child_timeout_seconds())
+
+    assert stdout == (REPORTED_STDOUT + REPORTED_STDERR).encode()
+    assert stderr is None
+
+
+def test_a_file_the_caller_closes_after_the_start_is_still_the_childs_output(
+    tmp_path: Path,
+) -> None:
+    """The child writes only after the caller has let go of its own handle, so what is
+    in the file was written through the child's copy of the descriptor."""
+    command, report_file = _reporting_command(tmp_path, "after-stdin")
+    log = tmp_path / "log"
+
+    with log.open("ab") as handle:
+        process = launch_background(command, stdin=PIPE, stdout=handle, stderr=STDOUT)
+    with ended_at_exit(process):
+        assert process.stdin is not None, "the caller holds a pipe to the child's input"
+        process.communicate(input=b"go\n", timeout=child_timeout_seconds())
+
+    report = read_report(report_file)
+    assert process.returncode == 0
+    assert report["streams"][0]["mode"] == stat.S_IFIFO
+    assert log.read_bytes() == (REPORTED_STDOUT + REPORTED_STDERR).encode()
+    assert report["streams"][1]["inode"] == log.stat().st_ino
+    assert report["streams"][2]["inode"] == log.stat().st_ino
+
+
+def test_a_stream_given_nothing_is_the_one_this_process_has(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    command, report_file = _reporting_command(tmp_path)
+
+    with standard_input_is_a_pipe():
+        inherited = [stream_identity(descriptor) for descriptor in (0, 1, 2)]
+        process = launch_background(command)
+    with ended_at_exit(process):
+        process.wait(timeout=child_timeout_seconds())
+
+    report = read_report(report_file)
+    captured = capfd.readouterr()
+    assert process.returncode == 0
+    assert inherited[0]["mode"] == stat.S_IFIFO
+    assert report["streams"] == inherited
+    assert REPORTED_STDOUT in captured.out
+    assert REPORTED_STDERR in captured.err
+
+
+def test_start_new_session_gives_the_child_a_session_of_its_own(tmp_path: Path) -> None:
+    command, report_file = _reporting_command(tmp_path)
+
+    process = launch_background(
+        command, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True
+    )
+    with ended_at_exit(process):
+        process.wait(timeout=child_timeout_seconds())
+
+    report = read_report(report_file)
+    assert report["session"] == report["pid"] == process.pid
+    assert report["group"] == process.pid
+    assert report["session"] != os.getsid(0)
+
+
+def test_without_start_new_session_the_child_stays_in_the_session_of_this_process(
+    tmp_path: Path,
+) -> None:
+    command, report_file = _reporting_command(tmp_path)
+
+    process = launch_background(command, stdout=DEVNULL, stderr=DEVNULL)
+    with ended_at_exit(process):
+        process.wait(timeout=child_timeout_seconds())
+
+    report = read_report(report_file)
+    assert report["session"] == os.getsid(0)
+    assert report["session"] != report["pid"]

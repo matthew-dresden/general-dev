@@ -4,11 +4,11 @@ their own are named in one list.
 A module that imports `subprocess` has a way to start a process of its own, with a bare
 name looked up by the operating system and no look at its arguments. The launcher is the
 one module that is meant to import it. The modules below it, each of which imports
-`subprocess` for a process the launcher does not yet start or for a type, are listed
-once, with why. A change that moves one of them to the launcher takes its entry out of
-the list, and the test fails on an entry whose module has already moved, so the list
-cannot go on naming modules that no longer import it. The list can only shrink: a test
-pins the most entries it may hold, and a change that removes one lowers the number.
+`subprocess` because it cannot import the kit, are listed once, with why. A change that
+moves one of them to the launcher takes its entry out of the list, and the test fails on
+an entry whose module has already moved, so the list cannot go on naming modules that no
+longer import it. The list can only shrink: a test pins the most entries it may hold,
+and a change that removes one lowers the number.
 
 `import subprocess` is one way to start a process. The others are searched for by name
 in the same tracked Python: `os.system`, `os.popen`, `os.exec*`, `os.fexecve`,
@@ -18,15 +18,19 @@ the `asyncio.subprocess` chain), an event loop's `subprocess_exec` and
 `ctypes`, `posix` or `_posixsubprocess`, an import of `subprocess` by a name that is a
 literal, and the `subprocess` module reached by way of another module (`from
 gd_kit.launch import subprocess`, `launch.subprocess`), since the launcher imports it.
-None occurs in the tracked Python today, so the test asks for none. A module that needs
-one starts the process with `gd_kit.launch`, or the change that adds it says why in a
-list of its own, as the one above does.
+The `Popen` the launcher hands on is the same reach: it starts a process when called,
+with no look at the command, so a name that stands for it may annotate and nothing
+more. A call, a subclass, a copy of it or a method of it is found, whatever the import
+that brought it. None occurs in the tracked Python today, so the test asks for none. A
+module that needs one starts the process with `gd_kit.launch`, or the change that adds
+it says why in a list of its own, as the one above does.
 
 The scans read the tracked Python outside `tests/` as syntax and read names, not
 values. What a program computes is out of their sight: `getattr` on a module,
-`globals()`, `vars(os)`, `sys.modules`, a name built for `importlib`. Bandit flags
-`eval` and `exec` of a string. A further set of cases feeds each detector the forms it
-must find and the ones it must leave alone, so a scan cannot pass by finding nothing.
+`globals()`, `vars(os)`, `sys.modules`, a name built for `importlib`, `getattr` on the
+launcher for `Popen`. Bandit flags `eval` and `exec` of a string. A further set of cases
+feeds each detector the forms it must find and the ones it must leave alone, so a scan
+cannot pass by finding nothing.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ import re
 from pathlib import Path
 
 import pytest
+from ast_support import annotation_node_ids
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import tracked_files
@@ -49,17 +54,11 @@ _SCRIPTS = ".claude/plugins/devcontainer/scripts/devcontainer_config"
 
 # The most entries `_START_THEIR_OWN` may hold. A change that takes a module out of the
 # list lowers this number with it, and nothing raises it.
-_MOST_THAT_MAY_IMPORT = 8
+_MOST_THAT_MAY_IMPORT = 4
 
 # The modules that still import `subprocess`, and why. Taking a module out of this list
 # is part of the change that moves its starts to `gd_kit.launch`.
 _START_THEIR_OWN: dict[str, str] = {
-    f"{_SCRIPTS}/transport.py": "the transport commands start their own processes",
-    f"{_SCRIPTS}/transport_gcp.py": "the transport commands start their own processes",
-    f"{_SCRIPTS}/transport_ssh.py": (
-        "annotations only, it starts nothing: `transport` starts the forward it holds"
-    ),
-    f"{_SCRIPTS}/forwards.py": "the forward commands start their own processes",
     f"{_SCRIPTS}/workspace_guard.py": (
         "it uses the standard library alone, and a test pins that"
     ),
@@ -113,10 +112,27 @@ _STARTING_ATTRIBUTES = frozenset({"subprocess_exec", "subprocess_shell"})
 # The functions that import a module by a name given as text.
 _IMPORTING_BY_NAME = frozenset({"importlib.import_module", "__import__"})
 
+# The class the launcher hands on, which starts a process when it is called. It is a
+# type to annotate with; a call, a subclass or a copy of it is a start that skips what
+# `launch_background` looks at in a command.
+_LAUNCHER_POPEN = "gd_kit.launch.Popen"
+
+
+def _relative_launcher_origin(node: ast.ImportFrom, name: str) -> str | None:
+    """What `name` stands for when a relative import takes it from the launcher: `Popen`
+    of `from .launch import Popen`, and `launch` of `from . import launch`; `None` for
+    any other relative import."""
+    if node.module == "launch":
+        return f"gd_kit.launch.{name}"
+    if node.module is None and name == "launch":
+        return "gd_kit.launch"
+    return None
+
 
 def _origins(tree: ast.AST) -> dict[str, str]:
     """What every name an import binds stands for: `{"o": "os"}` for `import os as o`
-    and `{"system": "os.system"}` for `from os import system`."""
+    and `{"system": "os.system"}` for `from os import system`. A relative import is
+    read only when it takes the launcher or a name from it."""
     origins: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -129,6 +145,11 @@ def _origins(tree: ast.AST) -> dict[str, str]:
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             for alias in node.names:
                 origins[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+        elif isinstance(node, ast.ImportFrom) and node.level > 0:
+            for alias in node.names:
+                origin = _relative_launcher_origin(node, alias.name)
+                if origin is not None:
+                    origins[alias.asname or alias.name] = origin
     return origins
 
 
@@ -172,20 +193,54 @@ def _starting_imports(node: ast.Import | ast.ImportFrom) -> set[str]:
     return found
 
 
+def _launcher_popen_uses(tree: ast.AST, origins: dict[str, str]) -> set[str]:
+    """`{"gd_kit.launch.Popen"}` when `tree` uses the class the launcher hands on for
+    anything but a type, and the empty set when it does not.
+
+    A name that stands for it, by any import of the launcher, is a type in an annotation
+    and in `Popen[bytes]` written as a value (a type alias). Called, subclassed, copied,
+    handed to another function or reached for a method, it is a start that no argument
+    check stands in front of. `Popen[bytes](...)` and `class Q(Popen[bytes])` are a call
+    and a subclass as well.
+    """
+    started = {
+        id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)
+    } | {
+        id(base)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        for base in node.bases
+    }
+    subscripted = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Subscript) and id(node) not in started
+    }
+    types_only = annotation_node_ids(tree) | subscripted
+    return {
+        _LAUNCHER_POPEN
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name | ast.Attribute)
+        and _resolved(node, origins) == _LAUNCHER_POPEN
+        and id(node) not in types_only
+    }
+
+
 def _other_starts(source: str) -> set[str]:
     """Every way `source` starts a process other than by importing `subprocess`.
 
     Each is a dotted name (`os.system`, `os.execv`, `asyncio.create_subprocess_exec`),
     an `import` of a module that runs programs (`import ctypes`), a method of an event
     loop (`.subprocess_exec`), the `subprocess` module reached by way of another module
-    (`gd_kit.launch.subprocess`), or an import of `subprocess` by a name that is text
-    (`importlib.import_module("subprocess")`). It reads names, not values: what is
+    (`gd_kit.launch.subprocess`), an import of `subprocess` by a name that is text
+    (`importlib.import_module("subprocess")`), or the `Popen` the launcher hands on used
+    for more than a type (`gd_kit.launch.Popen`). It reads names, not values: what is
     computed (`getattr`, `vars(os)`, `sys.modules`, a name built for `importlib`) is
     out of its sight.
     """
     tree = ast.parse(source)
     origins = _origins(tree)
-    found: set[str] = set()
+    found: set[str] = _launcher_popen_uses(tree, origins)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import | ast.ImportFrom):
             found |= _starting_imports(node)
@@ -246,8 +301,10 @@ def test_only_the_launcher_and_the_listed_modules_import_subprocess() -> None:
 
     unlisted = sorted(importers - {_LAUNCHER, *_START_THEIR_OWN})
     assert unlisted == [], (
-        "start the process with `gd_kit.launch.launch` (or `launch_bytes`) and import "
-        f"`CompletedProcess` and `TimeoutExpired` from it: {unlisted}"
+        "start the process with `gd_kit.launch.launch` (or `launch_bytes`, or "
+        "`launch_background` for one that is not waited for) and import "
+        "`CompletedProcess`, `Popen`, `TimeoutExpired` and the pipe constants from "
+        f"it: {unlisted}"
     )
 
 
@@ -275,7 +332,9 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
     found = sorted(_other_ways())
 
     assert found == [], (
-        f"start the process with `gd_kit.launch.launch` (or `launch_bytes`): {found}"
+        "start the process with `gd_kit.launch.launch` (or `launch_bytes`, or "
+        "`launch_background` for one that is not waited for); the `Popen` it hands "
+        f"on is for annotations: {found}"
     )
 
 
@@ -376,6 +435,70 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
         ),
         ("__import__('subprocess')", {'__import__("subprocess")'}),
         ("def f():\n    import os\n    return os.system\n", {"os.system"}),
+        (
+            "from gd_kit.launch import Popen\nPopen('ls | wc', shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen as P\nP(['ls'], shell=True, env={})\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit import launch\nlaunch.Popen('ls', shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "import gd_kit.launch\ngd_kit.launch.Popen(['a'])\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "import gd_kit.launch as run\nrun.Popen(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nclass Q(Popen):\n    pass\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nPopen[bytes](['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nclass Q(Popen[bytes]):\n    pass\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nP = Popen\nP(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "import functools\nfrom gd_kit.launch import Popen\n"
+            "functools.partial(Popen, shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\nPopen.__init__(child, ['a'])\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\n"
+            "def f(argv):\n    return Popen(argv, shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from gd_kit.launch import Popen\n"
+            "def f(child: Popen[bytes]) -> Popen[bytes]:\n"
+            "    return Popen(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from .launch import Popen\nPopen(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
+        (
+            "from . import launch\nlaunch.Popen(['a'], shell=True)\n",
+            {"gd_kit.launch.Popen"},
+        ),
     ],
     ids=[
         "os-system",
@@ -421,6 +544,21 @@ def test_no_module_starts_a_process_in_a_way_other_than_importing_subprocess() -
         "import-module-taken-from-importlib",
         "dunder-import",
         "a-reference-that-is-not-called",
+        "the-launchers-popen-called",
+        "the-launchers-popen-called-under-an-alias",
+        "the-launchers-popen-by-attribute",
+        "the-launchers-popen-by-package",
+        "the-launchers-popen-by-an-aliased-module",
+        "a-subclass-of-the-launchers-popen",
+        "the-launchers-popen-subscripted-and-called",
+        "a-subclass-of-the-launchers-popen-subscripted",
+        "a-copy-of-the-launchers-popen",
+        "the-launchers-popen-handed-to-partial",
+        "a-method-of-the-launchers-popen",
+        "the-launchers-popen-called-in-a-function",
+        "the-launchers-popen-called-where-it-also-annotates",
+        "the-launchers-popen-taken-by-a-relative-import",
+        "the-launchers-popen-by-attribute-of-a-relative-import",
     ],
 )
 def test_the_scan_finds_every_other_way_to_start_a_process(
@@ -447,6 +585,21 @@ def test_the_scan_finds_every_other_way_to_start_a_process(
         "import posixpath\nposixpath.join('a', 'b')\n",
         "from gd_kit import launch\nlaunch.launch(['a'])\nlaunch.launch_bytes(['a'])\n",
         "from gd_kit.launch import CompletedProcess, TimeoutExpired\n",
+        "from gd_kit.launch import DEVNULL, PIPE, STDOUT, Popen, launch_background\n"
+        "launch_background(['a'], stdout=PIPE, stderr=STDOUT, stdin=DEVNULL)\n",
+        "from gd_kit.launch import Popen\n"
+        "def f(child: Popen[bytes], other: Popen) -> Popen[bytes]:\n"
+        "    held: Popen[bytes] | None = None\n"
+        "    return child\n",
+        "from collections.abc import Callable\nfrom gd_kit.launch import Popen\n"
+        "Launcher = Callable[[list[str]], Popen[bytes]]\n",
+        "from collections.abc import Callable\nfrom gd_kit.launch import Popen\n"
+        "Launcher = Callable[[list[str]], 'Popen[bytes]']\n",
+        "from .launch import Popen\ndef f(child: Popen[bytes]) -> None:\n    pass\n",
+        "from elsewhere import Popen\nPopen(['a'])\n",
+        "class Popen:\n    pass\n\n\nPopen()\n",
+        "from gd_kit import launch\n"
+        "launch.launch_background(['a'], stdout=launch.PIPE, stdin=launch.DEVNULL)\n",
     ],
     ids=[
         "os-that-starts-nothing",
@@ -463,6 +616,14 @@ def test_the_scan_finds_every_other_way_to_start_a_process(
         "posixpath-is-not-posix",
         "the-launchers-functions",
         "the-launchers-types",
+        "the-launchers-start-that-does-not-wait",
+        "the-launchers-popen-in-annotations",
+        "the-launchers-popen-in-a-type-alias",
+        "the-launchers-popen-in-a-text-annotation",
+        "the-launchers-popen-in-an-annotation-by-a-relative-import",
+        "a-popen-of-another-module",
+        "a-class-named-like-it",
+        "the-launchers-constants-by-attribute",
     ],
 )
 def test_the_scan_leaves_what_does_not_start_a_process_alone(source: str) -> None:

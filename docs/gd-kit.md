@@ -88,32 +88,40 @@ Each module has one job. The import name is `gd_kit`.
 - `launch`: The one place the kit starts a process. `launch` returns the
   finished process with its output decoded as UTF-8, and text that is not UTF-8
   is `UnicodeDecodeError`, never replaced. `launch_bytes` returns the bytes, for
-  output that is a path, and takes the same `cwd`, `env` and `timeout`. A
-  command is a sequence of `str`: a word of another
-  type is `LaunchError`, which names its position and its type and never its
-  value, before anything starts. A bare program name is looked up once, at the
-  call, by `resolve_executable`, and the path found is what starts, so a name
-  that is not on `PATH` is `ExecutableNotFoundError` and a relative entry of
-  `PATH` is never searched. An absolute path is started as given, and a relative
-  path that holds a separator (`./tool`, `bin/tool`) is `LaunchError`. There is
+  output that is a path, and takes the same `cwd`, `env` and `timeout`.
+  `launch_background` starts a process and returns it running, a `Popen[bytes]`,
+  without waiting for it, for a caller that holds a child for as long as it
+  works: a forward it reads from a pipe, a daemon whose output goes to a log. It
+  takes `stdin`, `stdout`, `stderr` and `start_new_session` and no other option,
+  and refuses and resolves a command as `launch` does; the child is the
+  caller's to read from and to end. A command is a sequence of `str`: a word of
+  another type is `LaunchError`, which names its position and its type and
+  never its value, before anything starts. A bare program name is looked up
+  once, at the call, by `resolve_executable`, and the path found is what
+  starts, so a name that is not on `PATH` is `ExecutableNotFoundError` and a
+  relative entry of `PATH` is never searched. An absolute path is started as
+  given, and a relative path that holds a separator (`./tool`, `bin/tool`) is
+  `LaunchError`. There is
   no shell and no option for one, so an argument reaches the program as the text
   it is. A command that exits non-zero is returned and not raised. The launcher
   has no deadline of its own: where a caller gives `timeout`, the child is ended
-  and `TimeoutExpired` is raised. `CompletedProcess` and `TimeoutExpired` are
-  the standard library's, handed on from the module so that a caller does not
-  import `subprocess`, and `PROGRAM_NOT_FOUND` is the two errors a runner raises
-  for a program that is not there (`ExecutableNotFoundError` for a name, and
-  `FileNotFoundError` for an absolute path that is gone), which a caller that
-  words the failure for its own command catches. `PATH` is read at every call
-  and nothing is kept. `runner` and `gitcmd`, and the `repo`, `hostcreds`,
-  `containers`, `certs` and `instance_ops` modules of `devcontainer_config`,
-  start their processes through it. The modules that start a process of their
-  own are the transport and forward modules of
-  `devcontainer_config`, and four files that cannot import the kit: the two
-  scripts the `executables` entry names, the relay listener the Azure module
-  ships to a VM that has the standard library alone, and `workspace_guard`,
-  which uses the standard library alone and a test pins that. `transport_ssh`
-  imports `subprocess` for a type and starts nothing.
+  and `TimeoutExpired` is raised. `CompletedProcess`, `Popen` and
+  `TimeoutExpired` are the standard library's, and so are `PIPE`, `DEVNULL` and
+  `STDOUT`, which say where a stream of `launch_background` goes. The module
+  hands all of them on so that a caller does not import `subprocess`, and
+  `PROGRAM_NOT_FOUND` is the two errors a runner raises for a program that is
+  not there (`ExecutableNotFoundError` for a name, and `FileNotFoundError` for
+  an absolute path that is gone), which a caller that words the failure for its
+  own command catches. `PATH` is read at every call and nothing is kept.
+  `runner` and `gitcmd`, and the `repo`, `hostcreds`, `containers`, `certs`,
+  `instance_ops`, `transport`, `transport_gcp` and `forwards` modules of
+  `devcontainer_config`, start their processes through it; `transport` and
+  `transport_gcp` start a forward and `forwards` its daemon with
+  `launch_background`. The only files that start a process of their own are
+  four that cannot import the kit: the two scripts the `executables` entry
+  names, the relay listener the Azure module ships to a VM that has the
+  standard library alone, and `workspace_guard`, which uses the standard
+  library alone and a test pins that.
   `tests/test_one_launcher.py` holds the list of the modules
   that import `subprocess`, which can only shrink, and fails when a module that
   is not on it imports `subprocess`, or when one on it does not. It also fails
@@ -124,13 +132,20 @@ Each module has one job. The import name is `gd_kit`.
   `subprocess_shell`, `pty.spawn`, `pty.fork`, an import of `multiprocessing`,
   `ctypes`, `posix` or `_posixsubprocess`, an import of `subprocess` by a name
   given as text, or the `subprocess` module reached by way of another module
-  (`launch.subprocess`). The scan reads names and cannot see what a program
-  computes: `getattr` on a module, `globals()`, `vars(os)`, `sys.modules` and
-  computed `importlib` names, so `sys.modules["subprocess"].Popen`, and the
-  same read through `globals()`, pass every guard in `launch`. Bandit flags
-  `eval` and `exec` of a string. `tests/test_gd_kit_package.py` fails when
-  `launch` calls anything in `subprocess` but its one `run`, or reads anything
-  from the module by name but `run`, `CompletedProcess` and `TimeoutExpired`.
+  (`launch.subprocess`). It also finds the `Popen` that `launch` hands on used
+  for more than a type: a call, a subclass, a copy of it or a method of it, by
+  any import of `launch`; an annotation and a type alias are left alone. The
+  scan reads names and cannot see what a program computes: `getattr` on a
+  module, `globals()`, `vars(os)`, `sys.modules` and computed `importlib`
+  names, so `sys.modules["subprocess"].Popen`, and the same read through
+  `globals()`, pass every guard in `launch`. A `Popen` taken from `launch` by a
+  computed name, as `getattr(launch, "Popen")`, is out of sight in the same
+  way. Bandit flags `eval` and `exec` of a string.
+  `tests/test_gd_kit_package.py` fails when `launch` calls anything in
+  `subprocess` but `run` and `Popen`, or reads anything from the module by name
+  but `run`, `Popen`, `CompletedProcess`, `TimeoutExpired`, `PIPE`, `DEVNULL`
+  and `STDOUT`. A name `launch` binds to one of them counts the same when it is
+  used for more than an annotation.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

@@ -154,7 +154,6 @@ import os
 import selectors
 import shlex
 import socket
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -163,6 +162,14 @@ from pathlib import Path
 from typing import IO, NoReturn
 
 from gd_kit import pathlook
+from gd_kit.launch import (
+    PIPE,
+    PROGRAM_NOT_FOUND,
+    Popen,
+    TimeoutExpired,
+    launch,
+    launch_background,
+)
 
 from devcontainer_config import certs, instances, repo
 from devcontainer_config.hostprobe import (
@@ -375,28 +382,23 @@ class InvalidContextNameError(TransportError):
 def subprocess_command_runner(
     command: Sequence[str], timeout_seconds: float | None
 ) -> CommandResult:
-    """The production `CommandRunner`: a real, bounded subprocess.
+    """The production `CommandRunner`: a real, bounded process, started by
+    `gd_kit.launch.launch`.
 
     Shaped exactly like `devcontainer_config.hostprobe.CommandRunner` so this
     module's own callers (and `hostprobe`'s) can share one runner instance.
-    `FileNotFoundError` (the binary is not on PATH) and
-    `subprocess.TimeoutExpired` (the process did not exit within
-    `timeout_seconds`) are both real outcomes, not exceptions a caller of
-    this seam should ever have to catch: each becomes its own distinct
+    A program that is not there (`PROGRAM_NOT_FOUND`: the name is not on PATH, or
+    an absolute path is gone) and `TimeoutExpired` (the process did not exit
+    within `timeout_seconds`) are both real outcomes, not exceptions a caller
+    of this seam should ever have to catch: each becomes its own distinct
     `CommandResult` field, the same three-outcomes contract
     `hostprobe.CommandResult`'s own docstring establishes.
     """
     try:
-        completed = subprocess.run(
-            list(command),
-            capture_output=True,
-            text=True,
-            timeout=timeout_seconds,
-            check=False,
-        )
-    except FileNotFoundError:
+        completed = launch(command, timeout=timeout_seconds)
+    except PROGRAM_NOT_FOUND:
         return CommandResult(exit_code=127, binary_missing=True)
-    except subprocess.TimeoutExpired as exc:
+    except TimeoutExpired as exc:
         stdout = exc.stdout if isinstance(exc.stdout, str) else ""
         stderr = exc.stderr if isinstance(exc.stderr, str) else ""
         return CommandResult(exit_code=-1, stdout=stdout, stderr=stderr, timed_out=True)
@@ -405,11 +407,12 @@ def subprocess_command_runner(
     )
 
 
-ProcessLauncher = Callable[[Sequence[str]], "subprocess.Popen[bytes]"]
+ProcessLauncher = Callable[[Sequence[str]], "Popen[bytes]"]
 
 
-def default_process_launcher(command: Sequence[str]) -> subprocess.Popen[bytes]:
-    """The production `ProcessLauncher`: a real, long-lived child process.
+def default_process_launcher(command: Sequence[str]) -> Popen[bytes]:
+    """The production `ProcessLauncher`: a real, long-lived child process, started by
+    `gd_kit.launch.launch_background`.
 
     `stdout` is piped so `wait_ready` can block on it for the session-
     manager-plugin's own readiness announcement (`_PORT_OPENED_MARKER`)
@@ -421,7 +424,7 @@ def default_process_launcher(command: Sequence[str]) -> subprocess.Popen[bytes]:
     `start_forward` with a fake launcher instead of ever spawning a real
     `aws` process.
     """
-    return subprocess.Popen(list(command), stdout=subprocess.PIPE)
+    return launch_background(command, stdout=PIPE)
 
 
 # ---------------------------------------------------------------------------
@@ -1404,7 +1407,7 @@ def start_forward(
     local_port: int,
     profile: str,
     region: str,
-) -> subprocess.Popen[bytes]:
+) -> Popen[bytes]:
     """Launch the `aws ssm start-session` process for one port forward and return its
     handle.
 
@@ -1419,7 +1422,7 @@ def start_forward(
     return launcher(argv)
 
 
-def stop_forward(process: subprocess.Popen[bytes]) -> None:
+def stop_forward(process: Popen[bytes]) -> None:
     """Terminate `process` and wait for it to exit, escalating to a kill if it does not.
 
     `SSM_FORWARD_TIMEOUT` bounds the grace period given to a clean shutdown
@@ -1430,7 +1433,7 @@ def stop_forward(process: subprocess.Popen[bytes]) -> None:
     process.terminate()
     try:
         process.wait(timeout=_forward_timeout_seconds())
-    except subprocess.TimeoutExpired:
+    except TimeoutExpired:
         process.kill()
         process.wait()
 
@@ -1744,7 +1747,7 @@ def handshake(
 def _drain_session_output(session_output: IO[bytes]) -> None:
     """Echo `session_output` to this process's own stdout until EOF.
 
-    `subprocess.Popen.wait()` alone deadlocks once a `stdout=PIPE` child
+    `Popen.wait()` alone deadlocks once a `stdout=PIPE` child
     fills the OS pipe buffer with output nobody reads: the child blocks
     inside its own `write()` call forever, so it never exits, so `wait()`
     never returns -- a real, reachable failure mode here, not a theoretical
@@ -1775,7 +1778,7 @@ class _EstablishedForward:
     not `None` before ever returning one of these.
     """
 
-    process: subprocess.Popen[bytes]
+    process: Popen[bytes]
     session_output: IO[bytes]
     local_port: int
 
@@ -1849,9 +1852,7 @@ def _establish_forward(
     )
 
 
-def _run_until_interrupted(
-    process: subprocess.Popen[bytes], session_output: IO[bytes]
-) -> None:
+def _run_until_interrupted(process: Popen[bytes], session_output: IO[bytes]) -> None:
     """Drain `session_output` and wait for `process` to exit, tearing it down either
     way.
 
@@ -1870,7 +1871,7 @@ def _run_until_interrupted(
 
 
 @contextlib.contextmanager
-def _teardown_forward_on_error(process: subprocess.Popen[bytes]) -> Iterator[None]:
+def _teardown_forward_on_error(process: Popen[bytes]) -> Iterator[None]:
     """Stop `process` via `stop_forward` if the wrapped block raises anything, then
     re-raise.
 

@@ -1,12 +1,13 @@
 """The documents say how the suite is cut into slices, and why the check named `test`
 joins them.
 
-The setup guide holds the variables, their default and the two make targets; the
-gd-kit page holds the one explanation of the check the ruleset requires, since it is the
-page that lists the required checks. The cases read the documents for the names the code
-declares and for the two facts a reader of the workflow needs: that GitHub counts a
-required check that was skipped as passed, which is why the job named `test` runs
-whatever the slices ended as, and that a slice that did not succeed still fails it.
+The setup guide holds the variables, their default, the two make targets and what a
+slice that selects no test does; the gd-kit page holds the one explanation of the
+check the ruleset requires, since it is the page that lists the required checks. The
+cases read the documents for the names the code declares and for the two facts a
+reader of the workflow needs: that GitHub counts a required check that was skipped as
+passed, which is why the job named `test` runs whatever the slices ended as, and that
+a slice that did not succeed still fails it.
 """
 
 from __future__ import annotations
@@ -46,6 +47,23 @@ def test_the_setup_guide_says_a_run_with_no_variable_runs_every_test() -> None:
 
     assert "run every test unless" in guide
     assert "There is no default count" in guide
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "A slice that selects no test ends with pytest exit status 5",
+        "`no tests ran`",
+        "Without pytest-xdist workers the summary line shows how many tests the slice "
+        "deselected",
+        "with workers it does not",
+        "`<n> workers [<m> items]`",
+    ],
+)
+def test_the_setup_guide_says_an_empty_slice_fails_and_where_a_slice_size_shows(
+    fact: str,
+) -> None:
+    assert fact in _document("environment-setup.md")
 
 
 @pytest.mark.parametrize(

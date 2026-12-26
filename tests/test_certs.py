@@ -52,6 +52,17 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from executable_support import (
+    MISSING_TOOL_ERRORS,
+    RELATIVE_ENTRIES,
+    Answer,
+    StandInTool,
+    carried_by_working_directory,
+    empty_path,
+    only_on_path,
+    started_commands,
+)
+from gd_kit.executables import ExecutableNotFoundError
 from refusal_support import (
     NEEDS_A_PERMISSION_REFUSAL,
     NO_LIST,
@@ -394,7 +405,7 @@ def test_openssl_missing_fails_before_creating_anything(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     certs = _import_certs()
-    monkeypatch.setattr(certs.shutil, "which", lambda _name: None)
+    empty_path(monkeypatch, tmp_path)
     paths = certs.CertPaths(
         instance=f"no-openssl-{uuid.uuid4().hex[:8]}", root=tmp_path
     )
@@ -403,6 +414,32 @@ def test_openssl_missing_fails_before_creating_anything(
         certs.create_ca(paths)
 
     assert not paths.instance_dir.exists()
+
+
+@pytest.mark.parametrize("entry", RELATIVE_ENTRIES.values(), ids=list(RELATIVE_ENTRIES))
+def test_an_openssl_only_a_relative_path_entry_finds_fails_before_creating_anything(
+    entry: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check that nothing is created looks `openssl` up the way the launcher that
+    starts it does, so a program a relative entry of `PATH` names is not one that passes
+    the check and is refused after the instance directory exists."""
+    certs = _import_certs()
+    carrying = tmp_path / "carrying"
+    carrying.mkdir()
+    carried, working = carried_by_working_directory(
+        carrying, "openssl", Answer(), entry
+    )
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("PATH", f"{entry}:{entry}")
+    paths = certs.CertPaths(
+        instance=f"relative-openssl-{uuid.uuid4().hex[:8]}", root=tmp_path / "material"
+    )
+
+    with pytest.raises(certs.CertsError, match="openssl"):
+        certs.create_ca(paths)
+
+    assert not paths.instance_dir.exists()
+    assert carried.calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -1353,19 +1390,69 @@ def test_not_after_raises_when_openssl_succeeds_but_the_date_is_unparseable(
     certs = _import_certs()
     target = tmp_path / "cert.pem"
     target.write_bytes(b"-----BEGIN CERTIFICATE-----\nplaceholder\n")
-
-    class _FakeCompletedProcess:
-        returncode = 0
-        stdout = "notAfter=not a real date\n"
-        stderr = ""
-
-    monkeypatch.setattr(
-        certs.subprocess, "run", lambda *args, **kwargs: _FakeCompletedProcess()
+    openssl = StandInTool(
+        tmp_path, "openssl", Answer(stdout="notAfter=not a real date\n")
     )
+    only_on_path(monkeypatch, openssl.directory)
 
     with pytest.raises(certs.CertsError) as excinfo:
         certs.not_after(target)
     assert str(target) in str(excinfo.value)
+
+
+def test_not_after_asks_the_openssl_it_found_on_path_by_its_absolute_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    certs = _import_certs()
+    target = tmp_path / "cert.pem"
+    target.write_bytes(b"-----BEGIN CERTIFICATE-----\nplaceholder\n")
+    expiry = _REFERENCE_TIME + datetime.timedelta(days=200)
+    openssl = StandInTool(
+        tmp_path,
+        "openssl",
+        Answer(stdout=f"notAfter={expiry:%b %d %H:%M:%S %Y} GMT\n"),
+    )
+    only_on_path(monkeypatch, openssl.directory)
+    started = started_commands(monkeypatch)
+
+    assert certs.not_after(target) == expiry
+    assert started == [
+        [str(openssl.path), "x509", "-noout", "-enddate", "-in", str(target)]
+    ]
+
+
+def test_not_after_with_no_openssl_on_path_raises_the_error_naming_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """No catch wraps this start: a host with no `openssl` gets the error that names it,
+    which `instance_ops.state` folds into the row's lookup error."""
+    certs = _import_certs()
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+
+    with pytest.raises(ExecutableNotFoundError, match="openssl"):
+        certs.not_after(tmp_path / "cert.pem")
+
+    assert started == []
+
+
+def test_every_openssl_call_of_an_issuance_starts_the_path_found_on_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    certs = _import_certs()
+    real_openssl = shutil.which("openssl")
+    assert real_openssl is not None, "the openssl binary must be on PATH for this test"
+    started = started_commands(monkeypatch)
+    paths = certs.CertPaths(
+        instance=f"absolute-openssl-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
+
+    certs.create_ca(paths)
+    certs.issue_server(paths)
+    certs.issue_client(paths)
+
+    assert started, "the issuance started no process"
+    assert {command[0] for command in started} == {real_openssl}
 
 
 # ---------------------------------------------------------------------------
@@ -2102,8 +2189,9 @@ class _QueuedRunner:
 class _RaisingRunner:
     """A `certs.Runner` double standing in for a host with no `aws` binary on PATH.
 
-    `subprocess.run` reports that case by raising `FileNotFoundError`, not by
-    returning a non-zero exit code, so no completing double can produce it.
+    The production runner reports that case by raising an error, not by returning a
+    non-zero exit code (`MISSING_TOOL_ERRORS` are the two it raises), so no completing
+    double can produce it.
     """
 
     def __init__(self, exc: Exception) -> None:
@@ -2117,9 +2205,14 @@ class _RaisingRunner:
         raise self._exc
 
 
-def test_read_parameter_raises_unavailable_when_aws_is_not_on_path() -> None:
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_read_parameter_raises_unavailable_when_aws_is_not_on_path(
+    missing: Callable[[str], Exception],
+) -> None:
     certs = _import_certs()
-    runner = _RaisingRunner(FileNotFoundError("aws"))
+    runner = _RaisingRunner(missing("aws"))
     client = certs.ParameterStoreClient(runner)
 
     with pytest.raises(certs.ParameterStoreUnavailableError) as excinfo:
@@ -2315,6 +2408,73 @@ def test_subprocess_runner_invokes_a_real_process_and_captures_output() -> None:
 
     assert result.returncode == 0
     assert result.stdout.strip() == "hello"
+
+
+def test_subprocess_runner_starts_the_absolute_path_it_found_on_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    certs = _import_certs()
+    aws = StandInTool(tmp_path, "aws", Answer(stdout="answered\n", exit_code=3))
+    only_on_path(monkeypatch, aws.directory)
+    started = started_commands(monkeypatch)
+
+    result = certs.subprocess_runner(["aws", "ssm", "get-parameter"], None)
+
+    assert started == [[str(aws.path), "ssm", "get-parameter"]]
+    assert aws.calls == [["ssm", "get-parameter"]]
+    assert (result.returncode, result.stdout) == (3, "answered\n")
+
+
+def test_subprocess_runner_feeds_the_document_it_is_given_to_the_child() -> None:
+    certs = _import_certs()
+    echo_stdin = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stdout.write(sys.stdin.read())",
+    ]
+    document = f"document-{uuid.uuid4().hex}"
+
+    result = certs.subprocess_runner(echo_stdin, document)
+
+    assert result.stdout == document
+
+
+def test_subprocess_runner_refuses_output_that_is_not_utf8() -> None:
+    certs = _import_certs()
+    writes_a_byte_no_utf8_text_holds = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stdout.buffer.write(b'\\xff')",
+    ]
+
+    with pytest.raises(UnicodeDecodeError):
+        certs.subprocess_runner(writes_a_byte_no_utf8_text_holds, None)
+
+
+def test_subprocess_runner_with_no_program_on_path_raises_the_error_naming_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    certs = _import_certs()
+    empty_path(monkeypatch, tmp_path)
+    started = started_commands(monkeypatch)
+
+    with pytest.raises(ExecutableNotFoundError, match="aws"):
+        certs.subprocess_runner(["aws", "ssm"], None)
+
+    assert started == []
+
+
+def test_the_production_runner_with_no_aws_on_path_makes_the_client_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    certs = _import_certs()
+    empty_path(monkeypatch, tmp_path)
+    client = certs.ParameterStoreClient(certs.subprocess_runner)
+
+    with pytest.raises(certs.ParameterStoreUnavailableError) as excinfo:
+        client.read_parameter(_CLIENT_PARAMETER_PATH)
+
+    assert _CLIENT_PARAMETER_PATH in str(excinfo.value)
 
 
 # ---------------------------------------------------------------------------
@@ -2519,8 +2679,11 @@ def test_key_vault_an_unrelated_failure_is_never_called_a_login_problem(
     assert "az login" not in str(excinfo.value)
 
 
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
 def test_key_vault_missing_binary_is_unavailable(
-    issued_material: _IssuedMaterial,
+    issued_material: _IssuedMaterial, missing: Callable[[str], Exception]
 ) -> None:
     certs = issued_material.certs
 
@@ -2528,7 +2691,7 @@ def test_key_vault_missing_binary_is_unavailable(
         def __call__(
             self, argv: Sequence[str], stdin: str | None
         ) -> subprocess.CompletedProcess[str]:
-            raise FileNotFoundError("az")
+            raise missing("az")
 
     with pytest.raises(certs.KeyVaultUnavailableError):
         certs.KeyVaultClient(_NoBinary(), vault_name="gd-vault").read_secret("tls-ca")
@@ -3007,12 +3170,17 @@ def test_secret_manager_error_family_names_the_remedies() -> None:
             )
 
 
-def test_secret_manager_missing_binary_raises_the_unavailable_error() -> None:
+@pytest.mark.parametrize(
+    "missing", MISSING_TOOL_ERRORS.values(), ids=list(MISSING_TOOL_ERRORS)
+)
+def test_secret_manager_missing_binary_raises_the_unavailable_error(
+    missing: Callable[[str], Exception],
+) -> None:
     class _NoBinary:
         def __call__(
             self, argv: Sequence[str], stdin: str | None
         ) -> subprocess.CompletedProcess[str]:
-            raise FileNotFoundError("gcloud")
+            raise missing("gcloud")
 
     certs = _import_certs()
     with pytest.raises(certs.SecretManagerUnavailableError):

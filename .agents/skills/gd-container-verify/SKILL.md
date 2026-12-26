@@ -71,6 +71,9 @@ same reuse rule `gd-env-doctor`'s container-state group and
   - Remedy: State the check's own remedy verbatim: push from inside the
     container, or destroy deliberately with `make clean PROFILE=<name> FORCE=1`
     via `gd-container-lifecycle`; this skill never pushes and never sets `FORCE`.
+    With no terminal for the shell that remedy opens, `make exec PROFILE=<name>
+    CMD='<command>'` runs one command there (`docs/devcontainer.md`, A shell or
+    one command in the container).
 
 ## Failure semantics
 

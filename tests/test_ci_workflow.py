@@ -544,6 +544,14 @@ def test_each_slice_uploads_the_folder_make_coverage_writes_or_fails() -> None:
     assert "if" not in upload, "the upload is skipped when a condition says so"
 
 
+def test_a_slice_that_runs_again_replaces_the_artifact_it_uploaded_before() -> None:
+    """`upload-artifact@v4` fails when the run already holds an artifact of the name, so
+    a slice that runs again in the same run would fail at its upload without this."""
+    upload = _artifact_step(_job(_SHARD_JOB), "upload")
+
+    assert upload["with"].get("overwrite") is True
+
+
 def test_the_check_named_test_downloads_every_upload_into_the_same_folder() -> None:
     upload = _artifact_step(_job(_SHARD_JOB), "upload")["with"]
     download = _artifact_step(_job(_COMBINE_JOB), "download")["with"]

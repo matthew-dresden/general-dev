@@ -335,6 +335,9 @@ COVERAGE_SHARD_FILE := shard-{index}-of-{count}
 SHARDED = $(strip $(TEST_SHARD_INDEX)$(TEST_SHARD_COUNT))
 COVERAGE_SLICE_ENV = $(if $(SHARDED),COVERAGE_FILE="$(COVERAGE_DATA_DIR)/$(subst {count},$(TEST_SHARD_COUNT),$(subst {index},$(TEST_SHARD_INDEX),$(COVERAGE_SHARD_FILE)))" )
 COVERAGE_GATE = $(if $(SHARDED),--cov-fail-under=0 --cov-report=,--cov-fail-under=$(COVERAGE_FAIL_UNDER))
+# The interpreter `coverage-combine` runs the combine module with: the dev group's, which holds
+# coverage, as PYTEST is.
+DEV_PYTHON ?= uv run --group dev python
 # E3-F2-S2-T5 AC-DOC-001 / AC-FUNC-001: the `test` target's host prerequisite
 # tools and each one's install command, defined once so the PREREQUISITES
 # help row and the `test:` recipe's fail-fast guard read the same value and
@@ -373,7 +376,7 @@ PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json
 .PHONY: help connect-start disconnect status exec shell start stop restart check build push-creds creds-init verify-container profile-diff clean rebuild push-secrets list-containers \
         lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-check hooks-uninstall hooks-run hooks-run-push \
         proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server devcontainer-cli \
-        keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
+        keybindings validate coverage coverage-combine test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
         release pr-title github-verify github-apply \
@@ -495,6 +498,7 @@ help:
 	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs."; \
 	row "make test"             "host"   "Run the pytest suite in tests/, or one slice of it with the shard variables. No docker, no AWS; the lint policy tests download their linters on the first run."; \
 	row "make coverage"         "host"   "The suite under coverage of devcontainer_config and gd_kit with the $(COVERAGE_FAIL_UNDER)% floor enforced. With the shard variables: one slice, no floor, its data written to COVERAGE_DATA_DIR."; \
+	row "make coverage-combine" "host"   "Check that COVERAGE_DATA_DIR holds the data of every slice, TEST_SHARD_COUNT of them, none missing, repeated or unreadable; combine it and enforce the same floor as make coverage."; \
 	row "make validate"         "host"   "The green-baseline contract automation depends on. Runs lint then test."; \
 	printf '\n\033[1mRELEASE AND GITHUB\033[0m\n'; \
 	row "make release"          "host"   "Tag and release the plugin at the version the merged pull request titles call for. What release.yml runs; needs git, gh and GH_TOKEN."; \
@@ -517,8 +521,8 @@ help:
 	row "PYTEST_WORKERS=<n>"    ""       "How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order."; \
 	row "PYTEST_TIMEOUT=<secs>" ""       "How long each test may run, fixtures included, before pytest-timeout fails it by name and prints where it was waiting. Default 1800; make test and make coverage hand it to pytest."; \
 	row "TEST_SHARD_INDEX=<n>"  ""       "Which slice make test and make coverage run, from 1 to TEST_SHARD_COUNT. With neither TEST_SHARD_INDEX nor TEST_SHARD_COUNT set they run every test; setting only one is refused."; \
-	row "TEST_SHARD_COUNT=<n>"  ""       "How many slices the suite is cut into, one of which TEST_SHARD_INDEX picks. With neither TEST_SHARD_INDEX nor TEST_SHARD_COUNT set every test runs, and there is no default count."; \
-	row "COVERAGE_DATA_DIR=<dir>" ""     "Where a slice of make coverage writes its data file, named shard-<index>-of-<count>. Default coverage-shards."; \
+	row "TEST_SHARD_COUNT=<n>"  ""       "How many slices the suite is cut into, one of which TEST_SHARD_INDEX picks; coverage-combine reads it too. With neither TEST_SHARD_INDEX nor TEST_SHARD_COUNT set, every test runs."; \
+	row "COVERAGE_DATA_DIR=<dir>" ""     "Where a slice of make coverage writes its data, as shard-<index>-of-<count>, and where make coverage-combine reads the data of every slice, at any depth. Default coverage-shards."; \
 	row "NO_CACHE=1"            ""       "What the no-cache targets set. Works with build and rebuild directly."
 	@printf '\n\033[1mPREREQUISITES\033[0m\n'
 	@printf '\033[1m%-25s\033[0m %s\n' "TARGETS" "REQUIREMENTS"
@@ -1852,6 +1856,16 @@ coverage:
 		exit 1; \
 	done
 	@$(COVERAGE_SLICE_ENV)$(PYTEST) -n $(PYTEST_WORKERS) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov=packages/gd-kit/src/gd_kit $(COVERAGE_GATE)
+
+# The second half of a sliced coverage run: checks that COVERAGE_DATA_DIR holds the data file of
+# every one of the TEST_SHARD_COUNT slices, none missing, repeated, unexpected or unreadable,
+# combines them, prints the report and applies the same COVERAGE_FAIL_UNDER `coverage` applies to
+# the whole suite. It reads the count from the environment, so the CI job that runs it and the
+# matrix that cut the suite share one declaration of it. It runs no test, so none of the
+# prerequisite tools of `test` is needed.
+coverage-combine:
+	@printf '\033[0;36m[TEST]\033[0m combining the coverage data of every slice\n'
+	@PYTHONPATH=$(PYTHON_SRC_PATH) $(DEV_PYTHON) -m gd_kit.coverage_shards combine --directory-env COVERAGE_DATA_DIR --file-template '$(COVERAGE_SHARD_FILE)' --fail-under $(COVERAGE_FAIL_UNDER)
 
 lint-nested:
 	@printf '\033[0;36m[LINT]\033[0m no nested repos tracked\n'

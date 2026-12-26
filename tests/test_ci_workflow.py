@@ -13,11 +13,12 @@ itself would execute can satisfy it.
 The first group of cases pins the slicing: that the check named `test` needs every
 slice and runs whatever the slices ended as, that its first step fails it unless every
 slice succeeded (and is run here for each result a job can end with), that no step
-continues on error, that the number of slices is declared once and the matrix lists
-that many, and that the data of each slice is uploaded and downloaded by the same
-names. What only a real run proves is left to a real run: that GitHub starts the
-slices on separate runners, that a skipped required check is read as passed, and that
-the artifacts reach the `test` job.
+continues on error and no step of that check can be skipped by a condition of its own,
+that the number of slices is declared once and the matrix lists that many, and that
+the data of each slice is uploaded and downloaded by the same names. What only a real
+run proves is left to a real run: that GitHub starts the slices on separate runners,
+that a skipped required check is read as passed, and that the artifacts reach the
+`test` job.
 
 `.github/workflows/ci.yml` is not Python production source under
 `.claude/plugins/devcontainer/scripts/devcontainer_config` (this task's Changes Manifest
@@ -342,6 +343,59 @@ def test_no_job_or_step_of_the_slices_or_the_check_continues_on_error() -> None:
         assert "continue-on-error" not in job, name
         for step in job["steps"]:
             assert "continue-on-error" not in step, (name, step.get("name"))
+
+
+def _steps_with_a_condition(workflow: dict[str, Any]) -> list[str]:
+    """The steps of the check named `test` that carry an `if` of their own.
+
+    The job's `if: always()` makes the check run whatever the slices ended as, and a
+    step with an `if` of its own can still be skipped, which GitHub counts as passed. On
+    "Re-run all jobs" a slice that fails in the second attempt leaves the artifact of
+    its first attempt in the run, so the data alone would not show it: the first step is
+    what fails the check, and the combine is what applies the floor, so neither may be
+    skippable, and no step has a reason to be.
+    """
+    return []
+
+
+def test_no_step_of_the_check_named_test_has_a_condition_of_its_own() -> None:
+    assert _steps_with_a_condition(_load_workflow()) == []
+
+
+def _with_a_condition(
+    workflow: dict[str, Any], position: int, condition: str
+) -> dict[str, Any]:
+    """A copy of `workflow` whose step number `position` (from 0) of the check named
+    `test` has `if: condition`."""
+    changed = copy.deepcopy(workflow)
+    changed["jobs"][_COMBINE_JOB]["steps"][position]["if"] = condition
+    return changed
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        pytest.param("${{ false }}", id="never"),
+        pytest.param(
+            "needs.shard.result == 'success'", id="only-when-the-slices-succeeded"
+        ),
+    ],
+)
+def test_a_condition_on_any_step_of_the_check_named_test_is_reported(
+    condition: str,
+) -> None:
+    workflow = _load_workflow()
+    steps = _jobs(workflow)[_COMBINE_JOB]["steps"]
+    assert steps, "the check named test has no steps"
+
+    for position in range(len(steps)):
+        reported = _steps_with_a_condition(
+            _with_a_condition(workflow, position, condition)
+        )
+        assert len(reported) == 1, (
+            f"an `if: {condition}` on step {position + 1} of the check named test "
+            f"was not reported once: {reported}"
+        )
 
 
 # ---------------------------------------------------------------------------

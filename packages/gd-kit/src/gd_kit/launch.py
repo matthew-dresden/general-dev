@@ -146,12 +146,18 @@ def launch(
 
 
 def launch_bytes(
-    argv: Sequence[str], *, input: bytes | None = None
+    argv: Sequence[str],
+    *,
+    cwd: str | os.PathLike[str] | None = None,
+    env: Mapping[str, str] | None = None,
+    input: bytes | None = None,
+    timeout: float | None = None,
 ) -> CompletedProcess[bytes]:
     """Run `argv` and wait; the finished process, its output as the bytes it wrote.
 
-    `input` is the bytes on the child's standard input; without it the child reads this
-    process's. It raises what `launch` raises for a refused command and a program that
-    is not on `PATH`.
+    `cwd`, `env` and `timeout` are what they are for `launch`. `input` is the bytes on
+    the child's standard input; without it the child reads this process's. It raises
+    what `launch` raises for a refused command, a program that is not on `PATH` and a
+    child that outlives `timeout`, and nothing for output that is not text.
     """
-    return _start(argv, encoding=None, input=input, cwd=None, env=None, timeout=None)
+    return _start(argv, encoding=None, input=input, cwd=cwd, env=env, timeout=timeout)

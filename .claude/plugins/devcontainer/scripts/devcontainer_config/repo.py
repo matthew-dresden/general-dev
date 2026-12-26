@@ -14,12 +14,13 @@ module's only intra-package dependencies.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from gd_kit import pathlook
 from gd_kit.executables import ExecutableNotFoundError
-from gd_kit.launch import TimeoutExpired, launch
+from gd_kit.launch import TimeoutExpired, launch_bytes
 from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
 
 from devcontainer_config import tool_ref
@@ -99,14 +100,18 @@ def find_root(start: Path) -> Path:
 
     Asks git rather than walking upward for a `.git` directory, because a
     worktree has a `.git` file, not a directory, and a manual walk would
-    resolve to the wrong place there.
+    resolve to the wrong place there. What git prints is a path, which is bytes of the
+    file system and not always text of one encoding, so it is read with `os.fsdecode`
+    and `os.fsencode` of the result gives the same bytes back.
 
     Raises:
         RepoError: if the `git` binary is not on PATH, or if `start` is not
             inside any git repository.
     """
     try:
-        completed = launch(["git", "-C", str(start), "rev-parse", "--show-toplevel"])
+        completed = launch_bytes(
+            ["git", "-C", str(start), "rev-parse", "--show-toplevel"]
+        )
     except ExecutableNotFoundError as exc:
         raise _git_missing("find_root", "locate the repository root") from exc
     if completed.returncode != 0:
@@ -117,7 +122,7 @@ def find_root(start: Path) -> Path:
             "Run this from inside a git checkout, or pass the checkout root "
             "explicitly instead of relying on discovery."
         )
-    return Path(completed.stdout.strip())
+    return Path(os.fsdecode(completed.stdout.strip()))
 
 
 def _git_remote_timeout_seconds() -> float:
@@ -192,7 +197,7 @@ def repo_slug(root: Path) -> str:
     """
     timeout = _git_remote_timeout_seconds()
     try:
-        completed = launch(
+        completed = launch_bytes(
             ["git", "config", "--get", "remote.origin.url"], cwd=root, timeout=timeout
         )
     except ExecutableNotFoundError as exc:
@@ -208,7 +213,7 @@ def repo_slug(root: Path) -> str:
             f"{GIT_REMOTE_TIMEOUT_ENV_VAR}."
         ) from exc
 
-    remote_url = completed.stdout.removesuffix("\n")
+    remote_url = os.fsdecode(completed.stdout).removesuffix("\n")
     if completed.returncode != 0 or not remote_url:
         raise RepoError(
             f"ERROR: no remote.origin.url is configured for {root}\n"

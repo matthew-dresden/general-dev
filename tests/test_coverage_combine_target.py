@@ -136,7 +136,7 @@ def test_make_coverage_combine_passes_when_the_slices_together_reach_the_floor(
     assert "100%" in done.stdout
 
 
-def test_make_coverage_combine_fails_under_the_floor_and_prints_the_status(
+def test_make_coverage_combine_fails_under_the_floor_and_names_it(
     tmp_path: Path,
 ) -> None:
     data = _slice_data(tmp_path, MODULE_SOURCE)
@@ -148,8 +148,8 @@ def test_make_coverage_combine_fails_under_the_floor_and_prints_the_status(
     )
 
     floor = makefile_value("COVERAGE_FAIL_UNDER")
+    assert done.returncode != 0, "a total under the floor did not fail the target"
     assert f"less than fail-under={floor}" in done.stdout + done.stderr
-    assert "[coverage-combine] Error 1" in done.stderr
 
 
 def test_make_coverage_combine_fails_for_a_missing_slice_and_names_it(
@@ -164,8 +164,8 @@ def test_make_coverage_combine_fails_for_a_missing_slice_and_names_it(
         timeout_env_var=MAKE_TIMEOUT_ENV_VAR,
     )
 
+    assert done.returncode != 0, "a missing slice did not fail the target"
     assert "missing: shard-2-of-2" in done.stderr
-    assert "[coverage-combine] Error 1" in done.stderr
 
 
 def test_make_coverage_combine_without_a_count_fails_naming_the_variable(
@@ -179,5 +179,5 @@ def test_make_coverage_combine_without_a_count_fails_naming_the_variable(
         "coverage-combine", env=environment, timeout_env_var=MAKE_TIMEOUT_ENV_VAR
     )
 
-    assert COUNT_VARIABLE in done.stderr
-    assert "[coverage-combine] Error 2" in done.stderr
+    assert done.returncode != 0, "a combine with no count did not fail the target"
+    assert f"{COUNT_VARIABLE} is not set" in done.stderr

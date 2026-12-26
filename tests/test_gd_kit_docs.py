@@ -273,6 +273,29 @@ def test_the_page_says_what_the_scan_of_other_starts_cannot_see() -> None:
     )
 
 
+def test_the_page_says_the_guards_follow_the_popen_launch_hands_on() -> None:
+    text = _launch_entry()
+
+    assert (
+        "It also finds the `Popen` that `launch` hands on used for more than a type: "
+        "a call, a subclass, a copy of it or a method of it, by any import of `launch`"
+    ) in text
+    assert "an annotation and a type alias are left alone" in text
+    assert (
+        "A name `launch` binds to one of them counts the same when it is used for "
+        "more than an annotation"
+    ) in text
+
+
+def test_the_page_says_the_popen_taken_by_a_computed_name_is_not_found() -> None:
+    text = _launch_entry()
+
+    assert (
+        "A `Popen` taken from `launch` by a computed name, as "
+        '`getattr(launch, "Popen")`, is out of sight in the same way'
+    ) in text
+
+
 def test_the_runner_entry_says_its_processes_start_through_launch() -> None:
     (entry,) = [
         item

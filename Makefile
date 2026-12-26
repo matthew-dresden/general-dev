@@ -495,7 +495,7 @@ help:
 	row "make hooks-install"    "host"   "Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write."; \
 	row "make hooks-check"      "host"   "Check the installed hooks match what hooks-install writes. It writes nothing."; \
 	row "make hooks-run"        "host"   "Exactly what pre-commit runs. Use it to reproduce a pre-commit failure."; \
-	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs."; \
+	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage runs of the whole suite, which CI runs as slices."; \
 	row "make test"             "host"   "Run the pytest suite in tests/, or one slice of it with the shard variables. No docker, no AWS; the lint policy tests download their linters on the first run."; \
 	row "make coverage"         "host"   "The suite under coverage of devcontainer_config and gd_kit with the $(COVERAGE_FAIL_UNDER)% floor enforced. With the shard variables: one slice, no floor, its data written to COVERAGE_DATA_DIR."; \
 	row "make coverage-combine" "host"   "Check that COVERAGE_DATA_DIR holds the data of every slice, TEST_SHARD_COUNT of them, none missing, repeated or unreadable; combine it and enforce the same floor as make coverage."; \
@@ -2000,8 +2000,9 @@ hooks-run: lint
 # Runs on pre-push (E2-F2-S1-T1), now the full CI set in order: the same
 # lint pre-commit runs, then a secrets scan of every commit in the pushed
 # range, derived from git's own pre-push stdin and read by
-# gd_kit.githooks, then the same test and coverage steps the
-# CI test job runs. lint runs first so a pre-push failure never reaches the
+# gd_kit.githooks, then the test and coverage runs of the whole suite. CI runs
+# the suite as slices of `make coverage`, joined by `make coverage-combine`.
+# lint runs first so a pre-push failure never reaches the
 # (slower) history scan needlessly. stdin: git's ref list flows through the
 # range scan's recipe line unredirected, into hooks-pre-push, the one
 # reader; the two make invocations after it take < /dev/null so neither

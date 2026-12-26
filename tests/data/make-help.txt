@@ -96,7 +96,7 @@ QUALITY
   make hooks-install      host    Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write.
   make hooks-check        host    Check the installed hooks match what hooks-install writes. It writes nothing.
   make hooks-run          host    Exactly what pre-commit runs. Use it to reproduce a pre-commit failure.
-  make hooks-run-push     host    Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs.
+  make hooks-run-push     host    Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage runs of the whole suite, which CI runs as slices.
   make test               host    Run the pytest suite in tests/, or one slice of it with the shard variables. No docker, no AWS; the lint policy tests download their linters on the first run.
   make coverage           host    The suite under coverage of devcontainer_config and gd_kit with the 90% floor enforced. With the shard variables: one slice, no floor, its data written to COVERAGE_DATA_DIR.
   make coverage-combine   host    Check that COVERAGE_DATA_DIR holds the data of every slice, TEST_SHARD_COUNT of them, none missing, repeated or unreadable; combine it and enforce the same floor as make coverage.

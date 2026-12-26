@@ -248,6 +248,126 @@ def test_the_kit_starts_a_process_in_one_call_of_one_module() -> None:
     }
 
 
+def _subprocess_reads(source: str) -> list[str]:
+    """Everything `source` takes from `subprocess`, one entry for each time, sorted.
+
+    An attribute read of the module (`subprocess.run`, by its name or an alias) is the
+    attribute's name. A name taken with `from subprocess import` is that name, and
+    `from subprocess import *` is `*`. The module used as a value, which is how
+    `getattr(subprocess, "Popen")` or `x = subprocess` reaches the rest, is `<module>`.
+    """
+    tree = ast.parse(source)
+    modules: set[str] = set()
+    reads: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "subprocess"
+            )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module == "subprocess"
+        ):
+            reads.extend(alias.name for alias in node.names)
+    read_through_an_attribute: set[int] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in modules
+        ):
+            reads.append(node.attr)
+            read_through_an_attribute.add(id(node.value))
+    reads.extend(
+        "<module>"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name)
+        and node.id in modules
+        and id(node) not in read_through_an_attribute
+    )
+    return sorted(reads)
+
+
+def test_the_launcher_takes_from_subprocess_two_types_and_the_one_call_it_makes() -> (
+    None
+):
+    """The call count sees a start that is spelled as a call through `subprocess`. A
+    second start next to it can be reached without one: `P = subprocess.Popen`,
+    `getattr` on the module, a subclass, `functools.partial(subprocess.run, ...)` or
+    `from subprocess import *`. Each of those reads from `subprocess` something more
+    than the three names below, or reads one of them a second time."""
+    (launcher,) = [module for module in _modules() if module.name == "launch.py"]
+
+    reads = _subprocess_reads(launcher.read_text(encoding="utf-8"))
+
+    assert reads == ["CompletedProcess", "TimeoutExpired", "run"]
+
+
+@pytest.mark.parametrize(
+    ("source", "reads"),
+    [
+        ("import subprocess\nsubprocess.run(['a'])\n", ["run"]),
+        (
+            "import subprocess\nsubprocess.run(['a'])\nsubprocess.run(['b'])\n",
+            ["run", "run"],
+        ),
+        ("import subprocess\nP = subprocess.Popen\nP(['a'])\n", ["Popen"]),
+        ("import subprocess\ngetattr(subprocess, 'Popen')(['a'])\n", ["<module>"]),
+        ("import subprocess\nx = subprocess\nx.Popen(['a'])\n", ["<module>"]),
+        ("import subprocess\nclass Q(subprocess.Popen):\n    pass\n", ["Popen"]),
+        (
+            "import functools\nimport subprocess\n"
+            "functools.partial(subprocess.run, ['a'])()\n",
+            ["run"],
+        ),
+        ("from subprocess import *\nPopen(['a'])\n", ["*"]),
+        ("from subprocess import Popen as P\nP(['a'])\n", ["Popen"]),
+        ("import subprocess as sp\nsp.check_output(['a'])\n", ["check_output"]),
+        (
+            "import subprocess\nT = subprocess.TimeoutExpired\n"
+            "C = subprocess.CompletedProcess\n",
+            ["CompletedProcess", "TimeoutExpired"],
+        ),
+    ],
+    ids=[
+        "a-call",
+        "a-call-twice",
+        "an-alias-of-popen",
+        "getattr",
+        "the-module-as-a-value",
+        "a-subclass",
+        "a-partial-of-run",
+        "a-star-import",
+        "a-member-with-an-alias",
+        "an-alias-of-the-module",
+        "the-two-types",
+    ],
+)
+def test_the_scan_of_what_is_taken_from_subprocess_sees_every_way_of_reaching_it(
+    source: str, reads: list[str]
+) -> None:
+    assert _subprocess_reads(source) == reads
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.system\n",
+        "from gd_kit.launch import launch\nlaunch(['a'])\n",
+        "x = 'subprocess.run'\n",
+        "def subprocess():\n    pass\nsubprocess()\n",
+    ],
+    ids=["another-module", "the-launcher", "a-string", "a-function-of-that-name"],
+)
+def test_the_scan_of_what_is_taken_from_subprocess_leaves_the_rest_alone(
+    source: str,
+) -> None:
+    assert _subprocess_reads(source) == []
+
+
 @pytest.mark.parametrize(
     ("source", "callee"),
     [

@@ -239,22 +239,56 @@ def test_find_root_starts_the_git_it_found_on_path_by_its_absolute_path(
     assert git.calls == [arguments]
 
 
-def test_find_root_returns_a_path_with_a_byte_no_encoding_maps_as_the_bytes_git_printed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "ending",
+    [b"-\xff", b" ", b"\n", b"\t", b"\xc2\xa0"],
+    ids=[
+        "a-byte-no-encoding-maps",
+        "a-space",
+        "a-newline",
+        "a-tab",
+        "a-non-ascii-space",
+    ],
+)
+def test_find_root_returns_exactly_the_bytes_git_printed_whatever_the_name_ends_in(
+    ending: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A path is the bytes the file system names it by, which are not always text of the
-    encoding the locale names. `os.fsdecode` reads them with the file system encoding of
-    the process, whatever it is, and `os.fsencode` gives the same bytes back, so a
-    checkout under such a name is found and no decode error is raised."""
+    encoding the locale names, and a name can end in white space. Git ends its answer
+    with one newline and nothing else is removed, so `os.fsencode` of the result is the
+    bytes git printed and no decode error is raised."""
     repo = _import_repo()
     start = generated_root(tmp_path)
-    printed = os.fsencode(generated_root(tmp_path)) + b"-\xff"
+    printed = os.fsencode(generated_root(tmp_path)) + ending
     git = tool_printing_bytes(tmp_path, "git", printed + b"\n")
     only_on_path(monkeypatch, git)
 
     top = repo.find_root(start)
 
     assert os.fsencode(top) == printed
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [" ", "\n", "\u00a0", "-\nname"],
+    ids=[
+        "ends-in-a-space",
+        "ends-in-a-newline",
+        "ends-in-a-non-ascii-space",
+        "a-newline",
+    ],
+)
+def test_find_root_of_a_real_checkout_named_with_white_space_is_exactly_that_directory(
+    ending: str, tmp_path: Path
+) -> None:
+    repo = _import_repo()
+    checkout = tmp_path / f"checkout-{uuid.uuid4().hex}{ending}"
+    checkout.mkdir()
+    init_repo(checkout)
+
+    top = repo.find_root(checkout)
+
+    assert os.fsencode(top) == os.fsencode(checkout.resolve())
 
 
 def test_repo_slug_refuses_an_origin_of_bytes_no_encoding_maps_with_the_rule_for_origin(

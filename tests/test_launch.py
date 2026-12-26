@@ -9,10 +9,12 @@ was an absolute path, and that a refused command started nothing.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import inspect
 import json
 import os
+import signal
 import sys
 import time
 import uuid
@@ -70,6 +72,20 @@ _PRINTS_BYTES_THAT_ARE_NOT_TEXT = (
 # A program that waits as long as its first argument says.
 _WAITS = "import sys\nimport time\ntime.sleep(float(sys.argv[1]))\n"
 
+# A program that forks a grandchild, which holds the pipes the program was started with
+# and waits as long as the second argument says, records the grandchild's process id in
+# the file its first argument names, then waits as long itself.
+_STARTS_A_GRANDCHILD_THEN_WAITS = (
+    "import os\nimport sys\nimport time\nfrom pathlib import Path\n"
+    "lifetime = float(sys.argv[2])\n"
+    "grandchild = os.fork()\n"
+    "if grandchild == 0:\n"
+    "    time.sleep(lifetime)\n"
+    "    os._exit(0)\n"
+    "Path(sys.argv[1]).write_text(str(grandchild))\n"
+    "time.sleep(lifetime)\n"
+)
+
 
 def _tool_name() -> str:
     """A name no real program has, so a look-up cannot find one by luck."""
@@ -90,6 +106,17 @@ def _is_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+def _end_the_grandchild(pid_file: Path) -> None:
+    """End the process whose id is in `pid_file`, if its parent got as far as recording
+    one, so that a test never leaves it running."""
+    if not pid_file.exists():
+        return
+    recorded = pid_file.read_text(encoding="utf-8").strip()
+    if recorded:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(int(recorded), signal.SIGKILL)
 
 
 def _run(starter: Callable[..., Any], argv: list[str]) -> Any:
@@ -379,6 +406,40 @@ def test_a_timeout_ends_the_child_and_is_the_timeout_of_the_standard_library(
     assert elapsed < stand_in_lifetime_seconds()
     assert len(children) == 1, "one child started"
     assert not _is_alive(children[0]), "and the timeout ended it"
+
+
+@pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))
+def test_a_timeout_returns_at_the_deadline_though_a_grandchild_holds_the_pipes(
+    starter: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A grandchild that inherited the pipes keeps them open after its parent is ended.
+    A call that read the pipes to their end would wait for it, as long as it lives. The
+    call returns at its deadline instead, well before the grandchild ends: before the
+    midpoint between the deadline and the grandchild's lifetime, both from the test
+    settings. The grandchild is ended by the test, by the id its parent recorded."""
+    pid_file = tmp_path / "grandchild"
+    program = _program(tmp_path, _STARTS_A_GRANDCHILD_THEN_WAITS)
+    deadline, lifetime = deadline_seconds(), stand_in_lifetime_seconds()
+    argv = [program[0], "-S", *program[1:], str(pid_file), str(lifetime)]
+    children = started_process_ids(monkeypatch)
+    began = time.monotonic()
+
+    try:
+        with pytest.raises(TimeoutExpired):
+            starter(argv, timeout=deadline)
+        elapsed = time.monotonic() - began
+
+        assert pid_file.exists(), (
+            "the child was ended before it started its grandchild: give it longer "
+            "with COMMAND_WAIT_TEST_DEADLINE_SECONDS"
+        )
+        assert elapsed < deadline + (lifetime - deadline) / 2, (
+            "the call waited for the grandchild instead of returning at the deadline"
+        )
+        assert len(children) == 1, "one child started"
+        assert not _is_alive(children[0]), "and the timeout ended it"
+    finally:
+        _end_the_grandchild(pid_file)
 
 
 @pytest.mark.parametrize("starter", _LAUNCHERS.values(), ids=list(_LAUNCHERS))

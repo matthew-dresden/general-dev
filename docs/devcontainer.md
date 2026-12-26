@@ -1534,6 +1534,43 @@ PROFILE=<name>` followed by it. It runs, in this order:
      this machine's git credential on the seed container's standard input. The
      EC2, azure and gcp engines bootstrap `shell.env` from their store at
      postCreate.
+   - Every build that clones origin asks this machine's git credential helper
+     for the credential of origin with its checks, before it makes or removes
+     anything, so that a credential that is missing is refused here and not on
+     the engine, and asks again when it seeds the clone. A rebuild asks with its
+     own checks, then tears the container down, and the build it runs asks
+     twice more. Each ask is bounded by `CREDENTIAL_HELPER_TIMEOUT` seconds
+     ([How shell.env and the git credential
+     travel](environment-files.md#how-shellenv-and-the-git-credential-travel)
+     gives the default), under the `timeout` command, and the helper is told
+     never to prompt (`GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=false`). A
+     helper that does not answer in time fails the run with a message that
+     names the host and the variable, says to store a credential for the host
+     (`gh auth login` does that for a host that `gh` serves) or to allow the
+     helper longer, and names the command that ran. It prints no part of the
+     URL, and none of what the helper had printed. A call that ends
+     with a status above 124 other than 128, which is the `timeout` command
+     failing or a signal ending the call, is refused as no answer too, and a
+     helper that exits with any other failure holds nothing, which is the
+     refusal `no git credentials`. The `timeout` command is looked for with
+     the other tools, so a machine that has neither `timeout` nor `gtimeout` is
+     refused before origin is read. A value of the variable that is not a whole
+     number of seconds is refused by name before anything is made, by the rule
+     [the pinned `tool_ref` section](#a-pinned-tool_ref) gives for
+     `TOOL_RESOLVE_TIMEOUT`. Each ask can wait as long as the variable, so a
+     helper that answers one ask and then waits ends the run at a later one,
+     which is after the Claude state volume was made and before the workspace
+     volume is for a build, and after the teardown for the last two asks of a
+     rebuild. The `timeout` command ends the call with `TERM` and sends no
+     `KILL`. git ends on `TERM` whatever its helper does, so a helper that
+     ignores `TERM` does not hold the build, but it keeps running as an orphan
+     until its own wait ends. That was checked with git 2.50.1 and GNU timeout
+     9.12 on macOS.
+   - The bound starts at those asks and at the resolver's call, and not before
+     them. A remote build of a profile that pins nothing first runs
+     `git fetch origin <branch>` to check that the branch is on origin, and that
+     fetch has no limit and none of the no-prompt settings, so a helper that
+     waits for a person there holds the build.
    - A profile that pins a `tool_ref` clones **origin** at that ref on every
      engine, the local one included ([A pinned
      `tool_ref`](#a-pinned-tool_ref)).
@@ -1653,17 +1690,23 @@ machine. The decision record says why those keys are not refused.
   `.devcontainer/remote-docker/config.env` and bounds that call. A call that is
   not finished by then ends the run and the message names the setting. The
   value is a whole number of seconds of 1 or more, written as digits with no
-  unit and no leading zero, and any other value (`0`, `010`, `10s`, `1.5`) is
-  refused before the resolver runs. The bound is `timeout`, or `gtimeout` where
-  coreutils installs that name (`brew install coreutils` on macOS), and a
-  machine with neither is refused with the install command. A build, a
-  rebuild, an `up` and a reopen of a profile that sets `tool_ref` all make the
-  call, so all four need it. A resolver that ends with a status above 124,
-  which is the `timeout` command failing or a signal ending it, is refused with
-  that status named and not passed on bare. Each of those refusals names the
-  command that ran, so a run of `up` is told `make up PROFILE=<name>` and never
-  `make build PROFILE=<name>`. Git is told not to prompt, so a credential that
-  origin asks for and this machine does not give is a refusal and not a wait.
+  unit and no leading zero, at most 8 digits, and any other value (`0`, `010`,
+  `10s`, `1.5`, `100000000`) is refused before the resolver runs, since a `0`
+  is no limit to the `timeout` command, and neither is a number of seconds that
+  it cannot count, which a number of many digits can be: GNU timeout 9.12 on
+  macOS warns and sets no limit for 100000001, and that is the one system it
+  was measured on. `CREDENTIAL_HELPER_TIMEOUT` follows the same rule. The
+  bound is `timeout`, or
+  `gtimeout` where coreutils installs that name (`brew install coreutils` on
+  macOS), and a machine with neither is refused with the install command, which
+  names the call that needed it. A build, a rebuild, an `up` and a reopen of a
+  profile that sets `tool_ref` all make the call, so all four need it. A
+  resolver that ends with a status above 124, which is the `timeout` command
+  failing or a signal ending it, is refused with that status named and not
+  passed on bare. Each of those refusals names the command that ran, so a run of
+  `up` is told `make up PROFILE=<name>` and never `make build PROFILE=<name>`.
+  Git is told not to prompt, so a credential that origin asks for and this
+  machine does not give is a refusal and not a wait.
 - The origin of this checkout must be an `https` URL, because the credential
   the seed writes for the clone is an https one and a clone of any other kind
   of address finds none. An `http` URL, an ssh URL, an scp-like address, a `git`
@@ -1688,21 +1731,83 @@ machine. The decision record says why those keys are not refused.
   same way, so a user-info written after a `?` or a `#` is part of the query,
   and the host is the one before it. The password is the text after the first
   `:` of the user-info, so `https://<user>:@<host>/...` has none, and an
-  scp-like address has no password syntax. White space or a control character
-  anywhere in the URL is refused too, since git keeps it as written and a line
-  break would be read as a second key of what the credential helper is asked.
-  So is a port that is not made of digits, which is what a password that holds
-  an unencoded `/`, `?` or `#` leaves: no password goes in the URL, and those
-  characters of a user name are written percent-encoded. The credential that
+  scp-like address has no password syntax. A URL that starts with `-` is
+  refused before anything else of it is read, since git reads it as an option
+  and not as an address, and `--upload-pack=<command>` is an option that runs a
+  command; the message says to write a URL or a path that does not start with
+  `-`. Every character of the URL is a
+  printable ASCII one, `!` to `~`, so white space, a control character and a
+  character outside ASCII, an accented letter included, are refused anywhere in
+  it, whatever the locale: git keeps what it is given as written, a line break
+  would be read as a second key of what the credential helper is asked, and a
+  shell cannot tell what is white space or printable outside ASCII the same way
+  in every locale. Any other byte is written percent-encoded, and the shell and
+  the resolver refuse the same set. A port that is not made of digits is
+  refused too, which is what a password that holds an unencoded `/`, `?` or `#`
+  leaves: no password goes in the URL, and those characters of a user name are
+  written percent-encoded. An address with no scheme and a `:` before its first
+  `@` (`<user>:<password>@<host>:<path>`), or before its first `@[`
+  (`x@<user>:<password>@[::1]:<path>`), is refused as well. git reads an address
+  with no scheme as a host and a path on it, and the host ends at the first `:`
+  after the `]` of the first `@[` when the address has one, and at its first `:`
+  otherwise. With a stand-in `ssh`, git connects to the host `<user>` for
+  `<user>:<password>@<host>:<path>` and asks it for the path
+  `<password>@<host>:<path>`, and it connects to the host `::1` with the login
+  `x@<user>:<password>` for the second, so a password written that way travels
+  in a path to a host that was never meant, or in a login. The text before the
+  first `@[`, or before the first `@` when there is no `@[`, up to its first
+  `/`, is what is read, because an address with a `/` before its first `:` is a
+  path of this machine and no host is contacted. An address such as
+  `<host>:<dir>/a@b`, which is a path on a host that holds an `@`, has a `:`
+  before its `@` too, and the rule cannot tell it from the first, so it is
+  refused: write it as `ssh://<host>/<dir>/a@b`. The message names the problem
+  and the fix and prints no part of the address. An scp-like address with no `:`
+  before its `@`, `git@<host>:<owner>/<repo>.git`, is not refused by this rule.
+  An address with no scheme is refused too when a `:` comes before any `/` of
+  it and an `@` stands between a `[` and the next `]`
+  (`x@[<user>:<password>@<host>]:<path>`, `[x@<user>:<password>@<host>]:<path>`
+  and `[x@<user>:<password>@::1]:<path>`). git ends a host that starts with
+  `[`, at the start of the address or after the first `@` that has a `[` right
+  behind it, after its `]`, and gives ssh what stood between the brackets as
+  the host argument, with the brackets off and whatever stood before that `@`
+  in front of it. With a stand-in `ssh`, the first two reach it as the host
+  `x@<user>:<password>@<host>` and the third as `x@<user>:<password>@::1`, a
+  login that carries the password, and `x[]@[<user>:<password>@<host>]:<path>`
+  reaches it as `x[]@<user>:<password>@<host>`, so every `[` is read, wherever
+  it stands. That message has its own heading, since
+  `[x@<host>]:<path>` holds no password, and it too names the fix and prints no
+  part of the address. A host in brackets is an IPv6 literal and holds no `@`,
+  so `git@[::1]:<path>`, `<user>@[fe80::1]:<path>`, `[::1]:<path>`,
+  `a@[b]:c@d` (an `@` after the brackets), an address with a `[` that no `]`
+  follows and a path of this machine such as `/srv/[a@b]/repo.git` are not
+  refused. `<host>:<dir>/[a@b]`, a path on a host that holds an `@` between
+  brackets, is, and the rule cannot tell it from the others: write it as
+  `ssh://<host>/<dir>/[a@b]`. The credential that
   the seed stores is for the host and the port that the authority names. A user
   name alone (`https://<user>@<host>/...`) is allowed:
   this machine's credential helper answers for that account, so it has to be
   able to supply that account's password, and git is given the name in a private
   file and not in the URL. A token never belongs in the URL, as the user name or
   as a password: a token written as the user name cannot be told from an account
-  name, and it fails at authentication. Every message, and the clone the seed
-  runs, shows the URL with no user-info, and that holds for a remote build that
-  pins nothing too. A `:` after the user name with nothing after it is no
+  name, and it fails at authentication. A token can also be written in the
+  query string or the fragment of the URL, so every message shows the URL as its
+  scheme, its host and port, and its path, and nothing else, and that holds for
+  a remote build that pins nothing too. An address with no scheme, a path of
+  this machine or an scp-like `<user>@<host>:<path>`, is printed as it was
+  written, since git reads a `?` or a `#` in it as part of the path and the
+  rules above leave it no place for a password. `//<user>:<secret>@h.invalid/x`
+  and `/srv/<user>:<secret>@h.invalid/x` are local paths to git, so
+  `tool-resolve` prints them whole, and `git@<host>:<path>?token=<secret>` also
+  prints its token. A token never belongs in an address of that kind
+  either. What git is given is the
+  address as it was written without the user-info of an http or https URL, so a
+  query string still reaches the host that asked for it, and the line git prints
+  when it cannot reach a host names that address. The resolver takes the user
+  name, the query string and the fragment out of that line. The seed prints what
+  its clone says with every copy of the address git was given replaced by the
+  address a message shows, so the lines of git and its exit status are kept and
+  none of them holds a query string or a fragment. A `:` after the user name
+  with nothing after it is no
   password, and git reads it as an empty one and asks no credential helper, so
   the build ends with `no git credentials`, which says to take that `:` out of
   the URL.
@@ -1897,15 +2002,16 @@ environment or `shell.env` (the region and the profile, which have no default).
 
 - The id store is the `instance-id` file under `<certs-root>/<instance>/`,
   written by `make instance-link` and recorded automatically by
-  `make instance-deploy` at apply time, and the `Makefile`'s own `connect`
+  `make instance-deploy` at apply time, and the `Makefile`'s own `connect-start`
   target issues the command behind its ssm route.
 - `transport.resolve_transport` reads the identical `DEVCONTAINER_TRANSPORT`
   inside the transport's own connect handler too, refusing before touching AWS
   or docker at all unless it is `ssm`.
 - This path establishes the SSM forward exactly as `start` does, then ties in
   the two calls `start` alone never makes, `transport.ensure_context` and
-  `transport.handshake`, and activates the resulting context with
-  `docker context use` before confirming the handshake.
+  `transport.handshake`. It never runs `docker context use`: the machine's
+  active docker context stays as it was, and `make remote` is the target that
+  makes the engine's context the active one.
 - The daemon is managed by `devcontainer_config.forwards`, not run in the
   foreground: the connect recipe spawns the command above as a detached process
   (unbuffered stdout streaming into a per-instance log), polls for its
@@ -1979,7 +2085,8 @@ Azure Relay hybrid connection in place of the tunnel.
   waits behind it deliberately rather than letting the first docker call die on
   a 404 no-listener answer.
 - The one-shot `verify` never starts the listener: a 404 there is diagnosed with
-  the `make connect-start` remedy, which is the command that starts it.
+  the `make connect-refresh` remedy, which re-runs the daemon's recorded command,
+  listener start included.
 - Everything past the relay pipe is the shared machinery: the context is created
   or updated by the same `transport.ensure_context`, carries the same client
   certificate, dials `tcp://127.0.0.1:<port>` with the same SAN requirement, and
@@ -2072,7 +2179,8 @@ Two halves, deliberately separate.
   bootstrap itself.
 - Credentials never touch Parameter Store at all: each one is resolved on the
   developer's machine, from a source only that machine holds, and pushed over
-  the active docker context straight into the container.
+  the docker context of the engine the profile names straight into the
+  container.
 
 ```mermaid
 flowchart LR
@@ -2203,9 +2311,10 @@ every fragment
     with the modes [What a push writes](profiles.md#what-a-push-writes) lists.
   - Any value that cannot be resolved aborts the push before it writes anything,
     so a container never ships a subset of the profile.
-- The push rides the active docker context, so it is identical on either engine:
-  local and remote differ only in which context is active, and the fragments,
-  the mode checks and the git seeding are byte-for-byte the same either way.
+- The push rides the docker context of the engine the profile names, so it is
+  identical on either engine: local and remote differ only in which context
+  that is, and the fragments, the mode checks and the git seeding are
+  byte-for-byte the same either way.
   - The remote engine needs no extra credential path of its own.
 - postCreate appends the hostcreds startup block to `~/.bashrc` and `~/.zshenv`
   (rendered by `devcontainer_config.cli shell-block`, marker-guarded, required;

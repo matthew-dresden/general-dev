@@ -45,14 +45,14 @@ INSTANCES                         one remote engine per project under remote-ins
   make cert-install       remote  Have the instance fetch the published material and start its daemon. Run after cert-publish.
   make cert-status        host    Client and CA expiry per instance. Remote engines only (EC2, azure and gcp); ssh engines carry no TLS material.
   make push-secrets       remote  Publish shell.env to the engine's store (Parameter Store, Key Vault, Secret Manager) and remove its old profile map, or into an ssh engine's containers. PROFILE=<name> picks one.
-  make connect-start      remote  Open an engine's forward as a background daemon (SSM for EC2, ssh for engine.json, relay for azure, iap for gcp); returns once docker answers. INSTANCE=<name> (or ENGINE=<name>).
+  make connect-start      remote  Open an engine's forward as a daemon. Leaves the active docker context alone; make remote asks for the switch with ACTIVATE_CONTEXT=1. INSTANCE=<name> (or ENGINE=<name>).
   make connect-status     host    Forward daemon state per instance: pid, port, listening. INSTANCE=<name> | ALL=1
   make connect-stop       host    Close one forward daemon, or every one with ALL=1. INSTANCE=<name> | ALL=1
-  make connect-refresh    host    Stop and reopen from the recorded command -- for an expired SSO session or a dropped tunnel. INSTANCE=<name> | ALL=1
+  make connect-refresh    host    Stop and reopen from the recorded command -- for an expired SSO session or a dropped tunnel. Never changes the active docker context. INSTANCE=<name> | ALL=1
   make connect-list       host    Every instance's forward: pid, port, listening or not.
   make bucket-list        host    Every state store this fleet's naming template matches (EC2 azure gcp): name, configured or orphaned. Per kind; mixed fleet refused. EC2 needs REMOTE_AWS_REGION.
   make bucket-delete      host    Purge + delete state stores: INSTANCE=<name> (EC2 azure or gcp), or ALL=1 CONFIRM=delete for every one. Per kind; mixed fleet refused. EC2 needs REMOTE_AWS_REGION.
-  make remote             host    Point them at the remote engine (<REMOTE_DOCKER_CONTEXT>): ensures its forward in the background, then switches docker. INSTANCE=<name> picks it. Optional: a profile names its engine.
+  make remote             host    Point them at the remote engine (<REMOTE_DOCKER_CONTEXT>): ensures its forward, then makes it the active docker context. INSTANCE=<name> picks it. Optional: a profile names its engine.
 
 BUILD                             every target blocks until the container is up and exits non-zero if anything fails
   make build              both    Create the profile's container on the profile's engine. Refuses if that profile already has one. PROFILE=<name>
@@ -129,8 +129,9 @@ TARGETS                   REQUIREMENTS
   container targets       docker
   remote engine           aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)
   build and rebuild       devcontainer CLI, git, python3          make devcontainer-cli
-  a pinned tool_ref       timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
-                          and an origin remote that answers: build, rebuild, up and reopen each resolve the ref there
+  a clone of origin       timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
+                          a build and a rebuild on a remote engine clone origin, and so does a pinned tool_ref on any engine
+                          a pinned tool_ref also needs an origin remote that answers: build, rebuild, up and reopen each resolve the ref there
   up and reopen           jq                                      brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
                           a profile that pins a tool_ref also needs git and python3 here, as a build does
   lint                    uv                                      brew install uv

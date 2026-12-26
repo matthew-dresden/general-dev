@@ -216,9 +216,10 @@ make exec PROFILE=<name>
 - Common build prerequisites, on the laptop: docker CLI and git; for `build` and
   `rebuild` additionally the devcontainer CLI, which `make devcontainer-cli`
   installs at the version the Makefile pins, and python3. `up` and `reopen`
-  also need `jq`; a build alone does not. A profile that sets `tool_ref` needs
-  the coreutils `timeout` (`gtimeout` after `brew install coreutils` on macOS)
-  and an origin that answers, and `up` and `reopen` need git and python3 for it
+  also need `jq`; a build alone does not. A build on a remote engine and a
+  profile that sets `tool_ref` need the coreutils `timeout` (`gtimeout` after
+  `brew install coreutils` on macOS), and a profile that sets `tool_ref` needs
+  an origin that answers, and `up` and `reopen` need git and python3 for it
   as a build does; `make test` and `make coverage` need `timeout` too
   ([A pinned `tool_ref`](docs/devcontainer.md#a-pinned-tool_ref) says which
   runs). A profile built with `DEV=1` needs `DEV=1` on every later `up` and

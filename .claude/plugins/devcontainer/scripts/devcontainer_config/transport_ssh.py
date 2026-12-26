@@ -30,7 +30,7 @@ actually accepts a connection (`transport.tcp_ready_probe`, the same
 readiness-decided-by-a-connection-attempt contract), create or update the
 docker context named `--context` with a PLAIN endpoint
 `tcp://127.0.0.1:<port>` (no `ca`, `cert` or `key`: the ssh engine names
-no certificate material), activate it with `docker context use`, and
+no certificate material), leave the docker CLI's active context as it was, and
 confirm the whole path with a `docker version` handshake whose API floor and
 rootless-probe semantics are identical to `transport.handshake`'s. It then
 prints a `Connected:` line shaped like the ssm transport's (the readiness
@@ -558,7 +558,7 @@ def wait_ready(
 
 
 # ---------------------------------------------------------------------------
-# The docker context, its activation, and the handshake behind it.
+# The docker context and the handshake behind it.
 # ---------------------------------------------------------------------------
 
 
@@ -601,33 +601,6 @@ def ensure_context(runner: CommandRunner, *, context_name: str, port: int) -> st
             "Confirm docker is installed and working, then retry."
         )
     return context_name
-
-
-def use_context(runner: CommandRunner, context_name: str) -> None:
-    """Activate `context_name` as the docker CLI's active context.
-
-    The daemon a subsequent `docker` command targets is whichever context is
-    active, so the context this module just created or updated is activated
-    here rather than left to a caller who might not know it is required.
-
-    Raises:
-        SSHTransportError: docker is not on PATH, or the `context use`
-            command itself failed. The context already exists at this
-            point; only activating it failed.
-    """
-    result = runner(("docker", "context", "use", context_name), None)
-    if result.binary_missing:
-        raise SSHTransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
-            "then retry."
-        )
-    if result.exit_code != 0:
-        raise SSHTransportError(
-            f"ERROR: docker context use {context_name!r} failed\n"
-            f"{result.stderr.strip()}\n"
-            "The context was created or updated successfully; only activating it "
-            f"failed. Run 'docker context use {context_name}' by hand, then retry."
-        )
 
 
 @dataclass(frozen=True)
@@ -935,10 +908,13 @@ def _run_connect(args: argparse.Namespace) -> int:
     """Handler for `connect`: the ssh build path's context-creation entry point.
 
     Validates the engine values, establishes the forward, creates or
-    updates the plain `tcp://` context at the port just allocated, activates
-    it, confirms it with the version handshake, prints the `Connected:`
-    line `devcontainer_config.forwards` polls for, and holds the forward
-    open until interrupted. Every failure after the launch runs inside
+    updates the plain `tcp://` context at the port just allocated, confirms
+    it with the version handshake, prints the `Connected:` line
+    `devcontainer_config.forwards` polls for, and holds the forward open
+    until interrupted. The docker CLI's active context is left as it was: it
+    is the machine's, and only the switching targets (`make remote`,
+    `make local`, `make disconnect`) change it. Every failure
+    after the launch runs inside
     `_teardown_forward_on_error` so the ssh child is stopped before the
     error propagates.
     """
@@ -962,7 +938,6 @@ def _run_connect(args: argparse.Namespace) -> int:
     runner = transport.subprocess_command_runner
     with _teardown_forward_on_error(established.process):
         ensure_context(runner, context_name=args.context, port=established.local_port)
-        use_context(runner, args.context)
         result = handshake(runner, context_name=args.context)
     rootless_note = ", rootless" if result.rootless else ""
     print(
@@ -981,9 +956,9 @@ def _run_verify(args: argparse.Namespace) -> int:
     just allocated, complete the version handshake, then stop the forward
     and report one verdict line. The context is left created (it is the
     record of the port allocation, and the next connect reuses the same
-    port through it) but never activated: a proof must not switch the
-    machine-wide docker context as a side effect, and the daemon is never
-    left running. Every failure path after the launch runs inside
+    port through it), and the daemon is never left running. Like `connect`,
+    it leaves the machine's active docker context as it was. Every failure
+    path after the launch runs inside
     `_teardown_forward_on_error`, so the ssh child is stopped before the
     error propagates.
     """

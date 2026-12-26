@@ -192,9 +192,11 @@ by name and carry no value.
 - A bundle is a file in `.devcontainer/bundles` and a name in
   `gd_kit.profile.bundles`, and tests keep the two equal, so a name cannot be in
   one and not the other.
-- A pinned build on the local engine needs what a remote engine's build needs
-  and the coreutils `timeout`, which is `gtimeout` on macOS, since the call that
-  resolves the ref is bounded.
+- A pinned build on the local engine clones origin as a build on a remote engine
+  does, so it needs what that build needs: this machine's git credential for
+  origin, asked for under a time limit, and the coreutils `timeout` that gives
+  the limit, which is `gtimeout` on macOS. The call that resolves the ref is
+  bounded by it too.
 - Nothing pins a feature, `node` included: each of its two features and each npm
   package is at `latest`, like every other feature of the core and of the
   bundles ([Versions](../devcontainer.md#versions)). A rebuild can therefore

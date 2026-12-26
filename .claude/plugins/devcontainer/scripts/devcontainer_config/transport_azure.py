@@ -49,10 +49,12 @@ context create-or-update at `tcp://127.0.0.1:<port>` -- one implementation
 of that flow, not a second copy of its certificate check, its legacy
 refusal or its context argv builders. The port comes from
 `transport.allocate_local_port` (the same record-is-the-context rule, so
-the context stays stable across reconnects), the context is activated with
-`docker context use`, the local TCP acceptor binds on `127.0.0.1:<port>`,
-the `Connected:` line `devcontainer_config.forwards` polls for prints --
-only after the acceptor is bound and the context is usable -- and the
+the context stays stable across reconnects), the local TCP acceptor binds on
+`127.0.0.1:<port>`, the `Connected:` line `devcontainer_config.forwards`
+polls for prints -- only after the acceptor is bound and the context is
+usable; the docker CLI's active context stays as it was, which is the
+machine's and which only the switching targets (`make remote`, `make local`,
+`make disconnect`) change -- and the
 daemon serves until SIGTERM/SIGINT: every accepted loopback connection
 opens a fresh relay sender (fresh header token) and is piped
 bidirectionally until either side closes. Connections are independent: one
@@ -79,7 +81,7 @@ failed or timed-out start names the journalctl run command that shows why
 the unit is not active.
 
 `verify` is the one-shot reachability proof: the same flow through the
-context activation, then one relay sender opened by one real docker
+context creation, then one relay sender opened by one real docker
 version call through the bound acceptor, the verdict line, and every
 socket torn down on every path out -- never a listener or daemon left
 behind. It does not start the listener: a 404 no-listener refusal there
@@ -1955,30 +1957,6 @@ def _bind_acceptor(port: int) -> socket.socket:
     return acceptor
 
 
-def _use_context(runner: CommandRunner, context_name: str) -> None:
-    """Activate `context_name` as the docker CLI's active context.
-
-    The daemon a subsequent `docker` command targets is whichever context is
-    active, so the context this module just created or updated is activated
-    here rather than left to a caller who might not know it is required --
-    the same call the other two transports make. Raises naming the context
-    and the underlying docker stderr, never a bare exit code.
-    """
-    result = runner(("docker", "context", "use", context_name), None)
-    if result.binary_missing:
-        raise RelayTransportError(
-            "ERROR: docker is not on PATH\nInstall Docker Desktop or the Docker CLI, "
-            "then retry."
-        )
-    if result.exit_code != 0:
-        raise RelayTransportError(
-            f"ERROR: docker context use {context_name!r} failed\n"
-            f"{result.stderr.strip()}\n"
-            "The context was created or updated successfully; only activating it "
-            f"failed. Run 'docker context use {context_name}' by hand, then retry."
-        )
-
-
 def _common_setup(name: str, context_name: str) -> tuple[str, str, int, CommandRunner]:
     """Steps 1-5 of the connect flow: the record, the checks, the port, the context.
 
@@ -2043,8 +2021,9 @@ def _run_connect(args: argparse.Namespace) -> int:
 
     Runs the shared setup, ensures the VM-side listener is running (it
     self-stops when idle, so a forward reopened after a gap reaches a unit
-    that is not active), activates the context, binds the loopback
-    acceptor, prints the `Connected:` marker `devcontainer_config.forwards`
+    that is not active), binds the loopback acceptor (the docker CLI's active
+    context is left as it was), prints the `Connected:` marker
+    `devcontainer_config.forwards`
     polls for -- only after the listener start succeeded, the acceptor is
     bound and the context is usable, never before -- and serves until
     SIGINT/SIGTERM. Every socket this handler opened is closed on the way
@@ -2054,7 +2033,6 @@ def _run_connect(args: argparse.Namespace) -> int:
         args.name, args.context
     )
     start_listener(runner, instance=args.name)
-    _use_context(runner, args.context)
     acceptor = _bind_acceptor(local_port)
     try:
         print(
@@ -2120,8 +2098,9 @@ def _handshake_budget_seconds() -> float:
 def _run_verify(args: argparse.Namespace) -> int:
     """Handler for `verify`: a one-shot reachability proof through the relay.
 
-    Runs the shared setup, activates the context, binds the loopback
-    acceptor, and serves it in a background thread while one real
+    Runs the shared setup, binds the loopback acceptor, and serves it in a
+    background thread (the docker CLI's active context is left as it was: the
+    call below names the context it probes) while one real
     `docker --context ... version` call dials the bound port: the acceptor
     couples that call to a fresh relay sender, so a passing verdict proves
     the whole path -- loopback acceptor, relay service, VM listener, VM
@@ -2140,7 +2119,6 @@ def _run_verify(args: argparse.Namespace) -> int:
     namespace, hybrid_connection, local_port, runner = _common_setup(
         args.name, args.context
     )
-    _use_context(runner, args.context)
     acceptor = _bind_acceptor(local_port)
     registry = _BridgeRegistry()
     try:

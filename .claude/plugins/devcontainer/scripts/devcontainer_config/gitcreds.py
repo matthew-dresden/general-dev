@@ -32,6 +32,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from gd_kit.launch import PROGRAM_NOT_FOUND
+
 from devcontainer_config import hostcreds
 
 GIT_EXECUTABLE = "git"
@@ -148,7 +150,7 @@ def resolve_gh_token(host: str, username: str, runner: hostcreds.Runner) -> str:
     )
     try:
         done = runner(argv, None, env=env)
-    except FileNotFoundError as error:
+    except PROGRAM_NOT_FOUND as error:
         raise GitCredsError(
             f"the gh binary is not on PATH, so the token of {username} on {host} "
             "cannot be read. "

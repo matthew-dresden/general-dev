@@ -78,13 +78,59 @@ Each module has one job. The import name is `gd_kit`.
   tool that is not on `PATH` is `ExecutableNotFoundError`, whose message names
   the tool, and the caller words the failure for the command that could not run.
   The look-up reads `PATH` at every call and keeps nothing, so a tool installed
-  after the process started is found. `run_git` starts git by the
-  path it finds. Two scripts cannot import the kit, the hook
+  after the process started is found. `launch` starts a bare name by the path it
+  finds. Two scripts cannot import the kit, the hook
   `.claude/hooks/deny_bypass.py` (a bare `python3` with no `PYTHONPATH`) and
   `.devcontainer/resmon-disks.py` (a program of its own inside the container),
   so each keeps its own few lines of the same look-up, and
   `tests/test_executables.py` puts one table of `PATH` set-ups to all three so a
   copy cannot drift.
+- `launch`: The one place the kit starts a process. `launch` returns the
+  finished process with its output decoded as UTF-8, and text that is not UTF-8
+  is `UnicodeDecodeError`, never replaced. `launch_bytes` returns the bytes, for
+  output that is a path, and takes the same `cwd`, `env` and `timeout`. A
+  command is a sequence of `str`: a word of another
+  type is `LaunchError`, which names its position and its type and never its
+  value, before anything starts. A bare program name is looked up once, at the
+  call, by `resolve_executable`, and the path found is what starts, so a name
+  that is not on `PATH` is `ExecutableNotFoundError` and a relative entry of
+  `PATH` is never searched. An absolute path is started as given, and a relative
+  path that holds a separator (`./tool`, `bin/tool`) is `LaunchError`. There is
+  no shell and no option for one, so an argument reaches the program as the text
+  it is. A command that exits non-zero is returned and not raised. The launcher
+  has no deadline of its own: where a caller gives `timeout`, the child is ended
+  and `TimeoutExpired` is raised. `CompletedProcess` and `TimeoutExpired` are
+  the standard library's, handed on from the module so that a caller does not
+  import `subprocess`, and `PROGRAM_NOT_FOUND` is the two errors a runner raises
+  for a program that is not there (`ExecutableNotFoundError` for a name, and
+  `FileNotFoundError` for an absolute path that is gone), which a caller that
+  words the failure for its own command catches. `PATH` is read at every call
+  and nothing is kept. `runner` and `gitcmd`, and the `repo`, `hostcreds` and
+  `containers` modules of `devcontainer_config`, start their processes through
+  it. The modules that start a process of their own are the
+  certificate, instance, transport and forward modules of
+  `devcontainer_config`, and four files that cannot import the kit: the two
+  scripts the `executables` entry names, the relay listener the Azure module
+  ships to a VM that has the standard library alone, and `workspace_guard`,
+  which uses the standard library alone and a test pins that. `state_store`,
+  `state_store_gcp` and `transport_ssh` import `subprocess` for a type and
+  start nothing. `tests/test_one_launcher.py` holds the list of the modules
+  that import `subprocess`, which can only shrink, and fails when a module that
+  is not on it imports `subprocess`, or when one on it does not. It also fails
+  when a tracked Python file outside the tests names another way of starting a
+  process: `os.system`, `os.popen`, `os.exec*`, `os.fexecve`, `os.spawn*`,
+  `os.posix_spawn*`, `os.fork*`, `asyncio.create_subprocess_*` (also through
+  `asyncio.subprocess`), an event loop's `subprocess_exec` and
+  `subprocess_shell`, `pty.spawn`, `pty.fork`, an import of `multiprocessing`,
+  `ctypes`, `posix` or `_posixsubprocess`, an import of `subprocess` by a name
+  given as text, or the `subprocess` module reached by way of another module
+  (`launch.subprocess`). The scan reads names and cannot see what a program
+  computes: `getattr` on a module, `globals()`, `vars(os)`, `sys.modules` and
+  computed `importlib` names, so `sys.modules["subprocess"].Popen`, and the
+  same read through `globals()`, pass every guard in `launch`. Bandit flags
+  `eval` and `exec` of a string. `tests/test_gd_kit_package.py` fails when
+  `launch` calls anything in `subprocess` but its one `run`, or reads anything
+  from the module by name but `run`, `CompletedProcess` and `TimeoutExpired`.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile
@@ -106,7 +152,9 @@ Each module has one job. The import name is `gd_kit`.
   and `DEVCONTAINER_TOOL_REF`. What each bundle holds is in
   [profiles.md](profiles.md#bundles).
 - `runner` and `gitcmd`: The injected command runner every function that runs
-  `git` or `gh` takes, and the one git subprocess wrapper the rest share.
+  `git` or `gh` takes, and the one git subprocess wrapper the rest share. Both
+  start their process through `launch`, whose entry above says how a command is
+  started and what it refuses.
 
 ## Commands
 

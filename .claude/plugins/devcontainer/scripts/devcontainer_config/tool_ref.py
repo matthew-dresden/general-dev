@@ -92,7 +92,6 @@ import re
 import shlex
 import shutil
 import stat
-import subprocess
 import tempfile
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -102,6 +101,7 @@ from typing import TextIO
 from urllib.parse import quote, unquote, urlsplit
 
 from gd_kit import pathlook
+from gd_kit.launch import CompletedProcess
 from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 from gd_kit.runner import CommandError, Runner, run, subprocess_runner
 from gd_kit.semver import series_prefix, version_of
@@ -603,7 +603,7 @@ def _credentials_for(remote: Remote) -> Iterator[tuple[str, ...]]:
 # ---------------------------------------------------------------------------
 
 
-def _git_failure(name: str, done: subprocess.CompletedProcess[str]) -> ToolRefError:
+def _git_failure(name: str, done: CompletedProcess[str]) -> ToolRefError:
     return ToolRefError(_message(f"git {name} failed: {_first_line(done.stderr)}"))
 
 
@@ -635,7 +635,7 @@ class _Git:
 
     def _call(
         self, name: str, argv: Sequence[str], stdin: str | None = None
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CompletedProcess[str]:
         """`argv`, which is the git command `name`; a git that cannot run is a named
         failure."""
         try:
@@ -660,7 +660,7 @@ class _Git:
         *args: str,
         allowed: Collection[int] = (0,),
         directory: Path | None = None,
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CompletedProcess[str]:
         """`git <name> <args>` in the cache repository; an exit status not in `allowed`
         fails."""
         where = ["-C", str(directory)] if directory is not None else []
@@ -671,7 +671,7 @@ class _Git:
             raise _git_failure(name, done)
         return done
 
-    def _unreadable(self, done: subprocess.CompletedProcess[str]) -> ToolRefError:
+    def _unreadable(self, done: CompletedProcess[str]) -> ToolRefError:
         remote = self._remote
         said = remote.without_query_and_fragment(
             remote.without_login(_first_line(done.stderr))

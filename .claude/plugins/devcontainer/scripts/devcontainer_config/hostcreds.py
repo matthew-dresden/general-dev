@@ -33,12 +33,12 @@ from __future__ import annotations
 import json
 import re
 import shlex
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from re import Pattern
 
+from gd_kit.launch import PROGRAM_NOT_FOUND, CompletedProcess, TimeoutExpired, launch
 from gd_kit.profile import fields, secret_entry
 from gd_kit.profile.model import Profile
 from gd_kit.semver import name_problem
@@ -149,7 +149,7 @@ class ResolutionError(HostCredsError):
 
     Covers a non-zero exit from 'security' or 'aws configure
     export-credentials'; a missing binary (the runner raises
-    FileNotFoundError, translated here); an empty resolved value; and, for
+    `ExecutableNotFoundError`, translated here); an empty resolved value; and, for
     the aws source, an exit-zero response that is not the JSON object with
     the fields this module needs. The message quotes the command and its
     stderr, and never its stdout -- stdout is where the secret travels. The
@@ -243,19 +243,19 @@ class ResolvedCredential:
 # process's environment), so a runner of the original two-argument shape
 # keeps working for every call that carries no environment. Spelled with an
 # ellipsis because Callable cannot express the optional keyword: the
-# contract above is the alias's documentation. Injected rather than called
-# internally via `subprocess.run` directly, so every test substitutes a
+# contract above is the alias's documentation. Injected rather than started
+# internally through `gd_kit.launch`, so every test substitutes a
 # fake runner instead of patching this module.
-Runner = Callable[..., subprocess.CompletedProcess[str]]
+Runner = Callable[..., CompletedProcess[str]]
 
 
 def subprocess_runner(
     argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """The production Runner: a real subprocess, fed `stdin` on its stdin.
 
     This is what a caller outside the test suite passes a resolver. The
-    resolvers themselves never import or call `subprocess.run`, so nothing
+    resolvers themselves never start a process, so nothing
     here needs patching to be tested hermetically. `env`, when given, is
     the child's whole environment -- the caller merges whatever it wants
     inherited into it; the default of None inherits this process's
@@ -272,22 +272,14 @@ def subprocess_runner(
     Raises:
         HostCredsError: the deadline the variable sets is not a positive number. Nothing
             is run.
+        ExecutableNotFoundError: the program is not on `PATH`; `_invoke` words it.
         CommandTimedOutError: the child gave no answer within the deadline.
         UndecodableOutputError: the child printed bytes that are not UTF-8.
     """
     seconds = _command_timeout_seconds()
     try:
-        return subprocess.run(
-            list(argv),
-            input=stdin,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-            env=env,
-            timeout=seconds,
-        )
-    except subprocess.TimeoutExpired:
+        return launch(argv, input=stdin, env=env, timeout=seconds)
+    except TimeoutExpired:
         raise CommandTimedOutError(argv, seconds) from None
     except UnicodeDecodeError:
         raise UndecodableOutputError(argv) from None
@@ -399,7 +391,7 @@ def _invoke(
     runner: Runner,
     *,
     env: Mapping[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Run `argv` through the injected runner and translate any failure.
 
     The one place every resolver's subprocess handling passes through, so
@@ -411,7 +403,7 @@ def _invoke(
     """
     try:
         result = runner(argv, stdin) if env is None else runner(argv, stdin, env=env)
-    except FileNotFoundError as exc:
+    except PROGRAM_NOT_FOUND as exc:
         raise ResolutionError(_missing_binary_message(name, source, argv[0])) from exc
     if result.returncode != 0:
         raise CommandFailedError(

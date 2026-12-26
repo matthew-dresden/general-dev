@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
+from gd_kit.launch import PROGRAM_NOT_FOUND
 from gd_kit.profile import Profile
 from gd_kit.profile.render_git import CREDENTIALS_PATH, GITHUB_HOST
 
@@ -162,7 +163,7 @@ def _point_git_at_the_store(
     clean = {name: value for name, value in environ.items() if token not in value}
     try:
         done = runner(list(STORE_HELPER_ARGV), None, env=clean)
-    except FileNotFoundError as error:
+    except PROGRAM_NOT_FOUND as error:
         raise SignInError(
             "git is not on PATH, so it cannot be pointed at the credential file. "
             "Install git on "

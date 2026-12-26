@@ -25,8 +25,12 @@ another:
 - `executables`: the absolute path of an executable, looked up on `PATH` when it is
   needed, and the error that names a tool that is not there, so a process is started by
   the path that was found and never by a bare name;
+- `launch`: the one place the kit starts a process: it refuses a command that is not a
+  sequence of `str`, starts a bare name by the absolute path found on `PATH`, and
+  returns the exit status of a command and never raises it;
 - `profile`: container profiles, a package: the `profile.json` schema and its validator,
   the pure renderers from a profile to the text of the files a container is built with,
   and the comparison of a profile with a container by name;
-- `runner` and `gitcmd`: the injected command runner and the one git subprocess wrapper.
+- `runner` and `gitcmd`: the injected command runner and the one git wrapper, both
+  started through `launch`.
 """

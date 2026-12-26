@@ -169,7 +169,6 @@ import json
 import re
 import shlex
 import signal
-import subprocess
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -178,6 +177,7 @@ from pathlib import Path
 from types import FrameType
 
 from gd_kit.githooks import GitHooksError, ranges_from_push_refs
+from gd_kit.launch import CompletedProcess
 from gd_kit.profile import Profile, ProfileError, load_profile
 from gd_kit.profile.cli import approval
 from gd_kit.runner import subprocess_runner as git_runner
@@ -2030,7 +2030,7 @@ def _store_keychain_item(
     runner: hostcreds.Runner,
     *,
     update: bool,
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Store `value` as `spec`'s keychain item, the whole command on stdin.
 
     With `update` the command updates an item that exists (`-U`), which is the state of

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-from build_support import feature_basename
+from devcontainer_config.bundle_merge import untagged
 
 LATEST = "latest"
 
@@ -53,10 +53,12 @@ def pin_problems(
     """What is not at `latest` in a `features` block: each id whose tag is not `latest`,
     and each option that names a release.
 
-    `allowed` is the pins the repository makes on purpose, as the name of a feature,
-    then the option, then the one value it holds. An option named there is a problem
-    when it holds anything else, `latest` included, and is not one when it holds that
-    value, so the pin is a decision of the caller and not a number this rule accepts.
+    `allowed` is the pins the repository makes on purpose, as the id of a feature
+    without its tag (`ghcr.io/devcontainers/features/python`, and not a name that other
+    registries and namespaces share), then the option, then the one value it holds. An
+    option named there is a problem when it holds anything else, `latest` included, and
+    is not one when it holds that value, so the pin is a decision of the caller and not
+    a number this rule accepts.
     """
     pinned = allowed or {}
     problems: list[str] = []
@@ -66,7 +68,7 @@ def pin_problems(
             problems.append(f"{feature_id}: the tag is {tag!r}, not {LATEST!r}")
         if not isinstance(options, dict):
             continue
-        chosen = pinned.get(feature_basename(feature_id), {})
+        chosen = pinned.get(untagged(feature_id), {})
         for name, value in options.items():
             if name in chosen:
                 if value != chosen[name]:

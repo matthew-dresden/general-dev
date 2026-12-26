@@ -90,7 +90,8 @@ a container on this machine's engine or on a remote instance's.
 - Features: the file holds the core, the features every container has: Python,
   Node LTS with pnpm and yarn, common-utils, github-cli, docker-in-docker,
   claude-code, uv and apt-packages (`jq` is in its list), each at its latest
-  release ([Versions](#versions)). The core's Python feature installs no tool
+  release, except that Python is the newest line its feature can verify
+  ([Versions](#versions)). The core's Python feature installs no tool
   of its own: its `installTools` is `"false"` and it has no `toolsToInstall`.
   The bundles are the optional groups of tools a profile adds on top of the
   core. A bundle owns its tools and the VS Code extensions and settings that
@@ -201,8 +202,9 @@ a container on this machine's engine or on a remote instance's.
     origin, where a locally written lock would not be.
   - The file is an output, not an input; builds resolve features from the tags
     in `devcontainer.json` and the bundle files without it.
-  - Nothing pins a feature in that file or in this one: every feature is at
-    its `latest` tag ([Versions](#versions)).
+  - Neither that file nor this one holds a feature at a release: every feature
+    is at its `latest` tag, and the Python feature's `version` option is the one
+    pin ([Versions](#versions)).
 - uv is a feature because `make lint` runs every linter through `uvx` or
   `uv run`, so without it the target fails at the tool rather than on findings,
   and nothing else installed it: not a feature, not `project-setup.sh`.
@@ -454,9 +456,11 @@ a container on this machine's engine or on a remote instance's.
 ## Versions
 
 Every tool the container installs is the latest at build time, except that the
-base image and Node are the latest LTS, which is not always the newest release.
-Nothing in this repository pins a version, so what a build resolves is whatever
-is current when it runs and is not recorded here. A `tool_ref`
+base image and Node are the latest LTS, which is not always the newest release,
+and that Python is the newest line its feature can verify ([the Python line
+section](#the-python-line-is-the-newest-one-its-feature-verifies) says which and
+why). Nothing else in this repository pins a version, so what a build resolves
+is whatever is current when it runs and is not recorded here. A `tool_ref`
 pins the definition of the container, the files of one release, and
 not the image, since a feature at `latest` still resolves when the image is
 built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
@@ -472,10 +476,13 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   latest LTS release. `none` marks an option that adds nothing: for
   `npmVersion` it leaves npm as Node ships it, and for `minikube` it skips
   minikube. The same test fails on any other tag and on an option that names a
-  number. A feature is given a `version` only where its manifest declares one:
+  number, apart from the `version` of the Python feature, which is the one pin
+  below. A feature is given a `version` only where its manifest declares one:
   `common-utils` declares none, so the core gives it none.
-- The Python feature installs the `latest` release and installs no tool of its
-  own: the `python` bundle adds the tools.
+- The Python feature installs the line its `version` option names and not
+  `latest`, and installs no tool of its own: the `python` bundle adds the tools.
+  [The Python line section](#the-python-line-is-the-newest-one-its-feature-verifies)
+  says what bounds the option.
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
   with Corepack where the Node release ships it and as Yarn Classic from npm
@@ -497,11 +504,13 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 ### npm is the one that ships with Node
 
 The Node feature's `npmVersion` is `none`, so the container uses the npm that
-ships with Node LTS and not the latest npm. Apart from the base image and Node,
-which are the latest LTS, it is the one tool that is not the latest. In a
-throwaway `node:lts` container, the latest npm (12.2.3 was what `latest`
-resolved to) left Claude Code with a "native binary not installed" error after
-`npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
+ships with Node LTS and not the latest npm. Besides Python, which is the newest
+line its feature can verify ([the Python line
+section](#the-python-line-is-the-newest-one-its-feature-verifies) says why), it
+is the one tool that is not the latest, and the base image and Node are the
+latest LTS. In a throwaway `node:lts` container, the latest npm (12.2.3 was what
+`latest` resolved to) left Claude Code with a "native binary not installed"
+error after `npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
 `tests/test_latest_versions.py` pins the value, and it is to be revisited when
 the latest npm installs Claude Code.
 
@@ -515,6 +524,33 @@ after reviewing a change with:
 ```sh
 jq .features .devcontainer/devcontainer.json > tests/data/core-features.json
 ```
+
+### The Python line is the newest one its feature verifies
+
+For Python 3.14 and later the Python feature verifies a download only with
+cosign, and for that it asks python.org for two files of the release,
+`Python-<release>.tgz.sig` and `Python-<release>.tgz.pem`. HEAD requests to
+python.org answered 200 for a `.sig`, a `.crt` and a `.sigstore` and 404 for the
+`.pem` of every release that was checked, 3.13.0, 3.13.9, 3.14.0, 3.14.4,
+3.14.11 and 3.15.3, so the feature cannot verify a release of 3.14 or later
+whatever its patch release is. It installs the interpreter anyway, prints a
+warning line that says so, and the devcontainer CLI still exits 0. A build with
+the version pinned to the line 3.14 resolved 3.14.11 and printed that line, and
+an excerpt of its log is kept as a fixture
+(`tests/data/python-feature-unverified-install-3.14.11.txt`). For a line below
+3.14 the feature verifies the download with GPG, and a failure there ends the
+build with no warning line.
+
+The image therefore installs the 3.13 line, the newest the feature verifies, and
+not `latest`, which resolves to the newest release. The `version` of the Python
+feature in `.devcontainer/devcontainer.json` names it. `.python-version` is the
+line `uv` uses for this repository's own environment and is unrelated to the
+image's interpreter, so a bump of that file does not move the image.
+`tests/test_latest_versions.py` fails unless the `version` is written as
+`major.minor`, is below the first line the feature cannot verify, 3.14, and is
+not below the floor of `requires-python` in `pyproject.toml`. Moving the image to
+3.14 waits for the feature, or another way to install the interpreter, to verify
+it, and the bound in `tests/python_version_support.py` moves with that.
 
 ## What owns each tool, extension and setting
 

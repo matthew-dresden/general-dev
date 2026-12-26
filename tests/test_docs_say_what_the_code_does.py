@@ -101,7 +101,8 @@ JQ_WHY = (
     "workspace with jq"
 )
 FRAGMENT_WHY = (
-    "verify-container does not read a secret fragment or prove that a shell exports it"
+    "verify-container does not read the value in a secret fragment, and the only "
+    "secret it proves a shell exports is the key of the profile's provider"
 )
 STORES_AS_IT_GOES = (
     "creds-init stores each missing secret as it goes, so a refused read stops it with "
@@ -468,6 +469,12 @@ STALE: list[tuple[str, str, str]] = [
     ("docs/profiles.md", "releases 1.0.0 and 1.0.1 built on", HISTORY_WHY),
     ("docs/profiles.md", "releases 1.0.0 and 1.0.1 put gcloud", HISTORY_WHY),
     ("docs/devcontainer.md", '`{"path": "zsh"}` now', HISTORY_WHY),
+    (
+        ".agents/skills/gd-cert-lifecycle/SKILL.md",
+        "checks only that a binary named `openssl` is on `PATH`",
+        "the check looks `openssl` up the way the launcher does, on an absolute "
+        "entry of PATH, and a relative entry is skipped",
+    ),
 ]
 
 

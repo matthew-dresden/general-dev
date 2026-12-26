@@ -622,8 +622,8 @@ line per check.
   rebuilt once ([the upgrade
   note](environment-setup.md#a-container-built-before-bundles-were-recorded)).
 - There is no check whose failure is silent, and a `PASS` has limits: it proves
-  files, modes, text and git's answers, not that a shell exports a secret or
-  that an AWS session is unexpired ([what each check
+  files, modes, text, git's answers and what a login shell and the clock say of
+  the provider's credential, not that the provider accepts it ([what each check
   proves](profiles.md#verifying)).
 
 Verify: every line prints PASS and the command exits 0.
@@ -782,7 +782,8 @@ change. An upgrade asks three things of you before anything is rebuilt.
   container, are in no bundle, since Ruff replaces them.
   [`bundles`](profiles.md#bundles) says what each bundle holds. Those releases
   built on Ubuntu 24.04 with Python 3.14 and Node 25, and a build takes the
-  latest Ubuntu LTS, Python and Node LTS ([Versions](devcontainer.md#versions)).
+  latest Ubuntu LTS and Node LTS and the newest Python line its feature can
+  verify ([Versions](devcontainer.md#versions)).
 
 A container built by either release records no bundles, which the first item
 below says how to end, and a push of release 1.0.0 revoked a token, which the

@@ -117,6 +117,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import IO, NoReturn
 
+from gd_kit.executables import ExecutableNotFoundError
+
 from devcontainer_config import certs, instances, repo, transport
 from devcontainer_config.hostprobe import (
     DOCKER_HANDSHAKE_TIMEOUT_DEFAULT_SECONDS,
@@ -584,10 +586,15 @@ _ATTRIBUTE_ABSENT_MARKERS: tuple[str, ...] = ("not found", "NOT_FOUND", "404")
 def _run_gcloud(
     runner: GcloudRunner, argv: Sequence[str], *, what: str
 ) -> subprocess.CompletedProcess[str]:
-    """Run one gcloud argv, wrapping a spawn failure in this module's error."""
+    """Run one gcloud argv, wrapping a spawn failure in this module's error.
+
+    A runner that cannot start gcloud raises `ExecutableNotFoundError` (a name on no
+    absolute entry of `PATH`) or `OSError`; this is `instance_ops.CANNOT_START`, spelled
+    out because `instance_ops` imports this module.
+    """
     try:
         return runner(list(argv), None)
-    except OSError as exc:
+    except (ExecutableNotFoundError, OSError) as exc:
         raise GCPTransportError(
             f"ERROR: could not run {GCLOUD_BINARY} for {what}\n"
             f"{exc}\n"

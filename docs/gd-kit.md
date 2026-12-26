@@ -88,7 +88,8 @@ Each module has one job. The import name is `gd_kit`.
 - `launch`: The one place the kit starts a process. `launch` returns the
   finished process with its output decoded as UTF-8, and text that is not UTF-8
   is `UnicodeDecodeError`, never replaced. `launch_bytes` returns the bytes, for
-  output that is a path. A command is a sequence of `str`: a word of another
+  output that is a path, and takes the same `cwd`, `env` and `timeout`. A
+  command is a sequence of `str`: a word of another
   type is `LaunchError`, which names its position and its type and never its
   value, before anything starts. A bare program name is looked up once, at the
   call, by `resolve_executable`, and the path found is what starts, so a name
@@ -107,13 +108,21 @@ Each module has one job. The import name is `gd_kit`.
   and nothing is kept. `runner` and `gitcmd`, and the `repo`, `hostcreds` and
   `containers` modules of `devcontainer_config`, start their processes through
   it. The modules that start a process of their own are the
-  certificate, instance, state store, transport and forward modules of
+  certificate, instance, transport and forward modules of
   `devcontainer_config`, and four files that cannot import the kit: the two
   scripts the `executables` entry names, the relay listener the Azure module
   ships to a VM that has the standard library alone, and `workspace_guard`,
-  which uses the standard library alone and a test pins that.
-  `tests/test_one_launcher.py` holds the list of them, and fails when a module
-  that is not on it imports `subprocess`, or when one on it no longer does.
+  which uses the standard library alone and a test pins that. `state_store`,
+  `state_store_gcp` and `transport_ssh` import `subprocess` for a type and
+  start nothing. `tests/test_one_launcher.py` holds the list of the modules
+  that import `subprocess`, which can only shrink, and fails when a module that
+  is not on it imports `subprocess`, or when one on it does not. It also fails
+  when any tracked Python outside the tests starts a process another way
+  (`os.system`, `os.exec*`, `os.spawn*`, `os.posix_spawn*`, `os.fork`,
+  `asyncio.create_subprocess_*`, `pty.spawn`, `multiprocessing`, `ctypes`, or an
+  import of `subprocess` by a name given as text), and
+  `tests/test_gd_kit_package.py` fails when `launch` makes any call through
+  `subprocess` besides its one `run`.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

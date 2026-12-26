@@ -1625,6 +1625,30 @@ def _require_openssl() -> None:
         ) from exc
 
 
+def _start_openssl(args: Sequence[str], *, task: str) -> CompletedProcess[str]:
+    """Start `openssl <args>` through the launcher and wait; the finished process.
+
+    The one place that starts `openssl`, so the launcher's strict UTF-8 decode is worded
+    once: output that is not UTF-8 text (a host whose locale is not UTF-8) is a
+    `CertsError` naming the tool and `task`. The message carries no byte of the output
+    and the error no cause, since the decode error the launcher raises holds what the
+    child printed.
+
+    Raises:
+        CertsError: `openssl` printed what is not UTF-8 text.
+        ExecutableNotFoundError: no `openssl` is on `PATH`.
+    """
+    try:
+        return launch([OPENSSL_EXECUTABLE, *args])
+    except UnicodeDecodeError:
+        raise CertsError(
+            f"ERROR: openssl printed output that is not UTF-8 text while {task}\n"
+            "The output is not shown, since it cannot be read as text.\n"
+            "Run the command again from a shell whose locale is UTF-8 "
+            "(LANG=en_US.UTF-8, for example)."
+        ) from None
+
+
 def _run_openssl(args: Sequence[str]) -> None:
     """Run `openssl <args>` and raise, carrying its stderr, on a non-zero exit.
 
@@ -1632,8 +1656,13 @@ def _run_openssl(args: Sequence[str]) -> None:
     use (TDD REFACTOR step of this task's own Approach), so the
     argument-list-only invocation (`gd_kit.launch` has no shell) and the
     error-message shape are defined exactly once.
+
+    Raises:
+        CertsError: `openssl` exited non-zero, or printed what is not UTF-8 text.
+        ExecutableNotFoundError: no `openssl` is on `PATH` (`_require_openssl` has
+            refused that before any caller gets here).
     """
-    result = launch([OPENSSL_EXECUTABLE, *args])
+    result = _start_openssl(args, task=f"running openssl {args[0]}")
     if result.returncode != 0:
         raise CertsError(
             f"ERROR: openssl {args[0]} failed (exit {result.returncode})\n"
@@ -2502,12 +2531,13 @@ def not_after(cert_path: Path) -> datetime.datetime:
 
     Raises:
         CertsError: `cert_path` cannot be read or is not a parseable
-            certificate.
+            certificate, or `openssl` printed what is not UTF-8 text.
         ExecutableNotFoundError: no `openssl` is on `PATH`. A caller that can
             tell the operator what to install catches it; none is caught here.
     """
-    result = launch(
-        [OPENSSL_EXECUTABLE, "x509", "-noout", "-enddate", "-in", str(cert_path)]
+    result = _start_openssl(
+        ["x509", "-noout", "-enddate", "-in", str(cert_path)],
+        task=f"reading the expiry of {cert_path}",
     )
     if result.returncode != 0:
         raise CertsError(
@@ -2727,8 +2757,11 @@ def status_rows(
     """Every `CertStatusRow` for every instance found under `root` (`make cert-status`).
 
     Raises:
-        CertsError: an unreadable or unparseable certificate file (`not_after`),
-            or a partial material set for one instance (`_instance_rows`).
+        CertsError: an unreadable or unparseable certificate file, or `openssl`
+            printing what is not UTF-8 text (`not_after`), or a partial material set
+            for one instance (`_instance_rows`).
+        ExecutableNotFoundError: no `openssl` is on `PATH` (`not_after`); nothing here
+            catches it.
     """
     rows: list[CertStatusRow] = []
     for instance in _discover_instances(root):

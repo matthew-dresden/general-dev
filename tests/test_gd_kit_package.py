@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ast_support import annotation_node_ids
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import tracked_files
@@ -200,12 +201,37 @@ def test_the_readme_says_how_to_pin_the_kit_from_another_repository() -> None:
     assert "#subdirectory=packages/gd-kit" in readme
 
 
+def _names_bound_to_the_module(tree: ast.AST, modules: set[str]) -> dict[str, str]:
+    """Each name an assignment binds to a member of `subprocess`, with the member.
+
+    `Popen = subprocess.Popen` binds `Popen`, which then starts a process as
+    `subprocess.Popen(...)` does, with no `subprocess` written at the call.
+    """
+    bound: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Attribute)
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id in modules
+        ):
+            bound.update(
+                {
+                    target.id: node.value.attr
+                    for target in node.targets
+                    if isinstance(target, ast.Name)
+                }
+            )
+    return bound
+
+
 def _subprocess_callees(source: str) -> list[str]:
     """The callee of every call in `source` made through `subprocess`, as it is spelled.
 
     A call counts whatever the member of the module it names (`run`, `Popen`,
     `check_output`, `call`) and however the module is imported: `subprocess.run`, an
-    alias of it (`sp.run`), or a name taken from it (`from subprocess import Popen`,
+    alias of it (`sp.run`), a name taken from it (`from subprocess import Popen`,
+    `Popen(...)`) or a name the source binds to a member (`Popen = subprocess.Popen`,
     `Popen(...)`).
     """
     tree = ast.parse(source)
@@ -224,6 +250,7 @@ def _subprocess_callees(source: str) -> list[str]:
             and node.module == "subprocess"
         ):
             members.update(alias.asname or alias.name for alias in node.names)
+    members.update(_names_bound_to_the_module(tree, modules))
     callees = [
         ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)
     ]
@@ -279,6 +306,10 @@ def _subprocess_reads(source: str) -> list[str]:
     attribute's name. A name taken with `from subprocess import` is that name, and
     `from subprocess import *` is `*`. The module used as a value, which is how
     `getattr(subprocess, "Popen")` or `x = subprocess` reaches the rest, is `<module>`.
+    A name the source binds to a member (`Popen = subprocess.Popen`) reads that member
+    again every time it is used for something but an annotation: called, subclassed,
+    copied or handed on, since each of those reaches the member without `subprocess`
+    written beside it.
     """
     tree = ast.parse(source)
     modules: set[str] = set()
@@ -312,6 +343,16 @@ def _subprocess_reads(source: str) -> list[str]:
         and node.id in modules
         and id(node) not in read_through_an_attribute
     )
+    bound = _names_bound_to_the_module(tree, modules)
+    typed = annotation_node_ids(tree)
+    reads.extend(
+        bound[node.id]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name)
+        and isinstance(node.ctx, ast.Load)
+        and node.id in bound
+        and id(node) not in typed
+    )
     return sorted(reads)
 
 
@@ -322,7 +363,9 @@ def test_the_launcher_takes_from_subprocess_its_types_constants_and_two_calls() 
     `from subprocess import *`. Each of those reads from `subprocess` something more
     than the names below, or reads one of them once too often. `Popen` is read twice,
     once to hand the type on and once for the call of the start that does not wait;
-    `PIPE`, `DEVNULL` and `STDOUT` are handed on for the callers of that start."""
+    `PIPE`, `DEVNULL` and `STDOUT` are handed on for the callers of that start. The
+    names the launcher binds to them are read in its own annotations and nowhere else,
+    so a call, a subclass or a copy of `Popen(...)` in `launch` reads one more."""
     reads = _subprocess_reads(_launcher_source())
 
     assert reads == _LAUNCHER_READS

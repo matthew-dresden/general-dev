@@ -23,7 +23,9 @@ fails, and `tool_printing_bytes` the stand-in of one that prints bytes as they a
 `tool_reporting_how_it_was_started` is the stand-in of a program a case asks what it was
 handed: which streams, which session, which path it was started by. `recorded_lookups`
 does the same for `shutil.which`, so a test can say that a tool was looked up once, or
-not at all. `child_timeout_seconds` bounds a wait for a program a test started.
+not at all. `child_timeout_seconds` bounds a wait for a program a test started, and
+`standard_input_is_a_pipe` makes an inherited standard input something other than the
+null device, so that a start given the null device can be told from one that is not.
 `MISSING_TOOL_ERRORS` are the two errors a runner raises for a program that is not
 there, and `MISSING_PROGRAMS` the programs that make the real launcher raise each.
 
@@ -33,6 +35,7 @@ prepend import mode makes importable by name.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -40,7 +43,7 @@ import stat
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -307,6 +310,27 @@ def read_report(path: Path) -> dict[str, Any]:
     """The report a reporting program wrote to `path`."""
     report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return report
+
+
+@contextlib.contextmanager
+def standard_input_is_a_pipe() -> Iterator[None]:
+    """Make the standard input of this process a pipe for the length of the block.
+
+    A test run has the null device on its standard input, so a start that is asked for
+    the null device and one that leaves the stream to be inherited hand the child the
+    same thing. Inside the block an inherited stream is a pipe, so a child that is
+    reported to have the null device was given it. The descriptor is put back, and the
+    pipe closed, however the block ends.
+    """
+    saved = os.dup(0)
+    read_end, write_end = os.pipe()
+    try:
+        os.dup2(read_end, 0)
+        yield
+    finally:
+        os.dup2(saved, 0)
+        for descriptor in (saved, read_end, write_end):
+            os.close(descriptor)
 
 
 # How a program is missing, for each error a runner raises: a bare name that no entry of

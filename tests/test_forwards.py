@@ -49,6 +49,7 @@ from executable_support import (
     child_timeout_seconds,
     only_on_path,
     read_report,
+    standard_input_is_a_pipe,
     started_commands,
     tool_reporting_how_it_was_started,
 )
@@ -1749,7 +1750,8 @@ def test_default_spawner_starts_a_detached_child_whose_output_is_the_log(
     report_file = tmp_path / "report.json"
     opened = _opened_handles(monkeypatch, log_file)
 
-    process = forwards._default_spawner([name, str(report_file)], log_file)
+    with standard_input_is_a_pipe():
+        process = forwards._default_spawner([name, str(report_file)], log_file)
     try:
         process.wait(timeout=child_timeout_seconds())
     finally:

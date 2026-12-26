@@ -48,6 +48,7 @@ from executable_support import (
     only_on_path,
     read_report,
     recorded_lookups,
+    standard_input_is_a_pipe,
     started_commands,
     started_process_ids,
     started_timeouts,
@@ -662,7 +663,8 @@ def test_a_pipe_for_each_output_and_the_null_device_for_input_reach_the_child(
 ) -> None:
     command, report_file = _reporting_command(tmp_path)
 
-    process = launch_background(command, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+    with standard_input_is_a_pipe():
+        process = launch_background(command, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
     stdout, stderr = process.communicate(timeout=child_timeout_seconds())
 
     report = read_report(report_file)
@@ -695,10 +697,12 @@ def test_a_file_the_caller_closes_after_the_start_is_still_the_childs_output(
 
     with log.open("ab") as handle:
         process = launch_background(command, stdin=PIPE, stdout=handle, stderr=STDOUT)
+    assert process.stdin is not None, "the caller holds a pipe to the child's input"
     process.communicate(input=b"go\n", timeout=child_timeout_seconds())
 
     report = read_report(report_file)
     assert process.returncode == 0
+    assert report["streams"][0]["mode"] == stat.S_IFIFO
     assert log.read_bytes() == (REPORTED_STDOUT + REPORTED_STDERR).encode()
     assert report["streams"][1]["inode"] == log.stat().st_ino
     assert report["streams"][2]["inode"] == log.stat().st_ino

@@ -489,20 +489,32 @@ def _copies(text: str) -> dict[str, int]:
     }
 
 
-# The sentence both messages about a warned build say, to say why a build that reuses
-# the cache is not enough, and the constant of `lib.sh` it is kept in.
+# The sentences both messages about a warned build say, each kept in a constant of
+# `lib.sh`: why a build that reuses the cache is not enough, and what building again
+# cannot change when the files of the release are not published.
 HAZARD_NAME = "RD_CACHED_LAYER_HAZARD"
+UNPUBLISHED_NAME = "RD_UNPUBLISHED_FILES"
+_SHARED_SENTENCES = [HAZARD_NAME, UNPUBLISHED_NAME]
+
+# What the sentence on unpublished files says first. The page says it in the same words.
+UNPUBLISHED_HEAD = (
+    "When the log says a certificate or signature file is not available for the "
+    "release, building again changes nothing until the files of that release are "
+    "published"
+)
 
 
-def test_the_sentence_on_the_cached_layer_is_spelled_once() -> None:
-    assert _copies(_constant(HAZARD_NAME)) == {"lib.sh": 1}, (
+@pytest.mark.parametrize("name", _SHARED_SENTENCES)
+def test_a_sentence_both_messages_say_is_spelled_once(name: str) -> None:
+    assert _copies(_constant(name)) == {"lib.sh": 1}, (
         "the refusal and the failure refer to one sentence and do not each hold a copy"
     )
 
 
 @pytest.mark.parametrize("outcome", ["is refused", "fails"])
-def test_each_message_about_a_warned_build_says_what_a_cached_layer_does(
-    tmp_path: Path, outcome: str
+@pytest.mark.parametrize("name", _SHARED_SENTENCES)
+def test_each_message_about_a_warned_build_says_what_to_know_before_building_again(
+    tmp_path: Path, outcome: str, name: str
 ) -> None:
     build = Build(tmp_path)
     log, _ = _in_the_middle(_warning(_version()), _noise())
@@ -514,7 +526,40 @@ def test_each_message_about_a_warned_build_says_what_a_cached_layer_does(
         _prints(build, log, returncode=status)
         said = _failed(_make(build), status)
 
-    assert collapse(_constant(HAZARD_NAME)) in collapse(said)
+    assert collapse(_constant(name)) in collapse(said)
+
+
+def test_the_sentence_on_unpublished_files_says_what_to_wait_for_and_what_to_move() -> (
+    None
+):
+    said = collapse(_constant(UNPUBLISHED_NAME))
+
+    assert said.startswith(UNPUBLISHED_HEAD)
+    for moved in (
+        "or the interpreter line moves to a release that has them",
+        ".python-version",
+        "the version of the Python feature in .devcontainer/devcontainer.json",
+    ):
+        assert moved in said, f"the sentence does not say: {moved}"
+
+
+def test_the_refusal_puts_what_unpublished_files_change_between_its_remedies(
+    tmp_path: Path,
+) -> None:
+    """The remedies are one list: the build without the cache, then what the files of
+    the release change about it, then the removal of everything."""
+    build = Build(tmp_path)
+    log, _ = _in_the_middle(_warning(_version()), _noise())
+    _prints(build, log)
+
+    said = collapse(_refused(_make(build)))
+
+    sentence = collapse(_constant(UNPUBLISHED_NAME))
+    uncached = f"make rebuild-no-cache PROFILE={PROFILE}"
+    assert said.index(uncached) < said.index(sentence), "after the build it qualifies"
+    assert said.index(sentence) < said.index(f"make clean PROFILE={PROFILE}"), (
+        "and before the removal of all of it"
+    )
 
 
 def _lines_found(tmp_path: Path, log: str, assignments: str = "") -> list[str]:
@@ -1042,6 +1087,13 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
             "A release whose signature files are not published yet stops the build, "
             "which is why `latest` is not used",
             id="why latest is not used",
+        ),
+        pytest.param(UNPUBLISHED_HEAD, id="what building again changes"),
+        pytest.param(
+            "or the interpreter line moves to a release that has them: it is an edit "
+            "of `.python-version` and of the `version` of the Python feature in "
+            "`.devcontainer/devcontainer.json`",
+            id="what moves the line",
         ),
     ],
 )

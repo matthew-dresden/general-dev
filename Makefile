@@ -1841,7 +1841,7 @@ test:
 # floor is applied to it and no report is printed, because one slice alone covers only part of
 # the code and the floor belongs to the whole.
 coverage:
-	@printf '\033[0;36m[TEST]\033[0m coverage gate over devcontainer_config and gd_kit\n'
+	@printf '\033[0;36m[TEST]\033[0m $(if $(SHARDED),coverage of one slice of the suite over devcontainer_config and gd_kit with no floor applied,coverage gate over devcontainer_config and gd_kit)\n'
 	@for tool in $(TEST_PREREQUISITE_TOOLS); do \
 		command -v "$$tool" > /dev/null 2>&1 && continue; \
 		case "$$tool" in timeout) command -v gtimeout > /dev/null 2>&1 && continue ;; esac; \

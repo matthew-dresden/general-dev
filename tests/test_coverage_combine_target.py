@@ -31,7 +31,6 @@ from test_makefile_contract import (
 )
 from test_shard_make import (
     DIRECTORY_VARIABLE,
-    DROPPED,
     MAKE_TIMEOUT_ENV_VAR,
     makefile_value,
     stand_in_run,
@@ -101,11 +100,7 @@ def _combine_environment(data: Path, tmp_path: Path) -> dict[str, str]:
     """The environment of a `make coverage-combine` over `data`, which holds the data of
     two slices: no variable of the run around the case, the interpreter of this suite
     standing in for `uv run`, and the combined data written to the scratch folder."""
-    environment = {
-        name: value
-        for name, value in hermetic_environment().items()
-        if name not in DROPPED
-    }
+    environment = hermetic_environment()
     environment.update(
         {
             "DEV_PYTHON": sys.executable,

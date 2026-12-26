@@ -17,15 +17,19 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.shards import COUNT_VARIABLE, INDEX_VARIABLE
 
 # How long `coverage run` gets, read from the environment as every timeout of this
 # suite.
 COVERAGE_TIMEOUT_ENV_VAR = "COVERAGE_SHARD_TEST_TIMEOUT_SECONDS"
 _DEFAULT_COVERAGE_TIMEOUT_SECONDS = 120.0
 
-# The variables of a pytest or coverage run around the test that would make a child
-# measure itself into that run's data, or read that run's configuration.
+# The variables of the run around a test that would make a child measure itself into
+# that run's data, read that run's configuration, or take the slice and the make of that
+# run: those of a pytest or coverage run (by prefix, which holds the data file and the
+# folder of a slice as well), the two shard variables, and the three a make passes down.
 _DROPPED_PREFIXES = ("PYTEST_", "COV_CORE_", "COVERAGE_")
+_DROPPED_NAMES = (INDEX_VARIABLE, COUNT_VARIABLE, "MAKEFLAGS", "MFLAGS", "MAKELEVEL")
 
 # The one module the slices measure: `used` runs in the first slice, `also_used` in the
 # second, and `unused` in neither.
@@ -56,12 +60,17 @@ _CALLERS = {1: "used", 2: "also_used"}
 
 
 def hermetic_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """This process's environment without the variables of a pytest or coverage run
-    around it, plus `extra`."""
+    """This process's environment without the variables of the run around it (a pytest
+    or coverage run, a slice of the suite, the make that started it), plus `extra`.
+
+    The one definition every test that starts a child of its own uses, so a case that
+    claims no shard variable, or no data file, does not depend on the run it is in being
+    a whole-suite run: a slice's own `make coverage` leaves both in this process.
+    """
     environment = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith(_DROPPED_PREFIXES)
+        if not name.startswith(_DROPPED_PREFIXES) and name not in _DROPPED_NAMES
     }
     environment.update(extra or {})
     return environment

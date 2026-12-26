@@ -22,6 +22,7 @@ from functools import cache
 from pathlib import Path
 
 import pytest
+from coverage_shard_support import hermetic_environment
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gd_kit import shards
@@ -38,23 +39,6 @@ _COUNTS = (1, 2, 3, 4, 6, 8)
 # suite.
 _CHILD_TIMEOUT_ENV_VAR = "SHARD_TEST_TIMEOUT_SECONDS"
 _DEFAULT_CHILD_TIMEOUT_SECONDS = 300.0
-
-# The variables of a pytest or coverage run around this one, which would change what a
-# child does.
-_CHILD_DROPPED_PREFIXES = ("PYTEST_", "COV_CORE_", "COVERAGE_")
-
-
-def _child_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """This process's environment without the shard variables and the variables of a
-    pytest or coverage run around it, plus `extra`."""
-    environment = {
-        name: value
-        for name, value in os.environ.items()
-        if not name.startswith(_CHILD_DROPPED_PREFIXES)
-        and name not in (INDEX_VARIABLE, COUNT_VARIABLE)
-    }
-    environment.update(extra or {})
-    return environment
 
 
 def _child_timeout() -> float:
@@ -77,7 +61,7 @@ def _collected_node_ids() -> tuple[str, ...]:
             "tests",
         ],
         cwd=_ROOT,
-        env=_child_environment(),
+        env=hermetic_environment(),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -163,7 +147,7 @@ def test_the_slice_of_a_test_does_not_depend_on_the_hash_seed_of_the_process(
 
     done = subprocess.run(
         [sys.executable, "-c", _SLICE_PROGRAM, str(count), *sample],
-        env=_child_environment({"PYTHONHASHSEED": seed, "PYTHONPATH": source}),
+        env=hermetic_environment({"PYTHONHASHSEED": seed, "PYTHONPATH": source}),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -309,7 +293,7 @@ def _session(
     (scratch / _SCRATCH_FILE).write_text(
         _scratch_source(cases) if source is None else source, encoding="utf-8"
     )
-    environment = _child_environment(variables)
+    environment = hermetic_environment(variables)
     environment["PYTHONPATH"] = os.pathsep.join(
         filter(None, [_import_path(), environment.get("PYTHONPATH")])
     )

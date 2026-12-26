@@ -30,17 +30,6 @@ _ROOT = find_root(Path(__file__).resolve().parent)
 MAKE_TIMEOUT_ENV_VAR = "SHARD_MAKE_TEST_TIMEOUT_SECONDS"
 DIRECTORY_VARIABLE = "COVERAGE_DATA_DIR"
 
-# The variables of the run around a case that would change what make or pytest does.
-DROPPED = (
-    "MAKEFLAGS",
-    "MFLAGS",
-    "MAKELEVEL",
-    "PYTEST_WORKERS",
-    INDEX_VARIABLE,
-    COUNT_VARIABLE,
-    DIRECTORY_VARIABLE,
-)
-
 # What the stand-in `uv` appends to the file named by STUB_LOG each time it is started:
 # its arguments and the variables a slice is told by.
 _UV_STUB = """\
@@ -98,7 +87,7 @@ def stand_in_run(
     log = tmp_path / "uv.log"
     log.write_text("", encoding="utf-8")
     stub = write_stub(tmp_path / "stubs", "uv", _UV_STUB)
-    env = {name: value for name, value in os.environ.items() if name not in DROPPED}
+    env = hermetic_environment()
     env["PATH"] = f"{stub.parent}{os.pathsep}{env['PATH']}"
     env["STUB_LOG"] = str(log)
     env.update(environment or {})

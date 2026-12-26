@@ -61,6 +61,7 @@ from executable_support import (
     empty_path,
     only_on_path,
     started_commands,
+    tool_printing_bytes,
 )
 from gd_kit.executables import ExecutableNotFoundError
 from refusal_support import (
@@ -1434,6 +1435,84 @@ def test_not_after_with_no_openssl_on_path_raises_the_error_naming_it(
         certs.not_after(tmp_path / "cert.pem")
 
     assert started == []
+
+
+# ---------------------------------------------------------------------------
+# An `openssl` whose output is not UTF-8 text (a host whose locale is not UTF-8).
+#
+# The launcher decodes UTF-8 strictly and raises `UnicodeDecodeError`, whose message
+# and `object` hold what the child printed. The two places that start `openssl` word it
+# as a `CertsError` that names the tool, say its output was not UTF-8 text and carry no
+# byte of it and no cause, so `create_ca` cleans up and every caller that catches
+# `CertsError` words it.
+# ---------------------------------------------------------------------------
+
+_NOT_UTF8 = b"\xff"
+# What the message must not carry: the byte in any spelling, and the decoder's words.
+_MUST_NOT_APPEAR = ("0xff", "\\xff", "\xff", "codec")
+
+
+def _openssl_printing_what_is_not_utf8(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    only_on_path(monkeypatch, tool_printing_bytes(tmp_path, "openssl", _NOT_UTF8))
+
+
+def _assert_worded_as_output_that_is_not_utf8(
+    certs: ModuleType, error: BaseException
+) -> None:
+    """`error` is the `CertsError` that names `openssl` and says its output was not
+    UTF-8 text, with no byte of the output and no cause that holds it."""
+    assert isinstance(error, certs.CertsError), type(error).__name__
+    message = str(error)
+    assert "openssl" in message
+    assert "not UTF-8 text" in message
+    for leaked in _MUST_NOT_APPEAR:
+        assert leaked not in message, leaked
+    assert error.__cause__ is None
+
+
+def test_an_openssl_that_prints_what_is_not_utf8_is_a_certserror_from_create_ca(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    certs = _import_certs()
+    _openssl_printing_what_is_not_utf8(monkeypatch, tmp_path)
+    paths = certs.CertPaths(instance=f"not-utf8-{uuid.uuid4().hex[:8]}", root=tmp_path)
+
+    with pytest.raises((certs.CertsError, UnicodeDecodeError)) as raised:
+        certs.create_ca(paths)
+
+    _assert_worded_as_output_that_is_not_utf8(certs, raised.value)
+    assert "req" in str(raised.value)
+
+
+def test_create_ca_leaves_nothing_behind_when_openssl_prints_what_is_not_utf8(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    certs = _import_certs()
+    _openssl_printing_what_is_not_utf8(monkeypatch, tmp_path)
+    paths = certs.CertPaths(instance=f"not-utf8-{uuid.uuid4().hex[:8]}", root=tmp_path)
+
+    with pytest.raises((certs.CertsError, UnicodeDecodeError)):
+        certs.create_ca(paths)
+
+    assert not paths.ca_key.exists()
+    assert not paths.ca_cert.exists()
+
+
+def test_not_after_with_an_openssl_that_prints_what_is_not_utf8_is_a_certserror(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    certs = _import_certs()
+    _openssl_printing_what_is_not_utf8(monkeypatch, tmp_path)
+    target = tmp_path / "cert.pem"
+    target.write_bytes(b"-----BEGIN CERTIFICATE-----\nplaceholder\n")
+
+    with pytest.raises((certs.CertsError, UnicodeDecodeError)) as raised:
+        certs.not_after(target)
+
+    _assert_worded_as_output_that_is_not_utf8(certs, raised.value)
+    assert str(target) in str(raised.value)
 
 
 def test_every_openssl_call_of_an_issuance_starts_the_path_found_on_path(

@@ -1031,6 +1031,11 @@ reopen:
 # environment of the recipe as $(value CMD), what was typed, because the value of CMD
 # itself has had every `$` read as a make reference, and never written into the recipe,
 # where the shell make starts would read it again before the container's shell does.
+# Make also exports every variable of its command line to every recipe, and expands the
+# value to do it, so a $(shell ...), $(info ...) or $(error ...) in CMD would run, print
+# or stop make on this machine before any container is looked for. unexport keeps CMD out
+# of that environment: the text reaches the container's shell as RDC_EXEC_COMMAND alone.
+unexport CMD
 ifeq ($(origin CMD),command line)
 exec: export RDC_EXEC_COMMAND := $(value CMD)
 else

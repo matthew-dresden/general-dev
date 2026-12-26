@@ -18,15 +18,19 @@ the `asyncio.subprocess` chain), an event loop's `subprocess_exec` and
 `ctypes`, `posix` or `_posixsubprocess`, an import of `subprocess` by a name that is a
 literal, and the `subprocess` module reached by way of another module (`from
 gd_kit.launch import subprocess`, `launch.subprocess`), since the launcher imports it.
-None occurs in the tracked Python today, so the test asks for none. A module that needs
-one starts the process with `gd_kit.launch`, or the change that adds it says why in a
-list of its own, as the one above does.
+The `Popen` the launcher hands on is the same reach: it starts a process when called,
+with no look at the command, so a name that stands for it may annotate and nothing
+more. A call, a subclass, a copy of it or a method of it is found, whatever the import
+that brought it. None occurs in the tracked Python today, so the test asks for none. A
+module that needs one starts the process with `gd_kit.launch`, or the change that adds
+it says why in a list of its own, as the one above does.
 
 The scans read the tracked Python outside `tests/` as syntax and read names, not
 values. What a program computes is out of their sight: `getattr` on a module,
-`globals()`, `vars(os)`, `sys.modules`, a name built for `importlib`. Bandit flags
-`eval` and `exec` of a string. A further set of cases feeds each detector the forms it
-must find and the ones it must leave alone, so a scan cannot pass by finding nothing.
+`globals()`, `vars(os)`, `sys.modules`, a name built for `importlib`, `getattr` on the
+launcher for `Popen`. Bandit flags `eval` and `exec` of a string. A further set of cases
+feeds each detector the forms it must find and the ones it must leave alone, so a scan
+cannot pass by finding nothing.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ import re
 from pathlib import Path
 
 import pytest
+from ast_support import annotation_node_ids
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import tracked_files
@@ -115,10 +120,27 @@ _STARTING_ATTRIBUTES = frozenset({"subprocess_exec", "subprocess_shell"})
 # The functions that import a module by a name given as text.
 _IMPORTING_BY_NAME = frozenset({"importlib.import_module", "__import__"})
 
+# The class the launcher hands on, which starts a process when it is called. It is a
+# type to annotate with; a call, a subclass or a copy of it is a start that skips what
+# `launch_background` looks at in a command.
+_LAUNCHER_POPEN = "gd_kit.launch.Popen"
+
+
+def _relative_launcher_origin(node: ast.ImportFrom, name: str) -> str | None:
+    """What `name` stands for when a relative import takes it from the launcher: `Popen`
+    of `from .launch import Popen`, and `launch` of `from . import launch`; `None` for
+    any other relative import."""
+    if node.module == "launch":
+        return f"gd_kit.launch.{name}"
+    if node.module is None and name == "launch":
+        return "gd_kit.launch"
+    return None
+
 
 def _origins(tree: ast.AST) -> dict[str, str]:
     """What every name an import binds stands for: `{"o": "os"}` for `import os as o`
-    and `{"system": "os.system"}` for `from os import system`."""
+    and `{"system": "os.system"}` for `from os import system`. A relative import is
+    read only when it takes the launcher or a name from it."""
     origins: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -131,6 +153,11 @@ def _origins(tree: ast.AST) -> dict[str, str]:
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             for alias in node.names:
                 origins[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+        elif isinstance(node, ast.ImportFrom) and node.level > 0:
+            for alias in node.names:
+                origin = _relative_launcher_origin(node, alias.name)
+                if origin is not None:
+                    origins[alias.asname or alias.name] = origin
     return origins
 
 
@@ -174,20 +201,54 @@ def _starting_imports(node: ast.Import | ast.ImportFrom) -> set[str]:
     return found
 
 
+def _launcher_popen_uses(tree: ast.AST, origins: dict[str, str]) -> set[str]:
+    """`{"gd_kit.launch.Popen"}` when `tree` uses the class the launcher hands on for
+    anything but a type, and the empty set when it does not.
+
+    A name that stands for it, by any import of the launcher, is a type in an annotation
+    and in `Popen[bytes]` written as a value (a type alias). Called, subclassed, copied,
+    handed to another function or reached for a method, it is a start that no argument
+    check stands in front of. `Popen[bytes](...)` and `class Q(Popen[bytes])` are a call
+    and a subclass as well.
+    """
+    started = {
+        id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)
+    } | {
+        id(base)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        for base in node.bases
+    }
+    subscripted = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Subscript) and id(node) not in started
+    }
+    types_only = annotation_node_ids(tree) | subscripted
+    return {
+        _LAUNCHER_POPEN
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name | ast.Attribute)
+        and _resolved(node, origins) == _LAUNCHER_POPEN
+        and id(node) not in types_only
+    }
+
+
 def _other_starts(source: str) -> set[str]:
     """Every way `source` starts a process other than by importing `subprocess`.
 
     Each is a dotted name (`os.system`, `os.execv`, `asyncio.create_subprocess_exec`),
     an `import` of a module that runs programs (`import ctypes`), a method of an event
     loop (`.subprocess_exec`), the `subprocess` module reached by way of another module
-    (`gd_kit.launch.subprocess`), or an import of `subprocess` by a name that is text
-    (`importlib.import_module("subprocess")`). It reads names, not values: what is
+    (`gd_kit.launch.subprocess`), an import of `subprocess` by a name that is text
+    (`importlib.import_module("subprocess")`), or the `Popen` the launcher hands on used
+    for more than a type (`gd_kit.launch.Popen`). It reads names, not values: what is
     computed (`getattr`, `vars(os)`, `sys.modules`, a name built for `importlib`) is
     out of its sight.
     """
     tree = ast.parse(source)
     origins = _origins(tree)
-    found: set[str] = set()
+    found: set[str] = _launcher_popen_uses(tree, origins)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import | ast.ImportFrom):
             found |= _starting_imports(node)

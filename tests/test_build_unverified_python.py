@@ -1130,6 +1130,86 @@ def test_a_build_without_a_tool_of_its_relay_says_so_before_it_starts_the_cli(
     assert sorted(path.name for path in temporary.glob(RELAY_FOLDERS)) == []
 
 
+# ---------------------------------------------------------------------------
+# a build that is not told what builds its image
+# ---------------------------------------------------------------------------
+
+
+def _up_told(
+    tmp_path: Path, value: str | None
+) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    """`rd_devcontainer_up` run over a stand-in CLI that notes it was started, with
+    TOOL_REF set to `value`, or not set at all for None. Returns what it printed, the
+    file the CLI writes when started and the folder the relay would have been made
+    in."""
+    cli, started = _a_cli_that_notes_it_was_started(tmp_path)
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+    environment = {"PATH": os.environ["PATH"], "TMPDIR": str(temporary)}
+    if value is not None:
+        environment["TOOL_REF"] = value
+    done = run(
+        [
+            "bash",
+            "-c",
+            '. "$1"; shift; rd_devcontainer_up "$@"',
+            "bash",
+            str(_LIB),
+            str(cli),
+            "true",
+            "--workspace-folder",
+            str(tmp_path),
+        ],
+        environment,
+        cwd=tmp_path,
+    )
+    return done, started, temporary
+
+
+def test_a_build_that_is_not_told_its_tool_ref_fails_before_it_starts_the_cli(
+    tmp_path: Path,
+) -> None:
+    """The remedy of a refused interpreter depends on whether a profile sets a
+    `tool_ref`, which make says by giving TOOL_REF, empty for a profile that sets none.
+    A build that was not given it is not read as one that sets none."""
+    done, started, temporary = _up_told(tmp_path, None)
+
+    assert done.returncode == 1, done.stderr
+    said = collapse(done.stderr)
+    assert "TOOL_REF is not set" in said
+    assert "make build PROFILE=<name>" in said, "and it says where a build starts"
+    assert "unbound variable" not in said
+    assert not started.exists(), "the CLI is not started"
+    assert sorted(path.name for path in temporary.glob(RELAY_FOLDERS)) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("", id="a profile that sets none"),
+        pytest.param(tool_ref.FLOOR, id="a release"),
+    ],
+)
+def test_a_build_that_is_told_its_tool_ref_starts_the_cli(
+    tmp_path: Path, value: str
+) -> None:
+    done, started, _ = _up_told(tmp_path, value)
+
+    assert done.returncode == 0, done.stderr
+    assert started.exists(), "the CLI is started, whether the value is empty or not"
+
+
+def test_no_script_of_a_build_gives_tool_ref_a_default() -> None:
+    """A default would read a build that was not told as one that sets no `tool_ref`."""
+    given = [
+        path.name
+        for path in sorted(_REMOTE_DOCKER.glob("*.sh"))
+        if re.search(r"\$\{TOOL_REF:?[-=]", path.read_text(encoding="utf-8"))
+    ]
+
+    assert given == []
+
+
 def _a_host_without(
     build: Build, tool: str, target: str
 ) -> tuple[list[str], dict[str, str]]:
@@ -1243,6 +1323,12 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
             id="what a tool_ref is built from",
         ),
         pytest.param(
+            "`tests/data/python-feature-by-release.json` lists the `version` of the "
+            "Python feature in each release, and a test holds the first release that "
+            "carries the pin to it",
+            id="where the first release that carries the pin is read from",
+        ),
+        pytest.param(
             "A build of such a line or release that still prints the warning means "
             "python.org or the feature changed",
             id="what a warning on a lower line means",
@@ -1271,6 +1357,58 @@ def test_the_section_names_the_release_a_tool_ref_is_pointed_at() -> None:
         f"Point `tool_ref` at `{first}` or a later release, the first whose Python "
         f"feature names a line below {FIRST_UNVERIFIABLE}"
     ) in collapse(_section(_DOCUMENT, _SECTION))
+
+
+# The two pages that tell a person what to write as a `tool_ref` point to the section
+# above for the refusal, and name as their example, and as what to pin, a release that
+# carries the pin and not the floor, which a build refuses.
+_PROFILES_PAGE = "docs/profiles.md"
+_TOOL_REF_HEADING = "### `tool_ref`"
+_SETUP_PAGE = "docs/environment-setup.md"
+_UPGRADE_HEADING = "## Upgrading from a release before 3.0.0"
+_THE_REFUSAL = f"[the refusal](devcontainer.md#{_anchor_of(_SECTION)})"
+
+
+def test_the_profiles_page_gives_a_release_that_builds_as_the_tool_ref_example() -> (
+    None
+):
+    first = lib_constant(FIRST_RELEASE_NAME)
+    section = collapse(_section(_PROFILES_PAGE, _TOOL_REF_HEADING))
+
+    assert f"such as `{first}`" in section
+    assert f'"tool_ref": "{first}"' in section
+    assert f'"tool_ref": "{tool_ref.FLOOR}"' not in section, (
+        "the floor is a release a build refuses, so it is no example of what to write"
+    )
+
+
+def test_the_profiles_page_says_a_build_refuses_a_release_before_the_pin() -> None:
+    first = lib_constant(FIRST_RELEASE_NAME)
+    section = collapse(_section(_PROFILES_PAGE, _TOOL_REF_HEADING))
+
+    assert (
+        f"A release between that floor and `{first}` passes the schema, and a build "
+        f"of one is refused, because the Python feature of its image is not verified "
+        f"({_THE_REFUSAL})."
+    ) in section
+
+
+def test_the_upgrade_note_says_a_build_refuses_a_release_before_the_pin() -> None:
+    first = lib_constant(FIRST_RELEASE_NAME)
+    section = collapse(_section(_SETUP_PAGE, _UPGRADE_HEADING))
+
+    assert (
+        f"A build also refuses a release before `{first}`, so pin that one or a later "
+        f"release ({_THE_REFUSAL})."
+    ) in section
+
+
+def test_the_upgrade_note_ends_a_container_by_pinning_a_release_that_builds() -> None:
+    first = lib_constant(FIRST_RELEASE_NAME)
+    section = collapse(_section(_SETUP_PAGE, _UPGRADE_HEADING))
+
+    assert f"To end it, pin `{first}` or a later release in the profile" in section
+    assert f"To end it, pin `{tool_ref.FLOOR}`" not in section
 
 
 # What the section said before, and each part of which is false of the image now: that

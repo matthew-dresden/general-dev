@@ -316,11 +316,11 @@ def read_report(path: Path) -> dict[str, Any]:
 def standard_input_is_a_pipe() -> Iterator[None]:
     """Make the standard input of this process a pipe for the length of the block.
 
-    A test run has the null device on its standard input, so a start that is asked for
-    the null device and one that leaves the stream to be inherited hand the child the
-    same thing. Inside the block an inherited stream is a pipe, so a child that is
-    reported to have the null device was given it. The descriptor is put back, and the
-    pipe closed, however the block ends.
+    Under pytest's default capture the standard input is the null device, so a start
+    that is asked for the null device and one that leaves the stream to be inherited
+    hand the child the same thing. Inside the block an inherited stream is a pipe, so
+    a child that is reported to have the null device was given it. The descriptor is
+    put back, and the pipe closed, however the block ends.
     """
     saved = os.dup(0)
     read_end, write_end = os.pipe()

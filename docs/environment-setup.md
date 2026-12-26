@@ -124,6 +124,30 @@ name and `make keybindings` all assume it.
     or a word stops the run with a usage error that names the variable, and no
     value turns the limit off, so set a very large number for a limit that no
     test reaches.
+  - Slices: `make test` and `make coverage` run every test unless
+    `TEST_SHARD_INDEX` and `TEST_SHARD_COUNT` are set, on the command line
+    (`make coverage TEST_SHARD_INDEX=2 TEST_SHARD_COUNT=4`) or in the
+    environment. They then run one slice: the tests whose id is assigned to that
+    index out of that count. The assignment is computed from the id alone, so a
+    test stays in its slice when others are added or removed, and the slices
+    are disjoint and together hold every test. Setting one variable without the
+    other, a count that is not a whole number of at least 1, or an index outside
+    1 to the count stops the run at once with a message that names the
+    variable. There is no default count: the CI workflow declares it once and
+    gives each runner of its matrix an index. A slice that selects no test ends
+    with pytest exit status 5 (`no tests ran`) and fails the run, as when the
+    count is far above the number of tests. Without pytest-xdist workers the
+    summary line shows how many tests the slice deselected; with workers it does
+    not, and the line `<n> workers [<m> items]` printed before the tests gives
+    the number of tests the slice runs.
+  - Sliced coverage: `make coverage` of a slice applies no coverage floor and
+    prints no report. It writes its data to
+    `coverage-shards/shard-<index>-of-<count>`, or to the folder that
+    `COVERAGE_DATA_DIR` names. `make coverage-combine TEST_SHARD_COUNT=<count>`
+    then checks that the folder holds the data of every slice, at any depth, and
+    names each file that is missing, repeated, unexpected or unreadable. When the
+    check passes it combines the data, prints the report and applies the same
+    floor as `make coverage` over the whole suite.
 - zsh
   - Install: ships with macOS
   - Verify: `zsh --version`

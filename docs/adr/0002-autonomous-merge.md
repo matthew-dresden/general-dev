@@ -45,9 +45,10 @@ checks pass, with no review step before it.
   merge without a review, and the review that would have caught it is the review
   this decision removes.
 - `tests/test_github_settings_config.py` ties the checks to the workflows: it
-  fails when a job that runs on `pull_request` is not a required check, and when
-  a required check is reported by no such job. A new job on pull requests is
-  therefore required in the same change that adds it.
+  fails when a job that runs on `pull_request` is neither a required check nor
+  needed, directly or through other jobs, by one, and when a required check is
+  reported by no such job. A new job on pull requests is therefore required, or
+  waited for by a required job, in the same change that adds it.
 - `CLAUDE.md` is not edited by this decision. Its critical-file list still names
   what warrants care, and this record is what takes precedence over its manual
   review for as long as auto-merge is on. Turning auto-merge off, or changing

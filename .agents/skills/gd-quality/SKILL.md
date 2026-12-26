@@ -55,6 +55,15 @@ never assume silence is a yes.
     secrets scan, then `make test` and `make coverage`)
   - Notes: Reproduction only; the fix follows `## Findings`, and `## Never`
     governs every response.
+- Reproduce a red CI `test` check
+  - What this skill runs: `make coverage TEST_SHARD_INDEX=<n>
+    TEST_SHARD_COUNT=<count>` for the slice that failed, or `make
+    coverage-combine TEST_SHARD_COUNT=<count>` over the data of every slice when
+    the slices passed
+  - Notes: CI runs the suite as slices and joins their coverage data in the job
+    named `test`. The combine names each data file that is missing, repeated,
+    unexpected or unreadable, or says the total is under the floor; the fix
+    follows `## Findings`, and `## Never` governs every response.
 - Close
   - What this skill runs: A fresh `make validate`
   - Notes: `## Completion`'s only source of truth.

@@ -44,6 +44,8 @@ _MODULES = (
     "executables",
     "launch",
     "profile",
+    "shards",
+    "coverage_shards",
 )
 
 

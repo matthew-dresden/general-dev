@@ -8,13 +8,14 @@ branches deleted; and the `main-protection` ruleset keeping its existing rules w
 requiring the checks. The `release-tags` ruleset protects the release tags: the pattern
 it includes is held against what the release tooling creates, so the two cannot drift
 apart. The last group ties the required checks to the workflows: a job that runs on
-`pull_request` and is not required would let a red check merge, and a required check no
-job reports would block every merge forever, so a failing correspondence names the job
-or the check at fault.
+`pull_request` and is neither required nor needed by a required job would let a red
+check merge, and a required check no job reports would block every merge forever, so a
+failing correspondence names the job or the check at fault.
 """
 
 from __future__ import annotations
 
+import copy
 import fnmatch
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,16 @@ import pytest
 from devcontainer_config import plugin_release, repo
 from gd_kit.github_settings import Settings, load_settings
 from release_fakes import FakeRunner
-from workflow_steps import load_workflow, pull_request_job_names, runs_on_pull_request
+from workflow_steps import (
+    WorkflowJob,
+    job_names_nothing_needs,
+    jobs_of,
+    load_workflow,
+    pull_request_job_names,
+    pull_request_jobs,
+    runs_on_pull_request,
+    ungated_job_names,
+)
 
 SETTINGS_RELATIVE = Path("config") / "github-settings.json"
 
@@ -222,15 +232,89 @@ def test_the_pattern_matches_neither_a_branch_nor_a_tag_of_another_series(
 # ---------------------------------------------------------------------------
 
 
-def test_every_job_that_runs_on_a_pull_request_is_a_required_check() -> None:
-    missing = sorted(
-        set(pull_request_job_names()) - set(_required_contexts(_settings()))
+def test_every_pull_request_job_is_a_required_check_or_needed_by_one() -> None:
+    ungated = ungated_job_names(pull_request_jobs(), _required_contexts(_settings()))
+
+    assert ungated == [], (
+        "these jobs run on pull_request and are neither in the required checks of "
+        "config/github-settings.json nor needed, directly or through other jobs, by a "
+        f"job that is, so a red one could merge: {ungated}"
     )
 
-    assert missing == [], (
-        "these jobs run on pull_request and are not in config/github-settings.json's "
-        f"required checks, so a red one could merge: {missing}"
-    )
+
+def _ci_with(**added: dict[str, Any]) -> list[WorkflowJob]:
+    """The jobs of ci.yml with the jobs in `added` (by id) put into it."""
+    ci = copy.deepcopy(load_workflow("ci.yml"))
+    ci["jobs"].update(added)
+    return jobs_of("ci.yml", ci)
+
+
+_EXTRA_JOB: dict[str, Any] = {
+    "runs-on": "ubuntu-latest",
+    "steps": [{"run": "make lint", "shell": "bash"}],
+}
+
+
+def _needing(ci: dict[str, Any], job_id: str, *names: str) -> dict[str, Any]:
+    """`ci` with the job `job_id` also needing the jobs `names`."""
+    needs = ci["jobs"][job_id].get("needs", [])
+    ci["jobs"][job_id]["needs"] = [
+        *([needs] if isinstance(needs, str) else needs),
+        *names,
+    ]
+    return ci
+
+
+def test_the_workflows_as_they_are_have_no_job_that_nothing_gates() -> None:
+    """Guards the rules below against passing because they find nothing to apply to."""
+    assert {"lint", "test"} <= {job.job_id for job in _ci_with()}
+    assert ungated_job_names(_ci_with(), REQUIRED_CHECKS) == []
+
+
+def test_a_job_that_is_neither_required_nor_needed_by_a_required_job_is_reported() -> (
+    None
+):
+    jobs = _ci_with(extra=_EXTRA_JOB)
+
+    assert ungated_job_names(jobs, REQUIRED_CHECKS) == ["extra"]
+
+
+def test_a_job_with_a_name_of_its_own_is_reported_by_that_name() -> None:
+    jobs = _ci_with(extra={**_EXTRA_JOB, "name": "an extra check"})
+
+    assert ungated_job_names(jobs, REQUIRED_CHECKS) == ["an extra check"]
+
+
+def test_a_job_a_required_job_needs_is_gated_by_it() -> None:
+    ci = copy.deepcopy(load_workflow("ci.yml"))
+    ci["jobs"]["extra"] = _EXTRA_JOB
+    _needing(ci, "test", "extra")
+
+    assert ungated_job_names(jobs_of("ci.yml", ci), REQUIRED_CHECKS) == []
+
+
+def test_a_job_a_required_job_needs_through_another_job_is_gated_by_it() -> None:
+    ci = copy.deepcopy(load_workflow("ci.yml"))
+    ci["jobs"]["setup"] = dict(_EXTRA_JOB)
+    ci["jobs"]["build"] = dict(_EXTRA_JOB)
+    _needing(ci, "build", "setup")
+    _needing(ci, "test", "build")
+
+    assert ungated_job_names(jobs_of("ci.yml", ci), REQUIRED_CHECKS) == []
+
+
+def test_a_job_only_a_job_that_nothing_gates_needs_is_reported_with_it() -> None:
+    jobs = _ci_with(first=_EXTRA_JOB, second={**_EXTRA_JOB, "needs": ["first"]})
+
+    assert ungated_job_names(jobs, REQUIRED_CHECKS) == ["first", "second"]
+
+
+def test_a_job_that_needs_a_required_job_is_not_gated_by_that() -> None:
+    """`needs` gates the job needed, not the job that needs: a job that runs after a
+    required one can still fail with the merge allowed."""
+    jobs = _ci_with(after={**_EXTRA_JOB, "needs": ["lint"]})
+
+    assert ungated_job_names(jobs, REQUIRED_CHECKS) == ["after"]
 
 
 def test_every_required_check_is_reported_by_a_job_that_runs_on_a_pull_request() -> (
@@ -247,10 +331,11 @@ def test_every_required_check_is_reported_by_a_job_that_runs_on_a_pull_request()
     )
 
 
-def test_the_checks_found_are_the_ones_the_declaration_requires() -> None:
-    """Guards the two comparisons above against passing because both sides came up
-    empty."""
-    assert sorted(pull_request_job_names()) == sorted(REQUIRED_CHECKS)
+def test_the_checks_nothing_needs_are_the_ones_the_declaration_requires() -> None:
+    """Guards the comparisons above against passing because both sides came up empty:
+    the jobs no other job needs are the required checks, and every other job is one a
+    required check needs."""
+    assert job_names_nothing_needs(pull_request_jobs()) == sorted(REQUIRED_CHECKS)
 
 
 # ---------------------------------------------------------------------------

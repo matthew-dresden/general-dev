@@ -736,6 +736,12 @@ relayed together or not at all.
 - **`docker version` hangs / SSH fails:** AWS SSO session expired, run
   `aws sso login --profile <profile>`. Then re-run
   `make connect-refresh INSTANCE=<name>`.
+- **An EC2 forward ended with "session timed out due to inactivity", and
+  `make verify-container PROFILE=<name>` reports the engine unreachable:** run
+  `make connect-refresh INSTANCE=<name>`. The cause is in the entry "A remote
+  target reports the engine unreachable" of the
+  [Troubleshooting](../../docs/environment-setup.md#troubleshooting) section of
+  the runbook.
 - **An azure connect fails with 401:** the sender's Entra token expired (it
   lives roughly an hour). Run `az login`, then
   `make connect-refresh INSTANCE=<name>`.

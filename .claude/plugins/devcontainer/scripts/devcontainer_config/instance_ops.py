@@ -131,10 +131,10 @@ AMI_SSM_PARAMETER_PATH = (
     "/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
 )
 
-# The default sizing for a real engine (module docstring): 4 vCPU / 8 GiB
-# Graviton4, the cheapest 4 vCPU / 8 GiB ARM instance in us-east-1
-# (~$0.12/hr). The generated file's own comment names t4g.medium as the
-# proven cheapest size for a throwaway test engine.
+# The default sizing for a real engine: 4 vCPU / 8 GiB Graviton4. The
+# generated file's own comment names t4g.medium (2 vCPU / 4 GiB), the type on
+# which a build of a profile with the aws and node bundles completed with no
+# out-of-memory kill.
 DEFAULT_INSTANCE_TYPE = "c8g.xlarge"
 
 # The default azure VM size the azure scaffold writes when the caller names
@@ -710,10 +710,9 @@ def _render_terragrunt_hcl(
     lines += [
         f'  ami           = "{ami}"',
         "",
-        f"  # {DEFAULT_INSTANCE_TYPE}: 4 vCPU / 8 GiB Graviton4, the cheapest 4 vCPU /",
-        "  # 8 GiB ARM instance in us-east-1 (~$0.12/hr), the default for a real",
-        "  # engine. t4g.medium is the proven cheapest size for a throwaway test",
-        "  # engine.",
+        f"  # {DEFAULT_INSTANCE_TYPE}: 4 vCPU / 8 GiB Graviton4, the default for a",
+        "  # real engine. A build of a profile with the aws and node bundles",
+        "  # completed on a t4g.medium (2 vCPU / 4 GiB) with no out-of-memory kill.",
         f'  instance_type = "{DEFAULT_INSTANCE_TYPE}"',
         "",
         f"  root_volume_size_gb = {DEFAULT_VOLUME_SIZE_GB}",

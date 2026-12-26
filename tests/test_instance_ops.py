@@ -51,6 +51,7 @@ from refusal_support import (
     refused,
     refused_link,
 )
+from sizing_text_support import prices_in, rankings_in
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -352,6 +353,32 @@ def test_scaffold_instance_type_default_carries_t4g_note(tmp_path: Path) -> None
     assert f'instance_type = "{ops.DEFAULT_INSTANCE_TYPE}"' in text
     assert ops.DEFAULT_INSTANCE_TYPE == "c8g.xlarge"
     assert "t4g.medium" in text
+
+
+def test_scaffold_instance_type_note_states_only_the_measured_build(
+    tmp_path: Path,
+) -> None:
+    """The comment above `instance_type` quotes no price and ranks no type; it says
+    what a build measured on a `t4g.medium` (4 GiB), and nothing about a size nobody
+    measured."""
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(_ami_id()))
+
+    result = ops.scaffold(
+        root, _instance_name(), region=REGION, ami=None, runner=runner
+    )
+
+    text = result.path.read_text(encoding="utf-8")
+    note = re.search(r"((?:^ *#.*\n)+) *instance_type = ", text, re.MULTILINE)
+    assert note is not None, "no comment sits above instance_type"
+    comment = note.group(1)
+    assert "$" not in comment, comment
+    assert not prices_in(comment), comment
+    assert not rankings_in(comment), comment
+    assert "t4g.medium" in comment and "4 GiB" in comment, comment
+    assert "out-of-memory" in comment, comment
 
 
 def test_scaffold_allocates_cidrs_and_volume_defaults(tmp_path: Path) -> None:

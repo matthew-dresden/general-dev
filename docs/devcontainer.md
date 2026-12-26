@@ -570,10 +570,11 @@ What to do when the build is refused:
   warning. A plain `make build PROFILE=<name>` is refused while that container
   is there, and the rebuild its refusal names can reuse the cache too.
 - When the log says a certificate or signature file is not available for the
-  release, building again changes nothing until the files of that release are
-  published, or the interpreter line moves to a release that has them: it is an
-  edit of `.python-version` and of the `version` of the Python feature in
-  `.devcontainer/devcontainer.json`, and the golden follows
+  release and the build without the cache says it again, the files of that
+  release are not published or not reachable, and building again changes nothing
+  until they are, or until the interpreter line moves to a release that has them:
+  it is an edit of `.python-version` and of the `version` of the Python feature
+  in `.devcontainer/devcontainer.json`, and the golden follows
   ([the golden of the core's features](#the-golden-of-the-cores-features)).
 - `make clean PROFILE=<name>` removes the container, both volumes and the image
   and builds nothing. It does not clear the build cache either, so the next

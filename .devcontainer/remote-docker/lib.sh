@@ -691,11 +691,14 @@ then the feature does not run, prints no warning, and the interpreter nothing ve
 
 # What building again cannot change, said in the refusal and in the failure of a build whose log holds the
 # warning, for the case the person meets when the release is newer than its signature files: the log says
-# a certificate or signature file is not available for it. Only the release's files being published, or a
-# line of the interpreter whose release has them, ends that.
-RD_UNPUBLISHED_FILES="When the log says a certificate or signature file is not available for the release, building
-again changes nothing until the files of that release are published, or the interpreter line moves to a
-release that has them: .python-version, and the version of the Python feature in .devcontainer/devcontainer.json."
+# a certificate or signature file is not available for it. The feature prints that line when the file is
+# not published and also when its download failed, which a second build can cure, so the sentence is about
+# the build without the cache that prints it again: only the release's files being published or reachable,
+# or a line of the interpreter whose release has them, ends that.
+RD_UNPUBLISHED_FILES="When the log says a certificate or signature file is not available for the release and the build
+without the cache says it again, the files of that release are not published or not reachable, and building
+again changes nothing until they are, or until the interpreter line moves to a release that has them:
+.python-version, and the version of the Python feature in .devcontainer/devcontainer.json."
 
 # The lines of the files given that hold the feature's warning: the prefix, then the marker, anywhere in
 # the line, because BuildKit's plain progress puts the step and the second in front of every line. They

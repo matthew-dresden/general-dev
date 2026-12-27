@@ -20,14 +20,17 @@ help` cannot describe a `Makefile` that has moved out from under it:
 The snapshot is compared against the real, live output, never against a
 copy embedded in this file: `_run_make_help` shells out to the real `make
 help`. `make help`'s output carries two machine-dependent interpolations --
-the checkout's own directory name (the "Project: ..." banner) and the two
-docker context names `config.env` supplies -- so `_normalize_make_help_output`
-replaces exactly those three values (read the same way the `Makefile` itself
+the checkout's own directory name (the "Project: ..." banner) and the remote
+docker context name `config.env` supplies -- so `_normalize_make_help_output`
+replaces exactly those two values (read the same way the `Makefile` itself
 reads them: `$(notdir $(CURDIR))`, and `config.env` sourced in a subshell the
-same way `$(LOCAL_CONTEXT)`/`$(REMOTE_CONTEXT)` are) with fixed placeholders
-before comparison, so `tests/data/make-help.txt` is identical on every
-machine and in CI regardless of the checkout's folder name or which docker
-context is active.
+same way `$(REMOTE_CONTEXT)` is) with fixed placeholders before comparison,
+so `tests/data/make-help.txt` is identical on every machine and in CI
+regardless of the checkout's folder name or which docker context is active.
+The local engine's context is deliberately absent from the help text: it is
+a dynamic answer (`docker context show`) when `LOCAL_DOCKER_CONTEXT` is
+unset, and printing it would put docker on `make help`'s path, which its
+no-docker/no-AWS/no-network contract forbids.
 
 AC-TEST-003, AC-TEST-004 and AC-TEST-005 each require a demonstrated failure
 path. Every one of those is exercised here as a real, permanent test against
@@ -83,7 +86,6 @@ _MAKE_HELP_TIMEOUT_SECONDS = read_positive_seconds(
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 _REPO_DIR_PLACEHOLDER = "<REPO_DIR>"
-_LOCAL_CONTEXT_PLACEHOLDER = "<LOCAL_DOCKER_CONTEXT>"
 _REMOTE_CONTEXT_PLACEHOLDER = "<REMOTE_DOCKER_CONTEXT>"
 
 _DECLARATION_LINE_RE = re.compile(r"^([A-Za-z0-9_.-]+):\s*(.*)$")
@@ -238,24 +240,23 @@ def _assert_phony_targets_accounted_for(
     )
 
 
-def _docker_context_values(config_path: Path) -> tuple[str, str]:
-    """`(LOCAL_DOCKER_CONTEXT, REMOTE_DOCKER_CONTEXT)`, read the way the `Makefile`
-    reads them.
+def _remote_docker_context_value(config_path: Path) -> str:
+    """`REMOTE_DOCKER_CONTEXT`, read the way the `Makefile` reads it.
 
-    Mirrors `LOCAL_CONTEXT`/`REMOTE_CONTEXT` in the `Makefile`
-    (`$(shell source $(CONFIG) && echo $$...)`) exactly: sourcing the
-    committed `config.env` in a subshell, never docker, AWS or the network,
-    so computing these values here stays inside `make help`'s own
+    Mirrors `REMOTE_CONTEXT` in the `Makefile` (`$(shell source $(CONFIG) &&
+    echo $$REMOTE_DOCKER_CONTEXT)`) exactly: sourcing the committed
+    `config.env` in a subshell, never docker, AWS or the network, so
+    computing this value here stays inside `make help`'s own
     no-docker/no-AWS/no-network contract (AC-10.14, Definition of Ready).
+    `LOCAL_DOCKER_CONTEXT` needs no reading here: the help text names no
+    local context, because the local engine's context is a dynamic answer
+    (`docker context show`) when the variable is unset.
     """
     bash_path = shutil.which("bash")
     assert bash_path is not None, (
         "bash must be installed on the machine running this test suite"
     )
-    script = (
-        f'source "{config_path}" && printf "%s\\t%s" '
-        '"$LOCAL_DOCKER_CONTEXT" "$REMOTE_DOCKER_CONTEXT"'
-    )
+    script = f'source "{config_path}" && printf "%s" "$REMOTE_DOCKER_CONTEXT"'
     result = subprocess.run(
         [bash_path, "-c", script],
         capture_output=True,
@@ -263,16 +264,13 @@ def _docker_context_values(config_path: Path) -> tuple[str, str]:
         check=True,
         timeout=_MAKE_HELP_TIMEOUT_SECONDS,
     )
-    local_context, _, remote_context = result.stdout.partition("\t")
-    assert local_context and remote_context, (
-        f"{config_path} did not yield both LOCAL_DOCKER_CONTEXT and "
-        "REMOTE_DOCKER_CONTEXT"
-    )
-    return local_context, remote_context
+    remote_context = result.stdout
+    assert remote_context, f"{config_path} did not yield REMOTE_DOCKER_CONTEXT"
+    return remote_context
 
 
 def _normalize_make_help_output(
-    raw_output: str, *, repo_dir: str, local_context: str, remote_context: str
+    raw_output: str, *, repo_dir: str, remote_context: str
 ) -> str:
     """`raw_output` with ANSI stripped and every machine-dependent value replaced by a
     placeholder.
@@ -291,9 +289,8 @@ def _normalize_make_help_output(
     start of the line keeps it from matching the word elsewhere in the help
     text.
 
-    `local_context` / `remote_context` are `$(LOCAL_CONTEXT)` /
-    `$(REMOTE_CONTEXT)`, each of which only ever appears inside a single pair
-    of parentheses in the `ENGINE` section.
+    `remote_context` is `$(REMOTE_CONTEXT)`, which only ever appears inside a
+    single pair of parentheses in the `ENGINE` section.
     """
     text = _strip_ansi(raw_output)
     text = re.sub(
@@ -302,7 +299,6 @@ def _normalize_make_help_output(
         text,
         flags=re.MULTILINE,
     )
-    text = text.replace(f"({local_context})", f"({_LOCAL_CONTEXT_PLACEHOLDER})")
     text = text.replace(f"({remote_context})", f"({_REMOTE_CONTEXT_PLACEHOLDER})")
     return text
 
@@ -379,21 +375,19 @@ def raw_help_output(repo_root: Path) -> str:
 
 
 @pytest.fixture(scope="module")
-def docker_contexts(repo_root: Path) -> tuple[str, str]:
-    return _docker_context_values(
+def remote_context(repo_root: Path) -> str:
+    return _remote_docker_context_value(
         repo_root / ".devcontainer" / "remote-docker" / "config.env"
     )
 
 
 @pytest.fixture(scope="module")
 def normalized_help_output(
-    repo_root: Path, raw_help_output: str, docker_contexts: tuple[str, str]
+    repo_root: Path, raw_help_output: str, remote_context: str
 ) -> str:
-    local_context, remote_context = docker_contexts
     return _normalize_make_help_output(
         raw_help_output,
         repo_dir=repo_root.name,
-        local_context=local_context,
         remote_context=remote_context,
     )
 
@@ -624,28 +618,24 @@ def test_normalize_strips_ansi_and_substitutes_dynamic_values() -> None:
     """`_normalize_make_help_output` removes ANSI and swaps every machine-dependent
     value."""
     repo_dir = "some-other-checkout"
-    local_context = "a-local-ctx"
     remote_context = "a-remote-ctx"
     raw = (
         f"\033[1m{repo_dir}\033[0m devcontainer control.   Backend follows the "
         "context.\n"
         "  \033[1;36mmake local             \033[0m host    "
-        f"Point docker and VS Code at the local engine ({local_context}). Nothing.\n"
+        "Point docker and VS Code at the local engine. Nothing.\n"
         "  \033[1;36mmake remote            \033[0m host    "
         f"Point them at the EC2 engine ({remote_context}), refreshing.\n"
     )
     normalized = _normalize_make_help_output(
         raw,
         repo_dir=repo_dir,
-        local_context=local_context,
         remote_context=remote_context,
     )
     assert "\033[" not in normalized
     assert normalized.startswith(f"{_REPO_DIR_PLACEHOLDER} devcontainer control.")
-    assert f"({_LOCAL_CONTEXT_PLACEHOLDER})" in normalized
     assert f"({_REMOTE_CONTEXT_PLACEHOLDER})" in normalized
     assert "some-other-checkout" not in normalized
-    assert "a-local-ctx" not in normalized
     assert "a-remote-ctx" not in normalized
 
 
@@ -663,9 +653,7 @@ def test_normalize_only_substitutes_the_repo_dir_at_the_banner() -> None:
         "context.\n"
         f"  make thing    both    Does a thing to the {repo_dir} workspace.\n"
     )
-    normalized = _normalize_make_help_output(
-        raw, repo_dir=repo_dir, local_context="l", remote_context="r"
-    )
+    normalized = _normalize_make_help_output(raw, repo_dir=repo_dir, remote_context="r")
     assert normalized.startswith(f"{_REPO_DIR_PLACEHOLDER} devcontainer control.")
     assert f"the {repo_dir} workspace" in normalized, (
         "the anchored substitution must leave a later, legitimate mention intact"

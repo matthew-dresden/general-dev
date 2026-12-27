@@ -22,7 +22,7 @@ FIRST RUN                         once per machine
   make devcontainer-cli   host    Install the devcontainer CLI that build and rebuild need, at the version DEVCONTAINER_CLI_VERSION pins, under DEVCONTAINER_CLI_PREFIX (~/.local) with no sudo.
 
 ENGINE                            pick where builds and containers live
-  make local              host    Point docker and VS Code at the local engine (<LOCAL_DOCKER_CONTEXT>). Nothing remote is stopped. Optional: a profile names its own engine.
+  make local              host    Point docker and VS Code at the local engine (LOCAL_DOCKER_CONTEXT, or the active docker context otherwise). Nothing remote is stopped. Optional: a profile names its own engine.
   make disconnect         host    What 'make local' calls. Only changes where new commands and windows point.
 
 INSTANCES                         one remote engine per project under remote-instances/; instance names are project names (e.g. acme)

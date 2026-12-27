@@ -41,9 +41,6 @@ concurrency:
   group: gcp-engine-e2e
   cancel-in-progress: false
 
-env:
-  LOCAL_DOCKER_CONTEXT: default
-
 jobs:
   gcp-engine-e2e:
     runs-on: ubuntu-latest

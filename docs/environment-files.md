@@ -191,17 +191,24 @@ Starting the proxy does not make the container use it: set `HOST_PROXY=true` and
 
 - `make disconnect` returns docker to the local engine, whose context name
   differs by host.
-- Set `LOCAL_DOCKER_CONTEXT` in `.devcontainer/remote-docker/config.env`:
+- `LOCAL_DOCKER_CONTEXT` in `.devcontainer/remote-docker/config.env` is
+  optional: unset (or empty), every consumer resolves the local engine's
+  context to the one `docker context show` names active, so a host that
+  sets nothing follows its own engine whatever installed it. `docker
+  context show` failing or answering nothing refuses the run, naming the
+  variable and the command.
+- Set `LOCAL_DOCKER_CONTEXT` to pin one context by name; it then decides for
+  `make disconnect`, for `ENGINE=local` and for the local engine entry of
+  `make list-containers`, and a name docker cannot answer for refuses the
+  run, with `make disconnect` listing the contexts that exist. For
+  reference, the name each provider's context carries:
 
-| Host | Typical value |
+| Host | Typical name |
 |---|---|
 | macOS with OrbStack | `orbstack` |
 | macOS with Docker Desktop | `desktop-linux` |
 | Linux | `default` |
 | Windows + WSL | `default` |
-
-`make disconnect` lists the contexts that actually exist if the configured one
-does not.
 
 - `make disconnect` and `make local` switch the machine-wide context, which
   every terminal shares.
@@ -969,7 +976,8 @@ it also gets certificate material addressed under the same, moved location:
   - Default: Unset
   - Governs: Addresses one engine explicitly instead of following the
     machine-wide active docker context: `local` names this machine's engine
-    (`LOCAL_DOCKER_CONTEXT`), any other value must name an instance directory
+    (the local docker context; see "The local docker context" above), any
+    other value must name an instance directory
     under `remote-instances/`, and every docker call the run makes is aimed at
     that engine's context without any `docker context use`. Read by the Makefile
     (exported to its recipes when set) and by `lib.sh`'s `rd_engine_context`,

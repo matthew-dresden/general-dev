@@ -59,8 +59,8 @@ from profile_select_support import (
 from profile_support import changed, fixture_document
 from test_help_snapshot import (
     MAKE_HELP_FIXTURE,
-    _docker_context_values,
     _normalize_make_help_output,
+    _remote_docker_context_value,
     _run_make_help,
 )
 
@@ -401,13 +401,12 @@ def test_profile_list_shows_every_profile_and_its_state(tmp_path: Path) -> None:
 
 def test_help_snapshot_matches_the_regenerated_golden() -> None:
     raw = _run_make_help(_ROOT)
-    local_context, remote_context = _docker_context_values(
+    remote_context = _remote_docker_context_value(
         _ROOT / ".devcontainer" / "remote-docker" / "config.env"
     )
     live = _normalize_make_help_output(
         raw,
         repo_dir=_ROOT.name,
-        local_context=local_context,
         remote_context=remote_context,
     )
     golden = MAKE_HELP_FIXTURE.read_text(encoding="utf-8")

@@ -1003,10 +1003,10 @@ The profile's `claude.provider` decides which provider Claude Code calls, and th
 container holds nothing else about it.
 
 - The provider's template, `.devcontainer/claude-providers/<provider>.json`,
-  becomes `/etc/claude-code/managed-settings.json`, with the three variables of
-  a `bedrock` profile added ([Provider
-  templates](profiles.md#provider-templates)). A push writes it, so changing the
-  provider is a push and not a rebuild.
+  becomes `/etc/claude-code/managed-settings.json`, with the variables of a
+  `bedrock` profile added ([the managed
+  settings](profiles.md#claude-managed-settings)). A push writes it, so changing
+  the provider is a push and not a rebuild.
 - Claude's state, its login and its history, is under `CLAUDE_CONFIG_DIR`,
   `/home/vscode/.claude-state`, which is the mount of the volume
   `general-dev-<name>-claude` (`devcontainer_config.repo.CLAUDE_STATE_DIR`, one
@@ -1019,8 +1019,9 @@ container holds nothing else about it.
   each request takes the key from the variable the hostcreds startup block
   exports from the profile's secret.
 - `bedrock` signs in with the AWS profile of `claude.bedrock` and the Mac's
-  session behind it, through `aws.export`; the push sets `CLAUDE_CODE_USE_BEDROCK`,
-  `AWS_PROFILE` and `AWS_REGION` in the template's `env`.
+  session behind it, through `aws.export`; the variables the push sets in the
+  template's `env` are the ones [the managed settings
+  render](profiles.md#claude-managed-settings) names.
 - `zai` and `openrouter` point Claude Code at an Anthropic-compatible GLM
   endpoint, each with the key of its own secret (`ZAI_API_KEY` or
   `OPENROUTER_API_KEY`) read through `apiKeyHelper`.

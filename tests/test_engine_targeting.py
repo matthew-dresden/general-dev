@@ -98,6 +98,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
 _LIB_SH = _RD_DIR / "lib.sh"
 _CONTAINER_SH = _RD_DIR / "container.sh"
+_CONFIG = _RD_DIR / "config.env"
 
 _TIMEOUT_ENV_VAR = "ENGINE_TARGETING_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -126,11 +127,31 @@ def test_lib_sh_defines_the_engine_context_resolver() -> None:
     )
 
 
-def test_engine_context_maps_local_to_the_local_context() -> None:
+def test_engine_context_resolves_local_through_the_single_resolver() -> None:
     body = _lib_function_body("rd_engine_context")
     assert '"$ENGINE" = "local"' in body
-    assert 'resolved="$LOCAL_DOCKER_CONTEXT"' in body, (
-        "ENGINE=local must name this machine's engine, LOCAL_DOCKER_CONTEXT"
+    assert 'resolved="$(rd_local_context)"' in body, (
+        "ENGINE=local must resolve this machine's engine through rd_local_context, "
+        "the one implementation of the rule: LOCAL_DOCKER_CONTEXT when it is set, "
+        "the context docker names active when it is not"
+    )
+    assert "$LOCAL_DOCKER_CONTEXT" not in body, (
+        "the variable must be read inside rd_local_context only; a second read "
+        "here would hold a literal against hosts that set nothing"
+    )
+
+
+def test_rd_local_context_asks_docker_only_when_the_variable_is_unset() -> None:
+    body = _lib_function_body("rd_local_context")
+    variable_at = body.index('[ -n "${LOCAL_DOCKER_CONTEXT:-}" ]')
+    show_at = body.index("docker context show")
+    assert variable_at < show_at, (
+        "an operator who set LOCAL_DOCKER_CONTEXT must get exactly that context, "
+        "so the variable is consulted before docker is ever asked"
+    )
+    assert "rd_die" in body, (
+        "a `docker context show` that fails or answers nothing must refuse, "
+        "not resolve to an empty name"
     )
 
 
@@ -223,12 +244,13 @@ def test_diagnosis_names_the_instance_qualified_forward_remedy() -> None:
 def test_container_backend_classifies_from_engine_when_set() -> None:
     body = _container_function_body("rdc_backend")
     guard_at = body.index('[ -n "${ENGINE:-}" ]')
-    engine_at = body.index("rd_engine_context")
-    local_at = body.index('"$LOCAL_DOCKER_CONTEXT")')
-    assert guard_at < engine_at < local_at, (
-        "under ENGINE the backend must be classified from the resolved context "
-        "(local maps to local, an instance to remote), never from the "
-        "machine-wide active context"
+    case_at = body.index('case "$ENGINE" in')
+    local_at = body.index("local)")
+    assert guard_at < case_at < local_at, (
+        "under ENGINE the backend must be classified from ENGINE itself (local "
+        "maps to local, an instance to remote), never from a context-name "
+        "comparison, because the local engine's context name is a dynamic "
+        "answer when LOCAL_DOCKER_CONTEXT is unset"
     )
 
 
@@ -1594,3 +1616,254 @@ def test_connect_start_refuses_to_switch_the_context_under_engine(
         "no forward may open behind the refusal"
     )
     assert _context_switches(kit) == []
+
+
+# ---------------------------------------------------------------------------
+# The local engine's context name, resolved instead of assumed. config.env
+# ships no name for it: LOCAL_DOCKER_CONTEXT, when an operator sets it, is
+# answered exactly; unset, every consumer asks `docker context show` what is
+# active right now, so a host that set nothing follows its own engine
+# whatever provider installed it. The stand-in's active context is a name no
+# configuration names and no provider ships, so a pass can only have come
+# from asking docker, and the refusal cases prove a failed or empty answer
+# is never silently turned into a name.
+# ---------------------------------------------------------------------------
+
+_DYNAMIC_CONTEXT = "provider-named-active-context"
+
+
+def _run_lib_snippet_with_docker(
+    tmp_path: Path, snippet: str
+) -> tuple[subprocess.CompletedProcess[str], StubKit]:
+    """`snippet` as a bash script that has sourced lib.sh, a stand-in docker on PATH.
+
+    The kit's `docker context show` answers with the dynamic context, the way
+    a host's own provider-configured context would; a case overrides the rule
+    when it needs a failure or an empty answer. Nothing here reaches an engine.
+    """
+    kit = StubKit(tmp_path)
+    kit.docker.answer("context", "show", stdout=f"{_DYNAMIC_CONTEXT}\n")
+    result = _run_lib_snippet(str(kit.bin_dir), snippet)
+    return result, kit
+
+
+def test_an_unset_local_context_is_the_context_docker_names_active(
+    tmp_path: Path,
+) -> None:
+    """Behavioral: a host that sets nothing gets its active context as the engine.
+
+    The snippet sources config.env the way its consumers do, so a provider's
+    name assigned back into that file can never quietly decide the answer:
+    with no assignment there, the variable stays unset and docker is asked.
+    """
+    result, kit = _run_lib_snippet_with_docker(
+        tmp_path,
+        f'unset LOCAL_DOCKER_CONTEXT\nsource "{_CONFIG}"; \n'
+        "ENGINE=local\nrd_engine_context\n",
+    )
+    assert result.returncode == 0, (
+        f"the dynamic resolution must succeed; stderr={result.stderr[:400]!r}"
+    )
+    assert result.stdout.strip() == _DYNAMIC_CONTEXT, (
+        f"ENGINE=local must resolve to the active context when nothing is set; "
+        f"got {result.stdout!r}"
+    )
+    assert kit.docker.lines(), "the stand-in docker must be the one that was asked"
+
+
+def test_an_explicit_local_context_wins_and_docker_is_never_asked(
+    tmp_path: Path,
+) -> None:
+    """Behavioral: an operator who names a context gets exactly that one.
+
+    The stand-in names a different active context, and the recorded calls
+    prove docker was never consulted: the variable is answered before docker
+    is ever asked.
+    """
+    result, kit = _run_lib_snippet_with_docker(
+        tmp_path,
+        f"LOCAL_DOCKER_CONTEXT={_PINNED_CONTEXT}\n"
+        "export LOCAL_DOCKER_CONTEXT\n"
+        "ENGINE=local\nrd_engine_context\n",
+    )
+    assert result.returncode == 0, (
+        f"the pinned resolution must succeed; stderr={result.stderr[:400]!r}"
+    )
+    assert result.stdout.strip() == _PINNED_CONTEXT, (
+        f"an explicitly set LOCAL_DOCKER_CONTEXT must win over the active "
+        f"context; got {result.stdout!r}"
+    )
+    assert kit.docker.lines() == [], (
+        f"docker must never be asked while the variable is set; got "
+        f"{kit.docker.lines()!r}"
+    )
+
+
+def test_a_failed_context_show_refuses_naming_the_variable_and_the_command(
+    tmp_path: Path,
+) -> None:
+    """Behavioral: `docker context show` failing is a refusal, never a default."""
+    kit = StubKit(tmp_path)
+    kit.docker.answer("context", "show", returncode=1, stderr="stand-in refusal\n")
+    result = _run_lib_snippet(
+        str(kit.bin_dir), "unset LOCAL_DOCKER_CONTEXT\nrd_local_context\n"
+    )
+    assert result.returncode != 0, (
+        f"a failed `docker context show` must refuse; stdout={result.stdout!r}"
+    )
+    assert "LOCAL_DOCKER_CONTEXT" in result.stderr, (
+        f"the refusal must name the variable; stderr={result.stderr[:400]!r}"
+    )
+    assert "docker context show" in result.stderr, (
+        f"the refusal must name the command that failed; stderr={result.stderr[:400]!r}"
+    )
+
+
+def test_an_empty_context_show_answer_refuses_the_same_way(tmp_path: Path) -> None:
+    """Behavioral: an answer of nothing is no name, and is refused the same way."""
+    kit = StubKit(tmp_path)
+    kit.docker.answer("context", "show", stdout="")
+    result = _run_lib_snippet(
+        str(kit.bin_dir), "unset LOCAL_DOCKER_CONTEXT\nrd_local_context\n"
+    )
+    assert result.returncode != 0, (
+        f"an empty answer must refuse; stdout={result.stdout!r}"
+    )
+    assert "LOCAL_DOCKER_CONTEXT" in result.stderr, (
+        f"the refusal must name the variable; stderr={result.stderr[:400]!r}"
+    )
+    assert "docker context show" in result.stderr, (
+        f"the refusal must name the command that failed; stderr={result.stderr[:400]!r}"
+    )
+
+
+def _run_make_with_stand_ins(
+    target: str, kit: StubKit, extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """`make <target>` with the stand-ins first on PATH and the variable absent.
+
+    LOCAL_DOCKER_CONTEXT is dropped with the make recursion variables and the
+    engine names, so only what a case passes explicitly can decide what the
+    target resolves -- the environment a developer session exports must never
+    pose as an unset host.
+    """
+    env = dict(os.environ)
+    for inherited in (
+        "MAKEFLAGS",
+        "MAKELEVEL",
+        "MFLAGS",
+        "ENGINE",
+        "INSTANCE",
+        "LOCAL_DOCKER_CONTEXT",
+    ):
+        env.pop(inherited, None)
+    env["PATH"] = os.pathsep.join([str(kit.bin_dir), env.get("PATH", "")])
+    env.update(extra_env or {})
+    return subprocess.run(
+        ["make", target],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        env=env,
+    )
+
+
+def test_disconnect_returns_to_the_active_context_when_nothing_is_set(
+    tmp_path: Path,
+) -> None:
+    """Behavioral: `make disconnect` returns to the context docker names active.
+
+    The stand-in records every call, so the switch is read from what it heard:
+    one `context use`, naming the dynamic answer, and never the literal an old
+    default baked in.
+    """
+    kit = StubKit(tmp_path)
+    kit.docker.answer("context", "show", stdout=f"{_DYNAMIC_CONTEXT}\n")
+
+    result = _run_make_with_stand_ins("disconnect", kit)
+
+    assert result.returncode == 0, (
+        f"make disconnect must succeed; stderr={result.stderr[:400]!r}"
+    )
+    switches = _context_switches(kit)
+    assert switches == [f"context use {_DYNAMIC_CONTEXT}"], (
+        f"make disconnect must return to the active context when nothing is "
+        f"set; got {switches!r}"
+    )
+
+
+def test_disconnect_refuses_when_the_active_context_cannot_be_resolved(
+    tmp_path: Path,
+) -> None:
+    """Behavioral: a failing `docker context show` fails the target, before a switch."""
+    kit = StubKit(tmp_path)
+    kit.docker.answer("context", "show", returncode=1)
+
+    result = _run_make_with_stand_ins("disconnect", kit)
+
+    assert result.returncode != 0, (
+        f"an unresolvable context must fail disconnect; stdout={result.stdout!r}"
+    )
+    assert "LOCAL_DOCKER_CONTEXT" in result.stderr, (
+        f"the refusal must name the variable; stderr={result.stderr[:400]!r}"
+    )
+    assert "docker context show" in result.stderr, (
+        f"the refusal must name the command that failed; stderr={result.stderr[:400]!r}"
+    )
+    assert _context_switches(kit) == [], (
+        f"no context may be switched behind the refusal; got {_context_switches(kit)!r}"
+    )
+
+
+def test_disconnect_returns_to_the_pinned_context_when_one_is_set(
+    tmp_path: Path,
+) -> None:
+    """Behavioral: an explicit LOCAL_DOCKER_CONTEXT keeps winning at make level too."""
+    kit = StubKit(tmp_path)
+    kit.docker.answer("context", "show", stdout=f"{_DYNAMIC_CONTEXT}\n")
+
+    result = _run_make_with_stand_ins(
+        "disconnect", kit, {"LOCAL_DOCKER_CONTEXT": _PINNED_CONTEXT}
+    )
+
+    assert result.returncode == 0, (
+        f"make disconnect must succeed; stderr={result.stderr[:400]!r}"
+    )
+    switches = _context_switches(kit)
+    assert switches == [f"context use {_PINNED_CONTEXT}"], (
+        f"an explicitly set LOCAL_DOCKER_CONTEXT must decide the return target; "
+        f"got {switches!r}"
+    )
+    assert "context show" not in " ".join(kit.docker.lines()), (
+        "docker must never be asked for the active context while the variable is set"
+    )
+
+
+def test_list_containers_probes_the_active_context_when_nothing_is_set(
+    tmp_path: Path,
+) -> None:
+    """Behavioral: the local row of `make list-containers` follows the active context.
+
+    The CLI is invoked with the resolved name, and the probe the stand-in
+    records carries it as the --context of the local engine's row.
+    """
+    kit = StubKit(tmp_path)
+    kit.docker.answer("context", "show", stdout=f"{_DYNAMIC_CONTEXT}\n")
+
+    result = _run_make_with_stand_ins("list-containers", kit)
+
+    assert result.returncode == 0, (
+        f"make list-containers must succeed; stderr={result.stderr[:400]!r}"
+    )
+    probes = [line for line in kit.docker.lines() if " ps " in line]
+    assert probes, (
+        f"the local engine must be probed through the stand-in; got "
+        f"{kit.docker.lines()!r}"
+    )
+    assert any(
+        line.startswith(f"--context {_DYNAMIC_CONTEXT} ps") for line in probes
+    ), (
+        f"the local row must probe the active context when nothing is set; got "
+        f"{probes!r}"
+    )

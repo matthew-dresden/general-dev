@@ -130,8 +130,10 @@ SSH_PROFILE_TARGETS = (
 # What each of those steps needs and no more, by the target it runs: the variables of
 # its make command and the variables its environment adds to the one every step of the
 # job has, which is the job's own. Nothing else is set for a step, so no step can carry
-# a value, an image tag included, that these do not name.
-SSH_JOB_ENVIRONMENT = {"LOCAL_DOCKER_CONTEXT": "default"}
+# a value, an image tag included, that these do not name. The job itself sets nothing:
+# the local row of `make list-containers` follows the runner's active docker context,
+# which is exactly what a host that sets nothing should resolve to.
+SSH_JOB_ENVIRONMENT: dict[str, str] = {}
 _PROFILE_ARGUMENT = {"PROFILE": SSH_PROFILE}
 _PROFILE_FOLDER = {PROFILES_VARIABLE: PROFILES_FOLDER_EXPRESSION}
 SSH_STEP_NEEDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {

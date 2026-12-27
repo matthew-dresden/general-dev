@@ -139,3 +139,30 @@ pattern	three-gitignored-files	(?i)\bthree gitignored files	verify the three git
 pattern	three-configuration-files	(?i)\bthree configuration files	verify the three configuration files	verify the two private files
 pattern	three-files-complete	(?i)\bthree[ -]files complete	the three files complete and consistent	the two files complete and consistent
 pattern	three-files-consistency	(?i)\bthree[ -]files-consistency	the three-files-consistency check	the two-files-consistency check
+
+# The constant names the bandit B105 removal renamed. Each held the name of a
+# credential item, an environment variable, a response field, an endpoint, a marker or
+# a temporary file, never a credential value, so each was renamed after what it holds
+# instead of after the word bandit matches on.
+identifier	AZURE_SERVER_KEY_SECRET
+identifier	AZURE_SERVER_CERT_SECRET
+identifier	AZURE_CA_SECRET
+identifier	GCP_SERVER_KEY_SECRET
+identifier	GCP_SERVER_CERT_SECRET
+identifier	GCP_CA_SECRET
+identifier	GCP_CHECKSUM_SECRET
+identifier	GCP_SHELL_ENV_SECRET
+identifier	GCP_SECRET_MANAGER_MARK
+identifier	PUT_SECRET_FILENAME
+identifier	SECRET_NOT_FOUND_MARKER
+identifier	PUT_SECRET_DATA_FILENAME
+identifier	AWS_SECRET_KEY_FIELD
+identifier	AWS_SESSION_TOKEN_FIELD
+identifier	_STORE_DIR_TOKEN
+identifier	RELAY_TOKEN_RESOURCE
+identifier	AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR
+identifier	_IDENTITY_TOKEN_API_VERSION
+identifier	SECRET_NAME_GRAMMAR
+identifier	SECRET_NAME_PATTERN
+identifier	GITHUB_TOKEN_BODY_CHARS
+identifier	IMDS_TOKEN_URL

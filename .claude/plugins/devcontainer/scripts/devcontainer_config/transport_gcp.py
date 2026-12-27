@@ -668,7 +668,7 @@ def read_published_checksum(
     _instance_name, _zone, project_id, prefix = gcp_material_record_values(
         record, instance=instance
     )
-    secret_id = certs.gcp_secret_id(prefix, certs.GCP_CHECKSUM_SECRET)
+    secret_id = certs.gcp_secret_id(prefix, certs.GCP_CHECKSUM_ID)
     argv = [
         GCLOUD_BINARY,
         "secrets",

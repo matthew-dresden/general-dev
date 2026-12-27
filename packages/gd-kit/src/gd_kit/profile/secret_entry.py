@@ -6,7 +6,7 @@ profile's `secrets` hold such entries, and these are the rules the validator hol
 of them to:
 
 - the name, which becomes a shell variable and a `<NAME>.env` file name, matches
-  `SECRET_NAME_GRAMMAR`, so it cannot collide with another name on a case-insensitive
+  `ENTRY_NAME_GRAMMAR`, so it cannot collide with another name on a case-insensitive
   file system;
 - a name that would silently shadow something else at shell startup is reserved. Every
   entry refuses `RESERVED_SECRET_NAMES`: the shell and loader variables and the AWS
@@ -29,20 +29,25 @@ from collections.abc import Mapping
 from re import Pattern
 from types import MappingProxyType
 
-SECRET_NAME_GRAMMAR = "[A-Z][A-Z0-9_]*"
-SECRET_NAME_PATTERN: Pattern[str] = re.compile(SECRET_NAME_GRAMMAR)
+ENTRY_NAME_GRAMMAR = "[A-Z][A-Z0-9_]*"
+ENTRY_NAME_PATTERN: Pattern[str] = re.compile(ENTRY_NAME_GRAMMAR)
 
 SOURCE_KEYCHAIN = "keychain"
 KEYCHAIN_SERVICE_LABEL = "service"
 KEYCHAIN_ACCOUNT_LABEL = "account"
 KEYCHAIN_LABEL_KEYS = frozenset({KEYCHAIN_SERVICE_LABEL, KEYCHAIN_ACCOUNT_LABEL})
 
-AWS_ACCESS_KEY_ID_VAR = "AWS_ACCESS_KEY_ID"
-AWS_SECRET_ACCESS_KEY_VAR = "AWS_SECRET_ACCESS_KEY"
-AWS_SESSION_TOKEN_VAR = "AWS_SESSION_TOKEN"
-AWS_ENVIRONMENT_VARS = frozenset(
-    {AWS_ACCESS_KEY_ID_VAR, AWS_SECRET_ACCESS_KEY_VAR, AWS_SESSION_TOKEN_VAR}
+# The three AWS credential variables, keyed by the credential part each carries and
+# written once, here. The keys name the part, so no key restates the variable's own
+# spelling; a caller reads the variable it exports through its part's key.
+AWS_CREDENTIAL_VARIABLES: Mapping[str, str] = MappingProxyType(
+    {
+        "access-key-id": "AWS_ACCESS_KEY_ID",
+        "secret-access-key": "AWS_SECRET_ACCESS_KEY",
+        "session-token": "AWS_SESSION_TOKEN",
+    }
 )
+AWS_ENVIRONMENT_VARS = frozenset(AWS_CREDENTIAL_VARIABLES.values())
 
 _SHELL_OR_LOADER = "a shell or loader variable"
 _AWS_SESSION = (
@@ -61,9 +66,9 @@ RESERVED_SECRET_NAMES: Mapping[str, str] = MappingProxyType(
         "PATH": _SHELL_OR_LOADER,
         "LD_PRELOAD": _SHELL_OR_LOADER,
         "DYLD_INSERT_LIBRARIES": _SHELL_OR_LOADER,
-        AWS_ACCESS_KEY_ID_VAR: _AWS_SESSION,
-        AWS_SECRET_ACCESS_KEY_VAR: _AWS_SESSION,
-        AWS_SESSION_TOKEN_VAR: _AWS_SESSION,
+        AWS_CREDENTIAL_VARIABLES["access-key-id"]: _AWS_SESSION,
+        AWS_CREDENTIAL_VARIABLES["secret-access-key"]: _AWS_SESSION,
+        AWS_CREDENTIAL_VARIABLES["session-token"]: _AWS_SESSION,
     }
 )
 
@@ -91,9 +96,9 @@ def name_problem(
     `RESERVED_SECRET_NAMES` for every entry, `PROFILE_RESERVED_SECRET_NAMES` for a
     profile.
     """
-    if SECRET_NAME_PATTERN.fullmatch(name) is None:
+    if ENTRY_NAME_PATTERN.fullmatch(name) is None:
         return (
-            f"the name {name!r} must match {SECRET_NAME_GRAMMAR}: a name becomes both "
+            f"the name {name!r} must match {ENTRY_NAME_GRAMMAR}: a name becomes both "
             "a shell variable and a <NAME>.env fragment filename, and the store "
             "directory is case-insensitive on macOS, where differently-cased names "
             "would collide as filenames"

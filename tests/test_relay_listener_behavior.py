@@ -99,7 +99,7 @@ def test_the_token_the_endpoint_issues_is_returned_with_the_metadata_header_sent
     listener: ModuleType, imds: _Imds, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     imds.body = json.dumps({"access_token": "issued-token"}).encode("utf-8")
-    monkeypatch.setattr(listener, "IMDS_TOKEN_URL", imds.url)
+    monkeypatch.setattr(listener, "IMDS_IDENTITY_URL", imds.url)
     assert listener.fetch_identity_token() == "issued-token"
     assert imds.requests == [("/token", "true")]
 
@@ -108,7 +108,7 @@ def test_an_endpoint_that_keeps_failing_is_retried_then_raises(
     listener: ModuleType, imds: _Imds, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     imds.status = 500
-    monkeypatch.setattr(listener, "IMDS_TOKEN_URL", imds.url)
+    monkeypatch.setattr(listener, "IMDS_IDENTITY_URL", imds.url)
     with pytest.raises(RuntimeError, match=f"after {_ATTEMPTS} attempts"):
         listener.fetch_identity_token()
     assert len(imds.requests) == _ATTEMPTS
@@ -118,7 +118,7 @@ def test_an_answer_without_a_token_is_not_accepted(
     listener: ModuleType, imds: _Imds, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     imds.body = json.dumps({"access_token": ""}).encode("utf-8")
-    monkeypatch.setattr(listener, "IMDS_TOKEN_URL", imds.url)
+    monkeypatch.setattr(listener, "IMDS_IDENTITY_URL", imds.url)
     with pytest.raises(RuntimeError, match="identity token unavailable"):
         listener.fetch_identity_token()
 
@@ -130,7 +130,7 @@ def test_a_file_url_is_refused_rather_than_read(
     token_file.write_text(
         json.dumps({"access_token": "read-from-disk"}), encoding="utf-8"
     )
-    monkeypatch.setattr(listener, "IMDS_TOKEN_URL", token_file.as_uri())
+    monkeypatch.setattr(listener, "IMDS_IDENTITY_URL", token_file.as_uri())
     with pytest.raises(RuntimeError, match="identity token unavailable"):
         listener.fetch_identity_token()
 

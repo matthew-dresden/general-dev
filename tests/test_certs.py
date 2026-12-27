@@ -2782,9 +2782,9 @@ def test_azure_publication_set_returns_exactly_the_three_secret_names() -> None:
 
     assert set(names) == {"tls-server-key", "tls-server-cert", "tls-ca"}
     assert list(names) == [
-        certs.AZURE_SERVER_KEY_SECRET,
-        certs.AZURE_SERVER_CERT_SECRET,
-        certs.AZURE_CA_SECRET,
+        certs.AZURE_SERVER_KEY_NAME,
+        certs.AZURE_SERVER_CERT_NAME,
+        certs.AZURE_CA_NAME,
     ]
 
 
@@ -2845,9 +2845,9 @@ def test_publish_to_key_vault_publishes_the_server_pair_that_verifies(
     cert_path = tmp_path / "kv-cert.pem"
     key_path = tmp_path / "kv-key.pem"
     ca_path = tmp_path / "kv-ca.pem"
-    cert_path.write_text(stored[certs.AZURE_SERVER_CERT_SECRET], encoding="utf-8")
-    key_path.write_text(stored[certs.AZURE_SERVER_KEY_SECRET], encoding="utf-8")
-    ca_path.write_text(stored[certs.AZURE_CA_SECRET], encoding="utf-8")
+    cert_path.write_text(stored[certs.AZURE_SERVER_CERT_NAME], encoding="utf-8")
+    key_path.write_text(stored[certs.AZURE_SERVER_KEY_NAME], encoding="utf-8")
+    ca_path.write_text(stored[certs.AZURE_CA_NAME], encoding="utf-8")
     assert _verifies_against_ca(cert_path, ca_path)
     public_key = subprocess.run(
         ["openssl", "x509", "-in", str(cert_path), "-pubkey", "-noout"],
@@ -2951,9 +2951,9 @@ def test_publication_set_prints_the_azure_marked_set_for_an_azure_instance(
 
     out = capsys.readouterr().out.splitlines()
     assert out == [
-        f"{certs.AZURE_SERVER_KEY_SECRET} {certs.AZURE_KEYVAULT_MARK}",
-        f"{certs.AZURE_SERVER_CERT_SECRET} {certs.AZURE_KEYVAULT_MARK}",
-        f"{certs.AZURE_CA_SECRET} {certs.AZURE_KEYVAULT_MARK}",
+        f"{certs.AZURE_SERVER_KEY_NAME} {certs.AZURE_KEYVAULT_MARK}",
+        f"{certs.AZURE_SERVER_CERT_NAME} {certs.AZURE_KEYVAULT_MARK}",
+        f"{certs.AZURE_CA_NAME} {certs.AZURE_KEYVAULT_MARK}",
     ]
 
 
@@ -3281,10 +3281,10 @@ def test_gcp_publication_set_is_four_ids_including_the_checksum() -> None:
     )
 
     assert certs.gcp_publication_set(instance) == (
-        f"{prefix}-{certs.GCP_SERVER_KEY_SECRET}",
-        f"{prefix}-{certs.GCP_SERVER_CERT_SECRET}",
-        f"{prefix}-{certs.GCP_CA_SECRET}",
-        f"{prefix}-{certs.GCP_CHECKSUM_SECRET}",
+        f"{prefix}-{certs.GCP_SERVER_KEY_ID}",
+        f"{prefix}-{certs.GCP_SERVER_CERT_ID}",
+        f"{prefix}-{certs.GCP_CA_ID}",
+        f"{prefix}-{certs.GCP_CHECKSUM_ID}",
     )
 
 
@@ -3334,13 +3334,9 @@ def test_publish_to_secret_manager_writes_exactly_the_gcp_set_with_the_checksum(
     assert set(stored) == set(written)
     assert stored[f"{prefix}-tls-checksum"] == certs.gcp_material_checksum(
         {
-            certs.SERVER_KEY_FILENAME: stored[
-                f"{prefix}-{certs.GCP_SERVER_KEY_SECRET}"
-            ],
-            certs.SERVER_CERT_FILENAME: stored[
-                f"{prefix}-{certs.GCP_SERVER_CERT_SECRET}"
-            ],
-            certs.CA_CERT_FILENAME: stored[f"{prefix}-{certs.GCP_CA_SECRET}"],
+            certs.SERVER_KEY_FILENAME: stored[f"{prefix}-{certs.GCP_SERVER_KEY_ID}"],
+            certs.SERVER_CERT_FILENAME: stored[f"{prefix}-{certs.GCP_SERVER_CERT_ID}"],
+            certs.CA_CERT_FILENAME: stored[f"{prefix}-{certs.GCP_CA_ID}"],
         }
     )
 
@@ -3363,12 +3359,10 @@ def test_publish_to_secret_manager_publishes_the_server_pair_that_verifies(
     key_path = tmp_path / "sm-key.pem"
     ca_path = tmp_path / "sm-ca.pem"
     cert_path.write_text(
-        stored[f"{prefix}-{certs.GCP_SERVER_CERT_SECRET}"], encoding="utf-8"
+        stored[f"{prefix}-{certs.GCP_SERVER_CERT_ID}"], encoding="utf-8"
     )
-    key_path.write_text(
-        stored[f"{prefix}-{certs.GCP_SERVER_KEY_SECRET}"], encoding="utf-8"
-    )
-    ca_path.write_text(stored[f"{prefix}-{certs.GCP_CA_SECRET}"], encoding="utf-8")
+    key_path.write_text(stored[f"{prefix}-{certs.GCP_SERVER_KEY_ID}"], encoding="utf-8")
+    ca_path.write_text(stored[f"{prefix}-{certs.GCP_CA_ID}"], encoding="utf-8")
     assert _verifies_against_ca(cert_path, ca_path)
     public_key = subprocess.run(
         ["openssl", "x509", "-in", str(cert_path), "-pubkey", "-noout"],
@@ -3477,7 +3471,7 @@ def test_publication_set_prints_the_gcp_marked_set_for_a_gcp_instance(
 
     out = capsys.readouterr().out.splitlines()
     assert out == [
-        f"{secret_id} {certs.GCP_SECRET_MANAGER_MARK}"
+        f"{secret_id} {certs.GCP_SECRETMANAGER_MARK}"
         for secret_id in certs.gcp_publication_set(instance)
     ]
 

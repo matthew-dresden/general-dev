@@ -68,13 +68,14 @@ future strengthening of the detector land in one module while the other
 kept running the older, weaker check.
 
 `pytest_configure` is the one place the environment of the session is made hermetic. It
-runs the whole session with git configured by each fixture repository alone and with no
-variable naming a repository to act on (`tests/gitfixtures.py` explains what is dropped
-and why), so a suite run inside a guarded Claude Code session, whose commit guard
-reaches `git` through the environment, or started by a git hook, which exports
-`GIT_DIR`, behaves as it does on a CI runner and never acts on the repository that runs
-it. It is a hook and not an autouse fixture because test modules ask git for the
-repository root while they are imported, and a fixture first runs after collection.
+runs the whole session with git configured by each fixture repository alone, with no
+variable naming a repository to act on, and with no askpass of the session
+(`tests/gitfixtures.py` explains what is dropped and why), so a suite run inside a
+guarded Claude Code session, whose commit guard reaches `git` through the environment,
+or started by a git hook, which exports `GIT_DIR`, behaves as it does on a CI runner
+and never acts on the repository that runs it. It is a hook and not an autouse fixture
+because test modules ask git for the repository root while they are imported, and a
+fixture first runs after collection.
 
 The same hook refuses a `PYTEST_TIMEOUT` that is not a positive number of seconds, the
 variable the time limit of every test is read from. `pytest-timeout` reads it too, and

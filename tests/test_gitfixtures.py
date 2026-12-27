@@ -228,6 +228,14 @@ def test_the_whole_run_carries_no_injected_git_configuration() -> None:
     ]
 
 
+def test_the_whole_run_carries_no_askpass_of_the_session() -> None:
+    """The `pytest_configure` hook applied the scrub: no askpass of the session is in
+    the environment of the run, which fails when the scrub stops dropping one."""
+    assert not [
+        name for name in gitfixtures.ASKPASS_ENVIRONMENT_VARIABLES if name in os.environ
+    ]
+
+
 # ---------------------------------------------------------------------------
 # the repository a hook names
 # ---------------------------------------------------------------------------

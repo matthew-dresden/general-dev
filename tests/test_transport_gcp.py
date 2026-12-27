@@ -44,8 +44,8 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from types import ModuleType
-from typing import Any
+from types import ModuleType, SimpleNamespace
+from typing import Any, Protocol
 
 import pytest
 from devcontainer_config import certs, instances, repo
@@ -350,23 +350,53 @@ def _verify_argv(context: str) -> list[str]:
     return ["verify", "--name", _NAME, "--context", context]
 
 
-def _kill_once_handler_installed(
-    monkeypatch: pytest.MonkeyPatch, transport_gcp: ModuleType
-) -> None:
-    """Arm a SIGTERM to this process once the supervise loop's handler is live.
+class _HoldsASignalModule(Protocol):
+    """What the kill-once helper needs of the transport module: the `signal`
+    module it installs its handlers through, and the supervise loop whose span
+    it marks."""
 
-    The module's own SIGTERM handler is installed inside
-    `_run_until_interrupted`; signaling before that would take the default
-    action and kill the test process. Interception (delegating to the real
-    `signal.signal`) makes the arming deterministic, and the kill itself is
-    the one real signal the suite sends.
+    signal: Any
+    _run_until_interrupted: Callable[..., object]
+
+
+def _kill_once_handler_installed(
+    monkeypatch: pytest.MonkeyPatch, transport_gcp: _HoldsASignalModule
+) -> None:
+    """Arm a SIGTERM to this process once the supervise loop's read is parked.
+
+    The connect path installs a SIGTERM handler twice: the connect flow's own
+    trap first, around the whole spawn-retry-supervise flow, and the
+    supervise loop's handler second, right before its read parks. Arming on
+    any install made outside that loop puts the kill wherever the loaded
+    machine has got to -- inside the second readiness wait, whose clean stop
+    returns 0 before `Connected:` is printed, or on the restore a dying flow
+    performs on its way out, where the signal reaches this process outside
+    every handler the flow installed. So the interception does not count:
+    the helper marks the span of `_run_until_interrupted` itself, and only a
+    SIGTERM install made inside that span arms the kill. Signaling before any
+    handler is installed would take the default action and kill the test
+    process; the interception (delegating to the real `signal.signal`) makes
+    the arming deterministic, and the kill itself is the one real signal the
+    suite sends.
     """
     installed = threading.Event()
     real_signal = signal.signal
+    in_supervise = {"live": False}
+
+    original_supervise = transport_gcp._run_until_interrupted
+
+    def supervised(*args: object, **kwargs: object) -> object:
+        in_supervise["live"] = True
+        try:
+            return original_supervise(*args, **kwargs)
+        finally:
+            in_supervise["live"] = False
+
+    monkeypatch.setattr(transport_gcp, "_run_until_interrupted", supervised)
 
     def intercept(signum: int, handler: Any) -> object:
         result = real_signal(signum, handler)
-        if signum == signal.SIGTERM:
+        if signum == signal.SIGTERM and in_supervise["live"]:
             installed.set()
         return result
 
@@ -376,9 +406,70 @@ def _kill_once_handler_installed(
         if not installed.wait(_HANG_GUARD_SECONDS):
             return
         time.sleep(0.05)  # one poll cadence, so the read is parked before the signal
+        # The span ended between the install and now: the loop restored the
+        # handler that stood before the test on its way out, and firing now
+        # would reach this process outside every handler the flow installed.
+        if not in_supervise["live"]:
+            return
         os.kill(os.getpid(), signal.SIGTERM)
 
     threading.Thread(target=arm, daemon=True).start()
+
+
+def test_the_kill_arms_only_within_the_supervise_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The kill must arm on an install made by the live supervise loop alone.
+
+    Arming on any early install puts the kill wherever the loaded machine has
+    got to: the run behind this unit's triage ended with the retry line as the
+    whole standard output, because the signal hit the second readiness wait
+    and the clean stop returned 0 before `Connected:` was printed. Arming on
+    a count of installs is no repair either: a flow that dies before the
+    supervise loop restores the handler that stood before it, that restore is
+    the second install, and the kill then reaches the process outside any
+    handler the flow installed (a mutation run of this suite exited 143 on
+    exactly that). The helper's contract is the span: only an install made
+    while `_run_until_interrupted` is live may arm the kill. Both installs
+    here travel through a stand-in signal module, and the recorder is this
+    process's real handler, so no case of the suite is ever answered by the
+    default action.
+    """
+    delivered = threading.Event()
+
+    def record(signum: int, frame: object) -> None:
+        del signum, frame
+        delivered.set()
+
+    previous = signal.signal(signal.SIGTERM, record)
+    try:
+        module = SimpleNamespace(
+            signal=SimpleNamespace(SIGTERM=signal.SIGTERM, signal=record),
+            _run_until_interrupted=None,
+        )
+
+        def supervise() -> None:
+            module.signal.signal(signal.SIGTERM, record)
+            # The read of the real loop stays parked while it serves; the stub
+            # parks the same way and comes back when the kill has landed.
+            delivered.wait(_HANG_GUARD_SECONDS)
+
+        module._run_until_interrupted = supervise
+        _kill_once_handler_installed(monkeypatch, module)
+
+        module.signal.signal(signal.SIGTERM, record)  # the connect flow's trap
+        module.signal.signal(signal.SIGTERM, record)  # a dying flow's restore
+        assert not delivered.wait(0.25), (
+            "the kill armed outside the supervise span: a flow that never "
+            "reaches the loop, or a restore on its way out, must never put the "
+            "signal on this process"
+        )
+        module._run_until_interrupted()  # the supervise loop installs and parks
+        assert delivered.wait(_HANG_GUARD_SECONDS), (
+            "the kill never fired once the supervise loop's handler was installed"
+        )
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 # ---------------------------------------------------------------------------

@@ -322,12 +322,14 @@ def _documents_stating_the_procedure(root: Path) -> list[str]:
     relative to `root`, sorted.
 
     A holder is a document this repository owns. Agent worktrees stand under
-    `.claude/worktrees`, so their checkouts are walked past.
+    `.claude/worktrees`, and the workspace keeps the repositories it clones beside
+    this one under `repos/` (`.gitignore`): either may restate the procedure, and
+    that copy is its own repository's to keep in step, so both are walked past.
     """
     holders: list[str] = []
     for path in sorted(root.rglob("*.md")):
         shown = str(path.relative_to(root))
-        if ".claude/worktrees" in shown:
+        if shown.split("/")[0] == "repos" or ".claude/worktrees" in shown:
             continue
         if "git filter-repo" in path.read_text(encoding="utf-8"):
             holders.append(shown)

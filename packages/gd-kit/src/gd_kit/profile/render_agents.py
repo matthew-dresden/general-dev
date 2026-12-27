@@ -2,9 +2,9 @@
 
 One pure function. `render_claude_settings` turns the provider's template, which the
 caller loaded, into Claude's managed settings: the template as it is, and for the
-Bedrock provider the three variables that tell Claude Code to call Bedrock with the
-profile's AWS profile and region. It reads no file: the template is an argument and the
-result is returned.
+Bedrock provider the variables that tell Claude Code to call Bedrock with the
+profile's region and, when `aws.profiles` defines the profile, with its AWS profile.
+It reads no file: the template is an argument and the result is returned.
 """
 
 from __future__ import annotations
@@ -31,8 +31,14 @@ def render_claude_settings(profile: Profile, template: object) -> dict[str, Any]
     variables.
 
     `template` is the provider's settings as the caller read them, and is not changed.
-    For the Bedrock provider the result's `env` also holds `CLAUDE_CODE_USE_BEDROCK`,
-    `AWS_PROFILE` and `AWS_REGION`, from `claude.bedrock`.
+    For the Bedrock provider the result's `env` also holds `CLAUDE_CODE_USE_BEDROCK`
+    and `AWS_REGION` from `claude.bedrock`, and `AWS_PROFILE` as well when
+    `aws.profiles` defines the profile `claude.bedrock.aws_profile` names. Only then
+    does the container hold the `~/.aws/config` entry the variable selects, which
+    `render_aws_config` writes from `aws.profiles` alone; a container whose session is
+    only exported has no entry, and an `AWS_PROFILE` with no entry behind it would have
+    the AWS SDKs defer the exported session's own credentials to the profile and fail
+    to load any.
 
     Raises:
         RenderError: the template, or its `env`, is not an object; the template is
@@ -66,5 +72,7 @@ def render_claude_settings(profile: Profile, template: object) -> dict[str, Any]
                     f"the Claude settings template sets {key} in env, and with the "
                     "bedrock provider the profile owns it; remove it from the template"
                 )
+        if bedrock.aws_profile not in {entry.name for entry in profile.aws.profiles}:
+            del owned[BEDROCK_PROFILE_VAR]
         settings["env"] = {**env, **owned}
     return settings

@@ -362,19 +362,29 @@ def _kill_once_handler_installed(
 ) -> None:
     """Arm a SIGTERM to this process once the supervise loop's handler is live.
 
-    The module's own SIGTERM handler is installed inside
-    `_run_until_interrupted`; signaling before that would take the default
-    action and kill the test process. Interception (delegating to the real
-    `signal.signal`) makes the arming deterministic, and the kill itself is
-    the one real signal the suite sends.
+    The connect path installs a SIGTERM handler twice: the connect flow's own
+    trap first, around the whole spawn-retry-supervise flow, and the
+    supervise loop's handler second, right before its read parks. Arming on
+    the first left the signal free to land wherever a loaded machine had got
+    to -- inside the second readiness wait, whose clean stop returns 0 before
+    `Connected:` is printed -- so the interception counts the installs and
+    arms on the second, and the kill cannot precede the marker the flow
+    prints on its way to the supervise loop. Signaling before any handler is
+    installed would take the default action and kill the test process; the
+    interception (delegating to the real `signal.signal`) makes the arming
+    deterministic, and the kill itself is the one real signal the suite
+    sends.
     """
     installed = threading.Event()
     real_signal = signal.signal
+    installs = {"count": 0}
 
     def intercept(signum: int, handler: Any) -> object:
         result = real_signal(signum, handler)
         if signum == signal.SIGTERM:
-            installed.set()
+            installs["count"] += 1
+            if installs["count"] == 2:
+                installed.set()
         return result
 
     monkeypatch.setattr(transport_gcp.signal, "signal", intercept)
@@ -383,6 +393,11 @@ def _kill_once_handler_installed(
         if not installed.wait(_HANG_GUARD_SECONDS):
             return
         time.sleep(0.05)  # one poll cadence, so the read is parked before the signal
+        # A flow that ended between the two installs restored the handler that
+        # stood before it; firing now would hit the default action and kill
+        # the whole worker, so a restore means the kill is never sent.
+        if signal.getsignal(signal.SIGTERM) is signal.default_int_handler:
+            return
         os.kill(os.getpid(), signal.SIGTERM)
 
     threading.Thread(target=arm, daemon=True).start()

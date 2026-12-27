@@ -44,8 +44,8 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from types import ModuleType
-from typing import Any
+from types import ModuleType, SimpleNamespace
+from typing import Any, Protocol
 
 import pytest
 from devcontainer_config import certs, instances, repo
@@ -350,8 +350,15 @@ def _verify_argv(context: str) -> list[str]:
     return ["verify", "--name", _NAME, "--context", context]
 
 
+class _HoldsASignalModule(Protocol):
+    """What the kill-once helper needs of the transport module: the `signal`
+    module it installs its handlers through."""
+
+    signal: Any
+
+
 def _kill_once_handler_installed(
-    monkeypatch: pytest.MonkeyPatch, transport_gcp: ModuleType
+    monkeypatch: pytest.MonkeyPatch, transport_gcp: _HoldsASignalModule
 ) -> None:
     """Arm a SIGTERM to this process once the supervise loop's handler is live.
 
@@ -379,6 +386,49 @@ def _kill_once_handler_installed(
         os.kill(os.getpid(), signal.SIGTERM)
 
     threading.Thread(target=arm, daemon=True).start()
+
+
+def test_the_kill_arms_on_the_supervise_install_not_the_connect_trap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The kill must wait for the supervise loop's handler, not the first trap.
+
+    The connect path installs a SIGTERM handler twice: the connect flow's own
+    trap first, around the whole spawn-retry-supervise flow, and the supervise
+    loop's handler second, right before its read parks. A kill armed on the
+    first lands wherever the loaded machine has got to: the run behind this
+    unit's triage ended with the retry line as the whole standard output,
+    because the signal hit the second readiness wait and the clean stop
+    returned 0 before `Connected:` was printed. The helper's contract is the
+    second install; this holds it there, with both installs of a stand-in
+    signal module and the recorder as the process's real handler, so no case
+    of the suite is ever answered by the default action.
+    """
+    delivered = threading.Event()
+
+    def record(signum: int, frame: object) -> None:
+        del signum, frame
+        delivered.set()
+
+    previous = signal.signal(signal.SIGTERM, record)
+    try:
+        module = SimpleNamespace(
+            signal=SimpleNamespace(SIGTERM=signal.SIGTERM, signal=record)
+        )
+        _kill_once_handler_installed(monkeypatch, module)
+
+        module.signal.signal(signal.SIGTERM, record)  # the connect flow's trap
+        assert not delivered.wait(0.25), (
+            "the kill fired on the connect flow's trap, before the supervise "
+            "loop's handler was live: a loaded host loses the Connected marker "
+            "to a stop taken inside the readiness wait"
+        )
+        module.signal.signal(signal.SIGTERM, record)  # the supervise loop's handler
+        assert delivered.wait(_HANG_GUARD_SECONDS), (
+            "the kill never fired once the supervise loop's handler was installed"
+        )
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 # ---------------------------------------------------------------------------

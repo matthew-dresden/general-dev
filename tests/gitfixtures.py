@@ -52,6 +52,18 @@ _GIT_CONFIG_VARIABLE = re.compile(
     r"^GIT_CONFIG_(SYSTEM|PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$"
 )
 
+# The variables that hand git an askpass program: GIT_ASKPASS names one directly, and
+# SSH_ASKPASS is the fallback when neither core.askPass nor GIT_ASKPASS answers. An
+# askpass answers git's credential prompts for the session around the suite, and
+# `GIT_TERMINAL_PROMPT=0` holds back only the terminal prompt, never the askpass, so a
+# session that exports one decides what a fixture's `git credential fill` is answered
+# with: this container's session exports the VS Code server's askpass, which answered a
+# fixture's fill with this machine's own credential for one host and with empty values
+# for another, and blocked the git of another test on the session's IPC. Dropped with
+# the configuration variables, so the git a fixture runs is answered by its helper and
+# its prompts alone, never by the session's.
+ASKPASS_ENVIRONMENT_VARIABLES: tuple[str, ...] = ("GIT_ASKPASS", "SSH_ASKPASS")
+
 _LOCAL_ENV_VARS_COMMAND = ("git", "rev-parse", "--local-env-vars")
 
 
@@ -112,17 +124,20 @@ def hermetic_git_env(env: Mapping[str, str]) -> dict[str, str]:
     it.
 
     Every variable that injects git configuration or names the repository to act on
-    (`REPOSITORY_LOCATING_VARIABLES`) is dropped, then the global config is pointed at
+    (`REPOSITORY_LOCATING_VARIABLES`), and every askpass of the session
+    (`ASKPASS_ENVIRONMENT_VARIABLES`), is dropped, then the global config is pointed at
     an empty file and the system config is switched off, so a fixture repository's own
-    `git config` is the only configuration `git` reads, and `git` finds that repository
-    from its working directory alone. Nothing else in `env` changes, and `env` itself is
-    not touched.
+    `git config` is the only configuration `git` reads, `git` finds that repository
+    from its working directory alone, and a credential question is answered by a
+    helper the fixture named and never by the session's askpass. Nothing else in `env`
+    changes, and `env` itself is not touched.
     """
     kept = {
         name: value
         for name, value in env.items()
         if not _GIT_CONFIG_VARIABLE.match(name)
         and name not in REPOSITORY_LOCATING_VARIABLES
+        and name not in ASKPASS_ENVIRONMENT_VARIABLES
     }
     kept["GIT_CONFIG_GLOBAL"] = os.devnull
     kept["GIT_CONFIG_NOSYSTEM"] = "1"

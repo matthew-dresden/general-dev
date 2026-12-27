@@ -64,6 +64,18 @@ jobs:
           ref: ${{ github.head_ref }}
           repository: ${{ github.event.pull_request.head.repo.full_name }}
 
+      # The hosted runner image's docker configuration names a context that
+      # does not resolve (general-dev run 52091618495: docker answers
+      # `local (context orbstack)` and fails with `context "orbstack":
+      # context not found`), so every plain docker call fails before any make
+      # step can run. This repairs the disposable runner only: the job pins no
+      # LOCAL_DOCKER_CONTEXT, and the dynamic resolution still answers the
+      # runner's active context, which this step makes `default`, docker's
+      # built-in, present in every installation. No provider is named.
+      - name: Anchor docker on the runner's built-in context
+        shell: bash
+        run: docker context use default
+
       # Per-run ed25519 keypair at the default identity path: the ssh
       # transport never passes a key-file flag, so the default identity and
       # agent decide authentication, exactly as an operator's machine does.
@@ -432,6 +444,18 @@ jobs:
         with:
           ref: ${{ github.head_ref }}
           repository: ${{ github.event.pull_request.head.repo.full_name }}
+
+      # The hosted runner image's docker configuration names a context that
+      # does not resolve (general-dev run 52091618495: docker answers
+      # `local (context orbstack)` and fails with `context "orbstack":
+      # context not found`), so every plain docker call fails before any make
+      # step can run. This repairs the disposable runner only: the job pins no
+      # LOCAL_DOCKER_CONTEXT, and the dynamic resolution still answers the
+      # runner's active context, which this step makes `default`, docker's
+      # built-in, present in every installation. No provider is named.
+      - name: Anchor docker on the runner's built-in context
+        shell: bash
+        run: docker context use default
 
       # The build reads its configuration through the devcontainer CLI, which
       # the runner does not ship. The target installs the version the Makefile

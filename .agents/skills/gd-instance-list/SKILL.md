@@ -137,7 +137,9 @@ merely of the `## Procedure` section that walks it.
     re-probe with `hostprobe.probe_tools` before continuing. That is an operator
     action, not a self-fix. If docker is present but no context is selected:
     this skill selects the context the backend it is validating already names
-    (`LOCAL_DOCKER_CONTEXT` for a local run, the resolved instance's
+    (the local run's context: `LOCAL_DOCKER_CONTEXT` when it is set,
+    otherwise the context `docker context show` names active; the resolved
+    instance's
     `general-dev-<name>` context for a remote run) with
     `docker context use <name>` itself, then re-probes with
     `hostprobe.probe_docker` before continuing, one of the two actions

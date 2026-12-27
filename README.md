@@ -51,7 +51,8 @@ What that buys you, and why you would use it:
 
 ## Quick start, local
 
-- The local engine is the laptop's own Docker (OrbStack).
+- The local engine is the laptop's own Docker, behind the docker context its
+  provider set active (OrbStack on a macOS laptop).
 - A container is the container of one profile. Get your profiles repository
   and point `GD_PROFILES_DIR` at the clone once per machine
   ([step 4 of the runbook](docs/environment-setup.md#4-get-the-profiles-repository)).

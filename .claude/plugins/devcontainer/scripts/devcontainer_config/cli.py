@@ -614,8 +614,9 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="CONTEXT",
         required=True,
         help=(
-            "LOCAL_DOCKER_CONTEXT, read by the Makefile from "
-            ".devcontainer/remote-docker/config.env, the one place it is parsed"
+            "the local engine's context: LOCAL_DOCKER_CONTEXT when it is "
+            "set, otherwise the context docker names active, resolved by "
+            "the Makefile through lib.sh's rd_local_context"
         ),
     )
     container_list_parser.add_argument(
@@ -645,7 +646,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--local-context",
         metavar="CONTEXT",
         required=True,
-        help="LOCAL_DOCKER_CONTEXT, as container-list takes it",
+        help="the local engine's context, as container-list takes it",
     )
     profile_list_parser.add_argument(
         "--json", action="store_true", help=_INSTANCE_JSON_HELP

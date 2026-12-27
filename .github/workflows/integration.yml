@@ -48,13 +48,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # The runner's docker CLI ships a context literally named "default";
-    # config.env defaults LOCAL_DOCKER_CONTEXT to "orbstack" (this repo's
-    # macOS convention), and `make list-containers` probes that context as
-    # the local engine. The environment value wins over config.env's
-    # assign-if-unset, so the local row probes the context that exists here.
-    env:
-      LOCAL_DOCKER_CONTEXT: default
+    # The job sets no LOCAL_DOCKER_CONTEXT: `make list-containers` resolves the
+    # local engine's row to the context the runner's docker names active, which
+    # is what a host that sets nothing is supposed to get.
 
     steps:
       # The head branch of the pull request, from the repository it is in, as
@@ -418,11 +414,10 @@ jobs:
     permissions:
       contents: read
 
-    # LOCAL_DOCKER_CONTEXT is the runner's own context, as in the ssh job.
     # GD_PROFILES_DIR is the folder that holds profiles/<name>/profile.json for
-    # the profile every target below names.
+    # the profile every target below names. No LOCAL_DOCKER_CONTEXT is set: the
+    # local engine's context follows the runner's active one, as in the ssh job.
     env:
-      LOCAL_DOCKER_CONTEXT: default
       GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
 
     steps:

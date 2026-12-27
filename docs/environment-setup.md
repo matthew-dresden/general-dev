@@ -78,8 +78,8 @@ Which engine a container runs on:
 
 ## Prerequisites
 
-The tooling is macOS-first: the keychain credential source, the OrbStack context
-name and `make keybindings` all assume it.
+The tooling is macOS-first: the keychain credential source and `make
+keybindings` all assume it.
 
 - Install and verify each tool before moving on.
 - A missing tool fails later with the same install command, but earlier is

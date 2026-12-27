@@ -253,7 +253,6 @@ endef
 
 PROXY_ENV = set -a; . $(CONFIG); set +a;
 
-LOCAL_CONTEXT = $(shell source $(CONFIG) && echo $$LOCAL_DOCKER_CONTEXT)
 REMOTE_CONTEXT = $(shell source $(CONFIG) && echo $$REMOTE_DOCKER_CONTEXT)
 
 UVX ?= uvx
@@ -427,7 +426,7 @@ help:
 	row "make keybindings"      "host"   "Bind Shift+Enter to a newline in VS Code terminals. Must run on the host, not in the container."; \
 	row "make devcontainer-cli" "host"   "Install the devcontainer CLI that build and rebuild need, at the version DEVCONTAINER_CLI_VERSION pins, under DEVCONTAINER_CLI_PREFIX (~/.local) with no sudo."; \
 	note "ENGINE" "pick where builds and containers live"; \
-	row "make local"            "host"   "Point docker and VS Code at the local engine ($(LOCAL_CONTEXT)). Nothing remote is stopped. Optional: a profile names its own engine."; \
+	row "make local"            "host"   "Point docker and VS Code at the local engine (LOCAL_DOCKER_CONTEXT, or the active docker context otherwise). Nothing remote is stopped. Optional: a profile names its own engine."; \
 	row "make disconnect"       "host"   "What 'make local' calls. Only changes where new commands and windows point."; \
 	note "INSTANCES" "one remote engine per project under remote-instances/; instance names are project names (e.g. acme)"; \
 	row "make list-instances"   "host"   "List every instance with live status: EC2 state, id, params, certs, forward, context; ssh engines answer reachability instead."; \
@@ -847,15 +846,24 @@ bucket-delete:
 		fi; \
 	fi
 
+# The context returned to is resolved at recipe time through lib.sh's
+# rd_local_context: LOCAL_DOCKER_CONTEXT when the environment or config.env
+# set it, otherwise the context docker names active. Resolved in the recipe's
+# own shell, under set -e, so a refused resolution (no docker CLI, no active
+# context) fails the target naming the variable and the command, instead of
+# an empty name reaching docker.
 disconnect:
 	@$(call ENGINE_CONTEXT_SWITCH_REFUSAL,disconnect)
-	@docker context inspect $(LOCAL_CONTEXT) > /dev/null 2>&1 || { \
-		printf '\033[0;31m[ERROR]\033[0m docker context "%s" does not exist on this machine.\n' "$(LOCAL_CONTEXT)" >&2; \
+	@set -euo pipefail; \
+	. $(CONFIG); \
+	local_context="$$(. $(RD_DIR)/lib.sh && rd_local_context)"; \
+	docker context inspect $$local_context > /dev/null 2>&1 || { \
+		printf '\033[0;31m[ERROR]\033[0m docker context "%s" does not exist on this machine.\n' "$$local_context" >&2; \
 		printf 'Set LOCAL_DOCKER_CONTEXT in %s to one of:\n' "$(CONFIG)" >&2; \
 		docker context ls --format '  {{.Name}}' >&2; \
 		exit 1; \
-	}
-	@docker context use $(LOCAL_CONTEXT)
+	}; \
+	docker context use $$local_context
 
 # The profile a container-level target acts on. `profile-resolve` reads
 # PROFILE, GD_PROFILES_DIR, ENGINE and FORCE from the environment make hands the
@@ -1090,8 +1098,16 @@ list-instances:
 # the listing keeps going; the exit code is 1 when any engine failed, so a
 # script consuming it can tell an incomplete sweep from a complete one.
 # No-argument member like list-instances: INSTANCE= and ALL=1 are irrelevant.
+# The local context is resolved at recipe time through rd_local_context
+# (LOCAL_DOCKER_CONTEXT from the environment or config.env, otherwise the
+# active context), under set -e, so a refused resolution fails the target
+# naming the variable and the command, instead of an empty --local-context
+# reaching the CLI.
 list-containers:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli container-list --local-context "$(LOCAL_CONTEXT)"
+	@set -euo pipefail; \
+	. $(CONFIG); \
+	local_context="$$(. $(RD_DIR)/lib.sh && rd_local_context)"; \
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli container-list --local-context "$$local_context"
 
 # Writes remote-instances/<name>/terragrunt.hcl and its guidance. Never
 # deploys; the cli prints the guidance messages verbatim. AMI=, REGION=,
@@ -1806,8 +1822,13 @@ profile-validate:
 # profile-list shows every profile in the profiles repository with the state of its container,
 # found on every engine by the project label, the way list-containers finds them. It needs no
 # PROFILE: it lists them all.
+# The local context is resolved at recipe time through rd_local_context, the
+# same way list-containers resolves it.
 profile-list:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-list --local-context "$(LOCAL_CONTEXT)"
+	@set -euo pipefail; \
+	. $(CONFIG); \
+	local_context="$$(. $(RD_DIR)/lib.sh && rd_local_context)"; \
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-list --local-context "$$local_context"
 
 # Host only: no docker, no AWS, and no network except one (AC-10.14). The policy tests
 # in tests/test_lint_rules_intact.py start the real linters through uvx and uv, which

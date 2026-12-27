@@ -331,14 +331,37 @@ rd_run() {
   return "$status"
 }
 
+# The context of this machine's own docker engine: LOCAL_DOCKER_CONTEXT when
+# it is set, otherwise the context `docker context show` names active right
+# now. This is the one implementation of that rule: rd_engine_context's
+# 'local' branch and the Makefile recipes that need the name resolve through
+# it, so none of them compares against a provider's name baked into a
+# default. A `docker context show` that fails, or answers nothing, is
+# refused here, naming the variable and the command that failed: an empty
+# name must never reach docker, where `--context ""` targets the active
+# context and would answer for an engine nobody chose.
+rd_local_context() {
+  if [ -n "${LOCAL_DOCKER_CONTEXT:-}" ]; then
+    printf '%s\n' "$LOCAL_DOCKER_CONTEXT"
+    return 0
+  fi
+  local shown
+  shown="$(docker context show 2> /dev/null)" \
+    || rd_die "LOCAL_DOCKER_CONTEXT is not set and 'docker context show' failed, so this machine's local docker context cannot be resolved. Install the docker CLI, or set LOCAL_DOCKER_CONTEXT to the context this machine's engine answers on."
+  [ -n "$shown" ] \
+    || rd_die "LOCAL_DOCKER_CONTEXT is not set and 'docker context show' printed no context, so this machine's local docker context cannot be resolved. Set LOCAL_DOCKER_CONTEXT to the context this machine's engine answers on."
+  printf '%s\n' "$shown"
+}
+
 # ENGINE, when set, addresses one engine explicitly instead of following the
 # machine-wide active docker context, so several terminals can drive the local
 # engine and several remote instances concurrently without any of them
 # switching contexts underneath the others. 'local' names this machine's
-# engine (LOCAL_DOCKER_CONTEXT); anything else must name an instance directory
-# under remote-instances/, and its context is the same <repo-slug>-<name> form
-# every other consumer derives, computed through instances.docker_context,
-# never a second shell copy of that rule.
+# engine, through rd_local_context (LOCAL_DOCKER_CONTEXT when it is set, the
+# active context when it is not); anything else must name an instance
+# directory under remote-instances/, and its context is the same
+# <repo-slug>-<name> form every other consumer derives, computed through
+# instances.docker_context, never a second shell copy of that rule.
 #
 # Resolved once per process, guarded by RD_ENGINE_CONTEXT_RESOLVED the same
 # way rd_resolve_instance_quiet is, because rd_docker consults this on every
@@ -357,7 +380,7 @@ rd_engine_context() {
   local resolved err candidates
 
   if [ "$ENGINE" = "local" ]; then
-    resolved="$LOCAL_DOCKER_CONTEXT"
+    resolved="$(rd_local_context)"
   else
     err="$(mktemp "${TMPDIR:-/tmp}/rd-engine.XXXXXX")"
     resolved="$(ENGINE_NAME="$ENGINE" PYTHONPATH="$RD_PYTHONPATH" python3 - 2> "$err" <<'PY'

@@ -3,11 +3,11 @@
 `instance_ops.list_state` answers "which instances exist and are they
 reachable" for the EC2 fleet; this module answers the same question for the
 containers a checkout's devcontainer creates. The engines are exactly the
-two kinds this workspace runs on: this machine's local engine (the
-`LOCAL_DOCKER_CONTEXT` the Makefile reads from config.env) and every
-configured remote instance's context, derived through
-`instances.docker_context` the same way the resolver derives it -- never a
-second copy of that rule.
+two kinds this workspace runs on: this machine's local engine (the context
+the caller resolved, `LOCAL_DOCKER_CONTEXT` when it is set, otherwise the
+one docker names active) and every configured remote instance's context,
+derived through `instances.docker_context` the same way the resolver
+derives it -- never a second copy of that rule.
 
 Discovery is the container label the build stamps (`devcontainer.project=
 <workspace name>`, the one pinned name), the same label container.sh's
@@ -129,15 +129,18 @@ def list_containers(
 ) -> list[EngineContainers]:
     """Probe every engine and collect this project's containers on each.
 
-    `local_context` is the LOCAL_DOCKER_CONTEXT value the caller read from
-    config.env -- the one place it is parsed -- and an empty value is
-    refused here rather than probed, because `docker --context ""` targets
-    the active context and would silently answer for the wrong engine.
+    `local_context` is the value the caller resolved for the local engine's
+    context: LOCAL_DOCKER_CONTEXT when it is set, otherwise the context
+    docker names active (lib.sh's rd_local_context is the one resolver). An
+    empty value is refused here rather than probed, because
+    `docker --context ""` targets the active context and would silently
+    answer for the wrong engine.
     """
     if not local_context:
         raise ValueError(
-            "local_context is empty: read LOCAL_DOCKER_CONTEXT from "
-            ".devcontainer/remote-docker/config.env and pass it explicitly"
+            "local_context is empty: set LOCAL_DOCKER_CONTEXT, or resolve "
+            "the active docker context (rd_local_context in lib.sh does "
+            "both), and pass it explicitly"
         )
     if runner is None:
         runner = subprocess_runner

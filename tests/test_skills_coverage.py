@@ -346,7 +346,6 @@ def advertised_targets(repo_root: Path) -> set[str]:
     normalized = _normalize_make_help_output(
         raw,
         repo_dir=repo_root.name,
-        local_context=_NON_OCCURRING_SENTINEL,
         remote_context=_NON_OCCURRING_SENTINEL,
     )
     targets = _advertised_targets(normalized)

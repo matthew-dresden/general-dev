@@ -627,9 +627,9 @@ def _probe_named_context(requested_context: str, contexts: list[str]) -> ProbeRe
     configured.
 
     A failure here prevents `gd-env-setup-local`/`gd-env-setup-remote` from selecting
-    the engine `LOCAL_DOCKER_CONTEXT` or `REMOTE_DOCKER_CONTEXT` names to. Both
-    variables live in `.devcontainer/remote-docker/config.env`
-    (`docs/environment-files.md`'s "The local docker context" section, and the identical
+    the engine `LOCAL_DOCKER_CONTEXT` (when it is set) or `REMOTE_DOCKER_CONTEXT` names
+    to. Both are configured in `.devcontainer/remote-docker/config.env`
+    (`docs/environment-files.md`'s "The local docker context" section, and the
     disconnect error in `Makefile`'s `disconnect` target), not `shell.env` --
     `shell.env.example` carries no context variable at all -- so the remedy names that
     file, never `shell.env`.

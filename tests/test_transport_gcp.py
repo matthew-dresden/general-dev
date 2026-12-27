@@ -403,21 +403,24 @@ def _kill_once_handler_installed(
     threading.Thread(target=arm, daemon=True).start()
 
 
-def test_the_kill_arms_on_the_supervise_install_not_the_connect_trap(
+def test_the_kill_arms_only_within_the_supervise_span(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The kill must wait for the supervise loop's handler, not the first trap.
+    """The kill must arm on an install made by the live supervise loop alone.
 
-    The connect path installs a SIGTERM handler twice: the connect flow's own
-    trap first, around the whole spawn-retry-supervise flow, and the supervise
-    loop's handler second, right before its read parks. A kill armed on the
-    first lands wherever the loaded machine has got to: the run behind this
-    unit's triage ended with the retry line as the whole standard output,
-    because the signal hit the second readiness wait and the clean stop
-    returned 0 before `Connected:` was printed. The helper's contract is the
-    second install; this holds it there, with both installs of a stand-in
-    signal module and the recorder as the process's real handler, so no case
-    of the suite is ever answered by the default action.
+    Arming on any early install puts the kill wherever the loaded machine has
+    got to: the run behind this unit's triage ended with the retry line as the
+    whole standard output, because the signal hit the second readiness wait
+    and the clean stop returned 0 before `Connected:` was printed. Arming on
+    a count of installs is no repair either: a flow that dies before the
+    supervise loop restores the handler that stood before it, that restore is
+    the second install, and the kill then reaches the process outside any
+    handler the flow installed (a mutation run of this suite exited 143 on
+    exactly that). The helper's contract is the span: only an install made
+    while `_run_until_interrupted` is live may arm the kill. Both installs
+    here travel through a stand-in signal module, and the recorder is this
+    process's real handler, so no case of the suite is ever answered by the
+    default action.
     """
     delivered = threading.Event()
 
@@ -428,17 +431,24 @@ def test_the_kill_arms_on_the_supervise_install_not_the_connect_trap(
     previous = signal.signal(signal.SIGTERM, record)
     try:
         module = SimpleNamespace(
-            signal=SimpleNamespace(SIGTERM=signal.SIGTERM, signal=record)
+            signal=SimpleNamespace(SIGTERM=signal.SIGTERM, signal=record),
+            _run_until_interrupted=None,
         )
+
+        def supervise() -> None:
+            module.signal.signal(signal.SIGTERM, record)
+
+        module._run_until_interrupted = supervise
         _kill_once_handler_installed(monkeypatch, module)
 
         module.signal.signal(signal.SIGTERM, record)  # the connect flow's trap
+        module.signal.signal(signal.SIGTERM, record)  # a dying flow's restore
         assert not delivered.wait(0.25), (
-            "the kill fired on the connect flow's trap, before the supervise "
-            "loop's handler was live: a loaded host loses the Connected marker "
-            "to a stop taken inside the readiness wait"
+            "the kill armed outside the supervise span: a flow that never "
+            "reaches the loop, or a restore on its way out, must never put the "
+            "signal on this process"
         )
-        module.signal.signal(signal.SIGTERM, record)  # the supervise loop's handler
+        module._run_until_interrupted()  # the supervise loop installs and parks
         assert delivered.wait(_HANG_GUARD_SECONDS), (
             "the kill never fired once the supervise loop's handler was installed"
         )

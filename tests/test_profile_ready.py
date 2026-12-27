@@ -24,7 +24,12 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from command_wait_support import COMMAND_TIMEOUT_VARIABLE
+from command_wait_support import (
+    COMMAND_TIMEOUT_VARIABLE,
+    answer_deadline_seconds,
+    assert_not_ended_by_the_deadline,
+    deadline_seconds,
+)
 from devcontainer_config import hostcreds, profile_ready, profile_select
 from devcontainer_config.hostcreds import CredentialSpec
 from devcontainer_config.repo import PROJECT_NAME
@@ -559,7 +564,7 @@ def test_a_keychain_that_never_answers_is_not_ready_and_says_how_long_it_waited(
 ) -> None:
     stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
     stubs.keychain_never_answers(TOKEN_SERVICE, None)
-    seconds = stubs.on_path(monkeypatch)
+    seconds = stubs.on_path(monkeypatch, deadline=deadline_seconds())
 
     readiness = profile_ready.check(
         profile_of(), hostcreds.subprocess_runner, committed=True
@@ -582,7 +587,7 @@ def test_the_command_reports_a_keychain_that_never_answers_without_creds_init_ad
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
     stubs.keychain_never_answers(TOKEN_SERVICE, None)
-    seconds = stubs.on_path(monkeypatch)
+    seconds = stubs.on_path(monkeypatch, deadline=deadline_seconds())
 
     code, out, err = _validate(monkeypatch, capsys, root, hostcreds.subprocess_runner)
 
@@ -604,7 +609,7 @@ def test_a_keychain_that_answers_in_bytes_that_are_not_text_is_not_ready(
     and the line says what the bytes were not as little as it says anything of them."""
     stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
     stubs.keychain_answers_with(TOKEN_SERVICE, None, NOT_UTF8)
-    stubs.on_path(monkeypatch)
+    seconds = stubs.on_path(monkeypatch, deadline=answer_deadline_seconds())
 
     readiness = profile_ready.check(
         profile_of(), hostcreds.subprocess_runner, committed=True
@@ -612,6 +617,7 @@ def test_a_keychain_that_answers_in_bytes_that_are_not_text_is_not_ready(
 
     found = _missing(readiness)
     assert list(found) == [TOKEN_ITEM]
+    assert_not_ended_by_the_deadline(found[TOKEN_ITEM].problem, seconds)
     assert found[TOKEN_ITEM].problem == (
         f'the keychain answered for the item with service "{TOKEN_SERVICE}" in text '
         "that is not UTF-8, which a push cannot read either"

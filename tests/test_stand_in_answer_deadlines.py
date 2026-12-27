@@ -14,13 +14,31 @@ never answer (`keychain_never_answers`) wants the short deadline, and a case tha
 reaches the runner without one wants the answer deadline. A helper that only forwards
 its own `deadline` parameter to `on_path` is read through, so its callers are held to
 the rule at their own call.
+
+The tests beside the pin hold the answer deadline itself to what the suites and the
+failure message say: the variable is read fresh on every answer, a value that is not
+seconds is refused by name, the default leaves a stand-in room to start and answer on
+a loaded machine, and the guard of an answer case names the variable when the
+deadline, and not the answer, wrote the failure the case is looking at.
 """
 
 from __future__ import annotations
 
 import ast
+import os
 import re
 from pathlib import Path
+
+import pytest
+from command_wait_support import (
+    ANSWER_DEADLINE_VARIABLE,
+    COMMAND_TIMEOUT_VARIABLE,
+    answer_deadline_seconds,
+    assert_not_ended_by_the_deadline,
+    deadline_seconds,
+)
+from devcontainer_config.hostprobe import HostProbeError
+from profile_ready_support import MacStubs
 
 _DIRECTORY = Path(__file__).resolve().parent
 
@@ -42,10 +60,14 @@ _NEVER_ANSWERS = "keychain_never_answers"
 _ON_PATH = "on_path"
 _DEADLINE = "deadline"
 
-# The variable a case that expects an answer reads its deadline from, which
-# `tests/command_wait_support.py` must name once, where the other test deadline
-# variables live.
-_ANSWER_DEADLINE_VARIABLE = "COMMAND_WAIT_TEST_ANSWER_DEADLINE_SECONDS"
+# A stand-in is a Python process that has to start, read its state and answer before
+# the deadline of an answer case ends it. One answer of the `security` stand-in took
+# 0.069 to 0.091 seconds on this machine with nothing else running (ten answers, timed
+# through `hostcreds.subprocess_runner`); general-dev#145's failures were answers the
+# 2 second short deadline ended on a machine at a load average of 13 to 15. The
+# default of the answer deadline is held to this bound, not to the measurement, so the
+# bound says what the default has to survive.
+_A_STAND_IN_STARTS_AND_ANSWERS_WITHIN_SECONDS = 10.0
 
 # The two cases this pin exists for (general-dev#145), named so their removal, or a
 # move of either back to the short deadline, fails here by name.
@@ -133,9 +155,13 @@ def _forwards_its_parameter(function: ast.FunctionDef, names: list[str]) -> bool
     """Whether `function` only passes its own `deadline` parameter on to `on_path`.
 
     Such a helper names no deadline of its own; the callers that give it one are held
-    to the rule instead.
+    to the rule instead. The parameter may sit anywhere in the signature, so both the
+    positional and the keyword-only arguments are read.
     """
-    takes_the_parameter = any(arg.arg == _DEADLINE for arg in function.args.args)
+    parameter_names = [
+        arg.arg for arg in (*function.args.args, *function.args.kwonlyargs)
+    ]
+    takes_the_parameter = _DEADLINE in parameter_names
     return takes_the_parameter and names == [_DEADLINE]
 
 
@@ -188,8 +214,8 @@ def test_the_answer_deadline_variable_is_documented_where_the_others_live() -> N
     finds the others beside it and no second copy of the name can drift.
     """
     source = (_DIRECTORY / "command_wait_support.py").read_text(encoding="utf-8")
-    assert source.count(_ANSWER_DEADLINE_VARIABLE) == 1, (
-        f"{_ANSWER_DEADLINE_VARIABLE} must be named once in "
+    assert source.count(ANSWER_DEADLINE_VARIABLE) == 1, (
+        f"{ANSWER_DEADLINE_VARIABLE} must be named once in "
         "tests/command_wait_support.py, where the other test deadline variables live, "
         "so the suites and the documentation cannot drift apart"
     )
@@ -201,3 +227,81 @@ def test_the_answer_deadline_variable_is_documented_where_the_others_live() -> N
         "the module docstring must say what the deadline of a case that expects an "
         "answer is for, as it says what the other bounds are for"
     )
+
+
+def test_the_answer_deadline_is_read_from_its_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A case raises the variable to wait longer, and the reader observes its value."""
+    monkeypatch.setenv(ANSWER_DEADLINE_VARIABLE, "7.5")
+
+    assert answer_deadline_seconds() == 7.5
+
+
+def test_the_answer_deadline_refuses_what_is_not_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A value that is not a positive number of seconds is refused by name, as every
+    bound read through `hostprobe.read_positive_seconds` is."""
+    monkeypatch.setenv(ANSWER_DEADLINE_VARIABLE, "none")
+
+    with pytest.raises(HostProbeError, match=ANSWER_DEADLINE_VARIABLE):
+        answer_deadline_seconds()
+
+
+def test_the_default_answer_deadline_leaves_a_stand_in_room_to_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The default has to survive what a stand-in needs to start and answer, which no
+    answer case may make it miss on a loaded machine."""
+    monkeypatch.delenv(ANSWER_DEADLINE_VARIABLE, raising=False)
+
+    assert answer_deadline_seconds() >= _A_STAND_IN_STARTS_AND_ANSWERS_WITHIN_SECONDS, (
+        f"the default of {ANSWER_DEADLINE_VARIABLE} must be at least "
+        f"{_A_STAND_IN_STARTS_AND_ANSWERS_WITHIN_SECONDS:g} seconds, what a stand-in "
+        "needs to start and answer even on a loaded machine"
+    )
+
+
+def test_the_guard_of_an_answer_case_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure that names the seconds the runner was given is the deadline, and the
+    guard says which variable raises it."""
+    monkeypatch.setenv(ANSWER_DEADLINE_VARIABLE, "7.5")
+    seconds = answer_deadline_seconds()
+
+    with pytest.raises(AssertionError, match=ANSWER_DEADLINE_VARIABLE):
+        assert_not_ended_by_the_deadline(
+            "the command 'security find-generic-password -w -s svc' gave no answer "
+            f"within {seconds:g} seconds, so it was ended",
+            seconds,
+        )
+
+
+def test_the_guard_passes_the_failure_of_the_answer_itself() -> None:
+    """A failure about the answer is the one the case is about, and the guard leaves
+    it to the assertions that follow it."""
+    assert_not_ended_by_the_deadline(
+        'the keychain answered for the item with service "svc" in text that is not '
+        "UTF-8, which a push cannot read either",
+        7.5,
+    )
+
+
+def test_on_path_gives_the_runner_the_deadline_the_case_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`on_path` sets the variable the runner reads to the deadline the case named,
+    and returns it, for the answer deadline and the short one alike."""
+    stubs = MacStubs(tmp_path)
+
+    monkeypatch.setenv(ANSWER_DEADLINE_VARIABLE, "7.5")
+    seconds = stubs.on_path(monkeypatch, deadline=answer_deadline_seconds())
+    assert seconds == 7.5
+    assert os.environ[COMMAND_TIMEOUT_VARIABLE] == "7.5"
+
+    monkeypatch.setenv(COMMAND_TIMEOUT_VARIABLE, "left-over")
+    short = stubs.on_path(monkeypatch, deadline=deadline_seconds())
+    assert short == deadline_seconds()
+    assert os.environ[COMMAND_TIMEOUT_VARIABLE] == str(deadline_seconds())

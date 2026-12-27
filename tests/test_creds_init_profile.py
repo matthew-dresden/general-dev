@@ -24,7 +24,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from command_wait_support import COMMAND_TIMEOUT_VARIABLE
+from command_wait_support import COMMAND_TIMEOUT_VARIABLE, deadline_seconds
 from devcontainer_config import hostcreds
 from devcontainer_config.repo import PROJECT_NAME
 from gd_kit.profile import load_profile
@@ -536,7 +536,7 @@ def test_a_read_nobody_answers_ends_the_run_naming_the_command_and_stores_nothin
     stubs.keychain_never_answers(TOKEN_SERVICE, None)
     good = seeded_value()
     stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, good)
-    seconds = stubs.on_path(monkeypatch)
+    seconds = stubs.on_path(monkeypatch, deadline=deadline_seconds())
     prompt = StubGetpass()
     monkeypatch.setattr(import_cli(), "getpass", prompt)
 

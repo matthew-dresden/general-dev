@@ -73,6 +73,17 @@ def test_the_global_config_is_an_empty_file_and_the_system_config_is_off() -> No
     assert scrubbed["GIT_CONFIG_NOSYSTEM"] == "1"
 
 
+_ASKPASS_VARIABLES = ["GIT_ASKPASS", "SSH_ASKPASS"]
+
+
+@pytest.mark.parametrize("name", _ASKPASS_VARIABLES)
+def test_an_askpass_variable_of_the_session_is_dropped(name: str) -> None:
+    """An askpass answers git's credential prompts from the session around the suite,
+    which `GIT_TERMINAL_PROMPT=0` does not hold back, so the scrub drops it with the
+    configuration the session injects."""
+    assert name not in hermetic_git_env({name: "/the/session/askpass"})
+
+
 def test_every_other_variable_is_kept_and_the_input_is_not_touched() -> None:
     env = {
         "PATH": "/bin",
@@ -147,12 +158,81 @@ def test_the_scrubbed_environment_lets_the_commit_through(tmp_path: Path) -> Non
     assert _commit_in_a_fresh_repository(tmp_path, scrubbed) == 0
 
 
+def _askpass_answering(parent: Path) -> Path:
+    """An askpass stand-in that answers every prompt with one made-up word."""
+    program = generated_root(parent) / "askpass"
+    program.write_text(
+        f"#!{sys.executable}\nimport sys\nsys.stdout.write('stand-in-answer\\n')\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    return program
+
+
+def _session_env_with_an_askpass(parent: Path) -> dict[str, str]:
+    """What a session that exports an askpass gives a child, with terminal prompts
+    off: the askpass stays the one channel a credential question can be answered
+    through."""
+    return {
+        **os.environ,
+        "GIT_ASKPASS": str(_askpass_answering(parent)),
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+
+
+def _fill_with_no_helper(parent: Path, env: Mapping[str, str]) -> int:
+    """The exit code of `git credential fill` for a host nothing holds a credential
+    for: the helpers are reset, the question arrives as a file, and the askpass of
+    `env` is the only channel left to answer it through."""
+    question = generated_root(parent) / "question"
+    question.write_text(
+        "url=https://fill.example.invalid/repo.git\n\n", encoding="utf-8"
+    )
+    with question.open(encoding="utf-8") as stdin:
+        done = subprocess.run(
+            ["git", "-c", "credential.helper=", "credential", "fill"],
+            stdin=stdin,
+            capture_output=True,
+            text=True,
+            env=dict(env),
+            check=False,
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        )
+    return done.returncode
+
+
+def test_an_askpass_of_the_session_answers_a_fill_without_the_scrub(
+    tmp_path: Path,
+) -> None:
+    """The leak the scrub exists to close, shown to happen without it: git holds no
+    credential for the host and may not prompt, yet the session's askpass answers and
+    the fill succeeds."""
+    assert _fill_with_no_helper(tmp_path, _session_env_with_an_askpass(tmp_path)) == 0
+
+
+def test_the_scrubbed_environment_answers_no_fill_through_an_askpass(
+    tmp_path: Path,
+) -> None:
+    """With the scrub, no askpass of the session reaches git, so a fill whose helper
+    list is empty and whose prompts are off fails instead of being answered."""
+    scrubbed = hermetic_git_env(_session_env_with_an_askpass(tmp_path))
+    assert _fill_with_no_helper(tmp_path, scrubbed) != 0
+
+
 def test_the_whole_run_carries_no_injected_git_configuration() -> None:
     """The `pytest_configure` hook applied the scrub: this fails when it is removed or
     broken."""
     assert os.environ.get("GIT_CONFIG_GLOBAL") == os.devnull
     assert not [
         name for name in os.environ if re.match(r"GIT_CONFIG_(COUNT|KEY_|VALUE_)", name)
+    ]
+
+
+def test_the_whole_run_carries_no_askpass_of_the_session() -> None:
+    """The `pytest_configure` hook applied the scrub: no askpass of the session is in
+    the environment of the run, which fails when the scrub stops dropping one."""
+    assert not [
+        name for name in gitfixtures.ASKPASS_ENVIRONMENT_VARIABLES if name in os.environ
     ]
 
 

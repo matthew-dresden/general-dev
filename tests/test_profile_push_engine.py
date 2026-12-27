@@ -19,7 +19,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from command_wait_support import COMMAND_TIMEOUT_VARIABLE
+from command_wait_support import (
+    COMMAND_TIMEOUT_VARIABLE,
+    answer_deadline_seconds,
+    assert_not_ended_by_the_deadline,
+    deadline_seconds,
+)
 from devcontainer_config import hostcreds
 from gd_kit.profile import Entry
 from gd_kit.profile.bundles import DEFAULT_BUNDLES
@@ -164,14 +169,18 @@ def test_a_session_the_mac_cannot_export_is_named_and_nothing_is_written(
 
 
 def _a_push_over_stand_ins(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stubs: MacStubs
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stubs: MacStubs,
+    *,
+    deadline: float,
 ) -> tuple[FakeContainer, float, Exception]:
     """The push of the fixture profile with the production runner as its Mac: the
     container, the deadline the runner is given, and what the push raised."""
     push = module("profile_push")
     _, values = a_mac()
     container = a_container(tmp_path / "container", values)
-    seconds = stubs.on_path(monkeypatch)
+    seconds = stubs.on_path(monkeypatch, deadline=deadline)
     with pytest.raises(push.PushError) as raised:
         push.push(
             profile_of(),
@@ -189,7 +198,9 @@ def test_a_keychain_that_never_answers_stops_the_push_naming_the_secret_and_the_
     stubs = MacStubs(tmp_path)
     stubs.keychain_never_answers(f"devcontainer/{PROJECT}/EXAMPLE_API_TOKEN", None)
 
-    container, seconds, error = _a_push_over_stand_ins(tmp_path, monkeypatch, stubs)
+    container, seconds, error = _a_push_over_stand_ins(
+        tmp_path, monkeypatch, stubs, deadline=deadline_seconds()
+    )
 
     message = str(error)
     assert message.startswith("secret EXAMPLE_API_TOKEN: ")
@@ -206,9 +217,12 @@ def test_a_keychain_that_answers_in_bytes_that_are_not_text_stops_the_push(
         f"devcontainer/{PROJECT}/EXAMPLE_API_TOKEN", None, NOT_UTF8
     )
 
-    container, _, error = _a_push_over_stand_ins(tmp_path, monkeypatch, stubs)
+    container, seconds, error = _a_push_over_stand_ins(
+        tmp_path, monkeypatch, stubs, deadline=answer_deadline_seconds()
+    )
 
     message = str(error)
+    assert_not_ended_by_the_deadline(message, seconds)
     assert message.startswith("secret EXAMPLE_API_TOKEN: ")
     assert "UTF-8" in message
     for quoted in ("0xff", "invalid start byte", "position"):

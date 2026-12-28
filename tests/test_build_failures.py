@@ -348,10 +348,10 @@ def test_build_that_cannot_ask_if_its_container_exists_names_the_way_on_for_each
     with_none = [line for line in said.splitlines() if "none exists" in line]
     assert len(with_a_container) == 1 and len(with_none) == 1, said
     assert f"make rebuild PROFILE={PROFILE}" in with_a_container[0]
-    assert "FORCE=1" not in with_a_container[0], (
+    assert "ALLOW_UNPUSHED=1" not in with_a_container[0], (
         "a container is guarded, and the guard runs"
     )
-    assert f"make rebuild PROFILE={PROFILE} FORCE=1" in with_none[0]
+    assert f"make rebuild PROFILE={PROFILE} ALLOW_UNPUSHED=1" in with_none[0]
 
     # The engine answers again, and holds no container until the first removal of the
     # volume.
@@ -364,8 +364,11 @@ def test_build_that_cannot_ask_if_its_container_exists_names_the_way_on_for_each
         assert refused.returncode != 0, (
             "the plain command is refused for a volume nothing mounts"
         )
-        assert f"make rebuild PROFILE={PROFILE} FORCE=1" in refused.stderr
-        done = build.make("rebuild", FORCE="1")
+        assert f"make rebuild PROFILE={PROFILE} ALLOW_UNPUSHED=1" in refused.stderr
+        assert "ALLOW_UNSAVED" not in refused.stderr, (
+            "the refusal names the override that lifts it, and no other"
+        )
+        done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert done.returncode == 0, done.stderr[-800:]
     assert _removals_of(build) == [WORKSPACE_VOLUME], (
@@ -534,10 +537,13 @@ def test_build_refused_for_untracked_files_lists_them_and_offers_commit_delete_f
         )
     text = refused.stderr
     assert "commit" in text and "delete" in text, "both remedies are offered"
-    assert f"make build PROFILE={PROFILE} FORCE=1" in text
-    assert text.index("commit") < text.index("FORCE=1") and text.index(
+    assert f"make build PROFILE={PROFILE} ALLOW_UNSAVED=1" in text
+    assert "ALLOW_UNPUSHED" not in text, (
+        "the refusal names the override that lifts it, and no other"
+    )
+    assert text.index("commit") < text.index("ALLOW_UNSAVED=1") and text.index(
         "delete"
-    ) < text.index("FORCE=1"), (
+    ) < text.index("ALLOW_UNSAVED=1"), (
         "the deliberate build is the last resort, after the two that leave the config "
         "as it is"
     )

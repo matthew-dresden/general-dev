@@ -46,9 +46,16 @@ PINNED_PROJECT_NAME = "general-dev"
 PROFILE = "demo"
 PROFILES_VARIABLE = "GD_PROFILES_DIR"
 
-# The variables `profile-resolve` reads. A child process starts without any of them, so
-# a run says only what its case sets.
-SELECTION_VARIABLES = ("PROFILE", "GD_PROFILES_DIR", "ENGINE", "FORCE")
+# The variables `profile-resolve` reads, and the one the container script reads that a
+# selection must not inherit. A child process starts without any of them, so a run says
+# only what its case sets.
+SELECTION_VARIABLES = (
+    "PROFILE",
+    "GD_PROFILES_DIR",
+    "ENGINE",
+    "ALLOW_UNSAVED",
+    "ALLOW_UNPUSHED",
+)
 
 # The keys `profile-resolve` prints, in the order it prints them.
 RESOLVE_KEYS = (

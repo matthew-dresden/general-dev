@@ -187,17 +187,18 @@ def test_an_acting_target_without_a_profile_is_unselected(target: str) -> None:
 
 def test_a_command_is_read_up_to_the_first_word_that_is_not_a_variable() -> None:
     text = (
-        "`make clean FORCE=1 PROFILE=<name> CONFIRM=destroy` or then PROFILE=<name>.\n"
+        "`make clean ALLOW_UNPUSHED=1 PROFILE=<name> CONFIRM=destroy` or then "
+        "PROFILE=<name>.\n"
     )
 
     (command,) = commands(text)
 
     assert command.assignments == (
-        ("FORCE", "1"),
+        ("ALLOW_UNPUSHED", "1"),
         ("PROFILE", "<name>"),
         ("CONFIRM", "destroy"),
     )
-    assert command.text == "make clean FORCE=1 PROFILE=<name> CONFIRM=destroy"
+    assert command.text == "make clean ALLOW_UNPUSHED=1 PROFILE=<name> CONFIRM=destroy"
 
 
 def test_a_profile_after_the_closing_backtick_is_not_part_of_the_command() -> None:

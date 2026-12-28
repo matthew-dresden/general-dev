@@ -240,7 +240,7 @@ def test_the_upgrade_note_says_what_the_rebuild_removes_and_what_to_run_before_i
     )
     assert "container and its workspace volume" in flat
     assert "Claude state volume" in flat, "the login survives, which the note says"
-    assert "`FORCE=1`" in flat
+    assert "`ALLOW_UNPUSHED=1`" in flat
     assert "(devcontainer.md#guarding-unpushed-work)" in flat
 
 
@@ -688,11 +688,11 @@ def test_the_profile_reference_quotes_what_a_schema_value_gets(tmp_path: Path) -
 # ---------------------------------------------------------------------------
 
 
-def test_the_profile_reference_says_a_tag_in_no_branch_needs_force_to_rebuild() -> None:
+def test_the_profile_reference_says_a_tag_in_no_branch_needs_allow_unpushed() -> None:
     section = collapse(_section(_PROFILES, "### `tool_ref`"))
 
     assert "A tag that no branch of origin contains" in section
-    assert "`FORCE=1`" in section
+    assert "`ALLOW_UNPUSHED=1`" in section
     assert "(devcontainer.md#guarding-unpushed-work)" in section
     assert "tests/test_workspace_guard_pinned_clone.py" in section
     assert "every branch of origin" in section

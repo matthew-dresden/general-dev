@@ -55,7 +55,9 @@ def _listed_commits(stderr: str) -> list[str]:
     return [line for line in stderr.splitlines() if line.startswith("  ")]
 
 
-@pytest.mark.parametrize("selection", [{}, {"FORCE": "1"}], ids=["guarded", "forced"])
+@pytest.mark.parametrize(
+    "selection", [{}, {"ALLOW_UNSAVED": "1"}], ids=["guarded", "allowed"]
+)
 def test_the_ref_is_the_commit_when_git_prints_the_signature_of_a_signed_one(
     tmp_path: Path, selection: dict[str, str]
 ) -> None:

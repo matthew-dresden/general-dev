@@ -314,8 +314,11 @@ def test_check_names_what_the_guard_found_and_fails(tmp_path: Path) -> None:
     assert len(guard_calls(build)) == 1
     assert f"{WORKSPACE}/repos/other: 1 uncommitted change" in done.stderr, done.stderr
     assert f"{WORKSPACE}: branch feature has no upstream" in done.stderr
-    assert f"make clean PROFILE={PROFILE} FORCE=1" in done.stderr, (
+    assert f"make clean PROFILE={PROFILE} ALLOW_UNPUSHED=1" in done.stderr, (
         "the way past it is named"
+    )
+    assert "ALLOW_UNSAVED" not in done.stderr, (
+        "the refusal names the override that lifts it, and no other"
     )
 
 
@@ -352,35 +355,51 @@ def test_clean_stops_at_what_the_guard_found_and_removes_nothing(
     assert removals(build, "volume") == [] and "rm -f" not in " ".join(stages(build))
 
 
-def test_force_is_the_only_way_past_the_guard(tmp_path: Path) -> None:
+def test_allow_unpushed_is_the_only_way_past_the_guard(tmp_path: Path) -> None:
     build = Build(tmp_path)
     a_container(build, guard=(1, FOUND_REPORT, ""))
 
-    done = build.make("clean", FORCE="1")
+    done = build.make("clean", ALLOW_UNPUSHED="1")
 
     assert done.returncode == 0, done.stderr[-600:]
-    assert guard_calls(build) == [], "FORCE=1 does not ask the guard"
+    assert guard_calls(build) == [], "ALLOW_UNPUSHED=1 does not ask the guard"
     assert "skipping the unpushed-work check" in done.stdout
     assert any(line.startswith("rm -f ") for line in stages(build)), stages(build)
 
 
-# Every value of FORCE that is not the digit 1: the guard is skipped by `FORCE=1` and by
-# no other.
+def test_allow_unsaved_never_goes_past_the_workspace_guard(tmp_path: Path) -> None:
+    """The override an unsaved profile is built with is not the destructive one: a
+    clean given it asks the guard all the same."""
+    build = Build(tmp_path)
+    a_container(build, guard=(1, FOUND_REPORT, ""))
+
+    done = build.make("clean", ALLOW_UNSAVED="1")
+
+    assert done.returncode != 0
+    assert len(guard_calls(build)) == 1, "the guard was asked"
+    assert engine_changes(build.kit) == [], "nothing was removed"
+    assert "skipping the unpushed-work check" not in done.stdout
+
+
+# Every value of ALLOW_UNPUSHED that is not the digit 1: the guard is skipped by
+# `ALLOW_UNPUSHED=1` and by no other.
 NOT_ONE = ("0", "true", "yes", "")
 NOT_ONE_IDS = ("0", "true", "yes", "empty")
 
 
-@pytest.mark.parametrize("force", NOT_ONE, ids=NOT_ONE_IDS)
+@pytest.mark.parametrize("allow_unpushed", NOT_ONE, ids=NOT_ONE_IDS)
 @pytest.mark.parametrize("target", ["clean", "rebuild"])
-def test_no_value_of_force_but_1_goes_past_the_guard(
-    tmp_path: Path, target: str, force: str
+def test_no_value_of_allow_unpushed_but_1_goes_past_the_guard(
+    tmp_path: Path, target: str, allow_unpushed: str
 ) -> None:
     build = Build(tmp_path)
     a_container(build, guard=(1, FOUND_REPORT, ""))
 
-    done = build.make(target, FORCE=force)
+    done = build.make(target, ALLOW_UNPUSHED=allow_unpushed)
 
-    assert done.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert done.returncode != 0, (
+        f"ALLOW_UNPUSHED={allow_unpushed} is not ALLOW_UNPUSHED=1"
+    )
     assert len(guard_calls(build)) == 1, (
         "the guard was asked, and what it found stopped the run"
     )
@@ -522,13 +541,13 @@ def test_a_volume_without_the_label_is_removed_by_a_rebuild(tmp_path: Path) -> N
     ], "and the build that follows makes the volume again, with the label"
 
 
-def test_rebuild_with_force_and_no_container_removes_the_orphaned_workspace_volume_only(
+def test_rebuild_with_allow_unpushed_and_no_container_removes_the_orphaned_volume_only(
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path)
     orphan_volumes(build)
 
-    done = build.make("rebuild", FORCE="1")
+    done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert done.returncode == 0, done.stderr[-600:]
     assert removals(build, "volume") == [WORKSPACE_VOLUME]
@@ -559,7 +578,7 @@ def test_a_rebuild_with_no_shell_env_removes_nothing(tmp_path: Path) -> None:
     shell_env = build.root / "shell.env"
     shell_env.unlink()
 
-    done = build.make("rebuild", FORCE="1")
+    done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert_nothing_was_touched(build, done)
     assert str(shell_env) in done.stderr, done.stderr
@@ -573,7 +592,7 @@ def test_a_rebuild_with_an_unreadable_shell_env_removes_nothing(tmp_path: Path) 
     a_container(build)
     (build.root / "shell.env").chmod(0)
 
-    done = build.make("rebuild", FORCE="1")
+    done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert_nothing_was_touched(build, done)
     assert "shell.env" in done.stderr, done.stderr
@@ -612,6 +631,57 @@ def test_a_rebuild_of_an_unsaved_profile_is_refused_before_any_engine_call(
     )
 
 
+def test_a_rebuild_given_the_workspace_override_still_selects_guarded(
+    tmp_path: Path,
+) -> None:
+    """The destructive override is not the profile guard's: a rebuild allowed to skip
+    the unpushed-work guard is still refused for a profile that is not saved."""
+    build = Build(tmp_path)
+    a_container(build)
+    commit_text(
+        build.profiles, f"profiles/{PROFILE}/notes.txt", "unpushed\n", "a change"
+    )
+
+    done = build.make("rebuild", ALLOW_UNPUSHED="1")
+
+    assert done.returncode != 0
+    assert "not pushed" in done.stderr, done.stderr
+    assert build.timeline() == [], (
+        "the profile guard runs before the script that touches an engine"
+    )
+
+
+def test_a_rebuild_allowed_an_unsaved_profile_still_asks_the_workspace_guard(
+    tmp_path: Path,
+) -> None:
+    """The chain the blanket made possible: an operator whose profile is not saved is
+    told to repeat the build with `ALLOW_UNSAVED=1`, and a rebuild that carries it
+    destroys nothing the unpushed-work guard would have refused to destroy. The
+    destructive step does not inherit the build's override, and its refusal names
+    `ALLOW_UNPUSHED` alone."""
+    build = Build(tmp_path)
+    a_container(build, guard=(1, FOUND_REPORT, ""))
+    commit_text(
+        build.profiles, f"profiles/{PROFILE}/notes.txt", "unpushed\n", "a change"
+    )
+
+    done = build.make("rebuild", ALLOW_UNSAVED="1")
+
+    assert done.returncode != 0, done.stderr[-800:]
+    assert len(guard_calls(build)) == 1, (
+        "the destructive step asked the guard, though the build was allowed the "
+        "unsaved profile"
+    )
+    assert engine_changes(build.kit) == [], "nothing was destroyed"
+    assert removals(build, "volume") == []
+    assert f"make clean PROFILE={PROFILE} ALLOW_UNPUSHED=1" in done.stderr, (
+        "the way past the workspace guard is named"
+    )
+    assert "ALLOW_UNSAVED" not in done.stderr, (
+        "the selection passed the unsaved profile, so nothing offers its override here"
+    )
+
+
 def test_a_remote_rebuild_with_no_credential_for_origin_removes_nothing(
     tmp_path: Path,
 ) -> None:
@@ -643,13 +713,14 @@ def test_a_rebuild_refuses_a_claude_volume_it_cannot_keep_before_any_removal(
     build = Build(tmp_path)
     orphan_volumes(build, claude=label)
 
-    done = build.make("rebuild", FORCE="1")
+    done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert command_status(done) == 1, done.stderr[-800:]
     assert CLAUDE_VOLUME in done.stderr, done.stderr
     assert "devcontainer.persist" in done.stderr, done.stderr
     assert removals(build, "volume") == [], (
-        "FORCE=1 accepts the loss of the workspace volume, not that loss and then a "
+        "ALLOW_UNPUSHED=1 accepts the loss of the workspace volume, not that loss and "
+        "then a "
         "refusal"
     )
     assert_nothing_was_touched(build, done)
@@ -672,7 +743,7 @@ def test_a_rebuild_of_a_container_refuses_a_claude_volume_it_cannot_keep_first(
         "volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout=f"{label}\n"
     )
 
-    done = build.make("rebuild", FORCE="1")
+    done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert command_status(done) == 1, done.stderr[-800:]
     assert CLAUDE_VOLUME in done.stderr, done.stderr
@@ -694,7 +765,7 @@ def test_a_rebuild_whose_label_lookup_of_the_claude_volume_fails_removes_nothing
         stderr=DAEMON_DOWN,
     )
 
-    done = build.make("rebuild", FORCE="1")
+    done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert command_status(done) == 1, done.stderr[-800:]
     assert "not reachable" in done.stderr, done.stderr
@@ -1109,14 +1180,14 @@ def test_a_fleet_clean_says_the_shared_image_is_gone_for_each_container_that_use
     )
 
 
-def test_clean_with_force_and_no_container_removes_the_orphaned_volumes_of_the_profile(
+def test_clean_with_allow_unpushed_and_no_container_removes_the_orphaned_volumes(
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path, "alpha", "beta")
     orphan_volumes(build, "alpha")
     orphan_volumes(build, "beta")
 
-    done = build.make("clean", "alpha", FORCE="1")
+    done = build.make("clean", "alpha", ALLOW_UNPUSHED="1")
 
     assert done.returncode == 0, done.stderr[-600:]
     assert removals(build, "volume") == [f"{PROJECT}-alpha", f"{PROJECT}-alpha-claude"]
@@ -1138,7 +1209,7 @@ def test_orphan_workspace_volume_is_the_profile_volume(tmp_path: Path) -> None:
     orphan_volumes(build, "alpha", claude=None)
     orphan_volumes(build, "beta", claude=None)
 
-    done = build.make("clean", "beta", FORCE="1")
+    done = build.make("clean", "beta", ALLOW_UNPUSHED="1")
 
     assert done.returncode == 0, done.stderr[-600:]
     assert removals(build, "volume") == [f"{PROJECT}-beta"], (
@@ -1153,7 +1224,7 @@ def test_orphan_workspace_volume_is_the_profile_volume(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("target", ["clean", "rebuild"])
-def test_a_workspace_volume_with_no_container_is_refused_without_force(
+def test_a_workspace_volume_with_no_container_is_refused_without_allow_unpushed(
     tmp_path: Path, target: str
 ) -> None:
     build = Build(tmp_path)
@@ -1172,40 +1243,47 @@ def test_a_workspace_volume_with_no_container_is_refused_without_force(
     ] == []
     assert WORKSPACE_VOLUME in done.stderr, done.stderr
     assert "no container" in done.stderr and "guard" in done.stderr, done.stderr
-    assert f"make {target} PROFILE={PROFILE} FORCE=1" in done.stderr, (
+    assert f"make {target} PROFILE={PROFILE} ALLOW_UNPUSHED=1" in done.stderr, (
         "the way past it is named"
+    )
+    assert "ALLOW_UNSAVED" not in done.stderr, (
+        "the refusal names the override that lifts it, and no other"
     )
     assert "nothing left to remove" not in done.stdout
 
 
-@pytest.mark.parametrize("force", NOT_ONE, ids=NOT_ONE_IDS)
+@pytest.mark.parametrize("allow_unpushed", NOT_ONE, ids=NOT_ONE_IDS)
 @pytest.mark.parametrize("target", ["clean", "rebuild"])
-def test_no_value_of_force_but_1_removes_an_orphaned_workspace_volume(
-    tmp_path: Path, target: str, force: str
+def test_no_value_of_allow_unpushed_but_1_removes_an_orphaned_workspace_volume(
+    tmp_path: Path, target: str, allow_unpushed: str
 ) -> None:
     build = Build(tmp_path)
     orphan_volumes(build)
 
-    done = build.make(target, FORCE=force)
+    done = build.make(target, ALLOW_UNPUSHED=allow_unpushed)
 
-    assert done.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert done.returncode != 0, (
+        f"ALLOW_UNPUSHED={allow_unpushed} is not ALLOW_UNPUSHED=1"
+    )
     assert WORKSPACE_VOLUME in done.stderr, done.stderr
     assert engine_changes(build.kit) == [], "neither volume was removed"
 
 
-def test_force_removes_an_orphaned_workspace_volume_and_a_clean_takes_claude_volume_too(
+def test_allow_unpushed_removes_orphaned_workspace_volume_and_takes_claude_volume_too(
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path)
     orphan_volumes(build)
 
-    done = build.make("clean", FORCE="1")
+    done = build.make("clean", ALLOW_UNPUSHED="1")
 
     assert done.returncode == 0, done.stderr[-600:]
     assert removals(build, "volume") == [WORKSPACE_VOLUME, CLAUDE_VOLUME]
 
 
-def test_an_orphaned_claude_volume_is_removed_without_force(tmp_path: Path) -> None:
+def test_an_orphaned_claude_volume_is_removed_without_an_override(
+    tmp_path: Path,
+) -> None:
     build = Build(tmp_path)
     orphan_volumes(build, workspace=None)
 
@@ -1238,6 +1316,11 @@ def test_nothing_to_remove_is_said_when_no_volume_exists(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize(
+    "override",
+    ["ALLOW_UNSAVED", "ALLOW_UNPUSHED"],
+    ids=["allow unsaved", "allow unpushed"],
+)
+@pytest.mark.parametrize(
     ("held", "refused", "label"),
     [
         pytest.param(
@@ -1255,15 +1338,15 @@ def test_nothing_to_remove_is_said_when_no_volume_exists(tmp_path: Path) -> None
     ],
 )
 def test_a_volume_whose_label_is_not_what_the_removal_expects_is_never_removed(
-    tmp_path: Path, held: dict[str, str], refused: str, label: str
+    tmp_path: Path, held: dict[str, str], refused: str, label: str, override: str
 ) -> None:
     build = Build(tmp_path)
     orphan_volumes(build, **held)
 
-    done = build.make("clean", FORCE="1")
+    done = build.make("clean", **{override: "1"})
 
     assert done.returncode != 0, (
-        "FORCE=1 skips the guard, and the label is not the guard"
+        "the label check is not a guard an override lifts, and no override removes it"
     )
     assert removals(build, "volume") == [], (
         "nothing is removed, the volume that is not refused too"

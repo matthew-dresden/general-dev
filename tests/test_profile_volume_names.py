@@ -129,7 +129,7 @@ def test_profile_resolve_refuses_a_name_that_ends_in_claude_before_a_path_is_bui
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(_NAME))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=_NAME, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=_NAME, ALLOW_UNSAVED="1")
 
     assert done.returncode == 1, done.stdout
     assert done.stdout == ""

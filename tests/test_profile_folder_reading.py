@@ -99,7 +99,7 @@ def test_a_missing_profile_in_a_folder_that_cannot_be_listed_is_not_a_traceback(
     folder = root / _FOLDER
 
     with refused(folder):
-        done = resolve(GD_PROFILES_DIR=str(root), PROFILE="gamma", FORCE="1")
+        done = resolve(GD_PROFILES_DIR=str(root), PROFILE="gamma", ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     _names_the_variable_and_the_folder(done.stderr, folder)
@@ -432,7 +432,7 @@ def test_a_capitalized_folder_does_not_answer_to_the_lower_case_name_on_this_dis
     default of macOS and Windows."""
     root = profiles_repo(tmp_path, valid_documents("Mixed"))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="mixed", FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="mixed", ALLOW_UNSAVED="1")
 
     assert done.returncode == 1, f"PROFILE=mixed resolved: {done.stdout}"
     assert done.stdout == ""

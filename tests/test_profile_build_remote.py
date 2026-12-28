@@ -54,10 +54,11 @@ from superseded_terms import hits_in
 
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
 
-# The commit a build has that origin lacks, and what no value of FORCE but 1 may skip.
+# The commit a build has that origin lacks, and what no value of ALLOW_UNPUSHED but 1
+# may skip.
 UNPUSHED_FILE = "work/unpushed.txt"
 UNPUSHED_SUBJECT = f"work not on origin {uuid.uuid4().hex}"
-FORCE_VALUES_THAT_ARE_NOT_ONE = ("0", "true", "yes", "")
+ALLOW_UNPUSHED_VALUES_THAT_ARE_NOT_ONE = ("0", "true", "yes", "")
 
 # What a seed is asked to hand the container user, so the case shows the variable is
 # used.
@@ -447,8 +448,11 @@ def test_a_remote_build_refuses_commits_that_are_not_on_origin(
         "the commits it would leave behind are listed"
     )
     assert f"git push origin {build.branch}" in build.done.stderr
-    assert f"make build PROFILE={PROFILE} FORCE=1" in build.done.stderr, (
+    assert f"make build PROFILE={PROFILE} ALLOW_UNPUSHED=1" in build.done.stderr, (
         "the way past it is named"
+    )
+    assert "ALLOW_UNSAVED" not in build.done.stderr, (
+        "the refusal names the override that lifts it, and no other"
     )
     assert engine_changes(build.kit) == [], (
         "it stopped before it made or removed anything"
@@ -501,28 +505,36 @@ def test_a_signing_key_is_refused_when_the_build_makes_no_commit_to_sign(
 
 
 @pytest.mark.parametrize(
-    "force", FORCE_VALUES_THAT_ARE_NOT_ONE, ids=["0", "true", "yes", "empty"]
+    "allow_unpushed",
+    ALLOW_UNPUSHED_VALUES_THAT_ARE_NOT_ONE,
+    ids=["0", "true", "yes", "empty"],
 )
-def test_no_value_of_force_but_1_builds_without_the_commits_origin_lacks(
-    tmp_path: Path, force: str
+def test_no_value_of_allow_unpushed_but_1_builds_without_the_commits_origin_lacks(
+    tmp_path: Path, allow_unpushed: str
 ) -> None:
-    build = RemoteBuild(tmp_path, "ssh", unpushed_commit=True, FORCE=force)
+    build = RemoteBuild(
+        tmp_path, "ssh", unpushed_commit=True, ALLOW_UNPUSHED=allow_unpushed
+    )
 
-    assert build.done.returncode != 0, "FORCE=" + force + " is not FORCE=1"
+    assert build.done.returncode != 0, (
+        "ALLOW_UNPUSHED=" + allow_unpushed + " is not ALLOW_UNPUSHED=1"
+    )
     assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, (
         build.done.stderr
     )
     assert engine_changes(build.kit) == []
 
 
-def test_force_1_builds_without_the_commits_origin_lacks(tmp_path: Path) -> None:
-    build = RemoteBuild(tmp_path, "ssh", unpushed_commit=True, FORCE="1")
+def test_allow_unpushed_1_builds_without_the_commits_origin_lacks(
+    tmp_path: Path,
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", unpushed_commit=True, ALLOW_UNPUSHED="1")
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
     (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
     assert clone.stdin is not None
     assert f"clone --branch '{build.branch}' '{ORIGIN}'" in clone.stdin, (
-        "the build is of origin, which is what FORCE=1 accepts"
+        "the build is of origin, which is what ALLOW_UNPUSHED=1 accepts"
     )
 
 

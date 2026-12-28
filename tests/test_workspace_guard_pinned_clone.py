@@ -21,7 +21,7 @@ lines the seed runs, which are the ones the function prints
 - a tag on `main`: the guard finds nothing, and its exit status is 0;
 - a tag that no branch contains: the guard finds the detached HEAD, naming the commit,
   and the tag, naming it, and its exit status is 1, which is why a clean or a rebuild of
-  such a container needs `FORCE=1`;
+  such a container needs `ALLOW_UNPUSHED=1`;
 - a clone at a tag that a branch contains, of an origin that also has a tag that no
   branch contains: the guard finds the other tag, since the clone fetched it;
 - the first two for the commit form of the seed.
@@ -191,7 +191,7 @@ def test_a_tag_of_origin_that_no_branch_holds_is_reported_by_every_clone_that_ha
 ) -> None:
     """The clone fetched the tag with the rest, and nothing the clone holds says that
     origin has it, so a clone at a tag that a branch holds reports the other tag: the
-    guard errs towards reporting, and `FORCE=1` is the way past it."""
+    guard errs towards reporting, and `ALLOW_UNPUSHED=1` is the way past it."""
     origin = Origin(tmp_path)
     workspace = clone_at_a_tag(origin, tmp_path, TAG_ON_A_BRANCH)
 

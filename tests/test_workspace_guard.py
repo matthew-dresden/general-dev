@@ -879,8 +879,8 @@ def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(
         f"the advice tells the person to take it away: {advice}"
     )
     assert "by hand" in advice
-    assert "force=1" in advice, "it says how the guard is skipped"
-    assert "FORCE=1" in render(report), (
+    assert "allow_unpushed=1" in advice, "it says how the guard is skipped"
+    assert "ALLOW_UNPUSHED=1" in render(report), (
         "the report a person reads carries the same text"
     )
 
@@ -1226,7 +1226,7 @@ def test_a_git_directory_whose_work_tree_is_outside_the_workspace_is_unchecked(
         (str(git_dir), guard().UNCHECKED)
     ], "no work tree under the workspace reads it, so it is not called pushed"
     assert guard().main([str(world.workspace)]) == 1
-    assert "FORCE=1" in capsys.readouterr().out
+    assert "ALLOW_UNPUSHED=1" in capsys.readouterr().out
 
 
 def test_only_the_git_directory_that_nothing_points_at_is_unchecked(

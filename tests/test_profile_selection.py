@@ -435,7 +435,7 @@ def test_dev_reaches_container_sh_as_the_caller_gave_it(
     assert done.returncode == 0, done.stderr
     (seen,) = _runs_of(done.stdout)
     assert seen["DEV"] == "1", (
-        "the script reads DEV from its environment, as it reads FORCE"
+        "the script reads DEV from its environment, as it reads ALLOW_UNSAVED"
     )
 
 
@@ -608,7 +608,12 @@ def test_container_selection_filters_on_project_and_profile_labels(
     _one_container(kit)
 
     done = _make(
-        kit, tmp_path, target, "PROFILE=beta", "FORCE=1", GD_PROFILES_DIR=str(root)
+        kit,
+        tmp_path,
+        target,
+        "PROFILE=beta",
+        "ALLOW_UNSAVED=1",
+        GD_PROFILES_DIR=str(root),
     )
 
     assert done.returncode == 0, f"make {target}: {done.stderr[-400:]!r}"
@@ -692,14 +697,19 @@ def test_a_target_that_builds_or_pushes_refuses_an_unsaved_profile_unless_forced
     arguments = (target, f"PROFILE={PROFILE}", f"CONTAINER_SH={dump}")
 
     refused = _make(kit, tmp_path, *arguments, GD_PROFILES_DIR=str(root))
-    forced = _make(kit, tmp_path, *arguments, "FORCE=1", GD_PROFILES_DIR=str(root))
+    allowed = _make(
+        kit, tmp_path, *arguments, "ALLOW_UNSAVED=1", GD_PROFILES_DIR=str(root)
+    )
 
     assert refused.returncode != 0
     assert "uncommitted" in refused.stderr
-    assert "FORCE=1" in refused.stderr
+    assert "ALLOW_UNSAVED=1" in refused.stderr
+    assert "ALLOW_UNPUSHED" not in refused.stderr, (
+        "the refusal names the override that lifts it, and no other"
+    )
     assert _runs_of(refused.stdout) == []
-    assert forced.returncode == 0, forced.stderr
-    assert len(_runs_of(forced.stdout)) == 1
+    assert allowed.returncode == 0, allowed.stderr
+    assert len(_runs_of(allowed.stdout)) == 1
 
 
 # ---------------------------------------------------------------------------

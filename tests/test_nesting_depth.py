@@ -313,6 +313,7 @@ _PLUGIN_SOURCE = Path(devcontainer_config.__file__).resolve().parent
 # limit is one error and not a `RecursionError`.
 _FILE_READERS = (
     "bundles",
+    "feature_lockfile",
     "forwards",
     "instances",
     "override_config",

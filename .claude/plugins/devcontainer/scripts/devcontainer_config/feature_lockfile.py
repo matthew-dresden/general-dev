@@ -38,6 +38,8 @@ import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from gd_kit.nesting import TooDeepError, parse_json
+
 
 class LockfileError(Exception):
     """The lockfile, or a feature of it, cannot be used as it stands."""
@@ -45,16 +47,19 @@ class LockfileError(Exception):
 
 def read_lock(path: Path) -> dict[str, Mapping[str, object]]:
     """The features of the lockfile at `path`, keyed by the exact feature id, each
-    entry as the CLI wrote it. A file that cannot be read, that is not JSON or
-    that holds no object under `features` is refused naming the file."""
+    entry as the CLI wrote it. A file that cannot be read, that is not JSON,
+    that is nested past the limit or that holds no object under `features` is
+    refused naming the file."""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as error:
         raise LockfileError(f"{path} cannot be read: {error}") from error
     try:
-        document = json.loads(text)
-    except ValueError as error:
+        document = parse_json(text, f"the lockfile {path}")
+    except json.JSONDecodeError as error:
         raise LockfileError(f"{path} is not JSON: {error}") from error
+    except TooDeepError as error:
+        raise LockfileError(str(error)) from error
     return _features_of(document, path)
 
 
@@ -106,11 +111,19 @@ def materialize(union_path: Path, override_path: Path, out_path: Path) -> None:
     """
     union = read_lock(union_path)
     try:
-        document = json.loads(override_path.read_text(encoding="utf-8"))
+        text = override_path.read_text(encoding="utf-8")
     except OSError as error:
         raise LockfileError(f"{override_path} cannot be read: {error}") from error
-    except ValueError as error:
+    # The override configuration is what `devcontainer read-configuration` printed,
+    # laid over by `devcontainer_config.cli profile-override`, and so carries the
+    # operator's own `devcontainer.json`, which is read with the same depth limit
+    # every reader of a file in this package uses.
+    try:
+        document = parse_json(text, f"the override configuration {override_path}")
+    except json.JSONDecodeError as error:
         raise LockfileError(f"{override_path} is not JSON: {error}") from error
+    except TooDeepError as error:
+        raise LockfileError(str(error)) from error
     if not isinstance(document, dict) or not isinstance(document.get("features"), dict):
         raise LockfileError(f"{override_path} resolves no features")
     requested = [str(feature_id) for feature_id in document["features"]]

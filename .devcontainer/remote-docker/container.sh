@@ -38,6 +38,12 @@ rd_set_project_name
 : "${CLAUDE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=claude}"
 CONTAINER_WORKSPACE="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
 RDC_OVERRIDE_CONFIG=""
+# The scratch folder of the configuration a lock-honoring build hands the CLI, or nothing when no
+# lock is honored. It holds a copy of the configuration's own devcontainer.json and the subset of
+# the committed feature lockfile that this build resolves (rdc_write_lock_config), and the CLI is
+# given the copy with --config so that it reads the subset beside it and never the union file
+# itself, which a subset build can never match. Removed when the script ends.
+RDC_LOCK_DIR=""
 # What the resolver found for the profile's `tool_ref`, once a run has asked it (rdc_resolve_tool_ref):
 # the folder that holds the `.devcontainer` the build reads and builds from, the kind of ref it is (tag,
 # branch or commit) and the commit it names. All three stay empty for a build that pins nothing, which
@@ -72,6 +78,9 @@ rdc_exit_cleanup() {
   trap - EXIT
   if [ -n "$RDC_OVERRIDE_CONFIG" ]; then
     rm -f "$RDC_OVERRIDE_CONFIG"
+  fi
+  if [ -n "$RDC_LOCK_DIR" ]; then
+    rm -rf "$RDC_LOCK_DIR"
   fi
   if [ -n "$RD_UP_SCRATCH" ]; then
     rm -rf "$RD_UP_SCRATCH"
@@ -1677,6 +1686,43 @@ rdc_write_override_config() {
     "  ${RD_BOLD}devcontainer read-configuration --workspace-folder ${root}${RD_RESET}"
 }
 
+# The configuration a lock-honoring build hands the CLI: a copy of the configuration's own
+# devcontainer.json in a scratch folder, with the subset of the committed feature lockfile that
+# this build resolves beside it (devcontainer_config.cli lock-subset: the features of the override
+# configuration, in the committed file's own order). The CLI
+# reads a lockfile from beside the configuration it is given, pins every feature at its locked
+# digest and, under --frozen-lockfile, refuses any difference from the lock it computes for the
+# features it resolves, so a feature missing from the record fails the build instead of resolving
+# afresh, and the committed union file itself is never given to it: a subset build can never match
+# the union, and frozen writes nothing, so the checkout and the export stay as they are. A pinned
+# ref from before the lock existed holds none in its export, which leaves the scratch folder
+# unset and the build the --no-lockfile it has always passed, since a ref cannot gain a lock
+# retroactively. Nothing is resolved, written or checked in shell: the subset is the kit's
+# (devcontainer_config.feature_lockfile), and a feature the lock does not hold ends the CLI call,
+# which ends the run. It is made once per run, beside the override configuration and ahead of
+# anything the build or a rebuild creates or removes (decision D21).
+rdc_write_lock_config() {
+  [ -z "$RDC_LOCK_DIR" ] || return 0
+  local root union
+  root="$(rdc_config_root)"
+  union="${root}/.devcontainer/devcontainer-lock.json"
+  if [ -n "$TOOL_REF" ] && [ ! -f "$union" ]; then
+    return 0
+  fi
+  [ -f "$union" ] || rd_fail "This checkout's .devcontainer holds no devcontainer-lock.json" \
+    "A build installs the feature versions the lock records, so there is nothing to" \
+    "build from. There is no fallback to a fresh resolution: two builds of one commit" \
+    "would hold different tools." \
+    "" \
+    "Regenerate it the way docs/devcontainer.md, The feature lockfile, describes."
+  RDC_LOCK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rdc-lock.XXXXXX")" || exit $?
+  cp "$root/.devcontainer/devcontainer.json" "$RDC_LOCK_DIR/devcontainer.json"
+  PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli lock-subset \
+    --union "$union" \
+    --override "$RDC_OVERRIDE_CONFIG" \
+    --out "$RDC_LOCK_DIR/devcontainer-lock.json"
+}
+
 # The three commands that run a profile against its container (push, verify, diff) are
 # `devcontainer_config.cli` subcommands that run on this machine, and this is the one place the
 # call is made: the profile file `make` selected, the one container of that profile, and the user
@@ -2140,15 +2186,21 @@ rdc_up() {
 }
 
 # What a build adds to `devcontainer up`, one flag or value per line: the image rebuilt from scratch
-# when NO_CACHE=1, and the two id labels the container is later selected by (the project and the
-# profile), so that the targets that follow a build find the container it created. This is the one
-# place the id labels are made: passing any --id-label replaces the CLI's defaults, which name a
-# folder, and a container is attached to by its name, not by the folder it was built from.
+# when NO_CACHE=1, the lockfile honoring (the scratch configuration the subset of the committed
+# lockfile sits beside, and the frozen flag that turns any difference into the build's failure, or
+# --no-lockfile for a pinned ref whose export holds no lockfile to honor), and the two id labels the
+# container is later selected by (the project and the profile), so that the targets that follow a
+# build find the container it created. This is the one place the id labels are made: passing any
+# --id-label replaces the CLI's defaults, which name a folder, and a container is attached to by its
+# name, not by the folder it was built from.
 rdc_build_flags() {
   [ "${NO_CACHE:-0}" != "1" ] || printf '%s\n' --build-no-cache
-  # The CLI writes devcontainer-lock.json beside the configuration it is given. That is a file the
-  # ref does not hold, in the folder of an export, which the next resolution refuses as changed.
-  [ -z "$TOOL_REF" ] || printf '%s\n' --no-lockfile
+  if [ -n "$RDC_LOCK_DIR" ]; then
+    printf '%s\n' --config "$RDC_LOCK_DIR/devcontainer.json"
+    printf '%s\n' --frozen-lockfile
+  else
+    [ -z "$TOOL_REF" ] || printf '%s\n' --no-lockfile
+  fi
   printf '%s\n' --id-label "devcontainer.project=${PROJECT_NAME}"
   printf '%s\n' --id-label "devcontainer.profile=${PROFILE}"
 }
@@ -2187,6 +2239,7 @@ rdc_build() {
     "See what is there:     ${RD_BOLD}make status${RD_RESET}"
   rdc_require_no_workspace_volume
   rdc_write_override_config
+  rdc_write_lock_config
 
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
@@ -2406,6 +2459,7 @@ rdc_clean() {
 rdc_rebuild() {
   rdc_build_prereqs
   rdc_write_override_config
+  rdc_write_lock_config
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
   fi

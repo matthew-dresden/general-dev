@@ -855,10 +855,16 @@ def test_container_page_says_up_resolves_before_a_container_start_or_push() -> N
     assert "so a refusal leaves both undone" in flat
 
 
-def test_the_container_page_says_a_pinned_build_asks_for_no_lockfile_and_why() -> None:
+def test_the_container_page_says_a_pinned_build_honors_the_lock_of_its_export() -> None:
     flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
 
-    assert "passes `--no-lockfile` to `devcontainer up`" in flat
+    assert "the lockfile the exported ref carries" in flat, (
+        "the page does not say a pinned build honors the lock of its own ref"
+    )
+    assert "passes `--frozen-lockfile`" in flat
+    assert "passes `--no-lockfile` instead" in flat, (
+        "the page does not say which refs still skip the lock"
+    )
     assert "writes no `devcontainer-lock.json` into the export" in flat
     assert "refuses an export that holds one as changed" in flat
 
@@ -1279,25 +1285,29 @@ def test_the_container_page_says_the_node_bundle_is_at_latest_and_pins_nothing()
 
 
 def test_versions_section_says_feature_tools_have_no_signature_check() -> None:
-    """The two Dockerfile steps check a signature against a key they pin, and a
-    feature's tools are installed by the feature, so this repository's code checks none
-    of them."""
+    """The Dockerfile steps check what they install, and a feature's tools are
+    installed by the feature, so this repository's code checks none of them."""
     versions = _section(_CONTAINER_PAGE, "## Versions").split("\n### ", 1)[0]
     dockerfile = (_ROOT / ".devcontainer/Dockerfile").read_text(encoding="utf-8")
     found = _sentences_that_hold(versions, "not checked against a signature")
     assert len(found) == 1, f"the section has {len(found)} sentences that say it"
     sentence = found[0]
 
-    for tool in ("gws", "eslint", "typescript"):
+    for tool in ("eslint", "typescript"):
         assert f"`{tool}`" in sentence, f"the sentence does not name {tool}"
         assert tool not in dockerfile.lower(), (
             f"a step of the Dockerfile installs {tool}"
         )
+    assert "gws" not in sentence, (
+        "the gws the Dockerfile installs is checked, and the sentence says which "
+        "tools are not"
+    )
     assert "by this repository's code" in sentence
     assert "gpg --batch --verify" in dockerfile and "signed-by=" in dockerfile
-    assert "the two Dockerfile steps above" in sentence, (
-        "it says which two steps check one"
+    assert "sha256sum -c" in dockerfile and ".sha256" in dockerfile, (
+        "the gws step checks the archive against the checksum its release publishes"
     )
+    assert "the Dockerfile steps above" in sentence, "it says which steps check one"
 
 
 # How the build refuses a TOOL_RESOLVE_TIMEOUT: the one pattern a value has to match,

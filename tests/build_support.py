@@ -140,6 +140,11 @@ BUILT_CONTAINER = "built-container-id"
 ORIGIN_URL = "https://git.example.invalid/team/general-dev.git"
 TOOL_RESOLVE = "tool-resolve"
 
+# The subcommand of `devcontainer_config.cli` a build materializes the subset of the
+# committed feature lockfile with, recorded so a case can say which lock and which
+# override a build materialized it from.
+LOCK_SUBSET = "lock-subset"
+
 # What the resolver stand-in records of each call it answers: its standard input, and
 # whether git was told that it may not prompt.
 TOOL_RESOLVE_ENVIRONMENT = ("GIT_TERMINAL_PROMPT",)
@@ -521,7 +526,7 @@ class Build:
         self.kit = StubKit(tmp_path)
         self.python = StandInPython(
             tmp_path,
-            (*answered, TOOL_RESOLVE),
+            (*answered, TOOL_RESOLVE, LOCK_SUBSET),
             watching=self.kit.devcontainer.log,
             timeline=self.kit.timeline_file,
             reading=(TOOL_RESOLVE,),

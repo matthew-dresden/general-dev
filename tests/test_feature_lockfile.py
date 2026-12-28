@@ -8,11 +8,10 @@ feature, written by the devcontainer CLI itself and committed. A build
 installs what the lock records and never what the registries serve on the day
 it runs, so two builds of one commit hold one set of tools:
 
-- the committed file holds exactly the features the files request, their
-  `dependsOn` closure included: a feature a file requests and the lock does
-  not hold is refused here, and a lock entry no file requests is refused here
-  too (the declarative rule: removing a feature from a config file removes it
-  from the lock in the same change);
+- the committed file holds exactly the features the files request: a feature
+  a file requests and the lock does not hold is refused here, and a lock
+  entry no file requests is refused here too (the declarative rule: removing
+  a feature from a config file removes it from the lock in the same change);
 - a build materializes the subset for the features it resolves beside a copy
   of the configuration and passes that to the CLI with `--frozen-lockfile`,
   because the CLI compares the lock it is given with the lock it computes for
@@ -41,7 +40,7 @@ from gd_kit.profile.bundles import BUNDLES
 from markdown_blocks import collapse
 
 _LOCKFILE = REPO_CONFIG_DIR / "devcontainer-lock.json"
-_REPOSITORY_ROOT = REPO_CONFIG_DIR.parents[1]
+_REPOSITORY_ROOT = REPO_CONFIG_DIR.parent
 _CONTAINER_PAGE = _REPOSITORY_ROOT / "docs" / "devcontainer.md"
 _GITIGNORE = _REPOSITORY_ROOT / ".gitignore"
 
@@ -137,13 +136,21 @@ def test_a_bundle_s_features_are_in_the_lockfile_whatever_their_tag(name: str) -
 
 
 def test_the_lockfile_is_not_ignored_by_git() -> None:
-    """The lock is committed, so the line that ignored it is gone from
-    `.gitignore`; a tracked file that git still ignores is a trap for
-    `git add`."""
+    """The lock is committed: the line that ignored it is gone from `.gitignore`,
+    and the directory re-include that makes a file under `.devcontainer`
+    trackable is still there. The text is read directly, the one way to pin a
+    claim about the file itself, as the `.gitignore` contract tests do for
+    their own comments: `git check-ignore` for this path matches no rule at
+    all, since the file sits inside a re-included directory and no entry names
+    it, and a query that matches no rule is that module's error, not a
+    not-ignored answer."""
     text = _GITIGNORE.read_text(encoding="utf-8")
 
     assert "devcontainer-lock.json" not in text, (
         f"{_GITIGNORE} still names the feature lockfile"
+    )
+    assert "!/.devcontainer/" in text, (
+        f"{_GITIGNORE} no longer re-includes the directory the lock sits in"
     )
 
 
@@ -162,7 +169,7 @@ def test_the_container_page_says_the_lock_is_tracked_and_how_a_build_honors_it()
         "`--frozen-lockfile`",
     ):
         assert fact in flat, f"the container page does not say {fact}"
-    assert "is not tracked" not in flat, (
+    assert "`devcontainer-lock.json` is not tracked" not in flat, (
         "the container page still says the lockfile is not tracked"
     )
 
@@ -239,13 +246,18 @@ def _subset(union: Mapping[str, object], requested: list[str]) -> dict[str, obje
     return _entry_features(_module().subset_features(union, requested))
 
 
-def test_the_subset_holds_a_requested_feature_and_its_dependencies() -> None:
-    """A feature the config reaches only through `dependsOn` of a requested one
-    resolves too, so the subset has to carry it or the CLI's own comparison
-    fails."""
+def test_the_subset_holds_exactly_the_requested_features() -> None:
+    """A feature the config resolves only as another feature's `dependsOn` is part
+    of no lock the CLI computes (the measured CLI excludes one from the lock it
+    writes too), so the subset carries exactly the ids the configuration
+    resolves, and an entry keeps the `dependsOn` it was written with."""
     union = _union("first", "second", "third", depends_on={"first": "second"})
 
-    assert list(_subset(union, ["first"])) == ["first", "second"]
+    subset = _subset(union, ["first", "third"])
+
+    assert list(subset) == ["first", "third"]
+    first = subset["first"]
+    assert isinstance(first, dict) and first["dependsOn"] == ["second"]
 
 
 def test_the_subset_keeps_the_order_the_lockfile_wrote() -> None:

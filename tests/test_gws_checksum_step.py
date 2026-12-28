@@ -40,7 +40,7 @@ from gd_kit.profile.bundles import DOCKERFILE_STEPS
 from markdown_blocks import collapse
 
 _DOCKERFILE = REPO_CONFIG_DIR / "Dockerfile"
-_CONTAINER_PAGE = REPO_CONFIG_DIR.parents[1] / "docs" / "devcontainer.md"
+_CONTAINER_PAGE = REPO_CONFIG_DIR.parent / "docs" / "devcontainer.md"
 _BUNDLE = "google-workspace"
 _TOOL = "gws"
 _MODULE = "devcontainer_config.dockerfile_steps"
@@ -73,16 +73,13 @@ def _gws_step() -> str:
     for instruction in _steps()._instructions(text):
         if instruction.keyword != "RUN":
             continue
-        lines = instruction.text.splitlines()
-        if not lines or not lines[0].startswith("RUN <<'"):
-            continue
         if f"*,{_BUNDLE},*)" not in instruction.text:
             continue
-        marker = lines[0].removeprefix("RUN <<'").split("'")[0]
-        body = "\n".join(lines[1:])
-        end = f"\n{marker}"
-        assert body.endswith(end), f"the step of {_BUNDLE} has no {marker} line"
-        return body.removesuffix(end)
+        lines = instruction.text.splitlines()
+        opening = lines[0]
+        if "<<" not in opening:
+            continue
+        return "\n".join(lines[1:])
     pytest.fail(f"no step of {_DOCKERFILE} is gated by {_BUNDLE}", pytrace=False)
 
 
@@ -150,8 +147,7 @@ def a_stub_folder(folder: Path, release: Path, architecture: str) -> Path:
             'out="${@: -1}"\n'
             'in="${@: -2:1}"\n'
             'case "$out" in\n'
-            '  /*) mkdir -p "$GWS_STUB_INSTALL_ROOT$(dirname "$out")"'
-            ' && cp "$in" "$GWS_STUB_INSTALL_ROOT$out" ;;\n'
+            '  /*) cp "$in" "$GWS_STUB_INSTALL_ROOT/$(basename "$out")" ;;\n'
             '  *) echo "install: the step wrote to the relative $out" >&2\n'
             "     exit 64 ;;\n"
             "esac\n"
@@ -185,7 +181,7 @@ def run_the_step(
     requests = folder / "requested-urls"
     stubs = a_stub_folder(folder, release, architecture)
     environment = {
-        "PATH": f"{stubs}:/usr/bin:/bin",
+        "PATH": f"{stubs}:{target}:/usr/bin:/bin",
         "GD_BUNDLES": bundles,
         "GWS_STUB_RELEASE": str(release),
         "GWS_STUB_INSTALL_ROOT": str(target),

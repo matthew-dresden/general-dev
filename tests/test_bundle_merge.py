@@ -483,7 +483,9 @@ def test_an_exclusion_yields_to_the_profile_listing_the_extension(
 ) -> None:
     """The profile is the last word: it asks for the id and gets it, whatever a `-`
     entry of the core or of a bundle said."""
-    result = _extensions(tmp_path, ["-ms.one", "core.one"], ["gcp"], profile=["ms.one"])
+    result = _extensions(
+        tmp_path, ["-ms.one", "core.one"], ["gcp"], profile=["ms.one"], gcp=[]
+    )
 
     assert result == ["core.one", "ms.one"]
 
@@ -491,7 +493,7 @@ def test_an_exclusion_yields_to_the_profile_listing_the_extension(
 def test_an_id_the_profile_lists_at_another_case_keeps_the_first_spelling(
     tmp_path: Path,
 ) -> None:
-    result = _extensions(tmp_path, ["One.Two"], ["gcp"], profile=["one.two"])
+    result = _extensions(tmp_path, ["One.Two"], ["gcp"], profile=["one.two"], gcp=[])
 
     assert result == ["One.Two"]
 

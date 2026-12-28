@@ -129,7 +129,11 @@ a container on this machine's engine or on a remote instance's.
     are the core's list and then each bundle's, in the canonical order of the
     bundles and each once; a `-` entry is dropped when the core or a selected
     bundle lists that extension, so a bundle can claim an extension the core
-    excludes; and the settings are merged by their top-level key, where a key
+    excludes; then the ids of the profile's `extensions`, each once, so an id
+    the core or a bundle already lists is not repeated and the spelling it was
+    first listed with is the one kept, while an id the profile lists undoes a
+    `-` entry that excludes it, the profile being the last word; and the
+    settings are merged by their top-level key, where a key
     that two sources set to different values is refused naming both sources and
     the key, and an object value is compared whole, as [ADR
     0004](adr/0004-bundles-and-tool-ref.md) says.
@@ -371,6 +375,12 @@ a container on this machine's engine or on a remote instance's.
     `/workspaces`, since an attached container gives a hook no workspace path,
     and fails when that is not exactly one file; `DEVCONTAINER_CONFIG` names it
     directly.
+  - A profile that declares a `postAttachCommand` of its own gets it after these
+    two hooks: the override writes the definition's command, then the profile's,
+    joined with `&&`, so the hooks run first and the profile's command runs only
+    when both succeeded, and its own failure fails the hook visibly. A profile
+    that declares none runs what the definition has always run.
+    ([postAttachCommand](profiles.md#postattachcommand) is the profile's side.)
 - `extensionsCache` is on a second volume, `vscode-extensions-cache-general-dev`,
   shared by every profile on an engine like the first.
   - Without it VS Code copies the extension packages it has cached on the laptop
@@ -625,6 +635,8 @@ Every tool, every extension and every group of settings of a container has one
 owner, the core or a bundle, and a reason to be there. The table lists them all,
 and `tests/test_bundle_ownership.py` reads it against the files: an entry that
 a file holds and the table lacks fails, and so does an entry that no file backs.
+An id the profile's `extensions` list holds is owned by the profile, the one
+owner the table cannot carry, since every profiles repository holds its own.
 
 - A tool is what a feature, a pipx entry or a Dockerfile step installs. What
   each feature installs, and the extensions it adds that a source excludes, is
@@ -1717,6 +1729,12 @@ What the override holds:
   alone.
 - `runArgs` carries `--name general-dev-<name>` and the labels
   `devcontainer.project`, `devcontainer.profile` and `devcontainer.profile.ref`.
+  A profile that declares `extensions` or a `postAttachCommand` is also stamped
+  with `devcontainer.profile.extensions` or
+  `devcontainer.profile.postAttachCommand`, so `docker inspect` answers what
+  the profile declared; a profile that declares neither carries neither, and a
+  rebuild after a field was removed stamps none. Both reach the container when
+  it is created, so a change to either is a rebuild, like a bundle.
   The VS Code server and extension volumes are the shared pair of the base
   configuration, `vscode-server-general-dev` and
   `vscode-extensions-cache-general-dev`, one pair for every profile on an
@@ -1732,7 +1750,9 @@ What the override holds:
   the extensions and the settings of the bundles merged into `vscode`
   ([Definition](#definition) says the rules). The CLI reads the override in
   place of `devcontainer.json` and does not merge the two, so a bundle the
-  profile leaves out is not installed. `containerEnv` also records the
+  profile leaves out is not installed. A `postAttachCommand` the profile
+  declares is composed after the definition's own
+  ([the definition](#definition) says the order). `containerEnv` also records the
   selection, as
   `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
   `DEVCONTAINER_TOOL_REF` (the `tool_ref`, empty when there is none), on every

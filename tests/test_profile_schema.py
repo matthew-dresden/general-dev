@@ -5,8 +5,10 @@ value: no secret, no token, no password. The loader returns a frozen, typed `Pro
 or it raises one `ProfileError` that lists every problem in the file, so a person fixes
 the whole file in one pass. Every field is required, no default is invented for one, and
 a key the schema does not know is a problem wherever it sits. The optional keys,
-`bundles`, `tool_ref` and `setup`, are the exception: `tests/test_profile_bundles.py`
-holds the cases of the first two, and `tests/test_profile_setup_script.py` the third.
+`bundles`, `tool_ref`, `setup`, `extensions` and `postAttachCommand`, are the
+exception: `tests/test_profile_bundles.py` holds the cases of the first two,
+`tests/test_profile_setup_script.py` the third, and
+`tests/test_profile_editor_declarations.py` the last two.
 
 Every case starts from the fixture profile
 (`tests/data/fixture-root/profiles/fixture/profile.json` with its account numbers
@@ -118,6 +120,9 @@ def test_the_loaded_profile_is_frozen_all_the_way_down() -> None:
         (profile.engine, "instance"),
         (profile, "bundles"),
         (profile, "tool_ref"),
+        (profile, "setup"),
+        (profile, "extensions"),
+        (profile, "post_attach_command"),
     ):
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(target, attribute, "changed")
@@ -472,7 +477,8 @@ def test_a_section_unknown_to_the_schema_is_one_unknown_key_problem_whatever_it_
 
     assert problems == (
         "profile: unknown key 'no_such_section'; the keys are schema, engine, github, "
-        "secrets, aws, claude, bundles, tool_ref, setup",
+        "secrets, aws, claude, bundles, tool_ref, setup, extensions, "
+        "postAttachCommand",
     )
 
 

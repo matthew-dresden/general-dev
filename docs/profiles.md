@@ -127,6 +127,17 @@ profile.
 }
 ```
 
+The first profile declares no editor keys. The two that a profile may declare
+sit at the top level beside `claude`, and a profile that wants its own
+extensions and its own attach command adds them there:
+
+```json
+{
+  "extensions": ["ms-python.autopep8", "eamodio.gitlens"],
+  "postAttachCommand": "profile-doctor --quick"
+}
+```
+
 ## Schema reference
 
 This page is the one place the schema is written down. The schema version is
@@ -170,11 +181,17 @@ both.
   profile that leaves it out uses the checkout it is run from.
 - `setup`: Optional. The profile's setup script, [below](#setup). A profile
   that leaves it out ships no script.
+- `extensions`: Optional. The VS Code extension ids the container installs on
+  top of the core's and its bundles', [below](#extensions). A profile that
+  leaves it out adds none.
+- `postAttachCommand`: Optional. One command the editor runs at attach,
+  [below](#postattachcommand). A profile that leaves it out runs no command of
+  its own.
 
 `engine.instance` follows the same name grammar as a profile name, with no
 reserved word.
 
-The three optional keys are additive, so the schema version stays `1`: a
+The five optional keys are additive, so the schema version stays `1`: a
 profile that holds none of them is the profile it was before they existed. A
 release of this tool from before they were added refuses a profile that holds
 any of them, as an unknown key, so a profiles repository moves its pin of
@@ -385,6 +402,54 @@ no longer the script the profile holds says so as changed in
 holds no credential: a credential belongs in `secrets`, and a script that wants
 the exported variables reads what the container's shells read.
 
+### `extensions`
+
+`extensions` is the list of the VS Code extension ids the container installs on
+top of the core's and its bundles'. An id is `publisher.name`: two parts of
+letters and digits with single hyphens between them and one dot between the
+parts, written in the case the profile wants. An entry that is no such id, an
+entry that is not a string, and an id listed twice are each a problem, and two
+ids that differ only by case are refused as one, since the editor reads an id
+without regard to case. A `-` entry is not an id here: the field holds the
+names a profile adds, and excluding one is the mark of the core or of a
+bundle, which own what they install.
+
+```json
+{
+  "extensions": ["ms-python.autopep8", "eamodio.gitlens"]
+}
+```
+
+The build composes the list and never replaces it: the override holds the
+core's entries, then each selected bundle's, then the profile's, each once, and
+[the container definition](devcontainer.md#definition) says the rules of the
+merge. An id the core or a bundle already lists is therefore not repeated, and
+the spelling it was first listed with is the one kept. A profile that lists an
+id which a `-` entry of the core or of a bundle excludes installs it, the
+profile being the last word about what its editor holds. A profile that leaves
+`extensions` out adds none, and its editor holds what the core and its bundles
+hold.
+
+### `postAttachCommand`
+
+`postAttachCommand` is the one command the editor runs when a window attaches
+to the container: a string, and one line of printable characters with no space
+at either end, and nothing more is checked, so a profile is checked with no
+file system, as with `tool_ref` and `setup`.
+
+```json
+{
+  "postAttachCommand": "profile-doctor --quick"
+}
+```
+
+The command is additional, never a replacement: it runs after the steps the
+container definition runs at attach, and [the container
+definition](devcontainer.md#definition) says what those steps are, the order
+they run in, and what happens when one fails. A profile that leaves
+`postAttachCommand` out runs no command of its own, and the container runs what
+the definition has always run.
+
 ## Cross-field rules
 
 A field that depends on another is checked against it, and a problem in the
@@ -399,9 +464,10 @@ field it depends on does not hide a problem in this one.
 - `claude.bedrock.aws_profile` must be one of `aws.export`, since it is the
   Mac's session that Claude signs in with.
 - `aws.output` is required exactly when `aws.profiles` is not empty.
-- `bundles`, `tool_ref` and `setup` are each checked on their own and against
-  no other key. A rule that needs more than the file, such as whether a ref is
-  on origin or whether the setup script exists, is not a rule of this page.
+- `bundles`, `tool_ref`, `setup`, `extensions` and `postAttachCommand` are each
+  checked on their own and against no other key. A rule that needs more than
+  the file, such as whether a ref is on origin or whether the setup script
+  exists, is not a rule of this page.
 - Two rules need the build and not the file, and a build that breaks one stops
   before it makes anything and says how to fix it.
   [ADR 0004](adr/0004-bundles-and-tool-ref.md) records why for both.

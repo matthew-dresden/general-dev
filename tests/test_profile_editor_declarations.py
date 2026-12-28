@@ -554,9 +554,10 @@ def test_removing_the_fields_removes_what_they_added(tmp_path: Path) -> None:
         tmp_path / "without", base=base_configuration(postAttachCommand=hooks)
     )
 
-    assert f"-{_AUTOPEP8}" in extensions_of(with_fields), "the additions were real"
+    assert _AUTOPEP8 in extensions_of(with_fields), "the additions were real"
     assert with_fields[_COMMAND_KEY] == f"{hooks} && {_A_COMMAND}"
     assert extensions_of(without) == the_unchanged_list()
+    assert f"-{_AUTOPEP8}" in extensions_of(without), "the exclusion is back"
     assert without[_COMMAND_KEY] == hooks
     stamped = labels_of_the_build(without)
     assert _label("PROFILE_EXTENSIONS_LABEL") not in stamped

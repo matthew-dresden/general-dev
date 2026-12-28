@@ -11,10 +11,11 @@ in:
 - the pipx tools are the sorted union of the `pipx` lists of the bundles, and the Python
   feature of the core installs them: its `toolsToInstall` is that union and its
   `installTools` is `"true"` when the union is not empty and `"false"` when it is;
-- the extensions are the core's list and then each bundle's, each once. An entry that
-  starts with `-` excludes an extension, and it is dropped when the core or any selected
-  bundle lists that extension positively, so a bundle can claim an extension the core
-  excludes by default. Ids are compared without regard to case, as the editor does;
+- the extensions are the core's list and then each bundle's, then the profile's own,
+  each once. An entry that starts with `-` excludes an extension, and it is dropped
+  when the core, a selected bundle or the profile lists that extension positively, so
+  a bundle can claim an extension the core excludes by default and the profile is the
+  last word. Ids are compared without regard to case, as the editor does;
 - the settings are merged key by key. A key two sources set to different values is
   refused naming both sources and the key, and equal values collapse. Values are equal
   when their JSON is, so `true` and `1` are different.
@@ -147,14 +148,24 @@ def with_pipx_tools(
 # ---------------------------------------------------------------------------
 
 
-def merged_extensions(core: Sequence[str], bundles: Sequence[Bundle]) -> list[str]:
-    """The extension entries of `core` and then of each of `bundles`, each once.
+def merged_extensions(
+    core: Sequence[str],
+    bundles: Sequence[Bundle],
+    profile: Sequence[str] = (),
+) -> list[str]:
+    """The extension entries of `core`, then of each of `bundles`, then the profile's
+    own, each once.
 
-    An entry is kept at its first place, so a later copy is dropped. An exclusion, an
+    An entry is kept at its first place, so a later copy is dropped, and an id the
+    profile lists after a bundle's keeps the bundle's spelling. An exclusion, an
     entry that starts with `-`, is dropped when any source lists the extension
-    positively.
+    positively, so the profile listing one undoes it.
     """
-    entries = [*core, *(entry for bundle in bundles for entry in bundle.extensions)]
+    entries = [
+        *core,
+        *(entry for bundle in bundles for entry in bundle.extensions),
+        *profile,
+    ]
     listed = {
         entry.casefold() for entry in entries if not entry.startswith(EXCLUSION_PREFIX)
     }

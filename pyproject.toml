@@ -94,9 +94,12 @@ python_version = "3.11"
 strict = true
 
 # `make lint-security` runs bandit over the tracked Python outside tests/, at every
-# severity. These two rules are skipped for now, because every use of the subprocess
-# module matches them. Each skip is removed by the issue beside it, and
-# `tests/test_lint_security.py` fails if a third skip, a severity floor or an excluded
+# severity. Two rules are skipped: after the hook, the postAttach script, the
+# workspace guard and the relay listener moved their starts to gd_kit.launch,
+# the only matches left are the launcher's own: the import of the module and
+# its two calls. `tests/test_lint_security.py` pins that an un-skipped run
+# reports the launcher and nothing else. Each skip names the issue that records
+# it, and the same tests fail if a third skip, a severity floor or an excluded
 # path is added.
 #   B404  #57  `import subprocess`
 #   B603  #56  a subprocess call with an argument list and no shell

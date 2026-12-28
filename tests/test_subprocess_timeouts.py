@@ -17,14 +17,15 @@ needed, and fail on a start of a process that has no `timeout`, or one that is a
 written into the call. A start that waits for the child (`subprocess.run`,
 `check_output`, `check_call`, `call`, and the launcher's `launch` and `launch_bytes`)
 must carry a `timeout` the scan can trace to a reader: a call of one of the readers
-above (bare, or qualified with its module), a call of a zero-argument reader the module
-defines for itself whose every `return` hands back such a call, a name the module binds
-to such a call, or a parameter of the function the start sits in, whose caller reads it
-from the environment. A start that does not wait (`subprocess.Popen` and
-`launch_background`) cannot carry one: its module must bound the child's wait somewhere,
-by holding the child with `executable_support.ended_at_exit`, by ending the wait itself
-with `wait` or `communicate` under a reader's timeout, or by building a child that ends
-itself after a lifetime read from configuration.
+above (bare, or qualified with its module, or through a name the module binds the
+reader itself to, which is how a deferred import hands it over), a call of a
+zero-argument reader the module defines for itself whose every `return` hands back such
+a call, a name the module binds to such a call, or a parameter of the function the
+start sits in, whose caller reads it from the environment. A start that does not wait
+(`subprocess.Popen` and `launch_background`) cannot carry one: its module must bound the
+child's wait somewhere, by holding the child with `executable_support.ended_at_exit`, by
+ending the wait itself with `wait` or `communicate` under a reader's timeout, or by
+building a child that ends itself after a lifetime read from configuration.
 
 A call that forwards its keywords on (`**options`) hides what it was given, so it is
 not compliant: a start names its timeout in the call, where the scan can read it.
@@ -162,9 +163,33 @@ def _enclosing_parameters(tree: ast.Module) -> dict[int, frozenset[str]]:
     return parameters
 
 
-def _reader_functions(tree: ast.Module) -> set[str]:
+def _names_bound_to_a_reader_reference(tree: ast.Module) -> set[str]:
+    """The names the module assigns a reader itself to, at any level: the function
+    `docker_stub.command_timeout` names, or one of `READERS` imported bare, so a call
+    through such a name is a call of a reader."""
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign | ast.AnnAssign):
+            continue
+        value = node.value
+        if value is None:
+            continue
+        if isinstance(value, ast.Attribute):
+            reads = value.attr in READERS
+        elif isinstance(value, ast.Name):
+            reads = value.id in READERS
+        else:
+            reads = False
+        if reads:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            bound |= {target.id for target in targets if isinstance(target, ast.Name)}
+    return bound
+
+
+def _reader_functions(tree: ast.Module, bound: set[str]) -> set[str]:
     """The zero-argument functions of the module whose every `return` hands back a
-    reader call, directly or through another reader of the module."""
+    reader call, directly, through another reader of the module, or through a name
+    bound to a reader."""
     returns_by_name: dict[str, list[ast.Call | None]] = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
@@ -192,6 +217,7 @@ def _reader_functions(tree: ast.Module) -> set[str]:
                     getattr(value.func, "attr", None) in READERS
                     or getattr(value.func, "id", None) in READERS
                     or getattr(value.func, "id", None) in readers
+                    or getattr(value.func, "id", None) in bound
                 )
                 for value in returned
             )
@@ -205,11 +231,12 @@ def _names_bound_to_readers(tree: ast.Module, reader_functions: set[str]) -> set
     """The names the module assigns a reader call to, at any level."""
     bound: set[str] = set()
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Assign):
+        if not isinstance(node, ast.Assign | ast.AnnAssign):
             continue
         value = node.value
         reads = (
-            isinstance(value, ast.Call)
+            value is not None
+            and isinstance(value, ast.Call)
             and isinstance(value.func, ast.Name | ast.Attribute)
             and (
                 getattr(value.func, "attr", None) in READERS
@@ -218,9 +245,8 @@ def _names_bound_to_readers(tree: ast.Module, reader_functions: set[str]) -> set
             )
         )
         if reads:
-            bound |= {
-                target.id for target in node.targets if isinstance(target, ast.Name)
-            }
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            bound |= {target.id for target in targets if isinstance(target, ast.Name)}
     return bound
 
 
@@ -228,17 +254,23 @@ def _is_a_configured_timeout(
     value: ast.AST,
     reader_functions: set[str],
     bound_names: set[str],
+    bound_references: set[str],
     parameters: frozenset[str] = frozenset(),
 ) -> bool:
     """Whether the `timeout` of a start that waits is read from configuration: a reader
-    call, a name bound to one, or the function's own parameter, whose caller reads it
-    from the environment."""
+    call (through the reader's own name, a name the module bound a reader to, or a
+    reader the module defines), a name bound to a reader call, or the function's own
+    parameter, whose caller reads it from the environment."""
     if isinstance(value, ast.Call):
         function = value.func
         if isinstance(function, ast.Attribute):
             return function.attr in READERS
         if isinstance(function, ast.Name):
-            return function.id in READERS or function.id in reader_functions
+            return (
+                function.id in READERS
+                or function.id in reader_functions
+                or function.id in bound_references
+            )
         return False
     if isinstance(value, ast.Name):
         return value.id in bound_names or value.id in parameters
@@ -280,6 +312,7 @@ def _bounds_a_child_wait(
     tree: ast.Module,
     reader_functions: set[str],
     bound_names: set[str],
+    bound_references: set[str],
     enclosing_parameters: dict[int, frozenset[str]],
 ) -> bool:
     """Whether the module ends a wait for a child a start did not wait for under a
@@ -298,6 +331,7 @@ def _bounds_a_child_wait(
             given[0].value,
             reader_functions,
             bound_names,
+            bound_references,
             enclosing_parameters.get(id(node), frozenset()),
         ):
             return True
@@ -308,12 +342,13 @@ def _problems(source: str) -> list[str]:
     """What is wrong with the starts of the module, or nothing."""
     tree = ast.parse(source)
     origins = _import_origins(tree)
-    reader_functions = _reader_functions(tree)
+    bound_references = _names_bound_to_a_reader_reference(tree)
+    reader_functions = _reader_functions(tree, bound_references)
     bound_names = _names_bound_to_readers(tree, reader_functions)
     enclosing_parameters = _enclosing_parameters(tree)
     holds_a_child = _holds_a_child(tree)
     bounds_a_wait = _bounds_a_child_wait(
-        tree, reader_functions, bound_names, enclosing_parameters
+        tree, reader_functions, bound_names, bound_references, enclosing_parameters
     )
     problems: list[str] = []
     for call, kind, name in _starts(tree, origins):
@@ -326,6 +361,7 @@ def _problems(source: str) -> list[str]:
                 given[0].value,
                 reader_functions,
                 bound_names,
+                bound_references,
                 enclosing_parameters.get(id(call), frozenset()),
             ):
                 problems.append(
@@ -375,6 +411,16 @@ def test_every_process_a_module_starts_has_a_configured_timeout(name: str) -> No
         "import subprocess\nimport docker_stub\n"
         "subprocess.run(['true'], timeout=docker_stub.command_timeout())",
         "import subprocess\n"
+        "from devcontainer_config import hostprobe\n"
+        "reader = hostprobe.read_positive_seconds\n"
+        "subprocess.run(['true'], timeout=reader('X', 60.0))",
+        "import subprocess\nimport importlib\n"
+        "def _timeout_seconds():\n"
+        "    hostprobe = importlib.import_module('devcontainer_config.hostprobe')\n"
+        "    reader = hostprobe.read_positive_seconds\n"
+        "    return reader('X', 60.0)\n"
+        "subprocess.run(['true'], timeout=_timeout_seconds())",
+        "import subprocess\n"
         "subprocess.Popen(['true'])\n"
         "subprocess.Popen(['true']).communicate(timeout=command_timeout())",
         "import subprocess\n"
@@ -391,6 +437,8 @@ def test_every_process_a_module_starts_has_a_configured_timeout(name: str) -> No
         "bound-name",
         "module-reader",
         "qualified-reader",
+        "reader-reference",
+        "deferred-reader",
         "bounded-communicate",
         "held-child",
         "self-ending-child",

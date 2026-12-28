@@ -24,10 +24,16 @@ from typing import Any
 
 import yaml
 from devcontainer_config import repo
+from devcontainer_config.hostprobe import read_positive_seconds
 
 WORKFLOWS_RELATIVE = Path(".github") / "workflows"
 
 _SYSTEM_PATH = "/usr/bin:/bin"
+
+# The variable and the default bounding every step script this module runs for the
+# suites that exercise a workflow's `run` step.
+_TIMEOUT_ENV_VAR = "WORKFLOW_STEP_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
 
 
 def workflows_dir() -> Path:
@@ -238,10 +244,13 @@ def run_script(
     stubs: Path,
     home: Path,
     env: dict[str, str] | None = None,
-    deadline_seconds: float = 30.0,
+    deadline_seconds: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a step's script as Actions runs `shell: bash`, with `stubs` ahead of system
-    tools."""
+    tools, bounded by a deadline read from `WORKFLOW_STEP_TEST_TIMEOUT_SECONDS`.
+
+    `deadline_seconds` gives the caller's own, read from its environment variable, for
+    a step that runs a real tool and needs longer than a step against stubs."""
     assert step.get("shell") == "bash", (
         f"step {step.get('name')!r} does not declare shell: bash"
     )
@@ -249,11 +258,14 @@ def run_script(
     assert bash is not None, "bash is not on PATH"
     environment = {"PATH": f"{stubs}:{_SYSTEM_PATH}", "HOME": str(home)}
     environment.update(env or {})
+    deadline = deadline_seconds
+    if deadline is None:
+        deadline = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
     return subprocess.run(
         [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
         capture_output=True,
         text=True,
         env=environment,
-        timeout=deadline_seconds,
+        timeout=deadline,
         check=False,
     )

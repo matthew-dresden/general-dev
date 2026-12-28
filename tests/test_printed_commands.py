@@ -200,7 +200,7 @@ def test_the_scan_of_printed_files_reads_the_files_it_is_about() -> None:
     names = _printing_files()
 
     assert ".devcontainer/devcontainer-functions.sh" in names
-    assert ".devcontainer/project-setup.local.sh.example" in names
+    assert ".devcontainer/project-setup.sh" in names
     assert ".devcontainer/remote-docker/container.sh" in names
     assert any(name.startswith(".github/workflows/") for name in names)
 

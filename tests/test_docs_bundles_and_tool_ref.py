@@ -392,7 +392,7 @@ def test_upgrade_note_says_what_a_release_asks_upgraders_and_links_each_home() -
     assert len(asks) == 3, f"the note opens with {len(asks)} things it asks, not three"
     pin, claude_link, fewer_tools = asks
     assert "pin of gd-kit" in pin, (
-        "the pin moves before a profile holds the two optional keys"
+        "the pin moves before a profile holds the optional keys"
     )
     assert "(profiles.md#schema-reference)" in pin
     assert "`~/.claude/skills/general-dev-skills`" in claude_link

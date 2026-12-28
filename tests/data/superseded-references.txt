@@ -173,3 +173,10 @@ identifier	SECRET_NAME_GRAMMAR
 identifier	SECRET_NAME_PATTERN
 identifier	GITHUB_TOKEN_BODY_CHARS
 identifier	IMDS_TOKEN_URL
+
+# The gitignored per-user project-setup file, its committed example, and the branch of
+# run_project_setup that sourced it. The setup script a profile names replaces the seam:
+# the push delivers that script and runs it, so per-user setup reaches a container again
+# (docs/profiles.md, setup).
+identifier	project-setup.local.sh
+identifier	local_setup

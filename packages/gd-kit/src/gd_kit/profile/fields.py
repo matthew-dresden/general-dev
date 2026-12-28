@@ -161,3 +161,30 @@ def tool_ref_problem(value: str) -> str | None:
             f"that starts with '.', or one that ends with '{_LOCK_ENDING}'"
         )
     return None
+
+
+def setup_path_problem(value: str) -> str | None:
+    """Why `value` cannot name the setup script of a profile, or None when it can; the
+    shape only.
+
+    The value is a path within the profile folder, relative to the folder that holds
+    `profile.json`, so it is one printable line, it is not absolute, it does not end
+    in a slash, and every part between slashes is there and is neither `.` nor `..`,
+    which could name a file outside the folder. Whether the file it names exists is
+    not a schema rule, as with `tool_ref`: the profile is checked with no file system.
+    """
+    if not value or not value.isprintable():
+        return (
+            "is not a path in the profile folder: it must be a non-empty path of "
+            "printable characters"
+        )
+    if (
+        value.startswith("/")
+        or value.endswith("/")
+        or any(part in ("", ".", "..") for part in value.split("/"))
+    ):
+        return (
+            "is not a path in the profile folder: it must be relative to the folder "
+            "that holds profile.json, with no empty part and no '.' or '..' part"
+        )
+    return None

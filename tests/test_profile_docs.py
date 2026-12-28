@@ -91,7 +91,7 @@ def _schema_keys(document: dict[str, Any]) -> set[str]:
 
 def _documents() -> list[dict[str, Any]]:
     """The fixture, a Bedrock profile, a profile on a remote instance and one that holds
-    the two optional keys: every key between them."""
+    the optional keys `bundles` and `tool_ref`: every key between them."""
     bedrock = {
         "provider": "bedrock",
         "bedrock": {"aws_profile": "example-dev", "region": "us-east-1"},
@@ -209,13 +209,14 @@ def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
     assert missing == []
 
 
-def test_the_page_says_the_two_new_keys_are_optional_and_the_schema_stays_one() -> None:
+def test_the_page_says_the_optional_keys_and_the_schema_stays_one() -> None:
     text = _squashed(_PAGE)
 
     assert "`bundles`: Optional." in text
     assert "`tool_ref`: Optional." in text
+    assert "`setup`: Optional." in text
     assert "so the schema version stays `1`" in text
-    assert "refuses a profile that holds either, as an unknown key" in text
+    assert "refuses a profile that holds any of them, as an unknown key" in text
     assert (
         "no key has a default except that a profile without `bundles` gets the default"
         in text
@@ -290,10 +291,10 @@ def test_the_runtime_keys_example_is_valid_in_the_fixture_profile() -> None:
     assert profile.tool_ref == example["tool_ref"]
 
 
-def test_the_cross_field_rules_say_the_two_new_keys_stand_alone() -> None:
+def test_the_cross_field_rules_say_the_standalone_keys_stand_alone() -> None:
     section = _subsection("## Cross-field rules")
 
-    assert "`bundles` and `tool_ref` are each checked on their own" in section
+    assert "`bundles`, `tool_ref` and `setup` are each checked on their own" in section
 
 
 def test_every_reserved_name_the_page_does_not_list_is_listed_where_it_links() -> None:

@@ -55,6 +55,7 @@ from devcontainer_config import hostcreds
 from devcontainer_config.profile_state import (
     GH_HOSTS_AWK,
     IDENTITY_FILE_PREFIX,
+    SETUP_CONTAINER_PATH,
     TARGET_PRELUDE,
     CollectError,
     ContainerRunner,
@@ -67,6 +68,10 @@ PRIVATE_FILE = 0o600
 PRIVATE_DIRECTORY = 0o700
 SHARED_FILE = 0o644
 SHARED_DIRECTORY = 0o755
+# The delivered setup script: runnable by the container user, in a folder as open as
+# the file, since a script holds no credential.
+RUNNABLE_FILE = 0o755
+RUNNABLE_DIRECTORY = 0o755
 
 ITEM_GIT_CREDENTIALS = "git credentials file"
 ITEM_GIT_CONFIG = "git credential config"
@@ -76,6 +81,7 @@ ITEM_GH_HOSTS = "gh hosts file"
 ITEM_GH_ACTIVE = "gh active account"
 ITEM_AWS_CONFIG = "aws config"
 ITEM_SETTINGS = "claude managed settings"
+ITEM_SETUP = "profile setup script"
 
 # What `FileCheck`'s script exits with, and what each exit says is wrong with the file.
 # They are the script's own numbers, so no other failure can read as one of them.
@@ -295,11 +301,23 @@ def declared_files(profile: Profile) -> tuple[FileSpec, ...]:
             root=True,
         )
     )
+    if profile.setup is not None:
+        files.append(
+            FileSpec(
+                ITEM_SETUP, SETUP_CONTAINER_PATH, RUNNABLE_FILE, RUNNABLE_DIRECTORY
+            )
+        )
     return tuple(files)
 
 
-def rendered_texts(profile: Profile, settings_text: str) -> dict[str, str]:
+def rendered_texts(
+    profile: Profile, settings_text: str, *, setup_text: str | None = None
+) -> dict[str, str]:
     """The text of each managed file that holds no secret, by path.
+
+    `setup_text` is the text of the profile's setup script; a profile that names one
+    has its delivered copy checked against it, and a caller that gives none skips that
+    compare, as it does for every file it has no text for.
 
     Raises:
         gd_kit.profile.model.RenderError: the profile cannot be written as text.
@@ -311,6 +329,8 @@ def rendered_texts(profile: Profile, settings_text: str) -> dict[str, str]:
     }
     if profile.aws.profiles:
         texts[AWS_CONFIG_PATH] = render_aws_config(profile)
+    if setup_text is not None:
+        texts[SETUP_CONTAINER_PATH] = setup_text
     return texts
 
 
@@ -451,14 +471,20 @@ def bundle_checks(profile: Profile) -> tuple[Check, ...]:
     )
 
 
-def declared_checks(profile: Profile, settings_text: str) -> tuple[Check, ...]:
+def declared_checks(
+    profile: Profile, settings_text: str, *, setup_text: str | None = None
+) -> tuple[Check, ...]:
     """Every check the profile asks for.
+
+    `setup_text` is the text of the profile's setup script, for the check of its
+    delivered copy; a caller that gives none skips that compare, as `rendered_texts`
+    does.
 
     Raises:
         hostcreds.HostCredsError: a secret or an AWS profile name is not safe in a path.
         gd_kit.profile.model.RenderError: the profile cannot be written as text.
     """
-    texts = rendered_texts(profile, settings_text)
+    texts = rendered_texts(profile, settings_text, setup_text=setup_text)
     checks: list[Check] = [
         FileCheck(file.item, file.path, file.mode, file.dir_mode, texts.get(file.path))
         for file in declared_files(profile)

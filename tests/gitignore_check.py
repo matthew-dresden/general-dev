@@ -68,11 +68,10 @@ class GitIgnoreQueryError(RuntimeError):
     Real-path queries this module makes fall into two groups. A root-level
     path (`.claude`, `pyproject.toml`, `tests`) is decided by `.gitignore`
     line 12's `/*` rule at minimum. A nested private file
-    (`.claude/settings.local.json` and `.devcontainer/project-setup.local.sh`,
-    each listed by its own explicit entry in `.gitignore`'s "Per-developer
-    identity and secrets" block) is decided by that entry instead, since
-    `/*` only governs root-level paths, not paths nested inside an already
-    re-included directory.
+    (`.claude/settings.local.json`, listed by its own explicit entry in
+    `.gitignore`'s "Per-developer identity and secrets" block) is decided by
+    that entry instead, since `/*` only governs root-level paths, not paths
+    nested inside an already re-included directory.
     Either way, a query that matches no rule at all means the query itself
     is broken (for example, a path queried in directory form when it
     should have been queried in its real, bare form, or a nested path with

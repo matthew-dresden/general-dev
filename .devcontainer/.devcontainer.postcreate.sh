@@ -500,20 +500,15 @@ run_project_setup() {
   fi
   log_section "Project setup" "$(basename "${PROJECT_SETUP}")"
 
-  # The per-user seam: .devcontainer/project-setup.local.sh (gitignored,
-  # authored per developer from its committed .example) is sourced in this
-  # same environment context AFTER the project script, so what it sets wins
-  # over anything the project script did.
-  local local_setup="${WORK_DIR}/.devcontainer/project-setup.local.sh"
-
+  # Setup that is per profile, not per project, is not sourced here: the push
+  # delivers the profile's setup script into the container and runs it as the
+  # container user once this step is over (docs/profiles.md, setup).
   local command="export WORK_DIR='${WORK_DIR}'
 export PATH='${DEVCONTAINER_EXTRA_PATH}:${USER_BIN}:'\"\$PATH\"
 source '${SHELL_ENV}'
 cd '${WORK_DIR}'
 BASH_ENV='${FUNCTIONS_FILE}' bash '${PROJECT_SETUP}'
-if [ -f '${local_setup}' ]; then
-  . '${local_setup}'
-fi"
+"
 
   as_container_user "${command}"
   log_section_done "Project setup"

@@ -619,7 +619,7 @@ def test_git_ignore_check_raises_when_directory_is_not_a_work_tree(
         deny_bypass._GitIgnoreCheck()("shell.env")
 
 
-def test_git_ignore_check_raises_when_git_is_not_installed(
+def test_git_ignore_check_raises_when_git_is_not_on_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Error Handling Contract: an ignore check with no git binary on PATH fails
@@ -628,7 +628,7 @@ def test_git_ignore_check_raises_when_git_is_not_installed(
     monkeypatch.chdir(tmp_path)
     empty_path(monkeypatch, tmp_path)
 
-    with pytest.raises(deny_bypass.DenyBypassError, match="git is not installed"):
+    with pytest.raises(deny_bypass.DenyBypassError, match="git was not found on PATH"):
         deny_bypass._GitIgnoreCheck()("shell.env")
 
 
@@ -686,8 +686,7 @@ def test_main_denies_a_forced_add_when_git_is_not_on_path_and_starts_nothing(
     err = capsys.readouterr().err
     assert exit_code == 2
     assert "git-add-force-ignored" in err
-    assert "git is not installed" in err
-    assert "none was found on PATH" in err
+    assert "git was not found on PATH" in err
     assert "deny_bypass.py needs the git binary" in err
     assert started == []
 

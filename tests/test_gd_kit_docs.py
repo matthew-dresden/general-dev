@@ -139,18 +139,20 @@ def test_the_page_says_which_entries_of_path_are_searched_and_how_it_is_kept() -
     assert "returned as found" in text
 
 
-def test_the_page_names_the_two_scripts_that_keep_their_own_copy_of_the_look_up() -> (
-    None
-):
+def test_the_page_says_the_look_up_is_not_copied_anywhere() -> None:
     entries = [
         item for item in blocks(_text(_PAGE)) if item.startswith("- `executables`:")
     ]
     assert len(entries) == 1, "the page has no one entry for `executables`"
     text = collapse(entries[0])
 
-    assert "`.claude/hooks/deny_bypass.py`" in text
-    assert "`.devcontainer/resmon-disks.py`" in text
-    assert "`tests/test_executables.py`" in text
+    assert "The look-up has no copy" in text
+    assert (
+        "the four files that run outside the kit import it through the bootstrap the "
+        "`launch` entry describes"
+    ) in text
+    assert "`tests/test_kit_bootstrap.py`" in text
+    assert "keeps its own few lines" not in text
 
 
 def _launch_entry() -> str:
@@ -193,32 +195,48 @@ def test_the_page_says_what_the_start_that_does_not_wait_takes_and_returns() -> 
     assert "refuses and resolves a command as `launch` does" in text
 
 
-def test_the_page_names_the_modules_that_start_a_process_their_own_way() -> None:
+def test_the_page_names_the_modules_that_start_a_process_through_the_launcher() -> None:
     text = _launch_entry()
 
-    assert "`workspace_guard`" in text
     assert (
-        "The only files that start a process of their own are four that cannot "
-        "import the kit"
+        "`runner` and `gitcmd`, and the `repo`, `hostcreds`, `containers`, `certs`, "
+        "`instance_ops`, `transport`, `transport_gcp`, `forwards` and "
+        "`workspace_guard` modules of `devcontainer_config`, start their processes "
+        "through it"
     ) in text
+    assert (
+        "`transport` and `transport_gcp` start a forward and `forwards` its daemon "
+        "with `launch_background`"
+    ) in text
+
+
+def test_the_page_names_the_files_outside_the_package_that_start_through_it() -> None:
+    text = _launch_entry()
+
+    assert (
+        "Three files that run outside the kit and the package start through it too"
+        in text
+    )
+    assert "`.claude/hooks/deny_bypass.py`" in text
+    assert "`.devcontainer/resmon-disks.py`" in text
     assert "the relay listener the Azure module ships to a VM" in text
     assert "certificate and instance modules" not in text
     assert "transport and forward modules" not in text
     assert "`tests/test_one_launcher.py`" in text
 
 
-def test_the_page_names_the_modules_that_start_a_process_through_the_launcher() -> None:
+def test_the_page_states_the_bootstrap_once_and_names_its_proof() -> None:
     text = _launch_entry()
 
     assert (
-        "`runner` and `gitcmd`, and the `repo`, `hostcreds`, `containers`, `certs`, "
-        "`instance_ops`, `transport`, `transport_gcp` and `forwards` modules of "
-        "`devcontainer_config`, start their processes through it"
+        "Those three and `workspace_guard` import the kit through the same bootstrap, "
+        "which walks up from the file's own location"
     ) in text
-    assert (
-        "`transport` and `transport_gcp` start a forward and `forwards` its daemon "
-        "with `launch_background`"
-    ) in text
+    assert "ends the run naming the path it looked for" in text
+    assert "The provisioning delivers the kit beside the listener" in text
+    assert "plants this checkout's kit beside the copy it runs" in text
+    assert "`tests/test_kit_bootstrap.py` runs each of the four" in text
+    assert "The only files that start a process of their own" not in text
 
 
 def test_the_page_names_no_module_that_imports_subprocess_for_a_type_only() -> None:

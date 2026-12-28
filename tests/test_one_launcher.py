@@ -1,14 +1,14 @@
-"""A process is started in one place, `gd_kit.launch`, and the modules that still start
-their own are named in one list.
+"""A process is started in one place, `gd_kit.launch`, and nothing else starts one.
 
 A module that imports `subprocess` has a way to start a process of its own, with a bare
 name looked up by the operating system and no look at its arguments. The launcher is the
-one module that is meant to import it. The modules below it, each of which imports
-`subprocess` because it cannot import the kit, are listed once, with why. A change that
-moves one of them to the launcher takes its entry out of the list, and the test fails on
-an entry whose module has already moved, so the list cannot go on naming modules that no
-longer import it. The list can only shrink: a test pins the most entries it may hold,
-and a change that removes one lowers the number.
+one module that is meant to import it. The files that run outside the kit and the
+package -- the hook, the postAttach script, the workspace guard and the relay listener
+-- import the kit through the bootstrap `tests/test_kit_bootstrap.py` holds to, and
+start their processes through the launcher like every other module. The list of the
+modules that may keep a start of their own is empty and stays empty: the test below
+still holds it, so a module that cannot move to the launcher has to land there with a
+reason, and lowering the most it may hold is part of the change that empties it again.
 
 `import subprocess` is one way to start a process. The others are searched for by name
 in the same tracked Python: `os.system`, `os.popen`, `os.exec*`, `os.fexecve`,
@@ -50,28 +50,15 @@ _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 _LAUNCHER = "packages/gd-kit/src/gd_kit/launch.py"
 
-_SCRIPTS = ".claude/plugins/devcontainer/scripts/devcontainer_config"
-
 # The most entries `_START_THEIR_OWN` may hold. A change that takes a module out of the
 # list lowers this number with it, and nothing raises it.
-_MOST_THAT_MAY_IMPORT = 4
+_MOST_THAT_MAY_IMPORT = 0
 
-# The modules that still import `subprocess`, and why. Taking a module out of this list
-# is part of the change that moves its starts to `gd_kit.launch`.
-_START_THEIR_OWN: dict[str, str] = {
-    f"{_SCRIPTS}/workspace_guard.py": (
-        "it uses the standard library alone, and a test pins that"
-    ),
-    ".claude/hooks/deny_bypass.py": (
-        "it runs from a bare `python3` and cannot import the kit"
-    ),
-    ".devcontainer/resmon-disks.py": (
-        "it is a program of its own inside the container and cannot import the kit"
-    ),
-    "provider/azure/modules/compute/gd-relay-listener.py": (
-        "it is shipped to a VM that has the standard library alone"
-    ),
-}
+# The modules that still import `subprocess`, and why. Empty since the hook, the
+# postAttach script, the workspace guard and the relay listener moved their starts to
+# the launcher: a module that cannot move lands here with a reason, and taking it out
+# is part of the change that moves it.
+_START_THEIR_OWN: dict[str, str] = {}
 
 
 def _imports_subprocess(source: str) -> bool:
@@ -306,6 +293,13 @@ def test_only_the_launcher_and_the_listed_modules_import_subprocess() -> None:
         "`CompletedProcess`, `Popen`, `TimeoutExpired` and the pipe constants from "
         f"it: {unlisted}"
     )
+
+
+def test_the_launcher_is_the_only_importer_while_the_list_is_empty() -> None:
+    """The list is empty, so the launcher is the only tracked Python outside the tests
+    that imports `subprocess`, and the four files that import the kit through the
+    bootstrap start nothing on their own."""
+    assert _importers() == {_LAUNCHER, *_START_THEIR_OWN}
 
 
 def test_the_launcher_imports_subprocess() -> None:

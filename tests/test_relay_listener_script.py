@@ -336,12 +336,12 @@ def test_listener_self_stop_runs_systemctl_and_exits_zero() -> None:
     stop = re.search(r"def stop_unit_and_exit\(.*?\n(.*?)\n\ndef ", text, re.DOTALL)
     assert stop is not None, "no stop_unit_and_exit function found"
     body = stop.group(1)
-    assert "subprocess.run(list(UNIT_STOP_COMMAND), check=False)" in body, (
-        "the stop goes through systemd; a failed delivery still ends the same way, "
-        "with this process exiting"
+    assert "launch(list(UNIT_STOP_COMMAND))" in body, (
+        "the stop goes through systemd by way of the kit's launcher; a failed "
+        "delivery still ends the same way, with this process exiting"
     )
     assert "SystemExit(0)" in body
-    assert "check=True" not in body
+    assert "subprocess" not in body
 
 
 def test_listener_tracks_open_rendezvous_bridges() -> None:

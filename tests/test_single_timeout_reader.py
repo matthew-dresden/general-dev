@@ -11,8 +11,12 @@ all a test module needs.
 
 The scan reads every module under `tests/` as syntax, so it needs no import and no
 subprocess. It flags `float(...)` over an environment read, and over a name assigned
-from one in the same scope. A second set of cases feeds the detector sources of both
-shapes, so the scan cannot pass by finding nothing.
+from one in the same scope. An environment read is recognized in every form it takes:
+qualified with `os`, through the alias an `import os as ...` binds, through a
+`from os import environ` or `from os import getenv` binding, whatever that binding is
+renamed to, and through a name the scope assigns `os.environ` or `os.getenv` to. A
+second set of cases feeds the detector sources of both shapes, so the scan cannot pass
+by finding nothing.
 """
 
 from __future__ import annotations
@@ -27,28 +31,85 @@ import pytest
 _TESTS = Path(__file__).resolve().parent
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
+# What the scan knows about the names of a module: the names that stand for the `os`
+# module, the names bound to `os.environ`, and the names bound to `os.getenv`. The
+# first comes from `import os [as ...]` and the other two from
+# `from os import environ [as ...]` and `from os import getenv [as ...]`; the scope's
+# own assignments to `os.environ` and `os.getenv` are added as they are read.
+_Bindings = tuple[frozenset[str], set[str], set[str]]
 
-def _is_environment_read(node: ast.AST) -> bool:
-    """`os.environ.get(...)`, `os.environ[...]` or `os.getenv(...)`."""
 
-    def is_os_attribute(value: ast.AST, attribute: str) -> bool:
-        return (
-            isinstance(value, ast.Attribute)
-            and value.attr == attribute
-            and isinstance(value.value, ast.Name)
-            and value.value.id == "os"
-        )
+def _import_bindings(
+    tree: ast.AST,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    """The names the module's imports give `os`, `os.environ` and `os.getenv`:
+    `{"o"}` for `import os as o`, and the renamed bindings a `from os import` brings."""
+    os_names: set[str] = {"os"}
+    environ_names: set[str] = set()
+    getenv_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "os" and alias.asname:
+                    os_names.add(alias.asname)
+        elif (
+            isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "os"
+        ):
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                if alias.name == "environ":
+                    environ_names.add(bound)
+                elif alias.name == "getenv":
+                    getenv_names.add(bound)
+    return frozenset(os_names), frozenset(environ_names), frozenset(getenv_names)
+
+
+def _is_os(node: ast.AST, os_names: frozenset[str]) -> bool:
+    """Whether `node` names the `os` module, directly or through an alias."""
+    return isinstance(node, ast.Name) and node.id in os_names
+
+
+def _is_environ(node: ast.AST, bindings: _Bindings) -> bool:
+    """Whether `node` names the environment mapping: `os.environ`, an alias of the
+    module with `.environ`, or a name the scope bound to either."""
+    os_names, environ_names, _getenv_names = bindings
+    if isinstance(node, ast.Name):
+        return node.id in environ_names
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "environ"
+        and _is_os(node.value, os_names)
+    )
+
+
+def _is_getenv(node: ast.AST, bindings: _Bindings) -> bool:
+    """Whether `node` names `os.getenv`: qualified with the module, or a name the
+    scope bound it to."""
+    os_names, _environ_names, getenv_names = bindings
+    if isinstance(node, ast.Name):
+        return node.id in getenv_names
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "getenv"
+        and _is_os(node.value, os_names)
+    )
+
+
+def _is_environment_read(node: ast.AST, bindings: _Bindings) -> bool:
+    """`os.environ.get(...)`, `os.environ[...]` or `os.getenv(...)`, in the forms the
+    module may write them: qualified with `os`, through an alias of `os`, through a
+    `from os import` binding, or through a name the scope assigned one of those to."""
 
     if isinstance(node, ast.Subscript):
-        return is_os_attribute(node.value, "environ")
+        return _is_environ(node.value, bindings)
     if isinstance(node, ast.Call):
         function = node.func
-        if is_os_attribute(function, "getenv"):
+        if _is_getenv(function, bindings):
             return True
         return (
             isinstance(function, ast.Attribute)
             and function.attr == "get"
-            and is_os_attribute(function.value, "environ")
+            and _is_environ(function.value, bindings)
         )
     return False
 
@@ -67,17 +128,30 @@ def parsed_environment_lines(source: str) -> list[int]:
     """Line numbers where `source` turns an environment variable into a number with
     `float`."""
     tree = ast.parse(source)
+    imported_os, imported_environ, imported_getenv = _import_bindings(tree)
     scopes = [tree, *(node for node in ast.walk(tree) if isinstance(node, _SCOPES))]
     lines: list[int] = []
     for scope in scopes:
         nodes = list(_in_scope(scope))
-        from_environment = {
-            target.id
-            for node in nodes
-            if isinstance(node, ast.Assign) and _is_environment_read(node.value)
-            for target in node.targets
-            if isinstance(target, ast.Name)
-        }
+        bindings: _Bindings = (imported_os, set(imported_environ), set(imported_getenv))
+        from_environment: set[str] = set()
+        for node in nodes:
+            if not isinstance(node, ast.Assign):
+                continue
+            value = node.value
+            reads_environment = _is_environment_read(value, bindings)
+            binds_environ = _is_environ(value, bindings)
+            binds_getenv = _is_getenv(value, bindings)
+            if not (reads_environment or binds_environ or binds_getenv):
+                continue
+            names = {
+                target.id for target in node.targets if isinstance(target, ast.Name)
+            }
+            from_environment |= names
+            if binds_environ:
+                bindings[1].update(names)
+            elif binds_getenv:
+                bindings[2].update(names)
         for node in nodes:
             if not (
                 isinstance(node, ast.Call)
@@ -88,7 +162,7 @@ def parsed_environment_lines(source: str) -> list[int]:
                 continue
             argument = node.args[0]
             reads_environment = any(
-                _is_environment_read(inner) for inner in ast.walk(argument)
+                _is_environment_read(inner, bindings) for inner in ast.walk(argument)
             )
             names_one = (
                 isinstance(argument, ast.Name) and argument.id in from_environment

@@ -63,6 +63,7 @@ NOT_IGNORED_PATHS: tuple[str, ...] = (
     "config",
     "uv.lock",
     ".python-version",
+    ".devcontainer/devcontainer-lock.json",
 )
 
 # A path no `gitignore_check.DIRECTORY_ONLY_REINCLUDES` member can ever equal

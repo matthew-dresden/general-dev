@@ -30,10 +30,12 @@ import pytest
 from build_support import (
     ORIGIN_URL,
     PROFILE,
+    REPO_CONFIG_DIR,
     TOOL_RESOLVE,
     WORKSPACE_VOLUME,
     Build,
     base_configuration,
+    command_status,
     engine_changes,
     resolution_of,
 )
@@ -256,6 +258,118 @@ def test_an_unpinned_build_leaves_the_lockfile_to_the_cli(
     assert "--no-lockfile" not in build.up().argv, (
         "an untracked lock of this checkout is the CLI's"
     )
+
+
+# ---------------------------------------------------------------------------
+# the feature lockfile of the checkout and of the export
+# ---------------------------------------------------------------------------
+
+
+def _commit_the_lockfile_of_this_repository(target: Path) -> None:
+    """Give the `.devcontainer` folder `target` this repository's committed feature
+    lockfile, which the case fails naming the repository when it has none."""
+    source = REPO_CONFIG_DIR / "devcontainer-lock.json"
+    assert source.is_file(), f"the repository commits no feature lockfile at {source}"
+    shutil.copy2(source, target / "devcontainer-lock.json")
+
+
+def _override_feature_ids(build: Build) -> set[str]:
+    """The feature ids of the override configuration the build handed `up`."""
+    features = build.override().get("features")
+    assert isinstance(features, dict), "the override holds no object under 'features'"
+    return {str(feature_id) for feature_id in features}
+
+
+def _config_lock_feature_ids(build: Build) -> set[str]:
+    """The feature ids of the lock the build handed `up` beside `--config`."""
+    kept = build.up().files.get("--config")
+    assert kept is not None, "the build handed the CLI no configuration by --config"
+    document = json.loads(kept)
+    assert isinstance(document, dict), "the lock beside --config is not an object"
+    features = document.get("features")
+    assert isinstance(features, dict), "the lock beside --config holds no features"
+    return {str(feature_id) for feature_id in features}
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_an_unpinned_build_honors_the_committed_lockfile(
+    tmp_path: Path, target: str
+) -> None:
+    """The build materializes the subset of the committed lock for the features the
+    override resolves, hands it to the CLI beside a copy of the configuration with
+    `--frozen-lockfile`, and so a feature missing from the lock fails the build
+    instead of resolving afresh."""
+    build = Build(tmp_path)
+    build.kit.devcontainer.keep_file_after("--config")
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    argv = build.up().argv
+    assert "--frozen-lockfile" in argv, argv
+    assert "--no-lockfile" not in argv, "the checkout's lock is honored, not skipped"
+    assert _after(argv, "--config").endswith("/devcontainer.json"), argv
+    assert _override_feature_ids(build) <= _config_lock_feature_ids(build), (
+        "the lock beside --config holds every feature the override resolves"
+    )
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_a_pinned_build_honors_the_lock_of_its_own_export(
+    tmp_path: Path, target: str
+) -> None:
+    """A pinned build reads the lock the exported ref carries, and never this
+    checkout's, with the same `--frozen-lockfile` an unpinned build passes."""
+    build = Build(tmp_path, tool_ref=REF)
+    build.kit.devcontainer.keep_file_after("--config")
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    argv = build.up().argv
+    assert "--frozen-lockfile" in argv, argv
+    assert "--no-lockfile" not in argv, argv
+    assert _override_feature_ids(build) <= _config_lock_feature_ids(build), (
+        "the subset comes from the export's own lock"
+    )
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_a_pinned_build_of_a_ref_without_a_lockfile_keeps_no_lockfile(
+    tmp_path: Path, target: str
+) -> None:
+    """A ref released before the lock existed cannot gain one retroactively, so its
+    build keeps the flag that skips the lock, materializes none, and leaves the
+    export as it is."""
+    build = Build(tmp_path, tool_ref=REF)
+    assert build.resolution is not None
+    lock = build.resolution.config_root / ".devcontainer" / "devcontainer-lock.json"
+    lock.unlink(missing_ok=True)
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    argv = build.up().argv
+    assert "--no-lockfile" in argv, argv
+    assert "--frozen-lockfile" not in argv, argv
+    assert "--config" not in argv, "no lock is materialized for a ref that has none"
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_a_build_of_a_checkout_whose_lockfile_is_missing_is_refused(
+    tmp_path: Path, target: str
+) -> None:
+    """A missing lock is not a build that resolves everything afresh: there is no
+    fallback, and the refusal names the file that is gone."""
+    build = Build(tmp_path)
+    _commit_the_lockfile_of_this_repository(build.root / ".devcontainer")
+    (build.root / ".devcontainer" / "devcontainer-lock.json").unlink()
+
+    done = build.make(target)
+
+    status = command_status(done)
+    assert status != 0, "a build without the lockfile is refused"
+    assert "devcontainer-lock.json" in done.stdout + done.stderr
 
 
 # ---------------------------------------------------------------------------

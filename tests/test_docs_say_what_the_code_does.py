@@ -996,6 +996,12 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         r"session-preferences-timeout",
         ("docs/environment-setup.md",),
     ),
+    (
+        "the VS Code release the settings audit was made against and the ids of the "
+        "chat tool auto-approval policy were read at",
+        r"1\.151\.1",
+        ("docs/devcontainer.md",),
+    ),
 ]
 
 

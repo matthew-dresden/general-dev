@@ -1,5 +1,6 @@
 """Pinning tests for the `docs/devcontainer.md` provisioning-flow documentation
-of the hostcreds credential-startup block.
+of the hostcreds credential-startup block, and for the facts the document
+states about the auto-approval policy of the VS Code chat tools (issue #116).
 
 `configure_shell_env` in `.devcontainer/.devcontainer.postcreate.sh`
 renders that block once through `devcontainer_config.cli shell-block`
@@ -45,6 +46,7 @@ implementation of each.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from conftest import (
@@ -52,8 +54,12 @@ from conftest import (
     _provisioning_flow_required_steps_prose,
     _provisioning_flow_steps,
 )
+from markdown_blocks import collapse
 
 _DOCS_RELATIVE_PATH = "docs/devcontainer.md"
+_DOCUMENT_TEXT = (Path(__file__).resolve().parents[1] / _DOCS_RELATIVE_PATH).read_text(
+    encoding="utf-8"
+)
 
 # One case per fact the provisioning-flow row must state (AC-DOC-001,
 # AC-DOC-002). Parametrized over a single tuple, rather than three
@@ -161,4 +167,91 @@ def test_render_hostcreds_shell_block_invokes_python3_module_with_pythonpath_set
         "'python3 -m devcontainer_config.cli shell-block'; "
         "docs/devcontainer.md's provisioning-flow row would then document a dependency "
         "the script does not have (AC-DOC-004)."
+    )
+
+
+# ---------------------------------------------------------------------------
+# the auto-approval policy of the chat tools (issue #116)
+# ---------------------------------------------------------------------------
+
+_AUTO_APPROVAL_HEADING = "### Auto-approval of the chat tools"
+_NEXT_HEADING = "### Telemetry"
+
+# One needle per fact the section must state. The needles are read against the
+# collapsed text of the section, so a rewrap of the document cannot move a fact
+# out of reach.
+_AUTO_APPROVAL_FACTS: tuple[tuple[str, str], ...] = (
+    (
+        "policy_form_and_lookup",
+        "registers it as an object that maps a tool id to a boolean, and looks a "
+        "tool up as a property of the value",
+    ),
+    (
+        "derivation_named",
+        "devcontainer_config.chat_tools",
+    ),
+    (
+        "rule_stated",
+        "must always ask when it starts code running, changes files, reaches the "
+        "network, or sets an agent working unattended",
+    ),
+    (
+        "staleness_refused",
+        "A key the release does not register is refused, not pruned",
+    ),
+    (
+        "fetch_governed_by_urls",
+        "chat.tools.urls.autoApprove",
+    ),
+    (
+        "terminal_half_named",
+        "chat.tools.terminal",
+    ),
+)
+
+
+def _auto_approval_section() -> str:
+    start = _DOCUMENT_TEXT.find(_AUTO_APPROVAL_HEADING)
+    assert start >= 0, (
+        f"{_DOCS_RELATIVE_PATH} has no {_AUTO_APPROVAL_HEADING!r} section"
+    )
+    end = _DOCUMENT_TEXT.find(_NEXT_HEADING, start)
+    assert end > start, (
+        f"{_DOCS_RELATIVE_PATH} has no {_NEXT_HEADING!r} after the auto-approval "
+        "section"
+    )
+    return collapse(_DOCUMENT_TEXT[start:end])
+
+
+@pytest.mark.parametrize(
+    ("fact_id", "needle"),
+    _AUTO_APPROVAL_FACTS,
+    ids=[fact_id for fact_id, _ in _AUTO_APPROVAL_FACTS],
+)
+def test_the_auto_approval_section_states_fact(fact_id: str, needle: str) -> None:
+    section = _auto_approval_section()
+
+    assert needle in section, (
+        f"the auto-approval section is missing fact {fact_id!r}: expected {needle!r}"
+    )
+
+
+def test_the_auto_approval_section_does_not_repeat_the_release_version() -> None:
+    """The release the ids were read at is stated once, in the audit's version
+    sentence, and the section extends it instead of repeating it."""
+    section = _auto_approval_section()
+
+    assert "1.151.1" not in section, (
+        f"the auto-approval section repeats the release version, which the audit's "
+        f"version sentence already states once in {_DOCS_RELATIVE_PATH}"
+    )
+
+
+def test_the_audit_version_sentence_states_where_the_policy_ids_come_from() -> None:
+    assert (
+        "and the ids of the auto-approval policy of the chat tools are read from "
+        "that release" in collapse(_DOCUMENT_TEXT)
+    ), (
+        f"the audit's version sentence of {_DOCS_RELATIVE_PATH} does not state "
+        "that the ids of the auto-approval policy are read from that release"
     )

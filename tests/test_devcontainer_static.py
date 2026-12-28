@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 from build_support import (
@@ -26,7 +27,7 @@ from build_support import (
     feature_basename,
     static_features,
 )
-from devcontainer_config import repo
+from devcontainer_config import chat_tools, repo
 from gd_kit.profile.bundles import BUNDLES, CORE
 
 _CONFIG = Path(__file__).resolve().parents[1] / ".devcontainer" / "devcontainer.json"
@@ -358,10 +359,12 @@ _SETTLED_VALUES = {
 
 # Keys the core held with a value of another type than the one registered, which VS Code
 # reads as absent, so they changed nothing and are not set.
+# `chat.tools.eligibleForAutoApproval` was one of them while the file held an array; it
+# is back in the registered object form, derived from the ids the release registers
+# (the pins below), so it is no longer inert and no longer absent.
 _INERT_SETTINGS = (
     "chat.mcp.serverSampling",
     "chat.promptFilesRecommendations",
-    "chat.tools.eligibleForAutoApproval",
 )
 
 
@@ -394,6 +397,138 @@ def test_a_setting_with_a_value_of_another_type_than_the_registered_one_is_not_s
     key: str,
 ) -> None:
     assert key not in _settings(), f"{key} holds a value that VS Code reads as absent"
+
+
+# ---------------------------------------------------------------------------
+# the auto-approval policy of the chat tools, derived from the ids the release
+# registers (issue #116)
+# ---------------------------------------------------------------------------
+
+# VS Code registers `chat.tools.eligibleForAutoApproval` as an object that maps a
+# tool id to a boolean and looks a tool up as a property of the value, so a tool
+# named `false` always asks for approval and a tool the object does not name keeps
+# its default, which is eligible. The array the file once held did nothing, because
+# an array has no property a tool is looked up in. The render holds the output of
+# the derivation (`devcontainer_config.chat_tools`), never a hand-listed id.
+_CHAT_TOOL_POLICY = "chat.tools.eligibleForAutoApproval"
+
+
+def _chat_tool_policy() -> dict[Any, Any]:
+    """The policy the render holds, after the pin that VS Code registers it as an
+    object: an absent key, an array or any other type fails there, which is the
+    failure the issue describes."""
+    policy = _settings().get(_CHAT_TOOL_POLICY)
+
+    assert isinstance(policy, dict), (
+        f"{_CHAT_TOOL_POLICY} is absent or holds {policy!r}, and VS Code registers "
+        "it as an object that maps a tool id to a boolean"
+    )
+    return policy
+
+
+def test_the_chat_tool_policy_is_present_in_the_registered_object_form() -> None:
+    policy = _chat_tool_policy()
+
+    assert policy, "the policy names no tool, so it restricts nothing"
+    not_false = sorted(tool for tool, flag in policy.items() if flag is not False)
+    assert not_false == [], (
+        f"these tools are not pinned to the boolean false: {not_false}"
+    )
+
+
+def test_the_chat_tool_policy_is_the_derivation_of_the_registered_ids() -> None:
+    """A hand-listed id would drift from the ids the release registers, which is
+    what the array the file once held did."""
+    policy = _chat_tool_policy()
+
+    assert policy == chat_tools.auto_approval_policy(), (
+        f"{_CHAT_TOOL_POLICY} is not the derivation's output: an id was "
+        "hand-listed, or the derivation moved without the render following it"
+    )
+
+
+def test_the_chat_tool_policy_names_each_tool_once_in_sorted_order() -> None:
+    policy = _chat_tool_policy()
+
+    assert list(policy) == sorted(policy), "the policy is not in sorted order"
+
+
+def test_every_tool_the_policy_names_is_registered_by_the_release() -> None:
+    """A stale id (a tool VS Code no longer registers) must not linger: every key
+    of the render is held to the recorded ids of the release the ids were read
+    at, so a leftover is named and refused instead of silently kept."""
+    policy = _chat_tool_policy()
+
+    stale = sorted(set(policy) - chat_tools.REGISTERED_TOOLS)
+    assert stale == [], (
+        f"{stale} are not ids of the release {chat_tools.VSCODE_VERSION} was "
+        "read at; re-read that release's declarations and manifests into "
+        "the derivation"
+    )
+
+
+@pytest.mark.parametrize("tool", sorted(chat_tools.UNKEYABLE_TOOLS))
+def test_the_policy_does_not_name_a_tool_the_setting_cannot_restrict(tool: str) -> None:
+    policy = _chat_tool_policy()
+
+    assert tool not in policy, (
+        f"naming {tool} would look like a restriction and do nothing: "
+        f"{chat_tools.UNKEYABLE_TOOLS[tool]}"
+    )
+
+
+def test_every_risky_tool_the_derivation_holds_is_registered_by_the_release() -> None:
+    """The derivation's own data is held to the same rule as the render, so a
+    stale id cannot enter the policy through the derivation either."""
+    unregistered = sorted(set(chat_tools.RISKY_TOOLS) - chat_tools.REGISTERED_TOOLS)
+
+    assert unregistered == [], (
+        f"the derivation names {unregistered}, which the release "
+        f"{chat_tools.VSCODE_VERSION} does not register"
+    )
+
+
+@pytest.mark.parametrize(
+    "guessed",
+    (
+        # A Claude Code tool name, the kind of guessed id the issue describes:
+        # VS Code registers `readFile`, never `copilot_readFile`.
+        "copilot_readFile",
+        # A tool of another release: registered there, absent here.
+        "someToolOfAFutureRelease",
+    ),
+)
+def test_the_derivation_refuses_an_id_the_release_does_not_register(
+    guessed: str,
+) -> None:
+    with pytest.raises(chat_tools.UnregisteredChatToolError) as raised:
+        chat_tools.auto_approval_policy(risky={guessed: "a reason"})
+
+    assert guessed in str(raised.value), "the refusal does not name the id"
+    assert chat_tools.VSCODE_VERSION in str(raised.value), (
+        "the refusal does not name the release the ids were read at"
+    )
+    assert guessed not in chat_tools.REGISTERED_TOOLS, (
+        f"{guessed} is in the recorded ids, so the case proves nothing"
+    )
+
+
+@pytest.mark.parametrize("tool", sorted(chat_tools.UNKEYABLE_TOOLS))
+def test_the_derivation_refuses_an_id_the_setting_cannot_restrict(tool: str) -> None:
+    with pytest.raises(chat_tools.UnkeyableChatToolError) as raised:
+        chat_tools.auto_approval_policy(risky={tool: chat_tools.UNKEYABLE_TOOLS[tool]})
+
+    assert tool in str(raised.value), "the refusal does not name the tool"
+    assert chat_tools.UNKEYABLE_TOOLS[tool] in str(raised.value), (
+        "the refusal does not state why the setting cannot restrict the tool"
+    )
+
+
+def test_the_derivation_output_is_sorted_and_pins_every_tool_to_false() -> None:
+    policy = chat_tools.auto_approval_policy()
+
+    assert list(policy) == sorted(policy)
+    assert set(policy.values()) == {False}
 
 
 # Keys the audit could not settle and kept until a decision removed them. The telemetry

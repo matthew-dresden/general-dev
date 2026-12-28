@@ -308,17 +308,23 @@ def test_secrets_section_does_not_claim_one_expected_entry() -> None:
     )
 
 
-def test_shell_env_still_published_for_remote_bootstrap() -> None:
+def test_shell_env_still_published_for_the_store_kinds() -> None:
     text = _secrets_section_text()
     assert "make push-secrets" in text, (
         f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that `make "
         "push-secrets` "
-        "publishes `shell.env` to Parameter Store, in the '## Secrets' section."
+        "publishes `shell.env` to the stores of the two kinds that still hold one "
+        "(Key Vault and Secret Manager), in the '## Secrets' section."
     )
     assert "bootstrap" in text, (
         f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that publishing "
-        "`shell.env` lets a remote container bootstrap itself, in the '## Secrets' "
+        "`shell.env` lets those containers bootstrap themselves, in the '## Secrets' "
         "section."
+    )
+    assert "seed" in text, (
+        f"{_DOC_RELATIVE_PATH} no longer states that an EC2 engine's container "
+        "reads the copy its build seeds into the workspace volume, like an SSH "
+        "engine's, in the '## Secrets' section."
     )
 
 
@@ -327,8 +333,9 @@ def test_shell_env_republished_automatically_by_build_and_rebuild() -> None:
     assert "build" in text and "rebuild" in text and "newer than" in text, (
         f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that `build` and "
         "`rebuild` publish `shell.env` themselves when it is newer than the stored "
-        "copy (.devcontainer/remote-docker/container.sh republishes automatically on "
-        "this condition)."
+        "copy of a kind that still holds one "
+        "(.devcontainer/remote-docker/container.sh republishes automatically on this "
+        "condition)."
     )
 
 

@@ -13,10 +13,10 @@ instance id, or a region and a profile that may hold no instance at all.
 - The region and the profile are the settings of this machine: one exported in a
   terminal or kept in `shell.env`, never one chosen for the user.
 
-The profile has no default either, because no code path works without it: every `aws`
-call of the transport, the forwards and the publish names `--profile` (an argument the
-Python modules require), so an unset profile has no "SDK default chain" meaning to fall
-back to.
+The profile has no default either, because no code path works without it: the `aws`
+calls of the transport and the forwards name `--profile` (an argument the Python
+modules require), and the certificates publish hands `AWS_PROFILE` its value, so an
+unset profile has no "SDK default chain" meaning to fall back to.
 
 The cases run the real targets over a disposable checkout with stand-ins for `aws` and
 `terragrunt` (`tests/ec2_deploy_support.py`), and assert that the stand-ins heard
@@ -74,18 +74,6 @@ def _publish(deploy: Ec2Deploy, env: Mapping[str, str]) -> Outcome:
     return Outcome(done.returncode, done.stderr)
 
 
-def _push_secrets(deploy: Ec2Deploy, env: Mapping[str, str]) -> Outcome:
-    done = deploy.make("push-secrets", env=env)
-    return Outcome(command_status(done), done.stderr)
-
-
-def _push_secrets_after_resolution(
-    deploy: Ec2Deploy, env: Mapping[str, str]
-) -> Outcome:
-    done = deploy.script_after_resolution("push-secrets.sh", env=env)
-    return Outcome(done.returncode, done.stderr)
-
-
 def _connect_to_no_named_instance(deploy: Ec2Deploy, env: Mapping[str, str]) -> Outcome:
     done = deploy.make("connect-start", named=False, env=env)
     return Outcome(command_status(done), done.stderr)
@@ -108,10 +96,6 @@ _LINK_NAMED = "make instance-link INSTANCE={name} INSTANCE_ID=<id>"
     [
         pytest.param(_install, _LINK, id="install"),
         pytest.param(_install_after_resolution, _LINK, id="install-after-resolution"),
-        pytest.param(_push_secrets, _LINK, id="push-secrets"),
-        pytest.param(
-            _push_secrets_after_resolution, _LINK, id="push-secrets-after-resolution"
-        ),
         pytest.param(
             _connect_to_a_named_instance, _LINK_NAMED, id="connect-start-named"
         ),
@@ -173,13 +157,7 @@ def test_make_cert_install_with_no_id_recorded_names_the_link_command_with_its_i
 
 
 @pytest.mark.parametrize("missing", [_REGION, _PROFILE])
-@pytest.mark.parametrize(
-    "target",
-    [
-        pytest.param(_publish, id="publish"),
-        pytest.param(_push_secrets, id="push-secrets"),
-    ],
-)
+@pytest.mark.parametrize("target", [pytest.param(_publish, id="publish")])
 def test_a_remote_target_missing_the_region_or_the_profile_names_it_and_asks_nothing(
     tmp_path: Path, target: Target, missing: str
 ) -> None:
@@ -197,22 +175,6 @@ def test_a_remote_target_missing_the_region_or_the_profile_names_it_and_asks_not
     assert f"{missing} is required and has no default" in outcome.stderr
     assert f"export {missing}=" in outcome.stderr, "what to set is named"
     assert deploy.clouds.timeline() == [], "no aws or terragrunt call was made"
-
-
-def test_the_region_and_the_profile_come_from_shell_env_when_the_environment_has_none(
-    tmp_path: Path,
-) -> None:
-    """Without a default the values still reach a flow from where they are kept: the
-    `shell.env` beside the checkout."""
-    deploy = Ec2Deploy(tmp_path)
-    deploy.record_id()
-
-    done = deploy.make("push-secrets", settings=deploy.settings())
-
-    assert done.returncode == 0, f"stderr={done.stderr[-400:]!r}"
-    (put,) = deploy.clouds.calls("aws", "ssm", "put-parameter")
-    assert value_after(put, "--region") == deploy.identity.region
-    assert value_after(put, "--profile") == deploy.identity.profile
 
 
 @pytest.mark.parametrize("source", ["shell.env", "the environment"])

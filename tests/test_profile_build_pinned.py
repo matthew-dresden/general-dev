@@ -61,7 +61,7 @@ REF = "devcontainer--v2.0.0"
 BRANCH_REF = "feature/pin"
 
 # The values of DEV that do not mean it: the shell tests for exactly `1`, as it does for
-# FORCE.
+# each override variable.
 DEV_VALUES_THAT_ARE_NOT_ONE = ("0", "", "true", "yes")
 
 # What the timeout of the resolver is set to when a case shows that it ends a call that

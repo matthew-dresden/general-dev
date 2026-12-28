@@ -523,11 +523,11 @@ def test_the_advice_for_a_bare_repository_says_what_the_documents_say() -> None:
     advice = " ".join(workspace_guard._unchecked("/workspace/bare").details)
 
     assert "look at it by hand" in advice
-    assert "FORCE=1 skips" in advice
+    assert "ALLOW_UNPUSHED=1 skips" in advice
     for relative in (_DEVCONTAINER, ".agents/skills/gd-container-lifecycle/SKILL.md"):
         text = _collapsed(relative)
         assert "look at it by hand" in text
-        assert "`FORCE=1` skips the guard" in text
+        assert "`ALLOW_UNPUSHED=1` skips the guard" in text
 
 
 @pytest.mark.parametrize("variable", workspace_guard.SETTING_ENV_VARS)

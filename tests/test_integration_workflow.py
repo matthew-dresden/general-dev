@@ -143,11 +143,11 @@ SSH_STEP_NEEDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
         _PROFILE_ARGUMENT,
         {**_PROFILE_FOLDER, TOKEN_VARIABLE: TOKEN_SECRET},
     ),
-    "build": ({**_PROFILE_ARGUMENT, "FORCE": "1"}, _PROFILE_FOLDER),
+    "build": ({**_PROFILE_ARGUMENT, "ALLOW_UNSAVED": "1"}, _PROFILE_FOLDER),
     "verify-container": (_PROFILE_ARGUMENT, _PROFILE_FOLDER),
     "check": (_PROFILE_ARGUMENT, _PROFILE_FOLDER),
     "clean": (
-        {**_PROFILE_ARGUMENT, "CONFIRM": "destroy", "FORCE": "1"},
+        {**_PROFILE_ARGUMENT, "CONFIRM": "destroy", "ALLOW_UNPUSHED": "1"},
         _PROFILE_FOLDER,
     ),
 }
@@ -312,8 +312,15 @@ def test_each_build_and_removal_is_forced_and_each_removal_always_runs(
         make_commands_in(clean["run"]), f"the command of the {profile} removal"
     )
 
-    assert build_command[1].get("FORCE") == "1"
-    assert clean_command[1].get("FORCE") == "1"
+    assert build_command[1].get("ALLOW_UNSAVED") == "1"
+    assert "ALLOW_UNPUSHED" not in build_command[1], (
+        "the build carries the override an unsaved profile needs, and not the "
+        "destructive one"
+    )
+    assert clean_command[1].get("ALLOW_UNPUSHED") == "1"
+    assert "ALLOW_UNSAVED" not in clean_command[1], (
+        "the removal carries the override its guard reads, and not the build's"
+    )
     assert clean_command[1].get("CONFIRM") == "destroy"
     assert clean.get("if") == "always()", (
         f"the removal of {profile} does not always run"
@@ -683,13 +690,13 @@ def test_every_step_of_the_ssh_profile_but_the_last_is_one_make_command() -> Non
     assert not_make == [], f"every step of the profile in {SSH_JOB} is one make command"
 
 
-def test_the_ssh_build_is_forced_removals_always_run_and_no_failure_is_hidden() -> None:
+def test_the_ssh_build_carries_its_own_override_and_removals_always_run() -> None:
     sequence = _ssh_sequence()
 
     for target, variables, step in sequence:
         assert "continue-on-error" not in step, step["name"]
         if target == "clean":
-            assert variables.get("FORCE") == "1"
+            assert variables.get("ALLOW_UNPUSHED") == "1"
             assert variables.get("CONFIRM") == "destroy"
             assert step.get("if") == "always()", (
                 f"{step['name']} does not run when an earlier step failed"
@@ -699,7 +706,11 @@ def test_the_ssh_build_is_forced_removals_always_run_and_no_failure_is_hidden() 
                 f"{step['name']} is conditional, so the job could pass without it"
             )
     build = next(variables for target, variables, _ in sequence if target == "build")
-    assert build.get("FORCE") == "1"
+    assert build.get("ALLOW_UNSAVED") == "1"
+    assert "ALLOW_UNPUSHED" not in build, (
+        "the build carries the override an unsaved profile needs, and not the "
+        "destructive one"
+    )
     assert [
         step.get("name") for step in _steps(SSH_JOB) if "continue-on-error" in step
     ] == []
@@ -770,7 +781,7 @@ def _run_last_ssh_step(
     )
 
     assert log.read_text(encoding="utf-8").splitlines() == [
-        f"make clean PROFILE={SSH_PROFILE} CONFIRM=destroy FORCE=1"
+        f"make clean PROFILE={SSH_PROFILE} CONFIRM=destroy ALLOW_UNPUSHED=1"
     ]
     return done
 
@@ -825,7 +836,7 @@ def test_the_real_removal_says_nothing_is_left_only_when_it_removed_nothing(
     build = Build(engine)
     hold(build)
 
-    removal = build.make("clean", FORCE="1")
+    removal = build.make("clean", ALLOW_UNPUSHED="1")
 
     assert removal.returncode == 0, removal.stderr[-600:]
     assert (engine_changes(build.kit) == []) == nothing_to_remove, (
@@ -908,8 +919,8 @@ def test_no_workflow_hides_the_refusal_of_a_target_that_needs_a_profile(
     ("script", "expected"),
     [
         pytest.param(
-            "make build PROFILE=a FORCE=1",
-            [("build", {"PROFILE": "a", "FORCE": "1"})],
+            "make build PROFILE=a ALLOW_UNSAVED=1",
+            [("build", {"PROFILE": "a", "ALLOW_UNSAVED": "1"})],
             id="plain",
         ),
         pytest.param(

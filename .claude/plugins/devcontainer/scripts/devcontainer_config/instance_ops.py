@@ -3152,7 +3152,7 @@ def _project_container_refusal(
         "first, one profile at a time (make list-containers names the profile of "
         "each container):\n"
         "make clean PROFILE=<name>\n"
-        "FORCE=1 additionally bypasses clean's unpushed-work guard.\n"
+        "ALLOW_UNPUSHED=1 additionally bypasses clean's unpushed-work guard.\n"
         "Then re-run: make engine-remove INSTANCE=" + name + " CONFIRM=remove"
     )
 

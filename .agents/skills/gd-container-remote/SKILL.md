@@ -33,7 +33,7 @@ tree, so what is not pushed to origin is not in it, and the unpushed-work guard
 (`make check PROFILE=<name>`) matters here and is carried forward rather than
 re-implemented.
 
-This skill takes no destructive action and never sets `FORCE`: teardown of
+This skill takes no destructive action and never sets an override: teardown of
 the remote container belongs to `gd-container-lifecycle`, and teardown of
 the instance itself to `gd-instance-destroy`.
 
@@ -112,7 +112,8 @@ engine the profile names, and refused otherwise.
     commit(s) are not on origin/<branch>`
   - Remedy: State the push the refusal names (`git push -u origin <branch>`),
     wait for the operator, then re-run `make build PROFILE=<name>`; never set
-    `FORCE=1` on the operator's behalf, because it builds without those commits.
+    `ALLOW_UNPUSHED=1` on the operator's behalf, because it builds without those
+    commits.
 - the URL of origin is usable and holds no password
   - Prevents: a password in the URL of origin reaching a volume, a clone or a
     process, and an address that git would read as something else than the

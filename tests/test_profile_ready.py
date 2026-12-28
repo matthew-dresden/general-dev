@@ -798,12 +798,12 @@ def _selected_as_creds_init_selects(root: Path, name: str) -> bool:
     """Whether the selection `make creds-init` makes lets `name` through.
 
     The target selects with `profile-resolve --allow-unsaved`, which the selection takes
-    as `force`: it skips the guard of uncommitted and unpushed work and nothing else, so
-    a folder that no commit touched is still refused.
+    as `allow_unsaved`: it skips the guard of uncommitted and unpushed work and nothing
+    else, so a folder that no commit touched is still refused.
     """
     try:
         profile_select.resolve(
-            profiles_dir=str(root), profile=name, engine=None, force=True
+            profiles_dir=str(root), profile=name, engine=None, allow_unsaved=True
         )
     except profile_select.ProfileSelectError:
         return False
@@ -842,7 +842,7 @@ def test_a_profile_no_commit_touched_is_told_to_be_committed_before_creds_init_i
     make_repository: Callable[[Path], Path],
 ) -> None:
     """`make creds-init` selects the profile and refuses a folder that no commit
-    touched, and `FORCE=1` does not change that. A fix that names it for such a folder
+    touched, and no override changes that. A fix that names it for such a folder
     is a command that fails the same way, so the fix of a keychain item says to commit
     the folder first, and the command it names then runs."""
     root = make_repository(tmp_path)

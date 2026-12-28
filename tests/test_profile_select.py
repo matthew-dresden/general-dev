@@ -59,7 +59,7 @@ TOOL_REF = "devcontainer--v2.0.0"
 def test_resolve_prints_every_key_for_a_local_profile(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 0, done.stderr
     assert done.stderr == ""
@@ -84,7 +84,7 @@ def test_the_tool_ref_key_is_empty_without_a_tool_ref_and_the_profiles_text_with
 
     selected = {}
     for name in ("plain", "pinned"):
-        done = resolve(GD_PROFILES_DIR=str(root), PROFILE=name, FORCE="1")
+        done = resolve(GD_PROFILES_DIR=str(root), PROFILE=name, ALLOW_UNSAVED="1")
         assert done.returncode == 0, done.stderr
         selected[name] = keys_of(done.stdout)
 
@@ -104,7 +104,7 @@ def test_the_tool_ref_key_is_empty_without_a_tool_ref_and_the_profiles_text_with
 def test_the_selection_prints_no_provider_toggle(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 0, done.stderr
     printed = [name for name in keys_of(done.stdout) if name.endswith("_ENABLED")]
@@ -113,7 +113,7 @@ def test_the_selection_prints_no_provider_toggle(tmp_path: Path) -> None:
 
 def test_the_keys_are_a_function_of_the_selection(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
-    selection = {PROFILES_VARIABLE: str(root), "PROFILE": PROFILE, "FORCE": "1"}
+    selection = {PROFILES_VARIABLE: str(root), "PROFILE": PROFILE, "ALLOW_UNSAVED": "1"}
 
     first = resolve(**selection)
     second = resolve(**selection)
@@ -125,7 +125,9 @@ def test_the_keys_are_a_function_of_the_selection(tmp_path: Path) -> None:
 def test_a_relative_profiles_dir_gives_an_absolute_profile_file(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE), folder="nested")
 
-    done = resolve_in(root, GD_PROFILES_DIR="nested", PROFILE=PROFILE, FORCE="1")
+    done = resolve_in(
+        root, GD_PROFILES_DIR="nested", PROFILE=PROFILE, ALLOW_UNSAVED="1"
+    )
 
     assert done.returncode == 0, done.stderr
     assert keys_of(done.stdout)["PROFILE_FILE"] == str(
@@ -143,7 +145,7 @@ def test_a_profile_folder_that_is_another_profiles_folder_is_refused(
         root / "profiles" / "target", target_is_directory=True
     )
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="linked", FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="linked", ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -198,7 +200,7 @@ def test_both_missing_variables_are_named_in_one_failure() -> None:
 def test_a_profiles_dir_that_is_not_a_directory_is_refused(tmp_path: Path) -> None:
     missing = tmp_path / "nowhere"
 
-    done = resolve(GD_PROFILES_DIR=str(missing), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(missing), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -213,7 +215,7 @@ def test_a_profiles_dir_that_is_not_a_git_repository_is_refused(tmp_path: Path) 
         json.dumps(valid_documents(PROFILE)[PROFILE]), encoding="utf-8"
     )
 
-    done = resolve(GD_PROFILES_DIR=str(plain), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(plain), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -228,7 +230,9 @@ def test_a_profiles_dir_with_a_control_character_is_refused_before_it_can_split_
     line."""
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    done = resolve(GD_PROFILES_DIR=f"{root}\nPROFILE=other", PROFILE=PROFILE, FORCE="1")
+    done = resolve(
+        GD_PROFILES_DIR=f"{root}\nPROFILE=other", PROFILE=PROFILE, ALLOW_UNSAVED="1"
+    )
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -240,7 +244,7 @@ def test_a_missing_profiles_folder_is_a_named_failure(tmp_path: Path) -> None:
     root = generated_root(tmp_path)
     git(root.parent, "init", str(root))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -255,7 +259,7 @@ def test_unknown_profile_lists_the_available_names(tmp_path: Path) -> None:
         "{}", encoding="utf-8"
     )
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="gamma", FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="gamma", ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -269,7 +273,7 @@ def test_an_unknown_profile_in_a_repository_with_none_says_so(tmp_path: Path) ->
     root = profiles_repo(tmp_path, {})
     (root / "profiles").mkdir()
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="gamma", FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="gamma", ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert "no profile named 'gamma'" in done.stderr
@@ -295,7 +299,7 @@ def test_names_outside_the_grammar_are_refused_before_a_path_is_built(
     planted.parent.mkdir(parents=True, exist_ok=True)
     planted.write_text(json.dumps(valid_documents(PROFILE)[PROFILE]), encoding="utf-8")
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=name, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=name, ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -321,7 +325,7 @@ def test_a_credential_shaped_name_is_not_repeated(tmp_path: Path) -> None:
     sentinel = credential_line().split("=", 1)[1].strip()
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=sentinel, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=sentinel, ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert "PROFILE" in done.stderr
@@ -349,7 +353,9 @@ def test_engine_disagreement_fails(
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, engine=engine_field))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ENGINE=engine, FORCE="1")
+    done = resolve(
+        GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ENGINE=engine, ALLOW_UNSAVED="1"
+    )
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -370,7 +376,9 @@ def test_an_engine_that_agrees_with_the_profile_passes(
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, engine=engine_field))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ENGINE=engine, FORCE="1")
+    done = resolve(
+        GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ENGINE=engine, ALLOW_UNSAVED="1"
+    )
 
     assert done.returncode == 0, done.stderr
     keys = keys_of(done.stdout)
@@ -382,7 +390,7 @@ def test_an_instance_profile_sets_engine_and_instance(tmp_path: Path) -> None:
         tmp_path, valid_documents(PROFILE, engine={"instance": "remote-one"})
     )
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 0, done.stderr
     keys = keys_of(done.stdout)
@@ -399,7 +407,7 @@ def test_an_invalid_profile_fails_with_every_problem_listed(tmp_path: Path) -> N
     )
     root = profiles_repo(tmp_path, {PROFILE: document})
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert done.stdout == ""
@@ -418,7 +426,7 @@ def test_a_credential_in_a_profile_field_is_not_repeated(tmp_path: Path) -> None
     )
     root = profiles_repo(tmp_path, {PROFILE: document})
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 1
     assert sentinel not in done.stdout
@@ -447,7 +455,7 @@ def test_the_command_prints_the_one_pinned_definition(tmp_path: Path) -> None:
     share it."""
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 0, done.stderr
     assert (
@@ -469,7 +477,11 @@ def test_the_command_prints_the_one_pinned_definition(tmp_path: Path) -> None:
 def _refusal(root: Path | str, **selection: object) -> str:
     """The message `resolve` refuses with, given the selection; the fake git finds a
     clean repo."""
-    arguments: dict[str, object] = {"profile": PROFILE, "engine": None, "force": True}
+    arguments: dict[str, object] = {
+        "profile": PROFILE,
+        "engine": None,
+        "allow_unsaved": True,
+    }
     arguments.update(selection)
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_module().resolve(profiles_dir=str(root), runner=FakeGit(), **arguments)
@@ -479,7 +491,7 @@ def _refusal(root: Path | str, **selection: object) -> str:
 def test_a_selection_is_printed_as_one_line_per_key(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, engine={"instance": "far"}))
 
-    selection = select_with(root, FakeGit(), force=True)
+    selection = select_with(root, FakeGit(), allow_unsaved=True)
     text = select_module().render(selection)
 
     assert text.endswith("\n")
@@ -491,7 +503,11 @@ def test_a_selection_is_printed_as_one_line_per_key(tmp_path: Path) -> None:
 def test_nothing_set_is_reported_whole(tmp_path: Path) -> None:
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_module().resolve(
-            profiles_dir=None, profile=None, engine=None, force=False, runner=FakeGit()
+            profiles_dir=None,
+            profile=None,
+            engine=None,
+            allow_unsaved=False,
+            runner=FakeGit(),
         )
 
     message = str(raised.value)
@@ -569,7 +585,7 @@ def test_an_engine_that_disagrees_names_both_in_process(
 def test_the_engine_the_profile_names_is_accepted_and_selected(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, engine={"instance": "far"}))
 
-    selection = select_with(root, FakeGit(), engine="far", force=True)
+    selection = select_with(root, FakeGit(), engine="far", allow_unsaved=True)
 
     assert (selection.engine, selection.instance) == ("far", "far")
 
@@ -598,7 +614,7 @@ def test_an_invalid_profile_raises_the_error_that_lists_every_problem(
     kit = importlib.import_module("gd_kit.profile")
 
     with pytest.raises(kit.ProfileError) as raised:
-        select_with(root, FakeGit(), force=True)
+        select_with(root, FakeGit(), allow_unsaved=True)
 
     assert len(raised.value.problems) >= 2
 
@@ -640,13 +656,18 @@ def _set_selection_environment(
     root: Path,
     *,
     engine: str | None = None,
-    force: str | None = None,
+    allow_unsaved: str | None = None,
+    allow_unpushed: str | None = None,
 ) -> None:
-    """The four variables a make target gives, with `engine` and `force` unset when
-    None."""
+    """The variables a make target gives, with `engine`, `allow_unsaved` and
+    `allow_unpushed` unset when None."""
     monkeypatch.setenv(PROFILES_VARIABLE, str(root))
     monkeypatch.setenv("PROFILE", PROFILE)
-    for name, value in (("ENGINE", engine), ("FORCE", force)):
+    for name, value in (
+        ("ENGINE", engine),
+        ("ALLOW_UNSAVED", allow_unsaved),
+        ("ALLOW_UNPUSHED", allow_unpushed),
+    ):
         if value is None:
             monkeypatch.delenv(name, raising=False)
         else:
@@ -657,7 +678,7 @@ def test_the_selection_is_read_from_the_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
-    _set_selection_environment(monkeypatch, root, engine="local", force="1")
+    _set_selection_environment(monkeypatch, root, engine="local", allow_unsaved="1")
 
     selection = select_module().resolve_from_environment(FakeGit())
 
@@ -666,7 +687,7 @@ def test_the_selection_is_read_from_the_environment(
 
 
 @pytest.mark.parametrize(
-    ("force", "guard_runs"),
+    ("allow_unsaved", "guard_runs"),
     [
         ("1", False),
         (None, True),
@@ -676,11 +697,14 @@ def test_the_selection_is_read_from_the_environment(
         ("yes", True),
     ],
 )
-def test_force_skips_the_guard_only_when_it_is_exactly_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, force: str | None, guard_runs: bool
+def test_allow_unsaved_skips_the_guard_only_when_it_is_exactly_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    allow_unsaved: str | None,
+    guard_runs: bool,
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
-    _set_selection_environment(monkeypatch, root, force=force)
+    _set_selection_environment(monkeypatch, root, allow_unsaved=allow_unsaved)
     fake = FakeGit()
 
     select_module().resolve_from_environment(fake)
@@ -688,11 +712,29 @@ def test_force_skips_the_guard_only_when_it_is_exactly_one(
     assert bool(fake.ran("status")) is guard_runs
 
 
+@pytest.mark.parametrize(
+    "value", ["1", "0", "true", ""], ids=["1", "0", "true", "empty"]
+)
+def test_allow_unpushed_never_skips_the_profile_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """The destructive override is not the profile guard's: only `ALLOW_UNSAVED=1`
+    skips it, so a forced clean or rebuild cannot slip an unsaved profile past a
+    selection."""
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    _set_selection_environment(monkeypatch, root, allow_unpushed=value)
+    fake = FakeGit()
+
+    select_module().resolve_from_environment(fake)
+
+    assert fake.ran("status") != [], "the guard ran"
+
+
 def test_an_engine_in_the_environment_must_agree_with_the_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
-    _set_selection_environment(monkeypatch, root, engine="elsewhere", force="1")
+    _set_selection_environment(monkeypatch, root, engine="elsewhere", allow_unsaved="1")
 
     with pytest.raises(select_module().ProfileSelectError, match="elsewhere"):
         select_module().resolve_from_environment(FakeGit())

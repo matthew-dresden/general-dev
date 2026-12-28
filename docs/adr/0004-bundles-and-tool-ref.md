@@ -194,7 +194,7 @@ by name and carry no value.
   commit it resolved to, so a moved tag is invisible to `profile-diff` until a
   rebuild resolves it again. This is a decision and not an oversight.
 - A tag that no branch of origin contains reads as unpushed work in the clone,
-  so a rebuild of it needs `FORCE=1`.
+  so a rebuild of it needs `ALLOW_UNPUSHED=1`.
   [The profile reference](../profiles.md#tool_ref) says what was proved.
 - A bundle is a file in `.devcontainer/bundles` and a name in
   `gd_kit.profile.bundles`, and tests keep the two equal, so a name cannot be in

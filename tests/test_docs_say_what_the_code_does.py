@@ -243,7 +243,7 @@ STALE: list[tuple[str, str, str]] = [
     (
         ".agents/skills/gd-container-lifecycle/SKILL.md",
         "which also removes an orphaned workspace volume",
-        "an orphaned workspace volume is removed only with FORCE=1",
+        "an orphaned workspace volume is removed only with ALLOW_UNPUSHED=1",
     ),
     ("README.md", INSTALL_LINE, INSTALL_WHY),
     ("docs/environment-setup.md", INSTALL_LINE, INSTALL_WHY),
@@ -572,7 +572,7 @@ REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
     ),
     (
         "docs/devcontainer.md",
-        "What `FORCE=1` skips",
+        "What each override skips",
         (".devcontainer/remote-docker/README.md",),
     ),
     (
@@ -626,7 +626,7 @@ SEED = r"reachable from the checked-out branch"
 NOT_FLAGGED = r"only on (?:this|the) Mac is not in the container,? (?:and|so)[^.]*flag"
 LOGIN = r"Claude(?: Code)?'s login and (?:its )?history"
 BARE = r"look at it by hand"
-FORCE_GUARD = r"`FORCE=1` skips the guard"
+OVERRIDE_GUARD = r"`ALLOW_UNPUSHED=1` skips the guard"
 
 # (file, a regex that finds the sentence in the file read with its line breaks
 # collapsed)
@@ -665,8 +665,8 @@ SAYS: list[tuple[str, str]] = [
     ),
     ("docs/devcontainer.md", BARE),
     (".agents/skills/gd-container-lifecycle/SKILL.md", BARE),
-    ("docs/devcontainer.md", FORCE_GUARD),
-    (".agents/skills/gd-container-lifecycle/SKILL.md", FORCE_GUARD),
+    ("docs/devcontainer.md", OVERRIDE_GUARD),
+    (".agents/skills/gd-container-lifecycle/SKILL.md", OVERRIDE_GUARD),
     (
         "docs/profiles.md",
         r"first branch pushed to an empty repository is its only branch",
@@ -949,8 +949,8 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
     ),
     (
         "what a clean and a rebuild do with a volume that has no container",
-        r"(?i)`FORCE=1`\s+removes\s+it|removes\s+it\s+without\s+asking|goes\s+without\s+asking"
-        r"|workspace\s+volume[^.]{0,120}(?:needs|requires)\s+`?FORCE=1",
+        r"(?i)`ALLOW_UNPUSHED=1`\s+removes\s+it|removes\s+it\s+without\s+asking|goes\s+without\s+asking"
+        r"|workspace\s+volume[^.]{0,120}(?:needs|requires)\s+`?ALLOW_UNPUSHED=1",
         ("docs/devcontainer.md",),
     ),
     (

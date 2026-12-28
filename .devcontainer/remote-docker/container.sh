@@ -100,7 +100,7 @@ rdc_settle_unfinished_volume() {
     printf '%s[ERROR]%s could not tell whether a container of profile %s exists, so volume %s was left as it is\n' "$RD_RED" "$RD_RESET" "'${PROFILE:-<none>}'" "$volume" >&2
     printf '        docker said why above. Once the engine answers, the command that works depends on what it holds:\n' >&2
     printf '          a container of the profile exists:  %s%s%s\n' "$RD_BOLD" "$(rdc_make "$RD_REPLACE_TARGET")" "$RD_RESET" >&2
-    printf '          none exists (the volume is a seed this build made):  %s%s FORCE=1%s\n' "$RD_BOLD" "$(rdc_make "$RD_REPLACE_TARGET")" "$RD_RESET" >&2
+    printf '          none exists (the volume is a seed this build made):  %s%s ALLOW_UNPUSHED=1%s\n' "$RD_BOLD" "$(rdc_make "$RD_REPLACE_TARGET")" "$RD_RESET" >&2
     return 0
   fi
   if [ -n "$holders" ]; then
@@ -532,7 +532,7 @@ rdc_check_one() {
         "container, from each repository named above, then retry:" \
         "  ${RD_BOLD}$(rdc_make exec)${RD_RESET}" \
         "" \
-        "Or destroy it deliberately:  ${RD_BOLD}$(rdc_make clean) FORCE=1${RD_RESET}"
+        "Or destroy it deliberately:  ${RD_BOLD}$(rdc_make clean) ALLOW_UNPUSHED=1${RD_RESET}"
       ;;
     *)
       rd_fail "The workspace of ${name} could not be inspected (the guard ended with status ${status})" \
@@ -540,7 +540,7 @@ rdc_check_one() {
         "output above. The container has to be running, with git and python3 in it:" \
         "  ${RD_BOLD}$(rdc_make start)${RD_RESET}" \
         "" \
-        "Or destroy it without looking:  ${RD_BOLD}$(rdc_make clean) FORCE=1${RD_RESET}"
+        "Or destroy it without looking:  ${RD_BOLD}$(rdc_make clean) ALLOW_UNPUSHED=1${RD_RESET}"
       ;;
   esac
 }
@@ -707,7 +707,7 @@ rdc_require_branch_on_origin() {
   # add ref names and escape codes to one.
   local unpushed
   unpushed="$(git -C "$REPO_ROOT" log --oneline --no-show-signature --no-decorate --no-color "origin/${branch}..HEAD" 2> /dev/null || true)"
-  if [ -n "$unpushed" ] && [ "${FORCE:-0}" != "1" ]; then
+  if [ -n "$unpushed" ] && [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
     rd_fail "$(printf '%s\n' "$unpushed" | wc -l | tr -d ' ') commit(s) are not on origin/${branch}" \
       "The container is cloned from origin, so these would simply not be in it:" \
       "" \
@@ -716,7 +716,7 @@ rdc_require_branch_on_origin() {
       "Push them:" \
       "  ${RD_BOLD}git push origin ${branch}${RD_RESET}" \
       "" \
-      "Or build without them, deliberately:  ${RD_BOLD}$(rdc_make build) FORCE=1${RD_RESET}"
+      "Or build without them, deliberately:  ${RD_BOLD}$(rdc_make build) ALLOW_UNPUSHED=1${RD_RESET}"
   fi
 }
 
@@ -794,7 +794,7 @@ rdc_build_prereqs() {
 
   dirty_config=""
   [ -n "$TOOL_REF" ] || dirty_config="$(git -C "$REPO_ROOT" status --porcelain -- .devcontainer)"
-  if [ -n "$dirty_config" ] && [ "${FORCE:-0}" != "1" ]; then
+  if [ -n "$dirty_config" ] && [ "${ALLOW_UNSAVED:-0}" != "1" ]; then
     rd_fail ".devcontainer has uncommitted changes" \
       "$(rd_quote "$dirty_config")" \
       "" \
@@ -808,7 +808,7 @@ rdc_build_prereqs() {
       "A change you made on purpose: commit it (and push it, for a remote engine)." \
       "" \
       "Or build deliberately anyway, with the config as it is:" \
-      "  ${RD_BOLD}$(rdc_make build) FORCE=1${RD_RESET}"
+      "  ${RD_BOLD}$(rdc_make build) ALLOW_UNSAVED=1${RD_RESET}"
   fi
 
   # What the build seeds, and what it clones with, is read here and not once the first volume
@@ -1288,7 +1288,7 @@ rdc_origin_url() {
 rdc_create_volume() {
   local volume="$1"
   if docker volume inspect "$volume" > /dev/null 2>&1; then
-    rd_die "volume '${volume}' appeared after this build checked that it did not exist, so it is not this build's to seed or to remove. Another build of profile '${PROFILE:-<none>}' may be running, or it was made by hand. To remove it and build again: '$(rdc_make rebuild) FORCE=1'."
+    rd_die "volume '${volume}' appeared after this build checked that it did not exist, so it is not this build's to seed or to remove. Another build of profile '${PROFILE:-<none>}' may be running, or it was made by hand. To remove it and build again: '$(rdc_make rebuild) ALLOW_UNPUSHED=1'."
   fi
   rd_log "creating volume ${volume}"
   rd_docker volume create "$volume" > /dev/null
@@ -1570,7 +1570,7 @@ SEED
 rdc_require_no_workspace_volume() {
   local volume="$WORKSPACE_VOLUME"
   if docker volume inspect "$volume" > /dev/null 2>&1; then
-    rd_die "volume '${volume}' already exists with no container using it, so the unpushed-work guard cannot look in it. To remove it anyway: '$(rdc_make clean) FORCE=1', or '$(rdc_make rebuild) FORCE=1' to do both."
+    rd_die "volume '${volume}' already exists with no container using it, so the unpushed-work guard cannot look in it. To remove it anyway: '$(rdc_make clean) ALLOW_UNPUSHED=1', or '$(rdc_make rebuild) ALLOW_UNPUSHED=1' to do both."
   fi
 }
 
@@ -2261,10 +2261,10 @@ rdc_require_claude_volume_kept() {
 # (a rebuild), `remove` takes it with the container (a clean). The run says which, volume by volume.
 rdc_clean_one() {
   local persist="$1" id="$2" name image volumes image_held=1
-  if [ "${FORCE:-0}" != "1" ]; then
+  if [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
     rdc_check_one "$id"
   else
-    rd_log "FORCE=1, skipping the unpushed-work check for $(rdc_container_name "$id")"
+    rd_log "ALLOW_UNPUSHED=1, skipping the unpushed-work check for $(rdc_container_name "$id")"
   fi
 
   name="$(rdc_container_name "$id")"
@@ -2314,8 +2314,8 @@ rdc_clean_one() {
 
 # Refuses to go on when `volume` exists and its `devcontainer.persist` label is not `expected` (empty
 # for a volume that carries none). A volume found by a name is taken for the profile's only when it
-# says it is, so one that belongs to something else is never used or removed for it, whatever FORCE
-# says: a build asks before it keeps the Claude volume, and a clean asks before it removes it.
+# says it is, so one that belongs to something else is never used or removed for it, whatever any
+# override says: a build asks before it keeps the Claude volume, and a clean asks before it removes it.
 rdc_require_persist_label() {
   local volume="$1" what="$2" expected="$3" label found wanted
   docker volume inspect "$volume" > /dev/null 2>&1 || return 0
@@ -2330,7 +2330,7 @@ rdc_require_persist_label() {
   rd_fail "Volume '${volume}' is not the ${what} volume of profile '${PROFILE:-<none>}', so it is left alone" \
     "It carries ${found}, and a ${what} volume carries ${wanted}. A volume that belongs to something" \
     "else, another profile whose name makes the same volume name or one made by hand, is never" \
-    "used or removed for this profile, and FORCE=1 does not change that." \
+    "used or removed for this profile, and no override changes that." \
     "" \
     "Look at it:  ${RD_BOLD}docker volume inspect ${volume}${RD_RESET}" \
     "If it is yours to remove:  ${RD_BOLD}docker volume rm ${volume}${RD_RESET}"
@@ -2342,11 +2342,11 @@ rdc_require_persist_label() {
 #
 # The unpushed-work guard runs inside a container, so with none it cannot look at the workspace
 # volume, which holds the clone of the checkout and whatever was committed or changed in it. It is
-# removed only with FORCE=1 (decision D19). The Claude volume holds Claude's login and its history,
-# not work that exists nowhere else, so a clean takes it unasked. Every check comes before the first
-# removal, so a refusal leaves both volumes as they were. The label of the Claude volume is one of
-# them for a rebuild too, which leaves the volume: the build that follows keeps it and refuses one
-# that lacks the label (rdc_ensure_claude_volume), and by then the workspace volume would be gone.
+# removed only with ALLOW_UNPUSHED=1 (decision D19). The Claude volume holds Claude's login and its
+# history, not work that exists nowhere else, so a clean takes it unasked. Every check comes before
+# the first removal, so a refusal leaves both volumes as they were. The label of the Claude volume is
+# one of them for a rebuild too, which leaves the volume: the build that follows keeps it and refuses
+# one that lacks the label (rdc_ensure_claude_volume), and by then the workspace volume would be gone.
 rdc_remove_orphans() {
   local persist="$1" target="$2" workspace_held=0 claude_held=0 removed=""
   if docker volume inspect "$WORKSPACE_VOLUME" > /dev/null 2>&1; then
@@ -2360,17 +2360,17 @@ rdc_remove_orphans() {
     rdc_require_persist_label "$WORKSPACE_VOLUME" workspace ""
   fi
   rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
-  if [ "$workspace_held" -eq 1 ] && [ "${FORCE:-0}" != "1" ]; then
+  if [ "$workspace_held" -eq 1 ] && [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
     rd_fail "Profile '${PROFILE:-<none>}' has no container, and its workspace volume '${WORKSPACE_VOLUME}' is still there" \
       "The unpushed-work guard runs inside the container, and there is no container, so nothing has" \
       "looked at what this volume holds. It is the clone of your checkout and whatever was committed" \
       "or changed in it, which may exist nowhere else, so it is not removed unasked." \
       "" \
-      "Remove it anyway, without the guard:  ${RD_BOLD}$(rdc_make "$target") FORCE=1${RD_RESET}"
+      "Remove it anyway, without the guard:  ${RD_BOLD}$(rdc_make "$target") ALLOW_UNPUSHED=1${RD_RESET}"
   fi
 
   if [ "$workspace_held" -eq 1 ]; then
-    rd_log "removing orphaned workspace volume ${WORKSPACE_VOLUME}, FORCE=1 skipped the unpushed-work guard"
+    rd_log "removing orphaned workspace volume ${WORKSPACE_VOLUME}, ALLOW_UNPUSHED=1 skipped the unpushed-work guard"
     rd_docker volume rm "$WORKSPACE_VOLUME" > /dev/null
     removed+=" ${WORKSPACE_VOLUME}"
   fi

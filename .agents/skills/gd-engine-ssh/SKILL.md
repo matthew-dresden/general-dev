@@ -108,7 +108,8 @@ first, deliberately.
   - Failure message:
     `instance '<name>' still holds this project's container(s): <names>`
   - Remedy: Run `make clean PROFILE=<name>` for each profile that
-    `make list-containers` shows on the engine (FORCE=1 additionally bypasses
+    `make list-containers` shows on the engine (ALLOW_UNPUSHED=1 additionally
+    bypasses
     its unpushed-work guard, only on an explicit operator instruction), then
     re-run `make engine-remove INSTANCE=<name> CONFIRM=remove`.
 - the operator confirmed the removal

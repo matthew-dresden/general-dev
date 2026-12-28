@@ -426,8 +426,8 @@ once, each naming its place in the document.
 
 Commit the new profile on a branch of your clone first. This step is the first
 to select the profile as a container target does, and the selection stops with
-`has no commit yet` for a folder that no commit has touched, with `FORCE=1` no
-help. The commit need not be pushed: the push and the pull request are step
+`has no commit yet` for a folder that no commit has touched, with no override
+to help. The commit need not be pushed: the push and the pull request are step
 10.
 
 ```sh
@@ -691,8 +691,8 @@ none of them needs more than these steps.
   refuses while `.devcontainer/` has uncommitted changes, and lists each path.
   A path marked `??` is not tracked: one that you did not write, and that no
   current release makes, is read by nothing, so delete it and build again. A
-  change you made on purpose is committed first, or `FORCE=1` builds with the
-  files as they are.
+  change you made on purpose is committed first, or `ALLOW_UNSAVED=1` builds
+  with the files as they are.
 - Two private files that an earlier release's `make init` made besides the two
   this release makes: one listed the AWS profiles and one the host
   credentials. A profile holds both now ([profiles.md](profiles.md)), and
@@ -721,10 +721,10 @@ none of them needs more than these steps.
   its build refuses while the old one exists. Docker does not remove a volume
   that a container mounts, stopped or not, so the container above is removed
   first, and then `docker volume rm <volume>` removes the volume. So does the
-  `make clean PROFILE=<name> FORCE=1` that the refusal names, once no container
-  holds it ([a volume with no
-  container](devcontainer.md#a-volume-with-no-container) says why `FORCE=1` is
-  needed).
+  `make clean PROFILE=<name> ALLOW_UNPUSHED=1` that the refusal names, once no
+  container holds it ([a volume with no
+  container](devcontainer.md#a-volume-with-no-container) says why
+  `ALLOW_UNPUSHED=1` is needed).
 - Keychain items stored under the old service. The default service is
   `devcontainer/general-dev/<NAME>`, with the project name this repository
   pins where an earlier release put the name of the folder it was cloned into,
@@ -811,8 +811,9 @@ which a build of release 2.0.0 or a later one sets in every container.
     remote ref contains.
   - Then run `make rebuild PROFILE=<name>`. It removes the container and its
     workspace volume, which holds the only copy of what the check listed, so it
-    refuses while the check finds work that is not pushed, and `FORCE=1` goes
-    past that guard and discards the work ([Guarding unpushed
+    refuses while the check finds work that is not pushed, and
+    `ALLOW_UNPUSHED=1` goes past that guard and discards the work
+    ([Guarding unpushed
     work](devcontainer.md#guarding-unpushed-work)). The Claude state volume,
     which holds the login and the history, is kept, and the new container
     records the bundles of its profile and the record of them.

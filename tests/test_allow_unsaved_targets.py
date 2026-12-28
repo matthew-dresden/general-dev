@@ -3,10 +3,10 @@ themselves.
 
 A container records the ref its profile was built from, so a target that builds or
 pushes from the profile file refuses a profile with uncommitted changes or commits that
-are not pushed, unless `FORCE=1`. A target that only acts on a container that exists
-reads nothing from the file, and accepts one: stopping a container, or removing it, must
-not need `FORCE=1`, which also skips the unpushed-work guard that a removal is there to
-run.
+are not pushed, unless `ALLOW_UNSAVED=1`. A target that only acts on a container that
+exists reads nothing from the file, and accepts one: stopping a container, or removing
+it, must not need `ALLOW_UNSAVED=1`, and must not reach for `ALLOW_UNPUSHED=1` either,
+which skips the unpushed-work guard that a removal is there to run.
 
 The Makefile says it in one place per target, the flag `profile-resolve` is given. `make
 -n` prints a recipe without running it, so each case reads that flag for one target and

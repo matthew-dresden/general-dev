@@ -326,17 +326,20 @@ def test_build_refuses_an_unpushed_profile_unless_force(tmp_path: Path) -> None:
     assert build.timeline() == [], (
         "a profile that is not saved is refused before any engine call"
     )
-    forced = build.make("build", FORCE="1")
+    allowed = build.make("build", ALLOW_UNSAVED="1")
 
     assert refused.returncode != 0
-    assert "not pushed" in refused.stderr and "FORCE=1" in refused.stderr, (
+    assert "not pushed" in refused.stderr and "ALLOW_UNSAVED=1" in refused.stderr, (
         refused.stderr
     )
-    assert forced.returncode == 0, forced.stderr[-600:]
+    assert "ALLOW_UNPUSHED" not in refused.stderr, (
+        "the refusal names the override that lifts it, and no other"
+    )
+    assert allowed.returncode == 0, allowed.stderr[-600:]
     assert [call.argv[0] for call in build.kit.devcontainer.calls()] == [
         "read-configuration",
         "up",
-    ], "only the forced build reached the devcontainer CLI, and it read and built once"
+    ], "only the allowed build reached the devcontainer CLI, and it read and built once"
 
 
 # ---------------------------------------------------------------------------
@@ -1243,10 +1246,10 @@ def test_a_build_run_without_its_selection_fails_naming_make_build(
 
 
 @pytest.mark.parametrize(
-    "force", ["0", "true", "yes", ""], ids=["0", "true", "yes", "empty"]
+    "allow_unsaved", ["0", "true", "yes", ""], ids=["0", "true", "yes", "empty"]
 )
-def test_no_value_of_force_but_1_builds_a_configuration_that_is_not_committed(
-    tmp_path: Path, force: str
+def test_no_value_of_allow_unsaved_but_1_builds_a_configuration_that_is_not_committed(
+    tmp_path: Path, allow_unsaved: str
 ) -> None:
     build = Build(tmp_path)
     dockerfile = build.root / ".devcontainer" / "Dockerfile"
@@ -1254,9 +1257,11 @@ def test_no_value_of_force_but_1_builds_a_configuration_that_is_not_committed(
         dockerfile.read_text(encoding="utf-8") + "\n# edited\n", encoding="utf-8"
     )
 
-    refused = build.make("build", FORCE=force)
+    refused = build.make("build", ALLOW_UNSAVED=allow_unsaved)
 
-    assert refused.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert refused.returncode != 0, (
+        f"ALLOW_UNSAVED={allow_unsaved} is not ALLOW_UNSAVED=1"
+    )
     assert ".devcontainer has uncommitted changes" in refused.stderr, refused.stderr
     assert build.kit.devcontainer.calls() == []
 
@@ -1274,7 +1279,10 @@ def test_a_configuration_that_is_not_committed_is_refused_on_every_engine(
 
     assert refused.returncode != 0
     assert ".devcontainer has uncommitted changes" in refused.stderr, refused.stderr
-    assert "FORCE=1" in refused.stderr
+    assert "ALLOW_UNSAVED=1" in refused.stderr
+    assert "ALLOW_UNPUSHED" not in refused.stderr, (
+        "the refusal names the override that lifts it, and no other"
+    )
     assert build.kit.devcontainer.calls() == [], (
         "it stopped before anything was read or built"
     )

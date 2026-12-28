@@ -514,7 +514,8 @@ help:
 	row "PROFILE=<name>"        ""       "The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none."; \
 	row "CMD='<command>'"       ""       "With make exec, the command line to run in the container, read by CONTAINER_SHELL. Only a CMD on the make command line counts; one in the environment is ignored."; \
 	row "GD_PROFILES_DIR=<dir>" ""       "Root of your clone of the profiles repository. Set in the environment; there is no default."; \
-	row "FORCE=1"               ""       "Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes."; \
+	row "ALLOW_UNSAVED=1"       ""       "Build with unsaved changes, deliberately: a profile folder not committed and pushed, or .devcontainer files not committed, which the container's ref then does not describe."; \
+	row "ALLOW_UNPUSHED=1"      ""       "Proceed past an unpushed-work guard: build a remote engine without the commits origin holds, or destroy a workspace volume the unpushed-work guard never looked in."; \
 	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
 	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
 	row "PYTEST_WORKERS=<n>"    ""       "How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order."; \
@@ -866,7 +867,7 @@ disconnect:
 	docker context use $$local_context
 
 # The profile a container-level target acts on. `profile-resolve` reads
-# PROFILE, GD_PROFILES_DIR, ENGINE and FORCE from the environment make hands the
+# PROFILE, GD_PROFILES_DIR, ENGINE and ALLOW_UNSAVED from the environment make hands the
 # recipe (a variable given on the command line is exported to it), refuses what
 # a build must not start without -- a variable that is not set, a profile that
 # does not exist or is not valid, an ENGINE that disagrees with the profile's --
@@ -882,8 +883,8 @@ disconnect:
 # UNSAVED_PROFILE_OK for a target that acts on a container that exists and
 # builds or pushes nothing from the profile file, and empty for one that does,
 # which refuses a profile with uncommitted changes or commits that are not
-# pushed unless FORCE=1, because the container records the ref it was built
-# from.
+# pushed unless ALLOW_UNSAVED=1, because the container records the ref it was
+# built from.
 UNSAVED_PROFILE_OK := --allow-unsaved
 
 define PROFILE_SELECTION
@@ -918,8 +919,8 @@ endef
 # clean gates its fleet form behind CONFIRM=destroy (mirroring instance-destroy
 # and bucket-delete): ALL=1 destroys every container this project owns on every
 # engine, so the exact confirming command is stated in the refusal; the
-# per-container unpushed-work guards still run, and FORCE=1 bypasses those too,
-# exactly as the single-container clean.
+# per-container unpushed-work guards still run, and ALLOW_UNPUSHED=1 bypasses
+# those too, exactly as the single-container clean.
 define CONTAINER_FLEET_DISPATCH
 if [ "$(ALL)" = "1" ]; then \
 	if [ -n "$(PROFILE)" ]; then \
@@ -929,7 +930,7 @@ if [ "$(ALL)" = "1" ]; then \
 	fi; \
 	if [ "$(1)" = "clean" ] && [ "$(CONFIRM)" != "destroy" ]; then \
 		printf '\033[0;31m[ERROR]\033[0m ALL=1 destroys every container of this project on every engine -- containers, private volumes and unshared images; confirm it: make clean ALL=1 CONFIRM=destroy\n' >&2; \
-		printf '        The unpushed-work guard still runs per container; FORCE=1 bypasses those too.\n' >&2; \
+		printf '        The unpushed-work guard still runs per container; ALLOW_UNPUSHED=1 bypasses those too.\n' >&2; \
 		exit 1; \
 	fi; \
 	engines="local $$($(DISCOVER_INSTANCE_NAMES))"; \

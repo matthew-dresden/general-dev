@@ -5,7 +5,8 @@ A container records the git ref of the profile it was built from: the last commi
 touched the profile's own folder, which is the commit the guard checked, or the
 `profiles/<name>/vX.Y.Z` tag on it when there is one (decision D23). A build refuses a
 profile whose own folder has uncommitted changes or commits that are not pushed, or
-whose file is not the committed one, unless `FORCE=1` says it is meant. The decisions
+whose file is not the committed one, unless `ALLOW_UNSAVED=1` says it is meant. The
+decisions
 are driven through the injected `Runner` with a fake, so each branch is a case that
 starts no repository and the fake's answers are the whole of what the code can know. The
 cases at the end of each section run the same command against real git in a temporary
@@ -69,8 +70,8 @@ def test_ref_is_the_profile_tag_on_its_commit_else_the_commit(tmp_path: Path) ->
     tagged = FakeGit(tags=tags, commit=completed(f"{COMMIT}\n"))
     untagged = FakeGit(commit=completed(f"{COMMIT}\n"))
 
-    with_tag = select_with(root, tagged, force=True)
-    without_tag = select_with(root, untagged, force=True)
+    with_tag = select_with(root, tagged, allow_unsaved=True)
+    without_tag = select_with(root, untagged, allow_unsaved=True)
 
     assert with_tag.profile_ref == "profiles/demo/v1.10.0"
     assert without_tag.profile_ref == COMMIT
@@ -102,7 +103,7 @@ def test_ref_is_the_profile_tag_on_its_commit_else_the_commit(tmp_path: Path) ->
         pytest.param(completed(""), "has no commit yet", id="no-commit-in-the-folder"),
     ],
 )
-def test_a_commit_that_git_cannot_name_is_refused_even_with_force(
+def test_a_commit_that_git_cannot_name_is_refused_even_with_allow_unsaved(
     tmp_path: Path, commit: subprocess.CompletedProcess[str], needle: str
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
@@ -110,7 +111,7 @@ def test_a_commit_that_git_cannot_name_is_refused_even_with_force(
     with pytest.raises(
         select_module().ProfileSelectError, match="profiles/demo/"
     ) as raised:
-        select_with(root, FakeGit(commit=commit), force=True)
+        select_with(root, FakeGit(commit=commit), allow_unsaved=True)
 
     assert needle in str(raised.value)
 
@@ -119,7 +120,7 @@ def test_the_ref_in_a_real_repository_moves_with_the_commits_of_the_profile(
     tmp_path: Path,
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, "other"))
-    selection = {PROFILES_VARIABLE: str(root), "PROFILE": PROFILE, "FORCE": "1"}
+    selection = {PROFILES_VARIABLE: str(root), "PROFILE": PROFILE, "ALLOW_UNSAVED": "1"}
     checked = _last_commit_of(root)
     git(root, "tag", "profiles/demo/v1.2.0", checked)
     git(root, "tag", "profiles/demo/v1.10.0", checked)
@@ -166,40 +167,45 @@ NO_UPSTREAM = completed(
                 "uncommitted",
                 " M profiles/demo/profile.json",
                 "?? profiles/demo/notes",
-                "FORCE=1",
+                "ALLOW_UNSAVED=1",
             ),
             id="dirty",
         ),
         pytest.param(
             {"ahead": AHEAD},
-            ("not pushed", "abc1234 change the demo profile", "push", "FORCE=1"),
+            (
+                "not pushed",
+                "abc1234 change the demo profile",
+                "push",
+                "ALLOW_UNSAVED=1",
+            ),
             id="unpushed",
         ),
         pytest.param(
             {"ahead": NO_UPSTREAM},
-            ("cannot tell", "upstream", "FORCE=1"),
+            ("cannot tell", "upstream", "ALLOW_UNSAVED=1"),
             id="no-upstream",
         ),
     ],
 )
-def test_dirty_or_unpushed_profile_is_refused_unless_force(
+def test_dirty_or_unpushed_profile_is_refused_unless_allow_unsaved(
     tmp_path: Path,
     answers: dict[str, subprocess.CompletedProcess[str]],
     needles: tuple[str, ...],
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     refused = FakeGit(**answers)
-    forced = FakeGit(**answers)
+    allowed = FakeGit(**answers)
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_with(root, refused)
-    selection = select_with(root, forced, force=True)
+    selection = select_with(root, allowed, allow_unsaved=True)
 
     for needle in needles:
         assert needle in str(raised.value), needle
     assert selection.profile == PROFILE
-    assert forced.ran("status") == []
-    assert _guard_logs(forced) == [], "the guard's own commands are all skipped"
+    assert allowed.ran("status") == []
+    assert _guard_logs(allowed) == [], "the guard's own commands are all skipped"
 
 
 def _guard_logs(fake: FakeGit) -> list[tuple[str, ...]]:
@@ -247,12 +253,15 @@ def test_the_guard_compares_the_profile_file_with_the_blob_head_holds(
     [
         pytest.param(
             {"committed": completed("", 1)},
-            ("profiles/demo/profile.json is not committed", "FORCE=1"),
+            ("profiles/demo/profile.json is not committed", "ALLOW_UNSAVED=1"),
             id="not-at-head",
         ),
         pytest.param(
             {"held": completed(f"{'f' * 40}\n")},
-            ("profiles/demo/profile.json differs from the committed file", "FORCE=1"),
+            (
+                "profiles/demo/profile.json differs from the committed file",
+                "ALLOW_UNSAVED=1",
+            ),
             id="another-blob",
         ),
         pytest.param(
@@ -265,23 +274,23 @@ def test_the_guard_compares_the_profile_file_with_the_blob_head_holds(
         ),
     ],
 )
-def test_a_file_that_is_not_the_committed_one_is_refused_unless_force(
+def test_a_file_that_is_not_the_committed_one_is_refused_unless_allow_unsaved(
     tmp_path: Path,
     answers: dict[str, subprocess.CompletedProcess[str]],
     needles: tuple[str, ...],
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
-    forced = FakeGit(**answers)
+    allowed = FakeGit(**answers)
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_with(root, FakeGit(**answers))
-    selection = select_with(root, forced, force=True)
+    selection = select_with(root, allowed, allow_unsaved=True)
 
     for needle in needles:
         assert needle in str(raised.value), needle
     assert selection.profile == PROFILE
-    assert forced.ran("hash-object") == []
-    assert forced.ran("rev-parse") == [("rev-parse", "--show-toplevel")]
+    assert allowed.ran("hash-object") == []
+    assert allowed.ran("rev-parse") == [("rev-parse", "--show-toplevel")]
 
 
 def test_a_detached_head_is_not_given_the_push_advice_in_process(
@@ -311,7 +320,7 @@ def test_a_profiles_dir_that_git_does_not_know_is_refused_before_anything_else(
     fake = FakeGit(toplevel=completed("", GIT_FATAL, "fatal: not a git repository"))
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
-        select_with(root, fake, force=True)
+        select_with(root, fake, allow_unsaved=True)
 
     assert PROFILES_VARIABLE in str(raised.value)
     assert "not inside a git repository" in str(raised.value)
@@ -336,7 +345,7 @@ def test_git_saying_the_plain_not_a_repository_is_reported_as_that(
     fake = FakeGit(toplevel=completed("", GIT_FATAL, said))
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
-        select_with(root, fake, force=True)
+        select_with(root, fake, allow_unsaved=True)
 
     assert "is not inside a git repository" in str(raised.value)
     assert f"Point {PROFILES_VARIABLE} at the root of that clone" in str(raised.value)
@@ -374,7 +383,7 @@ def test_git_refusing_for_another_reason_says_what_it_said_and_only_its_first_li
     )
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
-        select_with(root, fake, force=True)
+        select_with(root, fake, allow_unsaved=True)
 
     message = str(raised.value)
     assert PROFILES_VARIABLE in message
@@ -469,12 +478,12 @@ def test_a_missing_git_binary_is_a_named_failure(tmp_path: Path) -> None:
             profiles_dir=str(root),
             profile=PROFILE,
             engine=None,
-            force=True,
+            allow_unsaved=True,
             runner=no_git,
         )
 
 
-def test_a_clean_pushed_profile_resolves_without_force(tmp_path: Path) -> None:
+def test_a_clean_pushed_profile_resolves_without_an_override(tmp_path: Path) -> None:
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
 
     done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
@@ -483,19 +492,22 @@ def test_a_clean_pushed_profile_resolves_without_force(tmp_path: Path) -> None:
     assert keys_of(done.stdout)["PROFILE_REF"] == rev_parse(root, "HEAD")
 
 
-def test_a_repository_with_no_upstream_is_refused_and_force_goes_ahead(
+def test_a_repository_with_no_upstream_is_refused_and_allow_unsaved_goes_ahead(
     tmp_path: Path,
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
     refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
-    forced = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    allowed = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert refused.returncode == 1
     assert refused.stdout == ""
     assert "upstream" in refused.stderr
-    assert "FORCE=1" in refused.stderr
-    assert forced.returncode == 0, forced.stderr
+    assert "ALLOW_UNSAVED=1" in refused.stderr
+    assert "ALLOW_UNPUSHED" not in refused.stderr, (
+        "the refusal names the override that lifts it, and no other"
+    )
+    assert allowed.returncode == 0, allowed.stderr
 
 
 def test_an_edited_profile_is_refused_in_a_real_repository(tmp_path: Path) -> None:
@@ -505,12 +517,12 @@ def test_an_edited_profile_is_refused_in_a_real_repository(tmp_path: Path) -> No
     )
 
     refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
-    forced = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    allowed = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert refused.returncode == 1
     assert refused.stdout == ""
     assert "profiles/demo/profile.json" in refused.stderr
-    assert forced.returncode == 0, forced.stderr
+    assert allowed.returncode == 0, allowed.stderr
 
 
 def test_a_profile_commit_that_is_not_pushed_is_refused_in_a_real_repository(
@@ -563,7 +575,7 @@ def test_a_profiles_dir_below_the_repository_root_is_guarded_by_its_own_folder(
 
 
 @pytest.mark.parametrize(
-    ("answers", "force", "needles"),
+    ("answers", "allow_unsaved", "needles"),
     [
         pytest.param(
             {"status": completed("", GIT_FATAL, "fatal: bad status\n")},
@@ -588,13 +600,13 @@ def test_a_profiles_dir_below_the_repository_root_is_guarded_by_its_own_folder(
 def test_a_git_command_that_fails_is_a_named_failure_with_what_git_said(
     tmp_path: Path,
     answers: dict[str, subprocess.CompletedProcess[str]],
-    force: bool,
+    allow_unsaved: bool,
     needles: tuple[str, ...],
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
-        select_with(root, FakeGit(**answers), force=force)
+        select_with(root, FakeGit(**answers), allow_unsaved=allow_unsaved)
 
     for needle in needles:
         assert needle in str(raised.value), needle
@@ -752,24 +764,24 @@ def test_the_ref_is_the_tag_on_the_commit_that_last_touched_the_profile(
     git(root, "tag", "profiles/other/v7.0.0")
     assert rev_parse(root, "HEAD") != checked
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert done.returncode == 0, done.stderr
     assert keys_of(done.stdout)["PROFILE_REF"] == "profiles/demo/v1.10.0"
 
 
-def test_a_profile_that_no_commit_touched_has_no_ref_to_record_even_with_force(
+def test_a_profile_that_no_commit_touched_has_no_ref_to_record_and_no_override(
     tmp_path: Path,
 ) -> None:
     """A folder that was never committed has no commit to name, and HEAD would name one
-    that does not hold it. `FORCE=1` skips the guard of what is saved, and records
-    nothing false."""
+    that does not hold it. `ALLOW_UNSAVED=1` skips the guard of what is saved, and
+    records nothing false."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     fresh = profile_file(root, "fresh")
     fresh.parent.mkdir(parents=True)
     fresh.write_text(json.dumps(valid_documents("fresh")["fresh"]), encoding="utf-8")
 
-    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="fresh", FORCE="1")
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="fresh", ALLOW_UNSAVED="1")
 
     assert done.returncode == 1, done.stdout
     assert done.stdout == ""
@@ -811,14 +823,17 @@ def test_a_profile_file_that_is_ignored_and_not_committed_is_refused(
     root = _ignored_and_edited(tmp_path)
 
     refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
-    forced = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    allowed = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert refused.returncode == 1, refused.stdout
     assert refused.stdout == ""
     assert _PROFILE_PATH in refused.stderr
     assert "not committed" in refused.stderr
-    assert "FORCE=1" in refused.stderr
-    assert forced.returncode == 0, forced.stderr
+    assert "ALLOW_UNSAVED=1" in refused.stderr
+    assert "ALLOW_UNPUSHED" not in refused.stderr, (
+        "the refusal names the override that lifts it, and no other"
+    )
+    assert allowed.returncode == 0, allowed.stderr
 
 
 def test_a_target_that_builds_nothing_resolves_a_profile_file_that_is_ignored(
@@ -843,14 +858,17 @@ def test_an_edit_that_git_was_told_not_to_look_at_is_refused(
     assert git(root, "status", "--porcelain") == "", "the flag hides the edit"
 
     refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
-    forced = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+    allowed = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, ALLOW_UNSAVED="1")
 
     assert refused.returncode == 1, refused.stdout
     assert refused.stdout == ""
     assert _PROFILE_PATH in refused.stderr
     assert "differs from the committed" in refused.stderr
-    assert "FORCE=1" in refused.stderr
-    assert forced.returncode == 0, forced.stderr
+    assert "ALLOW_UNSAVED=1" in refused.stderr
+    assert "ALLOW_UNPUSHED" not in refused.stderr, (
+        "the refusal names the override that lifts it, and no other"
+    )
+    assert allowed.returncode == 0, allowed.stderr
 
 
 def test_a_committed_unchanged_profile_file_is_not_refused_by_the_file_check(
@@ -884,7 +902,10 @@ def test_a_detached_head_is_told_to_check_out_a_branch_not_to_push_one(
     assert "detached" in refused.stderr
     assert "check out a branch" in refused.stderr
     assert "--set-upstream origin HEAD" not in refused.stderr
-    assert "FORCE=1" in refused.stderr
+    assert "ALLOW_UNSAVED=1" in refused.stderr
+    assert "ALLOW_UNPUSHED" not in refused.stderr, (
+        "the refusal names the override that lifts it, and no other"
+    )
 
 
 def test_a_branch_with_no_upstream_is_still_told_to_push_it(tmp_path: Path) -> None:

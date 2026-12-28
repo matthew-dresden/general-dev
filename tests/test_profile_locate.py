@@ -98,7 +98,7 @@ def test_resolve_still_refuses_what_locate_reads(tmp_path: Path) -> None:
             profiles_dir=str(root),
             profile=PROFILE,
             engine=None,
-            force=False,
+            allow_unsaved=False,
             runner=dirty,
         )
 

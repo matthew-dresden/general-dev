@@ -150,8 +150,8 @@ def test_fleet_teardown_is_gated_behind_confirm_destroy(makefile_text: str) -> N
     assert "make clean ALL=1 CONFIRM=destroy" in define, (
         "the refusal states the exact confirming command, like bucket-delete"
     )
-    assert "FORCE=1 bypasses those too" in define, (
-        "the refusal also states the separate role FORCE keeps"
+    assert "ALLOW_UNPUSHED=1 bypasses those too" in define, (
+        "the refusal also states the separate role the workspace override keeps"
     )
 
 

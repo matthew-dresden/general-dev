@@ -266,14 +266,16 @@ jobs:
           GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
         run: make ci-git-credentials PROFILE=ci-ssh <<< "$GITHUB_TOKEN"
 
-      # FORCE=1 skips the profile guard and the check for unpushed commits, as
-      # in profile-build. The checkout is the branch of the pull request, which
-      # origin holds, so both may pass without it, which no run has shown yet.
+      # ALLOW_UNSAVED=1 skips the profile guard: a runner checkout is on no
+      # branch of its own, so the guard has no upstream to compare with. The
+      # checkout is the branch of the pull request, which origin holds, so the
+      # check for unpushed commits passes without an override, which no run has
+      # shown yet.
       - name: Build the container of the ci-ssh profile on the ssh engine
         shell: bash
         env:
           GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
-        run: make build PROFILE=ci-ssh FORCE=1
+        run: make build PROFILE=ci-ssh ALLOW_UNSAVED=1
 
       - name: Verify the container of the ci-ssh profile against it
         shell: bash
@@ -294,7 +296,7 @@ jobs:
         shell: bash
         env:
           GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
-        run: make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1
+        run: make clean PROFILE=ci-ssh CONFIRM=destroy ALLOW_UNPUSHED=1
 
       # The removal again, and its answer is the check. With a container to
       # tear down or a volume to remove it says what it removed, and only when
@@ -308,7 +310,7 @@ jobs:
           GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
         run: |
           set -euo pipefail
-          out="$(make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1 2>&1)" || {
+          out="$(make clean PROFILE=ci-ssh CONFIRM=destroy ALLOW_UNPUSHED=1 2>&1)" || {
             printf '%s\n' "$out"
             echo "the removal failed, as listed above" >&2
             exit 1
@@ -487,11 +489,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: make ci-git-credentials PROFILE=ci-local <<< "$GITHUB_TOKEN"
 
-      # FORCE=1 skips the profile guard. The checkout is a branch that is pushed,
-      # so the guard may pass without it, which no run has shown yet.
+      # ALLOW_UNSAVED=1 skips the profile guard: a runner checkout is on no
+      # branch of its own, so the guard has no upstream to compare with. The
+      # checkout is a branch that is pushed, so the guard may pass without it,
+      # which no run has shown yet.
       - name: Build the container
         shell: bash
-        run: make build PROFILE=ci-local FORCE=1
+        run: make build PROFILE=ci-local ALLOW_UNSAVED=1
 
       - name: Verify the container against the profile
         shell: bash
@@ -506,7 +510,7 @@ jobs:
       - name: Remove the container and its volumes
         if: always()
         shell: bash
-        run: make clean PROFILE=ci-local CONFIRM=destroy FORCE=1
+        run: make clean PROFILE=ci-local CONFIRM=destroy ALLOW_UNPUSHED=1
 
       # A profile that selects the four bundles no default holds, built from
       # this checkout like the first. The verification asks for the commands of
@@ -514,7 +518,7 @@ jobs:
       # other bundle is there.
       - name: Build the container of the profile that selects four bundles
         shell: bash
-        run: make build PROFILE=ci-bundles FORCE=1
+        run: make build PROFILE=ci-bundles ALLOW_UNSAVED=1
 
       - name: Verify the container of the bundle profile against it
         shell: bash
@@ -527,7 +531,7 @@ jobs:
       - name: Remove the container and its volumes of the bundle profile
         if: always()
         shell: bash
-        run: make clean PROFILE=ci-bundles CONFIRM=destroy FORCE=1
+        run: make clean PROFILE=ci-bundles CONFIRM=destroy ALLOW_UNPUSHED=1
 
       # A profile pinned to the first release whose Python feature names a line
       # the feature verifies: the build resolves the tag on origin, reads the
@@ -536,7 +540,7 @@ jobs:
       # failure of the pinned path leaves the builds of this checkout reported.
       - name: Build the container of the profile pinned to a release
         shell: bash
-        run: make build PROFILE=ci-pinned FORCE=1
+        run: make build PROFILE=ci-pinned ALLOW_UNSAVED=1
 
       - name: Verify the container of the pinned profile against it
         shell: bash
@@ -549,4 +553,4 @@ jobs:
       - name: Remove the container and its volumes of the pinned profile
         if: always()
         shell: bash
-        run: make clean PROFILE=ci-pinned CONFIRM=destroy FORCE=1
+        run: make clean PROFILE=ci-pinned CONFIRM=destroy ALLOW_UNPUSHED=1

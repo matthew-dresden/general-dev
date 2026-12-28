@@ -32,12 +32,13 @@ before anything is destroyed, when the build prerequisites fail or a volume
 with the name of the Claude state volume cannot be kept (`## Guards`);
 this skill re-implements none of these refusals, since doing so would be
 exactly the duplicated primitive Section 3 forbids. What the two targets
-cannot do on their own is say why each guard exists, what `FORCE=1` gives up,
+cannot do on their own is say why each guard exists, what the override that
+lifts it gives up,
 and what the alternative costs: one push from inside the container, or one
 commit and push of `.devcontainer`, neither of which loses anything. This
 skill states the commits or the diff it found, the exact command that
-resolves it, and exactly what `FORCE=1` would discard, and it never sets
-`FORCE` itself: an override is a decision only the operator makes, in their
+resolves it, and exactly what the override would discard, and it never sets
+an override itself: an override is a decision only the operator makes, in their
 own shell, after being told what it costs.
 
 Scope is container-level only (`## Scope`): the two operations this skill runs
@@ -75,9 +76,9 @@ behind is exactly the case where the exit code and the truth disagree.
   - What this skill runs: `make clean ALL=1 CONFIRM=destroy`
   - Confirmation: Confirmation, always, and the make-level gate enforces it:
     without `CONFIRM=destroy` the target refuses and states the exact confirming
-    command. `FORCE=1` still separately bypasses each container's unpushed-work
-    guard. `ALL=1` takes every container of the project on every engine and
-    refuses `PROFILE` beside it.
+    command. `ALLOW_UNPUSHED=1` still separately bypasses each container's
+    unpushed-work guard. `ALL=1` takes every container of the project on every
+    engine and refuses `PROFILE` beside it.
 - Rebuild in place
   - What this skill runs: `make rebuild PROFILE=<name>`
   - Confirmation: Confirmation, always.
@@ -114,7 +115,8 @@ re-deriving the container id, its image or its volumes a second way:
    profile may have left, because a real `make clean PROFILE=<name>` goes on
    to its own no-container branch (`rdc_remove_orphans`): it refuses to remove
    an orphaned workspace volume, named by the selection's `WORKSPACE_VOLUME`,
-   unless `FORCE=1` is given, since the unpushed-work guard runs inside a
+   unless `ALLOW_UNPUSHED=1` is given, since the unpushed-work guard runs
+   inside a
    container and nothing has looked at what that volume holds, and, for a clean
    only, it removes an orphaned Claude state volume named by `CLAUDE_VOLUME`
    without asking (a rebuild keeps that one). This skill reads both names with
@@ -196,19 +198,21 @@ neither `make clean PROFILE=<name>` nor `make rebuild PROFILE=<name>`, reports
 plainly that nothing was destroyed, and the inventory already read in
 `## Inventory` remains the current, unchanged state of the machine.
 
-Confirming does not itself pass `FORCE=1`. If, once confirmed, the target this
+Confirming does not itself pass an override. If, once confirmed, the target this
 skill runs still refuses on one of `## Guards`' guards (a guard `## Inventory`
 step 4 could not pre-flight, or one whose state changed between the inventory
 read and the run), this skill reports that refusal exactly as `## Guards` states
-it and stops; it never retries the same run with `FORCE=1` substituted in on the
-operator's own behalf.
+it and stops; it never retries the same run with an override substituted in on
+the operator's own behalf.
 
 ## Guards
 
-Both operations this skill runs are gated by the guards `make help`'s own
-`FORCE=1` line names together: "Proceed past the unpushed-work and
-uncommitted-config guards, and past a profile with unsaved changes." (`Makefile`'s
-`OPTIONS` section, spec Section 14.1). This skill sets `FORCE` on none of them,
+Both operations this skill runs are gated by the guards that the two override
+entries of
+`make help` name, each by the one variable that lifts it: "Build with unsaved
+changes, deliberately" (`ALLOW_UNSAVED=1`) and "Proceed past an unpushed-work
+guard" (`ALLOW_UNPUSHED=1`) (`Makefile`'s `OPTIONS` section, spec Section
+14.1). This skill sets an override on none of them,
 ever; every remedy below is stated to the operator, who runs it themselves. The
 first guard runs on every engine and has no local/remote split. The second
 guard's build prerequisites also run on every engine; a remote engine adds the
@@ -249,21 +253,25 @@ differently than the target it is about to run.
     never called pushed: the report says the guard cannot look inside it, to
     look at it by hand (it may be the git directory of a clone made with
     `--separate-git-dir` whose work tree is not in the workspace), and that
-    `FORCE=1` skips the guard. A workspace with no repository, or one the guard
+    `ALLOW_UNPUSHED=1` skips the guard. A workspace with no repository, or one
+    the guard
     could not read or inspect (exit status 2), is an error and never a pass: the
-    target refuses it, and only `FORCE=1` goes on. The guard sees the clone in
+    target refuses it, and only `ALLOW_UNPUSHED=1` goes on. The guard sees the
+    clone in
     the container only. Unless the profile pins a `tool_ref`, the local seed
     carries the checked-out branch, so a branch that is only on the Mac is not
     in the container and is not flagged.
   - With no container: the guard runs inside a container, so a workspace
     volume that is left is not looked at. `rdc_remove_orphans` refuses to
-    remove it for a clean or for a rebuild unless `FORCE=1` is given, and
+    remove it for a clean or for a rebuild unless `ALLOW_UNPUSHED=1` is given,
+    and
     `rdc_build` refuses to build while it exists. A volume whose
     `devcontainer.persist` label is not the expected one (none on a workspace
     volume, `claude` on the Claude state volume) is never removed, with
-    `FORCE=1` or without it, and a build refuses a volume with the name of the
+    an override or without it, and a build refuses a volume with the name of the
     Claude state volume that lacks the label before it keeps it, as a clean and
-    a rebuild refuse it before they remove anything, whatever `FORCE` says, and
+    a rebuild refuse it before they remove anything, whatever any override
+    says, and
     a rebuild asks the same while a container exists (`docs/devcontainer.md`, A
     volume with no container). The Claude state volume holds Claude's login and
     its history, and no work that exists nowhere else, so a clean removes it
@@ -275,9 +283,9 @@ differently than the target it is about to run.
     container), then `git push` there (a branch with no upstream needs
     `git push -u origin <branch>`), the remedy `rdc_check_one` states. With no
     container there is nothing to push from, so the operator looks at the left
-    volume on the engine before deciding on `FORCE=1`.
-  - What `FORCE=1` discards: `rdc_clean_one` never even calls `rdc_check_one`
-    under `FORCE=1`, so whatever the guard would have listed is discarded
+    volume on the engine before deciding on `ALLOW_UNPUSHED=1`.
+  - What `ALLOW_UNPUSHED=1` discards: `rdc_clean_one` never even calls `rdc_check_one`
+    under `ALLOW_UNPUSHED=1`, so whatever the guard would have listed is discarded
     unseen: the uncommitted changes, the branches with no upstream, the
     commits no remote has, the stashes and the tags no remote ref contains, in
     every repository of the workspace, and, with no container, everything in the
@@ -310,13 +318,15 @@ differently than the target it is about to run.
     rebuilding, push this machine's own branch (`git push origin <branch>`) for
     a remote engine, and commit and push the profile folder in the profiles
     repository, per the remedy each refusal states.
-  - What `FORCE=1` discards: Each of these checks is skipped under `FORCE=1`, so
-    the rebuilt container is built from `.devcontainer` content that exists only
-    on this operator's own machine, without the commits of this checkout that
-    origin lacks (for a profile that pins no `tool_ref`), and from a profile
-    file whose ref does not describe it, with nothing in git able to reproduce
-    any of them. `FORCE=1` is one switch for both guards, so it also skips the
-    first (`docs/devcontainer.md`, What `FORCE=1` skips).
+  - What each override discards: `ALLOW_UNSAVED=1` skips the check of
+    `.devcontainer` and the selection's own refusal, so the rebuilt container is
+    built from `.devcontainer` content that exists only on this operator's own
+    machine and from a profile file whose ref does not describe it, with nothing
+    in git able to reproduce either. `ALLOW_UNPUSHED=1` skips the check for the
+    commits of this checkout that origin lacks (for a profile that pins no
+    `tool_ref`), so they are built in by no clone anywhere. Each refusal names
+    its own variable and no other
+    (`docs/devcontainer.md`, What each override skips).
 
 For a rebuild, this skill pre-flights the second guard in `## Inventory` step 4
 by invoking `make build PROFILE=<name>` against the already-existing container
@@ -344,7 +354,7 @@ tag without `DEV=1`, or is older than the oldest release this tool builds from.
 It can also refuse for a prerequisite of a pinned build that this machine lacks
 (`docs/devcontainer.md`, A pinned `tool_ref`). This skill states such a refusal
 unchanged, as a missing prerequisite and not as one of the guards, waits for the
-operator to fix it, and never sets `DEV=1` or `FORCE=1` on the operator's
+operator to fix it, and never sets `DEV=1` or an override on the operator's
 behalf.
 
 ## Scope
@@ -424,7 +434,8 @@ with what the target itself claims.
   technique `## Guards` states. On either guard's failure at any point
   (pre-flight or the target's own later, identical check): stop, list the
   commits or the `.devcontainer` diff, name the exact remedy, state exactly what
-  `FORCE=1` would discard, and never set `FORCE` on the operator's behalf. No
+  the override would discard, and never set an override on the operator's
+  behalf. No
   confirmation is asked while a guard is unresolved, and
   `## Verification and report` never runs.
 - An action the skill took did not verify: After a clean or a rebuild runs, this
@@ -485,7 +496,8 @@ with what the target itself claims.
 - Section 3.3: `rdc_backend`, `rdc_container_ids` and `rdc_require_container`,
   the primitives `## Inventory` and `## Verification and report` reuse rather
   than resolving container state a second way.
-- Section 14.1: `FORCE=1`'s own `make help` line, the guards it proceeds past,
+- Section 14.1: the two override entries of `make help`, `ALLOW_UNSAVED=1` and
+  `ALLOW_UNPUSHED=1`, and the guards each proceeds past,
   which `## Guards` names.
 - `docs/profiles.md`: how a profile selects its container and volumes, and the
   refusal of a profile folder with unsaved changes.

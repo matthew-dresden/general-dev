@@ -478,10 +478,10 @@ make check PROFILE=<name>   # exits non-zero if the workspace holds
   ([Guarding unpushed work](../../docs/devcontainer.md#guarding-unpushed-work)).
 - `make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` run this first
   on a container that exists, and refuse to destroy a workspace that holds work
-  nothing else has or that could not be inspected. `FORCE=1` on either
-  overrides that deliberately, and [what it
-  skips](../../docs/devcontainer.md#what-force1-skips) is stated once, in the
-  devcontainer internals, with what they do when [no container
+  nothing else has or that could not be inspected. `ALLOW_UNPUSHED=1` on either
+  overrides that deliberately, and [what each override
+  skips](../../docs/devcontainer.md#what-each-override-skips) is stated once, in
+  the devcontainer internals, with what they do when [no container
   exists](../../docs/devcontainer.md#a-volume-with-no-container).
 - The underlying query for the main checkout alone, if you want to run it by
   hand:
@@ -609,13 +609,13 @@ It refuses to start, before anything is made or removed, when:
 - Branch missing from `origin`, or has unpushed commits (a remote engine only,
   and not for a profile that pins a `tool_ref`)
   - Why: the checkout is cloned from origin
-  - Override: `FORCE=1`
+  - Override: `ALLOW_UNPUSHED=1`
 - `.devcontainer` has uncommitted changes (every engine, and not for a profile
   that pins a `tool_ref`, which reads the folder of the ref)
   - Why: config is read from your machine while the checkout comes from
     commits, so the container would not contain the config that built it
-  - Override: `FORCE=1`, or commit the change; a path marked `??` that no
-    current release makes is deleted
+  - Override: `ALLOW_UNSAVED=1`, or commit the change; a path marked `??` that
+    no current release makes is deleted
 - `shell.env` is not readable (the local engine and an SSH engine)
   - Why: the build seeds it into the workspace volume
   - Fix: `make init`
@@ -629,7 +629,7 @@ It refuses to start, before anything is made or removed, when:
     container](../../docs/devcontainer.md#creating-the-container) says how
 - The profile's folder has uncommitted changes or unpushed commits
   - Why: the container records the ref of its profile
-  - Override: `FORCE=1`
+  - Override: `ALLOW_UNSAVED=1`
 - A container for this profile already exists on the engine
   - Fix: `make rebuild PROFILE=<name>` replaces it, `make up PROFILE=<name>`
     uses it

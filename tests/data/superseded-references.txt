@@ -33,6 +33,13 @@
 # schema of a profile, and git_user is a local variable of the clone credential, so each
 # has a pattern tied to the one superseded form of it.
 
+# The one blanket override that skipped every guard at once, replaced by the two
+# overrides named for what each lifts, ALLOW_UNSAVED and ALLOW_UNPUSHED. FORCE as a word
+# is the superseded form wherever it stands alone: a command-line assignment, the shell's
+# default test, the Python constant's value and a document's mention are all found by
+# this one entry, so it is the removal pin for the whole blanket.
+pattern	force-blanket	\bFORCE\b	make build FORCE=1	make build ALLOW_UNSAVED=1
+
 # The selectors and names a container was addressed by before a profile named it.
 pattern	container-selector	(?<![A-Za-z0-9_])CONTAINER=	make clean CONTAINER=<name>	CONTAINER_SHELL=/bin/bash make exec PROFILE=<name>
 pattern	container-variable-braced-default	\$\{CONTAINER:	[ -n "${CONTAINER:-}" ] && echo x	the `CONTAINER_NAME` the selection prints
@@ -41,7 +48,7 @@ pattern	container-variable-braced-alternate	\$\{CONTAINER-	echo "${CONTAINER-non
 pattern	container-variable-make	\$\(CONTAINER\)	if [ -n "$(CONTAINER)" ]; then echo x; fi	the $(CONTAINER_NAME) the selection prints
 pattern	container-variable-quoted	"\$CONTAINER"	echo "$CONTAINER"	echo "$CONTAINER_NAME"
 pattern	container-variable-named	`CONTAINER`	run it with `CONTAINER` set	the `CONTAINER_NAME` the selection prints
-pattern	build-time-name-on-a-command	\bmake\s+[a-z][a-z-]*(?:\s+[A-Z_]+=\S*)*\s+NAME=	make build FORCE=1 NAME=foo	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
+pattern	build-time-name-on-a-command	\bmake\s+[a-z][a-z-]*(?:\s+[A-Z_]+=\S*)*\s+NAME=	make build PROFILE=<name> NAME=foo	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
 pattern	build-time-name-placeholder	(?<![A-Za-z0-9_])NAME=<	set NAME=<name> first	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
 pattern	name-variable-braced-default	\$\{NAME:	rd_fail "no container named ${NAME:-}"	the NAME of the secret
 pattern	name-variable-braced-closed	\$\{NAME\}	rd_fail "no container named ${NAME}"	the NAME of the secret

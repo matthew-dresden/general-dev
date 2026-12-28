@@ -27,7 +27,7 @@ reported is unknown and a list of missing items that leaves it out would be wron
 
 The fix of a keychain item that is missing or empty is the `creds-init` target, which
 selects the profile as a build does and refuses a folder that no commit touched,
-whatever `FORCE` says: there is no ref to record. A profile that is only written has no
+which no override lifts: there is no ref to record. A profile only written has no
 such commit, which is where every first profile starts, so the fix of an item says to
 commit the folder first when none did (`folder_is_committed`, asked of git on its own
 runner and never of the machine's helpers). A keychain that would not answer the read

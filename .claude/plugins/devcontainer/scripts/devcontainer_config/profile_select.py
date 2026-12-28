@@ -26,14 +26,14 @@ everything a build must not start without, in this order:
 - `ENGINE` names a different engine from the profile's, since one run addresses one
   engine.
 - The profile's own folder has uncommitted changes, or commits that are not pushed,
-  unless `FORCE` is `1`. Only `profiles/<name>/` is looked at, so a change to another
-  profile does not count. The container records the profile's ref, and a ref that does
-  not describe the file the build read would be a false record. The guard also refuses a
-  profile file that git does not show as changed and that is still not the committed
-  one: a file that `.gitignore` hides, or that carries a skip-worktree or
+  unless `ALLOW_UNSAVED` is `1`. Only `profiles/<name>/` is looked at, so a change to
+  another profile does not count. The container records the profile's ref, and a ref
+  that does not describe the file the build read would be a false record. The guard also
+  refuses a profile file that git does not show as changed and that is still not the
+  committed one: a file that `.gitignore` hides, or that carries a skip-worktree or
   assume-unchanged flag.
-- The profile's folder has no commit, since there is no ref to record, which `FORCE`
-  does not change.
+- The profile's folder has no commit, since there is no ref to record, which no override
+  changes.
 
 The ref is the last commit that touched `profiles/<name>/` (decision D23), which is the
 commit the guard checked, so it is on origin whenever the guard passed. A commit that
@@ -83,7 +83,7 @@ from devcontainer_config import containers, repo
 PROFILES_DIR_ENV = "GD_PROFILES_DIR"
 PROFILE_ENV = "PROFILE"
 ENGINE_ENV = "ENGINE"
-FORCE_ENV = "FORCE"
+ALLOW_UNSAVED_ENV = "ALLOW_UNSAVED"
 
 # What a profile name is asked for, which finishes the sentence "Name the profile to
 # ..." when the variable is not set: the selection acts on it, `profile-init` copies it
@@ -92,9 +92,9 @@ PURPOSE_ACT_ON = "act on"
 PURPOSE_COPY = "copy"
 PURPOSE_CREATE = "create"
 
-# The value of `FORCE` that means it: the shell tests `[ "${FORCE:-0}" != "1" ]`, so
-# this does too.
-FORCE_ON = "1"
+# The value of an override variable that means it: the shell tests
+# `[ "${ALLOW_UNSAVED:-0}" != "1" ]`, so this does too.
+OVERRIDE_ON = "1"
 
 # Where a profile lives under the profiles repository, and the folder its tags are named
 # for.
@@ -549,7 +549,8 @@ def _refuse_a_file_that_is_not_the_committed_one(
     """
     path = f"{PROFILES_FOLDER}/{name}/{PROFILE_FILENAME}"
     way_out = (
-        f"Commit and push it, or build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+        f"Commit and push it, or build deliberately anyway: "
+        f"{ALLOW_UNSAVED_ENV}={OVERRIDE_ON}"
     )
     # `HEAD:./<path>` is relative to the folder git is run in, which may be below the
     # root of the repository, as `status -- <pathspec>` is.
@@ -590,7 +591,7 @@ def _no_upstream_advice(runner: Runner, root: Path) -> str:
     A detached HEAD has no branch to give one, and `git push --set-upstream origin HEAD`
     fails there, so the advice is to check a branch out first.
     """
-    force = f"build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+    force = f"build deliberately anyway: {ALLOW_UNSAVED_ENV}={OVERRIDE_ON}"
     if _is_detached(runner, root):
         return (
             "The profiles repository is on a detached HEAD, which has no upstream: "
@@ -614,7 +615,8 @@ def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
     """
     pathspec = f"{PROFILES_FOLDER}/{name}/"
     way_out = (
-        f"Commit and push it, or build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+        f"Commit and push it, or build deliberately anyway: "
+        f"{ALLOW_UNSAVED_ENV}={OVERRIDE_ON}"
     )
     status = _git(runner, root, "status", "--porcelain", "--", pathspec)
     if status.returncode != 0:
@@ -654,7 +656,7 @@ def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
             f"ERROR: {pathspec} has commits that are not pushed\n{commits}\n"
             "The container records the profile's git ref, which others cannot fetch "
             "until it is pushed.\nPush them, or build deliberately anyway: "
-            f"{FORCE_ENV}={FORCE_ON}"
+            f"{ALLOW_UNSAVED_ENV}={OVERRIDE_ON}"
         )
 
 
@@ -681,7 +683,7 @@ def _profile_commit(runner: Runner, root: Path, name: str) -> str:
         raise ProfileSelectError(
             f"ERROR: {pathspec} has no commit yet, so there is no ref to record\n"
             "A container records the commit that holds its profile, and no commit "
-            f"holds this folder. {FORCE_ENV}={FORCE_ON} does not change that. Commit "
+            "holds this folder. No override changes that. Commit "
             "the profile:\n"
             f"  git -C <repository> add {pathspec}\n"
             "  git -C <repository> commit"
@@ -810,15 +812,15 @@ def resolve(
     profiles_dir: str | None,
     profile: str | None,
     engine: str | None,
-    force: bool,
+    allow_unsaved: bool,
     runner: Runner = subprocess_runner,
 ) -> Selection:
     """The `Selection` for `PROFILE`, `GD_PROFILES_DIR` and `ENGINE`, or the failure
     that says why.
 
     `engine` is the caller's `ENGINE`, if it set one, and must agree with the profile;
-    the selection's engine is always the profile's. `force` skips the guard against an
-    uncommitted or unpushed profile, and nothing else.
+    the selection's engine is always the profile's. `allow_unsaved` skips the guard
+    against an uncommitted or unpushed profile, and nothing else.
 
     Raises:
         ProfileSelectError: an input is missing or unusable, the directory is not a git
@@ -835,7 +837,7 @@ def resolve(
         raise ProfileSelectError(
             _engine_disagreement(name, profile_engine, instance, engine)
         )
-    if not force:
+    if not allow_unsaved:
         _refuse_unsaved_changes(runner, root, name)
     return Selection(
         profile=name,
@@ -850,23 +852,24 @@ def resolve(
 def resolve_from_environment(
     runner: Runner = subprocess_runner, *, allow_unsaved: bool = False
 ) -> Selection:
-    """`resolve` for the `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` the process
-    holds.
+    """`resolve` for the `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `ALLOW_UNSAVED` the
+    process holds.
 
-    These are the variables a make target is given. `FORCE` skips the guard only when it
-    is exactly `1`, as the shell's own test does.
+    These are the variables a make target is given. `ALLOW_UNSAVED` skips the guard only
+    when it is exactly `1`, as the shell's own test does. The workspace guard's
+    `ALLOW_UNPUSHED` is the container script's to read, and this never consults it.
 
     `allow_unsaved` is for a target that acts on a container that exists and builds or
     pushes nothing from the profile file: it skips the same guard, and nothing else,
-    because such a target records no ref for an edit to falsify. It leaves `FORCE`
-    alone, which also decides what the container script's own guards do.
+    because such a target records no ref for an edit to falsify.
     """
     environment = os.environ
     return resolve(
         profiles_dir=environment.get(PROFILES_DIR_ENV),
         profile=environment.get(PROFILE_ENV),
         engine=environment.get(ENGINE_ENV),
-        force=allow_unsaved or environment.get(FORCE_ENV) == FORCE_ON,
+        allow_unsaved=allow_unsaved
+        or environment.get(ALLOW_UNSAVED_ENV) == OVERRIDE_ON,
         runner=runner,
     )
 

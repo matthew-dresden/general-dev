@@ -897,7 +897,7 @@ def test_the_runbook_commits_the_profile_before_the_first_target_that_selects_it
 
     `make creds-init` selects the profile, and a selection needs a commit that touched
     the profile's folder, which no step before it makes. Without the sentence a reader
-    follows steps 6 and 7 to the letter and step 8 stops, with `FORCE=1` no help, on a
+    follows steps 6 and 7 to the letter and step 8 stops, with no override to help, on a
     profile that is valid.
     """
     section = _section_text_normalized(_STORE_SECTION_HEADING)

@@ -125,7 +125,7 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   container, its private volumes, its image; the Claude state volume only for a
   clean) and what will survive (shared volumes, the base image, and for a rebuild
   the Claude state volume); explains the unpushed-work and uncommitted-config
-  guards rather than only enforcing them, never sets `FORCE` itself, destroys
+  guards rather than only enforcing them, never sets an override itself, destroys
   container state only (never an instance, which stays behind `GATE-DESTROY`),
   and ends by reporting what was destroyed and what survived from a fresh
   post-operation read

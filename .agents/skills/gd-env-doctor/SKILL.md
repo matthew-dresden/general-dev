@@ -80,7 +80,7 @@ operator (or the named skill) to run, never a run of this skill's own
   - What this skill runs: `make status` and `make check PROFILE=<name>`
   - Notes: The two dispatch reads `## Findings`' container-state group is built
     on; remedies name `make up PROFILE=<name>`, `make build PROFILE=<name>` and
-    `make clean PROFILE=<name> FORCE=1` for the operator. When the question
+    `make clean PROFILE=<name> ALLOW_UNPUSHED=1` for the operator. When the question
     spans engines rather than the active one, `make list-containers` is the
     fleet read `gd-container-verify`'s own map carries.
 - Drift
@@ -228,7 +228,7 @@ already built on those primitives, rather than a new resolution scheme.
     inside the container (`make exec PROFILE=<name>`, then `git push` in each
     repository the finding names) since a rebuild seeds a fresh volume and none
     of this comes back, or destroy it deliberately with
-    `make clean PROFILE=<name> FORCE=1`. Then re-run `gd-env-doctor`.
+    `make clean PROFILE=<name> ALLOW_UNPUSHED=1`. Then re-run `gd-env-doctor`.
 
 ### Drift
 

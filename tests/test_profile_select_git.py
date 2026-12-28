@@ -70,8 +70,8 @@ def test_ref_is_the_profile_tag_on_its_commit_else_the_commit(tmp_path: Path) ->
     tagged = FakeGit(tags=tags, commit=completed(f"{COMMIT}\n"))
     untagged = FakeGit(commit=completed(f"{COMMIT}\n"))
 
-    with_tag = select_with(root, tagged, force=True)
-    without_tag = select_with(root, untagged, force=True)
+    with_tag = select_with(root, tagged, allow_unsaved=True)
+    without_tag = select_with(root, untagged, allow_unsaved=True)
 
     assert with_tag.profile_ref == "profiles/demo/v1.10.0"
     assert without_tag.profile_ref == COMMIT
@@ -111,7 +111,7 @@ def test_a_commit_that_git_cannot_name_is_refused_even_with_allow_unsaved(
     with pytest.raises(
         select_module().ProfileSelectError, match="profiles/demo/"
     ) as raised:
-        select_with(root, FakeGit(commit=commit), force=True)
+        select_with(root, FakeGit(commit=commit), allow_unsaved=True)
 
     assert needle in str(raised.value)
 
@@ -199,7 +199,7 @@ def test_dirty_or_unpushed_profile_is_refused_unless_allow_unsaved(
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_with(root, refused)
-    selection = select_with(root, allowed, force=True)
+    selection = select_with(root, allowed, allow_unsaved=True)
 
     for needle in needles:
         assert needle in str(raised.value), needle
@@ -284,7 +284,7 @@ def test_a_file_that_is_not_the_committed_one_is_refused_unless_allow_unsaved(
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_with(root, FakeGit(**answers))
-    selection = select_with(root, allowed, force=True)
+    selection = select_with(root, allowed, allow_unsaved=True)
 
     for needle in needles:
         assert needle in str(raised.value), needle
@@ -320,7 +320,7 @@ def test_a_profiles_dir_that_git_does_not_know_is_refused_before_anything_else(
     fake = FakeGit(toplevel=completed("", GIT_FATAL, "fatal: not a git repository"))
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
-        select_with(root, fake, force=True)
+        select_with(root, fake, allow_unsaved=True)
 
     assert PROFILES_VARIABLE in str(raised.value)
     assert "not inside a git repository" in str(raised.value)
@@ -345,7 +345,7 @@ def test_git_saying_the_plain_not_a_repository_is_reported_as_that(
     fake = FakeGit(toplevel=completed("", GIT_FATAL, said))
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
-        select_with(root, fake, force=True)
+        select_with(root, fake, allow_unsaved=True)
 
     assert "is not inside a git repository" in str(raised.value)
     assert f"Point {PROFILES_VARIABLE} at the root of that clone" in str(raised.value)
@@ -383,7 +383,7 @@ def test_git_refusing_for_another_reason_says_what_it_said_and_only_its_first_li
     )
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
-        select_with(root, fake, force=True)
+        select_with(root, fake, allow_unsaved=True)
 
     message = str(raised.value)
     assert PROFILES_VARIABLE in message
@@ -478,7 +478,7 @@ def test_a_missing_git_binary_is_a_named_failure(tmp_path: Path) -> None:
             profiles_dir=str(root),
             profile=PROFILE,
             engine=None,
-            force=True,
+            allow_unsaved=True,
             runner=no_git,
         )
 
@@ -575,7 +575,7 @@ def test_a_profiles_dir_below_the_repository_root_is_guarded_by_its_own_folder(
 
 
 @pytest.mark.parametrize(
-    ("answers", "force", "needles"),
+    ("answers", "allow_unsaved", "needles"),
     [
         pytest.param(
             {"status": completed("", GIT_FATAL, "fatal: bad status\n")},
@@ -600,13 +600,13 @@ def test_a_profiles_dir_below_the_repository_root_is_guarded_by_its_own_folder(
 def test_a_git_command_that_fails_is_a_named_failure_with_what_git_said(
     tmp_path: Path,
     answers: dict[str, subprocess.CompletedProcess[str]],
-    force: bool,
+    allow_unsaved: bool,
     needles: tuple[str, ...],
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
-        select_with(root, FakeGit(**answers), force=force)
+        select_with(root, FakeGit(**answers), allow_unsaved=allow_unsaved)
 
     for needle in needles:
         assert needle in str(raised.value), needle

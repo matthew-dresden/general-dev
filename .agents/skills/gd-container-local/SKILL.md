@@ -265,7 +265,7 @@ the two disagree, and it never reruns the target on its own to try again.
   password, or, for a profile that sets `tool_ref`, a ref origin does not have,
   an origin that is not https, a missing credential or a missing `timeout`) is
   stated with its remedy and waited on, and the remedy names the command that
-  ran, which the operator runs again; this skill never sets `FORCE` or `DEV=1`.
+  ran, which the operator runs again; this skill never sets an override or `DEV=1`.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   creates no AWS resource, runs no `terragrunt apply` or `terragrunt destroy`,
   and performs no phase 4 cutover. `GATE-APPLY`, `GATE-CUTOVER` and

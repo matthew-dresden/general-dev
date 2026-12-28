@@ -177,14 +177,14 @@ def select_with(
     *,
     profile: str | None = PROFILE,
     engine: str | None = None,
-    force: bool = False,
+    allow_unsaved: bool = False,
 ) -> profile_select.Selection:
     """`resolve` of the selection with the fake git."""
     return profile_select.resolve(
         profiles_dir=str(root),
         profile=profile,
         engine=engine,
-        force=force,
+        allow_unsaved=allow_unsaved,
         runner=runner,
     )
 

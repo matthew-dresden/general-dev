@@ -42,7 +42,7 @@ count as repositories and so does every clone under `repos/`, and it reports, fo
   repository by its path and never calls it pushed. The folder may also be the git
   directory of a clone made with `--separate-git-dir` whose work tree is not under the
   workspace, which holds nothing that is lost, so the report does not say to remove it:
-  it says to look at it by hand, and that `FORCE=1` skips the guard.
+  it says to look at it by hand, and that `ALLOW_UNPUSHED=1` skips the guard.
 
 A bare repository that a `.git` gitfile names is the git directory of the repository
 that holds the gitfile, and the repository is the one that is checked: the `.bare` of a
@@ -758,7 +758,7 @@ def _unchecked(repository: str) -> Finding:
     advice = (
         "the guard cannot look inside it, so look at it by hand: it may be the git "
         "directory of a clone that is already pushed, or a repository that holds work "
-        "found nowhere else. FORCE=1 skips this guard"
+        "found nowhere else. ALLOW_UNPUSHED=1 skips this guard"
     )
     return Finding(repository, UNCHECKED, summary, (advice,))
 

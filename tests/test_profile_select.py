@@ -477,7 +477,11 @@ def test_the_command_prints_the_one_pinned_definition(tmp_path: Path) -> None:
 def _refusal(root: Path | str, **selection: object) -> str:
     """The message `resolve` refuses with, given the selection; the fake git finds a
     clean repo."""
-    arguments: dict[str, object] = {"profile": PROFILE, "engine": None, "force": True}
+    arguments: dict[str, object] = {
+        "profile": PROFILE,
+        "engine": None,
+        "allow_unsaved": True,
+    }
     arguments.update(selection)
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_module().resolve(profiles_dir=str(root), runner=FakeGit(), **arguments)
@@ -487,7 +491,7 @@ def _refusal(root: Path | str, **selection: object) -> str:
 def test_a_selection_is_printed_as_one_line_per_key(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, engine={"instance": "far"}))
 
-    selection = select_with(root, FakeGit(), force=True)
+    selection = select_with(root, FakeGit(), allow_unsaved=True)
     text = select_module().render(selection)
 
     assert text.endswith("\n")
@@ -499,7 +503,11 @@ def test_a_selection_is_printed_as_one_line_per_key(tmp_path: Path) -> None:
 def test_nothing_set_is_reported_whole(tmp_path: Path) -> None:
     with pytest.raises(select_module().ProfileSelectError) as raised:
         select_module().resolve(
-            profiles_dir=None, profile=None, engine=None, force=False, runner=FakeGit()
+            profiles_dir=None,
+            profile=None,
+            engine=None,
+            allow_unsaved=False,
+            runner=FakeGit(),
         )
 
     message = str(raised.value)
@@ -577,7 +585,7 @@ def test_an_engine_that_disagrees_names_both_in_process(
 def test_the_engine_the_profile_names_is_accepted_and_selected(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, engine={"instance": "far"}))
 
-    selection = select_with(root, FakeGit(), engine="far", force=True)
+    selection = select_with(root, FakeGit(), engine="far", allow_unsaved=True)
 
     assert (selection.engine, selection.instance) == ("far", "far")
 
@@ -606,7 +614,7 @@ def test_an_invalid_profile_raises_the_error_that_lists_every_problem(
     kit = importlib.import_module("gd_kit.profile")
 
     with pytest.raises(kit.ProfileError) as raised:
-        select_with(root, FakeGit(), force=True)
+        select_with(root, FakeGit(), allow_unsaved=True)
 
     assert len(raised.value.problems) >= 2
 

@@ -150,7 +150,7 @@ def test_resolve_names_the_variable_and_the_folder_when_the_disk_refuses(
             profiles_dir=str(root),
             profile="gamma",
             engine=None,
-            force=True,
+            allow_unsaved=True,
             runner=FakeGit(),
         )
     except PermissionError as error:
@@ -338,7 +338,7 @@ def test_resolve_names_the_variable_and_the_folder_when_the_disk_refuses_to_look
             profiles_dir=str(root),
             profile=PROFILE,
             engine=None,
-            force=True,
+            allow_unsaved=True,
             runner=FakeGit(),
         )
     except PermissionError as error:

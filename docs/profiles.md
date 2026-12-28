@@ -334,7 +334,8 @@ origin. A release tag on a commit that a branch of origin contains is therefore
 not unpushed work. A tag that no branch of origin contains is: the guard reports
 the detached `HEAD` and the tag, `make check PROFILE=<name>` fails, and
 `make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` refuse until
-`FORCE=1` is given. A commit pinned with `DEV=1` is read the same way. The clone
+`ALLOW_UNPUSHED=1` is given. A commit pinned with `DEV=1` is read the same
+way. The clone
 also holds every tag of origin, and the guard reads no network, so an origin
 that has a tag no branch contains makes every clone of it report that tag, a
 clone at a tag that a branch holds included.
@@ -1254,8 +1255,8 @@ holds account numbers.
 4. Commit the folder and push the branch, with `git push --set-upstream origin
    <branch>` the first time. Every other target that selects the profile,
    `make creds-init PROFILE=<name>` among them, refuses a folder no commit
-   touched, and `FORCE=1` does not change that. A build and a push also refuse
-   commits that are not pushed, unless `FORCE=1` says to go on
+   touched, and no override changes that. A build and a push also refuse
+   commits that are not pushed, unless `ALLOW_UNSAVED=1` says to go on
    ([Selecting a profile](#selecting-a-profile)).
 
 The pushed first branch is the saved state of the first profile. A selection
@@ -1347,7 +1348,8 @@ profile.
 
 `python3 -m devcontainer_config.cli profile-resolve` is the one place that
 decides what a selection means. It reads `PROFILE`, `GD_PROFILES_DIR`, `ENGINE`
-and `FORCE` from the environment, and prints one `KEY=VALUE` line for each of
+and `ALLOW_UNSAVED` from the environment, and prints one `KEY=VALUE` line for
+each of
 these keys, in this order, for the shell to read.
 
 - `PROJECT_NAME`: `general-dev`. It is pinned, not taken from the name of the
@@ -1395,23 +1397,23 @@ refuses, in this order:
   that instance and no other, and unset is always accepted. The selected engine
   is the profile's.
 - A profile folder that has uncommitted changes or commits that are not pushed,
-  unless `FORCE=1`. Only `profiles/<name>/` is looked at, so a change to another
-  profile does not count. A profile file that git does not show as changed and
-  that is still not the committed file is refused as well: one that
+  unless `ALLOW_UNSAVED=1`. Only `profiles/<name>/` is looked at, so a change to
+  another profile does not count. A profile file that git does not show as
+  changed and that is still not the committed file is refused as well: one that
   `.gitignore` hides, one with a skip-worktree or assume-unchanged flag, and a
   symbolic link in its place. A branch with no upstream has nothing to compare
-  with, so it needs `FORCE=1` as well; on a detached `HEAD` the message says to
-  check out a branch and push it with `--set-upstream`. A container records the
-  ref of its profile, and a ref that does not describe the file the build read
-  would be a false record. `--allow-unsaved` skips this one refusal and no
-  other. The make targets that build or push nothing from the file pass it:
-  `creds-init`, which reads and writes nothing of the container, and those that
-  act on a container that exists without changing it, such as `stop`, `exec`,
-  `verify-container` and `profile-diff`, where checking an edit before it is
-  saved is the point of the last two. The ones that build or push from the file
-  do not. `push-creds` refuses a profile with unsaved changes while
+  with, so it needs `ALLOW_UNSAVED=1` as well; on a detached `HEAD` the message
+  says to check out a branch and push it with `--set-upstream`. A container
+  records the ref of its profile, and a ref that does not describe the file the
+  build read would be a false record. `--allow-unsaved` skips this one refusal
+  and no other. The make targets that build or push nothing from the file pass
+  it: `creds-init`, which reads and writes nothing of the container, and those
+  that act on a container that exists without changing it, such as `stop`,
+  `exec`, `verify-container` and `profile-diff`, where checking an edit before
+  it is saved is the point of the last two. The ones that build or push from the
+  file do not. `push-creds` refuses a profile with unsaved changes while
   `profile-validate` and `profile-diff` accept one, so save the profile first.
-- A profile folder that no commit has touched, even with `FORCE=1`, because
+- A profile folder that no commit has touched, which no override lifts, because
   there is no ref to record. The message names the commands that commit it.
 
 `make profile-list` shows every profile with the state of its container. It
@@ -1530,10 +1532,12 @@ A job prepares the build with three make targets, each with `shell: bash`:
 
 Then a job builds a profile in four steps, one after another:
 
-- `make build PROFILE=<name> FORCE=1` builds the container and pushes the
-  profile into it. `FORCE=1` skips the guards that [What `FORCE=1`
-  skips](devcontainer.md#what-force1-skips) lists. The checkout is a pushed
-  branch, so they may pass without it, which no run has shown yet.
+- `make build PROFILE=<name> ALLOW_UNSAVED=1` builds the container and pushes
+  the profile into it. `ALLOW_UNSAVED=1` skips the profile guard, which [What
+  each override skips](devcontainer.md#what-each-override-skips) states with the
+  other. A runner checkout is on no branch of its own, so the guard has no
+  upstream to compare with. The checkout is a pushed branch, so the check for
+  unpushed commits may pass without an override, which no run has shown yet.
 - `make verify-container PROFILE=<name>` and `make check PROFILE=<name>` verify
   the container against the profile and check its repositories. For
   `ci-bundles` the verification is where a bundle that was left out is expected
@@ -1541,15 +1545,16 @@ Then a job builds a profile in four steps, one after another:
   shell, and for `ci-pinned` it checks a container built from the content of
   the release it pins against the verification of this checkout. A container
   that is missing fails both.
-- `make clean PROFILE=<name> CONFIRM=destroy FORCE=1` removes the container
-  and its volumes, and runs even when an earlier step failed.
+- `make clean PROFILE=<name> CONFIRM=destroy ALLOW_UNPUSHED=1` removes the
+  container and its volumes, and runs even when an earlier step failed.
   `CONFIRM=destroy` is read only with `ALL=1`, so it does nothing here.
 
 `profile-build` takes these steps for each profile in turn, `ci-local` first,
 before the next profile starts. `ssh-engine-integration` takes them for `ci-ssh`
 after the probes of the engine and with the forward still open: `make build
-PROFILE=ci-ssh FORCE=1`, `make verify-container PROFILE=ci-ssh`, `make check
-PROFILE=ci-ssh` and `make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1`. A
+PROFILE=ci-ssh ALLOW_UNSAVED=1`, `make verify-container PROFILE=ci-ssh`, `make check
+PROFILE=ci-ssh` and `make clean PROFILE=ci-ssh CONFIRM=destroy
+ALLOW_UNPUSHED=1`. A
 failed step fails the job. It then removes the profile once more, a step that
 also runs when an earlier step failed, and its answer is the check: the removal
 tears down a container that is left and removes a volume that is left, and says

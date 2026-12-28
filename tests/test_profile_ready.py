@@ -803,7 +803,7 @@ def _selected_as_creds_init_selects(root: Path, name: str) -> bool:
     """
     try:
         profile_select.resolve(
-            profiles_dir=str(root), profile=name, engine=None, force=True
+            profiles_dir=str(root), profile=name, engine=None, allow_unsaved=True
         )
     except profile_select.ProfileSelectError:
         return False

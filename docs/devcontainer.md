@@ -1107,8 +1107,8 @@ then.
   reported, as all its commits are. The tags are asked for together, however
   many there are, and linked worktrees share them, so they are reported once. A
   clone holds the tags of origin, so a tag that origin has on a commit that no
-  branch of origin contains is reported in every clone of it, and `FORCE=1` is
-  the way past it
+  branch of origin contains is reported in every clone of it, and
+  `ALLOW_UNPUSHED=1` is the way past it
   ([a pinned `tool_ref`](profiles.md#tool_ref) has the clone at a tag).
 - It reports `UNCHECKED` for a bare repository that no gitfile under the
   workspace names as its git directory, since git cannot say there which
@@ -1117,7 +1117,7 @@ then.
   repository, which does not count. The report says that the guard cannot look
   inside it, to look at it by hand, since it may be the git directory of a clone
   made with `--separate-git-dir` whose work tree is not in the workspace, and
-  that `FORCE=1` skips the guard.
+  that `ALLOW_UNPUSHED=1` skips the guard.
 - A finding names the repository and the branch or file names it is about, never
   what a file holds.
 - It looks at the clone in the container and at nothing on this Mac. Unless the
@@ -1135,7 +1135,7 @@ then.
   no status can show the files beside it. A workspace that could not be
   inspected is never reported as clean, so a clean or a rebuild refuses on 2,
   saying the workspace could not be inspected, and goes on only with
-  `FORCE=1`.
+  `ALLOW_UNPUSHED=1`.
 - Each git call has a deadline, so a repository that git cannot read does not
   hold a clean or a rebuild for good. A call that does not answer is ended with
   every process it started, and the guard ends with status 2 and a message that
@@ -1179,21 +1179,25 @@ then.
   container to do it. It behaves the same on a local and a remote engine.
 - When it refuses, the message lists the findings and offers two ways on: push
   the work from inside the container (`make exec PROFILE=<name>`), or destroy it
-  deliberately with `FORCE=1`.
+  deliberately with `ALLOW_UNPUSHED=1`.
 
-### What `FORCE=1` skips
+### What each override skips
 
-`FORCE=1` is one switch, and it skips both kinds of guard these targets have:
-the check of the profile folder that a target which builds or pushes from a
-profile makes ([Selecting a profile](profiles.md#selecting-a-profile)), and the
-guards of the workspace described here. A clean or a rebuild given it skips the
-unpushed-work guard and says so; a build given it also skips the check for
-unpushed commits on a remote engine and the check of `.devcontainer`
-([Creating the container](#creating-the-container)).
+Two overrides stand where one blanket stood, and each is named for the one
+guard it lifts. `ALLOW_UNSAVED=1` builds deliberately with unsaved changes: the
+check of the profile folder that a target which builds or pushes from a profile
+makes ([Selecting a profile](profiles.md#selecting-a-profile)), and the check
+of `.devcontainer`
+([Creating the container](#creating-the-container)). `ALLOW_UNPUSHED=1`
+proceeds past an unpushed-work guard: the workspace guards described here,
+which a clean or a rebuild given it skips, saying so, and the check for
+unpushed commits on a remote engine. Each refusal names the one variable that
+lifts it, so a deliberate build with unsaved changes cannot also skip the
+guard that stands between a rebuild and the work in the volume.
 
-- It does not skip a profile folder that no commit has touched, since there is
+- Neither skips a profile folder that no commit has touched, since there is
   no ref to record.
-- It does not change what the `devcontainer.persist` label of a volume decides,
+- Neither changes what the `devcontainer.persist` label of a volume decides,
   which [a volume with no container](#a-volume-with-no-container) says.
 
 ### A volume with no container
@@ -1206,19 +1210,20 @@ it refuses a profile that has a container.
 
 - The workspace volume, `general-dev-<name>`, may hold work that exists nowhere
   else, and nothing has looked at it, so it is not removed unasked. Both targets
-  refuse and say so, and `FORCE=1` removes it. A build refuses while it exists,
-  naming the same two commands.
+  refuse and say so, and `ALLOW_UNPUSHED=1` removes it. A build refuses while it
+  exists, naming the same two commands.
 - The Claude state volume holds Claude's login and its history, and no work
   that exists nowhere else, so a clean removes it without asking and says what
   it holds. A rebuild leaves it.
 - A volume whose `devcontainer.persist` label is not the one expected is never
-  removed for the profile, even with `FORCE=1`. A workspace volume carries none
-  and the Claude state volume carries `claude`; a volume that says otherwise
-  belongs to something else, and the message names the `docker volume rm` that
-  removes it if it is yours.
+  removed for the profile, and no override changes that. A workspace volume
+  carries none and the Claude state volume carries `claude`; a volume that says
+  otherwise belongs to something else, and the message names the
+  `docker volume rm` that removes it if it is yours.
 - A volume with the name of the Claude state volume that lacks the label is
   refused by a build before it is kept, and by a clean or a rebuild before
-  anything is removed, whatever `FORCE` says. A rebuild asks the same while a
+  anything is removed, whatever any override says. A rebuild asks the same
+  while a
   container exists, and also refuses one that carries another label. The one it
   takes instead is the volume the container itself mounts with no label, which
   the build makes again with the label.
@@ -1512,7 +1517,7 @@ PROFILE=<name>` followed by it. It runs, in this order:
 
 1. The checks, which come before anything is made or removed, so a build that
    refuses leaves nothing behind and a rebuild that refuses destroys nothing
-   ([Guarding unpushed work](#guarding-unpushed-work) says what `FORCE=1`
+   ([Guarding unpushed work](#guarding-unpushed-work) says what each override
    skips).
    - The profile must be saved (a profile folder with uncommitted changes or
      unpushed commits is refused, as
@@ -1525,7 +1530,8 @@ PROFILE=<name>` followed by it. It runs, in this order:
      mark for it and offers three ways on. A path marked `??` is not tracked,
      and one that you did not write and that no current release makes, such as a
      file an earlier release made, is read by nothing, so delete it. A change
-     made on purpose is committed. `FORCE=1` builds with the files as they are.
+     made on purpose is committed. `ALLOW_UNSAVED=1` builds with the files as
+     they are.
    - `shell.env` must be readable, on the local engine and on an SSH engine,
      which seed it. The EC2, azure and gcp engines bootstrap it from their store.
    - A remote engine also needs an `origin` remote and this machine's credential
@@ -1565,8 +1571,8 @@ PROFILE=<name>` followed by it. It runs, in this order:
    ([the refusal](#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
    When the engine cannot say whether a container exists, the volume is left as
    it is and the run says so, naming `make rebuild PROFILE=<name>` for a
-   container that exists and `make rebuild PROFILE=<name> FORCE=1` for none,
-   which a plain rebuild refuses. When the removal itself fails, the run names
+   container that exists and `make rebuild PROFILE=<name> ALLOW_UNPUSHED=1` for
+   none, which a plain rebuild refuses. When the removal itself fails, the run names
    the `docker volume rm` that removes the volume. A volume that is there when
    the build goes to create it is refused and never removed.
    - The local engine clones this checkout, unless the profile pins a

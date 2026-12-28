@@ -103,10 +103,11 @@ listing established. Each row carries the profile labels of its container.
 
 `profile-resolve` and `profile-list` are the profile selection, thin handlers
 over `devcontainer_config.profile_select`. `profile-resolve` reads `PROFILE`,
-`GD_PROFILES_DIR`, `ENGINE` and `FORCE` from the environment, as the make
-targets pass them, and prints the keys a build needs as one `KEY=VALUE` line
-each, the way `resolve-instance` prints its block; it prints nothing to stdout
-and exits 1 on any refusal, with the operator-facing text on stderr. A profile
+`GD_PROFILES_DIR`, `ENGINE` and `ALLOW_UNSAVED` from the environment, as the
+make targets pass them, and prints the keys a build needs as one `KEY=VALUE`
+line each, the way `resolve-instance` prints its block; it prints nothing to
+stdout and exits 1 on any refusal, with the operator-facing text on stderr. A
+profile
 that is not valid exits 1 too, listing every problem. `--allow-unsaved` skips the
 refusal of a profile folder that has uncommitted changes or commits that are not
 pushed, which the make targets that only act on an existing container pass, and
@@ -281,15 +282,15 @@ _PROFILE_RESOLVE_DESCRIPTION = (
     "is not set, a name outside the grammar, a directory that is not in a git "
     "repository, an unknown or invalid profile, an ENGINE that disagrees with "
     "the profile, and a profile folder with uncommitted changes or commits that "
-    "are not pushed, unless FORCE=1 or --allow-unsaved. Prints nothing to stdout "
-    "and exits 1 on any refusal."
+    "are not pushed, unless ALLOW_UNSAVED=1 or --allow-unsaved. Prints nothing to "
+    "stdout and exits 1 on any refusal."
 )
 
 _PROFILE_ALLOW_UNSAVED_HELP = (
     "Do not refuse a profile folder with uncommitted changes or commits that are "
     "not pushed, and nothing else. For a target that acts on a container that "
-    "exists and builds or pushes nothing from the profile file; it leaves FORCE "
-    "alone, which the container script also reads."
+    "exists and builds or pushes nothing from the profile file; the container "
+    "script's own guard reads ALLOW_UNPUSHED, which this leaves alone."
 )
 
 _PROFILE_OVERRIDE_DESCRIPTION = (
@@ -1409,8 +1410,8 @@ def _run_container_list(args: argparse.Namespace) -> int:
 def _run_profile_resolve(args: argparse.Namespace) -> int:
     """Resolve the profile the environment selects and print the keys a build needs.
 
-    `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` are read from the process
-    environment, as the make targets pass them, and the decisions are
+    `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `ALLOW_UNSAVED` are read from the
+    process environment, as the make targets pass them, and the decisions are
     `profile_select.resolve`'s. Nothing is printed to stdout unless every check passed,
     so a caller that reads the lines never reads a half answer. `--allow-unsaved` is for
     a target that builds and pushes nothing from the file.

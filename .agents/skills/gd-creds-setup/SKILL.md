@@ -181,7 +181,7 @@ and the remedy is always to correct the name in the profile and retry.
   the run naming the credential.
 - The profile folder has changes that are not pushed: the push refuses it,
   naming the folder. Commit and push the profile edit, then re-run; the
-  skill never sets `FORCE`.
+  skill never sets an override.
 - A credential cannot be resolved at push time: `make push-creds PROFILE=<name>`
   fails the whole push naming the credential and its remedy before it writes
   anything: a container is never shipped a subset of the profile (no fallback,

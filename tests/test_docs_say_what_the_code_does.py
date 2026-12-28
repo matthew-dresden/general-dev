@@ -626,7 +626,7 @@ SEED = r"reachable from the checked-out branch"
 NOT_FLAGGED = r"only on (?:this|the) Mac is not in the container,? (?:and|so)[^.]*flag"
 LOGIN = r"Claude(?: Code)?'s login and (?:its )?history"
 BARE = r"look at it by hand"
-FORCE_GUARD = r"`ALLOW_UNPUSHED=1` skips the guard"
+OVERRIDE_GUARD = r"`ALLOW_UNPUSHED=1` skips the guard"
 
 # (file, a regex that finds the sentence in the file read with its line breaks
 # collapsed)
@@ -665,8 +665,8 @@ SAYS: list[tuple[str, str]] = [
     ),
     ("docs/devcontainer.md", BARE),
     (".agents/skills/gd-container-lifecycle/SKILL.md", BARE),
-    ("docs/devcontainer.md", FORCE_GUARD),
-    (".agents/skills/gd-container-lifecycle/SKILL.md", FORCE_GUARD),
+    ("docs/devcontainer.md", OVERRIDE_GUARD),
+    (".agents/skills/gd-container-lifecycle/SKILL.md", OVERRIDE_GUARD),
     (
         "docs/profiles.md",
         r"first branch pushed to an empty repository is its only branch",

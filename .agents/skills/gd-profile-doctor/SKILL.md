@@ -174,7 +174,7 @@ Pushing a profile sections.
     PROFILE=<name>` report nothing wrong
   - Remedy: Name the cause and have the operator commit and push the profile
     in the profiles repository; `gd-profile-apply` then pushes. The skill
-    never passes `FORCE=1`.
+    never passes an override.
 - the finding is not about a container that is absent
   - Prevents: reporting every item as missing when there is no container to
     hold any

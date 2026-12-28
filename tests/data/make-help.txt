@@ -119,7 +119,8 @@ OPTIONS
   PROFILE=<name>                  The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none.
   CMD='<command>'                 With make exec, the command line to run in the container, read by CONTAINER_SHELL. Only a CMD on the make command line counts; one in the environment is ignored.
   GD_PROFILES_DIR=<dir>           Root of your clone of the profiles repository. Set in the environment; there is no default.
-  FORCE=1                         Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes.
+  ALLOW_UNSAVED=1                 Build with unsaved changes, deliberately: a profile folder not committed and pushed, or .devcontainer files not committed, which the container's ref then does not describe.
+  ALLOW_UNPUSHED=1                Proceed past an unpushed-work guard: build a remote engine without the commits origin holds, or destroy a workspace volume the unpushed-work guard never looked in.
   DEV=1                           Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too.
   SKIP_SECRETS_CHECK=1            Do not compare shell.env against Parameter Store, and do not publish it.
   PYTEST_WORKERS=<n>              How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order.

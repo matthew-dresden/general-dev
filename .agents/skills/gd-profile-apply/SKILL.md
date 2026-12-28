@@ -95,7 +95,7 @@ the push step.
     has uncommitted changes or commits that are not pushed
   - Remedy: Have the operator commit and push the profile in the profiles
     repository, through a pull request as `docs/environment-setup.md` step 10
-    says, then start again at the check. The skill never passes `FORCE=1`.
+    says, then start again at the check. The skill never passes an override.
 - the operator has seen what will change
   - Prevents: a push that removes an account or a secret nobody expected to lose
   - Failure message: `make profile-diff PROFILE=<name>` lists a line marked `-`

@@ -119,7 +119,7 @@ def _with_the_kit(tree: Path) -> None:
     """Copy the real kit package under `packages/gd-kit/src` of `tree`."""
     source = _root() / "packages" / "gd-kit" / "src"
     for path in sorted(source.rglob("*.py")):
-        target = tree / _KIT_TAIL / "gd_kit" / path.relative_to(source)
+        target = tree / _KIT_TAIL / path.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(path, target)
 

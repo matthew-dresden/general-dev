@@ -26,12 +26,14 @@ Run from postAttachCommand, not postCreate: VS Code writes the settings file
 itself when the server starts, which is after postCreate, and would overwrite
 anything put there earlier.
 
-`df` is started by the absolute path found on PATH, never by its bare name, and a
-container with no `df` on PATH is refused with a message that names it. This script
-runs inside the container as a program of its own and cannot import `gd_kit`, so
-`absolute_path_on_path` is its own copy of the look-up in
-`gd_kit.executables.resolve_executable`; `tests/test_executables.py` holds the
-copies to the same answers.
+`df` is started through `gd_kit.launch`, which resolves the bare name once, on the
+absolute entries of `PATH`, and refuses a container with no `df` on it with a message
+that names it. This script imports `gd_kit` through a bootstrap that finds the kit
+beside the file it runs from: `_find_the_kit` walks up from this file's own location
+(its `realpath`, so the symlink the postCreate install puts in `~/.local/bin` resolves
+into the checkout) to the directory that holds `packages/gd-kit/src`, and puts that
+directory on the path; when no directory above the file holds the kit, the run ends
+with a non-zero status naming the path that was looked for.
 
 This never creates that file. VS Code seeds it with everything under
 customizations.vscode.settings, and only when it does not already exist, so an
@@ -50,13 +52,39 @@ Inputs (environment):
 
 import json
 import os
-import shutil
-import subprocess
 import sys
 from typing import NoReturn
 
 SETTING = "resmon.disk.drives"
 MOUNTS = "/proc/self/mounts"
+
+
+def _find_the_kit() -> None:
+    """Put the gd_kit sources on `sys.path`, found from this file's own location.
+
+    Walks up from this file (its `realpath`, so a symlink that points here resolves
+    into the tree the file lives in) to the directory that holds `packages/gd-kit/src`,
+    and puts that directory on `sys.path`. The working directory and the environment
+    are never read: the kit is found beside this file or the run ends.
+
+    Raises:
+        SystemExit: no directory above this file holds the kit; the message names the
+            path that was looked for.
+    """
+    tail = os.path.join("packages", "gd-kit", "src")
+    directory = os.path.dirname(os.path.realpath(__file__))
+    while not os.path.isdir(os.path.join(directory, tail)):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            raise SystemExit(
+                f"resmon-disks: no gd_kit beside {os.path.realpath(__file__)}: "
+                f"no directory above it holds {tail}"
+            )
+        directory = parent
+    sys.path.insert(0, os.path.join(directory, tail))
+
+
+_find_the_kit()
 
 
 def fail(message: str) -> NoReturn:
@@ -136,30 +164,14 @@ def check_reportable(mount: str, device: str, table: list[tuple[str, str]]) -> N
         )
 
 
-def absolute_path_on_path(tool: str) -> str | None:
-    """The path of `tool` on the absolute entries of PATH as found, or None.
-
-    Relative entries are not searched, because one of them could find a program in the
-    working directory. This is the script's own copy of
-    `gd_kit.executables.resolve_executable` (see the module docstring and
-    `docs/gd-kit.md`); it answers None where that one raises.
-    """
-    absolute_entries = [entry for entry in os.get_exec_path() if os.path.isabs(entry)]
-    return shutil.which(tool, path=os.pathsep.join(absolute_entries))
-
-
 def device_for(mount: str) -> str:
     """The device backing a mount point, as df reports it and resmon matches it."""
-    df = absolute_path_on_path("df")
-    if df is None:
-        fail(
-            f"df was not found on PATH, so the device behind {mount} could not be read"
-        )
-    result = subprocess.run(
-        [df, "--output=source", mount],
-        capture_output=True,
-        text=True,
-    )
+    from gd_kit.launch import PROGRAM_NOT_FOUND, launch
+
+    try:
+        result = launch(["df", "--output=source", mount])
+    except PROGRAM_NOT_FOUND as error:
+        fail(f"{error}, so the device behind {mount} could not be read")
     if result.returncode != 0:
         detail = result.stderr.strip() or "no output"
         fail(

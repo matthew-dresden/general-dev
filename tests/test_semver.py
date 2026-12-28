@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.conventional import Level
 from gd_kit.runner import CommandError, subprocess_runner
 from gd_kit.semver import (
@@ -46,6 +47,10 @@ from signed_commit_support import (
     verify_with,
 )
 
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "SEMVER_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
+
 PREFIX = "sample--v"
 LATEST = f"{PREFIX}0.3.0"
 EXCLUDE = ":(exclude)"
@@ -56,7 +61,10 @@ PLAIN_LOG = ["--no-show-signature", "--no-decorate", "--no-color"]
 
 def _tag(root: Path, name: str) -> None:
     subprocess.run(
-        ["git", "-C", str(root), "tag", name], check=True, capture_output=True
+        ["git", "-C", str(root), "tag", name],
+        check=True,
+        capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 
@@ -705,6 +713,7 @@ def test_git_reads_another_spelling_as_exclusion_so_the_filter_refuses_it_as_inc
             capture_output=True,
             text=True,
             check=True,
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         )
         return done.stdout.splitlines()
 

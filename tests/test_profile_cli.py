@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from profile_support import (
     FIXTURE,
@@ -28,6 +29,10 @@ from profile_support import (
     profile_module,
     write_profile,
 )
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "PROFILE_CLI_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _run_main(*argv: str) -> int:
@@ -229,6 +234,7 @@ def _python_m(path: Path) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 
@@ -334,6 +340,7 @@ def test_the_documented_variable_form_exits_two_in_a_fresh_interpreter() -> None
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
     assert done.returncode == 2

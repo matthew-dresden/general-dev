@@ -37,6 +37,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "SSH_REMOVAL_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _TOKENS_FILE = _REPO_ROOT / "tests" / "data" / "removed-ssh-tokens.txt"
@@ -45,7 +50,12 @@ _SELF = "tests/test_ssh_removal.py"
 
 def _tracked_files() -> list[str]:
     result = subprocess.run(
-        ["git", "ls-files"], cwd=_REPO_ROOT, capture_output=True, text=True, check=True
+        ["git", "ls-files"],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return [line for line in result.stdout.splitlines() if line]
 

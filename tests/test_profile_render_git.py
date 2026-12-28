@@ -23,7 +23,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from profile_support import changed, fixture_document, golden, load, profile_module
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "PROFILE_RENDER_GIT_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 # `hasconfig:remote.*.url:` needs git 2.36, which every supported runner and the
 # devcontainer have.
@@ -49,6 +54,7 @@ def _git(home: Path, *args: str, cwd: Path | None = None) -> str:
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert done.returncode == 0, done.stderr
     return done.stdout

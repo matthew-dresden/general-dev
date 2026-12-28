@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config import hostcreds
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.profile_checks import fragment_path
 from devcontainer_config.profile_state import ContainerRunner
 from gd_kit.profile import Profile
@@ -61,6 +62,10 @@ from profile_push_support import (
 )
 from profile_support import TEMPLATES, fixture_document, profile_module
 from push_wire_support import Wire, profile_on_disk, run_profile_command
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "PROFILE_PROVIDER_CHECKS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 PROVIDER_SECRETS: Mapping[str, str] = profile_module("model").PROVIDER_SECRETS
 KEY_PROVIDERS = tuple(PROVIDER_SECRETS)
@@ -1612,6 +1617,7 @@ def _sourced_cleanly(
         capture_output=True,
         env={"HOME": str(folder), "PATH": os.environ["PATH"]},
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return done.returncode == 0
 
@@ -1694,6 +1700,7 @@ class Home:
             text=True,
             env={"HOME": str(self.root), "PATH": os.environ["PATH"]},
             check=False,
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         )
 
     def says(self, text: str) -> str | None:

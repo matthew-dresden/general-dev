@@ -180,7 +180,7 @@ GITHUB_TOKEN_PREFIXES: tuple[str, ...] = (
     "ghr_",
     "github_pat_",
 )
-GITHUB_TOKEN_BODY_CHARS = "A-Za-z0-9_"
+GITHUB_PAT_BODY_CHARS = "A-Za-z0-9_"
 GITHUB_TOKEN_LEAST_BODY = 20
 _SLACK_TOKEN_PREFIXES: tuple[str, ...] = ("xoxb-", "xoxp-")
 _ANTHROPIC_KEY_PREFIXES: tuple[str, ...] = ("sk-ant-",)
@@ -212,7 +212,7 @@ _PRIVATE_KEY_BLOCK_PATTERN = re.compile(r"-----BEGIN(?: [A-Z0-9]+)? PRIVATE KEY-
 _GITHUB_TOKEN_PATTERN = re.compile(
     r"\b"
     + _alternation(GITHUB_TOKEN_PREFIXES)
-    + f"[{GITHUB_TOKEN_BODY_CHARS}]{{{GITHUB_TOKEN_LEAST_BODY},}}"
+    + f"[{GITHUB_PAT_BODY_CHARS}]{{{GITHUB_TOKEN_LEAST_BODY},}}"
     + r"\b"
 )
 _SLACK_TOKEN_PATTERN = re.compile(

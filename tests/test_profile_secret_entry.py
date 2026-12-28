@@ -72,8 +72,8 @@ def test_every_reserved_name_carries_the_reason_it_is_reserved() -> None:
 def test_the_grammar_text_and_the_pattern_are_one_rule() -> None:
     rules = _rules()
 
-    assert rules.SECRET_NAME_PATTERN.pattern == rules.SECRET_NAME_GRAMMAR
-    assert rules.SECRET_NAME_GRAMMAR == "[A-Z][A-Z0-9_]*"
+    assert rules.ENTRY_NAME_PATTERN.pattern == rules.ENTRY_NAME_GRAMMAR
+    assert rules.ENTRY_NAME_GRAMMAR == "[A-Z][A-Z0-9_]*"
 
 
 @pytest.mark.parametrize("name", _VALID_NAMES)
@@ -90,7 +90,7 @@ def test_a_name_outside_the_grammar_is_a_problem_that_states_the_grammar(
     problem = rules.name_problem(name)
 
     assert problem is not None
-    assert rules.SECRET_NAME_GRAMMAR in problem
+    assert rules.ENTRY_NAME_GRAMMAR in problem
     assert repr(name) in problem
 
 
@@ -198,12 +198,21 @@ def test_the_keychain_source_and_its_two_labels_are_named_once() -> None:
 def test_the_three_aws_variables_are_named_once_and_are_reserved() -> None:
     rules = _rules()
 
-    assert rules.AWS_ENVIRONMENT_VARS == {
-        rules.AWS_ACCESS_KEY_ID_VAR,
-        rules.AWS_SECRET_ACCESS_KEY_VAR,
-        rules.AWS_SESSION_TOKEN_VAR,
-    }
+    assert set(rules.AWS_CREDENTIAL_VARIABLES.values()) == rules.AWS_ENVIRONMENT_VARS
     assert rules.AWS_ENVIRONMENT_VARS <= set(rules.RESERVED_SECRET_NAMES)
+    assert set(rules.RESERVED_SECRET_NAMES) >= {
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+    }
+    assert not any(
+        hasattr(rules, name)
+        for name in (
+            "AWS_ACCESS_KEY_ID_VAR",
+            "AWS_SECRET_ACCESS_KEY_VAR",
+            "AWS_SESSION_TOKEN_VAR",
+        )
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -241,18 +250,18 @@ def _hostcreds_assignments() -> dict[str, ast.expr]:
 
 
 @pytest.mark.parametrize(
-    "name",
+    ("name", "part"),
     [
-        "SOURCE_KEYCHAIN",
-        "KEYCHAIN_SERVICE_LABEL",
-        "KEYCHAIN_ACCOUNT_LABEL",
-        "AWS_ACCESS_KEY_ID_VAR",
-        "AWS_SECRET_ACCESS_KEY_VAR",
-        "AWS_SESSION_TOKEN_VAR",
+        ("SOURCE_KEYCHAIN", None),
+        ("KEYCHAIN_SERVICE_LABEL", None),
+        ("KEYCHAIN_ACCOUNT_LABEL", None),
+        ("AWS_ACCESS_KEY_ID_VAR", "access-key-id"),
+        ("AWS_SECRET_ACCESS_KEY_VAR", "secret-access-key"),
+        ("AWS_SESSION_TOKEN_VAR", "session-token"),
     ],
 )
 def test_hostcreds_names_each_shared_constant_by_reference_never_by_a_second_literal(
-    name: str,
+    name: str, part: str | None
 ) -> None:
     assigned = _hostcreds_assignments()
 
@@ -260,13 +269,16 @@ def test_hostcreds_names_each_shared_constant_by_reference_never_by_a_second_lit
         f"hostcreds no longer exposes {name}, which its callers read"
     )
     assert not isinstance(assigned[name], ast.Constant), name
-    assert getattr(hostcreds, name) == getattr(_rules(), name)
+    if part is None:
+        assert getattr(hostcreds, name) == getattr(_rules(), name)
+    else:
+        assert getattr(hostcreds, name) == _rules().AWS_CREDENTIAL_VARIABLES[part]
 
 
 def test_the_name_grammar_is_written_once_in_code_and_every_message_uses_it() -> None:
     """A message that states the shape a name must have reads it from the one
     definition."""
-    grammar = _rules().SECRET_NAME_GRAMMAR
+    grammar = _rules().ENTRY_NAME_GRAMMAR
     root = _root()
     holders = [
         str(path.relative_to(root))
@@ -285,4 +297,4 @@ def test_the_fragment_file_name_names_the_grammar_it_enforces() -> None:
     with pytest.raises(hostcreds.HostCredsError) as raised:
         hostcreds.secret_fragment_filename("lower")
 
-    assert f"does not match {_rules().SECRET_NAME_GRAMMAR}," in str(raised.value)
+    assert f"does not match {_rules().ENTRY_NAME_GRAMMAR}," in str(raised.value)

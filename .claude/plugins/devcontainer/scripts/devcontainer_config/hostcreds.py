@@ -37,6 +37,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from re import Pattern
+from types import MappingProxyType
 
 from gd_kit.launch import PROGRAM_NOT_FOUND, CompletedProcess, TimeoutExpired, launch
 from gd_kit.profile import fields, secret_entry
@@ -87,20 +88,26 @@ COMMAND_TIMEOUT_ENV_VAR = "HOSTCREDS_COMMAND_TIMEOUT_SECONDS"
 COMMAND_TIMEOUT_DEFAULT_SECONDS = 300.0
 
 # The environment variables an aws-export fragment exports, named once in
-# `gd_kit.profile.secret_entry`, which also reserves them as entry names. Two decisions
-# here share them: an aws-export credential whose name is itself one of these three
-# skips the additional raw-document export (it would collide with a parsed export), and
-# the fragment renderer needs the spellings in the first place.
-AWS_ACCESS_KEY_ID_VAR = secret_entry.AWS_ACCESS_KEY_ID_VAR
-AWS_SECRET_ACCESS_KEY_VAR = secret_entry.AWS_SECRET_ACCESS_KEY_VAR
-AWS_SESSION_TOKEN_VAR = secret_entry.AWS_SESSION_TOKEN_VAR
+# `gd_kit.profile.secret_entry`'s one table of them, which also reserves them as entry
+# names. Two decisions here share them: an aws-export credential whose name is itself
+# one of these three skips the additional raw-document export (it would collide with a
+# parsed export), and the fragment renderer needs the spellings in the first place.
+AWS_ACCESS_KEY_ID_VAR = secret_entry.AWS_CREDENTIAL_VARIABLES["access-key-id"]
+AWS_SECRET_ACCESS_KEY_VAR = secret_entry.AWS_CREDENTIAL_VARIABLES["secret-access-key"]
+AWS_SESSION_TOKEN_VAR = secret_entry.AWS_CREDENTIAL_VARIABLES["session-token"]
 
 # The AWS response fields the aws-export resolver and fragment renderer
-# read, declared once so both quote identical spellings.
-AWS_ACCESS_KEY_FIELD = "AccessKeyId"
-AWS_SECRET_KEY_FIELD = "SecretAccessKey"
-AWS_SESSION_TOKEN_FIELD = "SessionToken"
-AWS_EXPIRATION_FIELD = "Expiration"
+# read, declared once so both quote identical spellings. The keys name the
+# credential part, so no key restates the field's own spelling; a caller
+# reads the field it wants through its part's key.
+AWS_RESPONSE_FIELDS: Mapping[str, str] = MappingProxyType(
+    {
+        "access-key-id": "AccessKeyId",
+        "secret-access-key": "SecretAccessKey",
+        "session-token": "SessionToken",
+        "expiration": "Expiration",
+    }
+)
 
 # The store directory the rendered startup block reads. A single directory
 # name under $HOME, not a path: interpolating a name into the block's shell
@@ -592,25 +599,25 @@ def resolve_aws_export(spec: CredentialSpec, runner: Runner) -> ResolvedCredenti
             )
         )
     payload = _aws_export_payload(spec.name, argv, value)
-    for field in (AWS_ACCESS_KEY_FIELD, AWS_SECRET_KEY_FIELD):
-        field_value = payload.get(field)
+    for part in ("access-key-id", "secret-access-key"):
+        field_value = payload.get(AWS_RESPONSE_FIELDS[part])
         if not isinstance(field_value, str) or not field_value:
             raise ResolutionError(
                 _malformed_output_message(
                     spec.name,
                     spec.source,
                     argv,
-                    f"the JSON object has no '{field}' field",
+                    f"the JSON object has no '{AWS_RESPONSE_FIELDS[part]}' field",
                 )
             )
-    expiration = payload.get(AWS_EXPIRATION_FIELD)
+    expiration = payload.get(AWS_RESPONSE_FIELDS["expiration"])
     if expiration is not None and not isinstance(expiration, str):
         raise ResolutionError(
             _malformed_output_message(
                 spec.name,
                 spec.source,
                 argv,
-                f"the '{AWS_EXPIRATION_FIELD}' field is not a string",
+                f"the '{AWS_RESPONSE_FIELDS['expiration']}' field is not a string",
             )
         )
     return ResolvedCredential(
@@ -686,10 +693,10 @@ MARKER = "# hostcreds-credential-startup-block"
 # line to detect fragments by.
 FRAGMENT_MARKER = "# hostcreds-credential-fragment"
 
-_STORE_DIR_TOKEN = "__HOSTCREDS_STORE_DIR__"
+_STORE_DIR_SLOT = "__HOSTCREDS_STORE_DIR__"
 
 # One shared template, the store directory's name confined to a single
-# token substituted with plain `str.replace` in `render_startup_block`.
+# slot substituted with plain `str.replace` in `render_startup_block`.
 # The block's shell text is full of '$' expansions and a here-document
 # body; formatting it with `str.format` would mean naming and escaping
 # every brace-shaped piece instead of substituting the one thing that
@@ -715,7 +722,7 @@ _STORE_DIR_TOKEN = "__HOSTCREDS_STORE_DIR__"
 _BLOCK_TEMPLATE = (
     f"""\
 {MARKER}
-# Sources every hostcreds credential fragment under "$HOME/{_STORE_DIR_TOKEN}/"
+# Sources every hostcreds credential fragment under "$HOME/{_STORE_DIR_SLOT}/"
 # (written there by 'make push-creds PROFILE=<name>' on the host). Each fragment
 # exports its credential's value through the export builtin, so no new process
 # ever carries a value in its argv. Fragments print their own expiry notices on
@@ -723,8 +730,8 @@ _BLOCK_TEMPLATE = (
 # directory, or an empty one, is the ordinary state of a checkout whose
 # credentials have not been pushed yet, and shell startup must stay silent and
 # non-fatal there. No value is ever echoed.
-if [ -d "$HOME/{_STORE_DIR_TOKEN}" ]; then
-  {{ __hostcreds_fragments="$(printf '%s\\n' "$HOME"/{_STORE_DIR_TOKEN}/*.env)"; }} """
+if [ -d "$HOME/{_STORE_DIR_SLOT}" ]; then
+  {{ __hostcreds_fragments="$(printf '%s\\n' "$HOME"/{_STORE_DIR_SLOT}/*.env)"; }} """
     # The two literals are one text: the second starts in the middle of the line above
     # and carries its redirection.
     """2>/dev/null
@@ -786,7 +793,7 @@ def render_startup_block(store_dir_name: str = DEFAULT_STORE_DIR_NAME) -> str:
             hyphens and underscores).
     """
     _validate_store_dir_name(store_dir_name)
-    return _BLOCK_TEMPLATE.replace(_STORE_DIR_TOKEN, store_dir_name)
+    return _BLOCK_TEMPLATE.replace(_STORE_DIR_SLOT, store_dir_name)
 
 
 def _sh_single_quote(value: str) -> str:
@@ -964,8 +971,8 @@ def _aws_export_fragment_lines(
             f"damaged after the push.\n"
             f"{refresh}"
         )
-    access_key = payload.get(AWS_ACCESS_KEY_FIELD)
-    secret_key = payload.get(AWS_SECRET_KEY_FIELD)
+    access_key = payload.get(AWS_RESPONSE_FIELDS["access-key-id"])
+    secret_key = payload.get(AWS_RESPONSE_FIELDS["secret-access-key"])
     if (
         not isinstance(access_key, str)
         or not access_key
@@ -975,7 +982,8 @@ def _aws_export_fragment_lines(
         raise HostCredsError(
             f"ERROR: cannot render the fragment for {spec.name}\n"
             f"The credential's JSON document has no non-empty string "
-            f"'{AWS_ACCESS_KEY_FIELD}' or '{AWS_SECRET_KEY_FIELD}' field.\n"
+            f"'{AWS_RESPONSE_FIELDS['access-key-id']}' or "
+            f"'{AWS_RESPONSE_FIELDS['secret-access-key']}' field.\n"
             f"{refresh}"
         )
     profile = _require_label(spec, AWS_PROFILE_LABEL)
@@ -991,7 +999,7 @@ def _aws_export_fragment_lines(
         f"export {AWS_ACCESS_KEY_ID_VAR}={_sh_single_quote(access_key)}",
         f"export {AWS_SECRET_ACCESS_KEY_VAR}={_sh_single_quote(secret_key)}",
     ]
-    session_token = payload.get(AWS_SESSION_TOKEN_FIELD)
+    session_token = payload.get(AWS_RESPONSE_FIELDS["session-token"])
     if isinstance(session_token, str) and session_token:
         actions.append(
             f"export {AWS_SESSION_TOKEN_VAR}={_sh_single_quote(session_token)}"
@@ -1079,7 +1087,7 @@ def render_env_fragment(credential: ResolvedCredential, profile: str) -> str:
 # it belongs to can be read back from the file name alone, and the raw session
 # document is exported under `AWS_EXPORT_<PROFILE>`: the profile name upper-cased,
 # every character outside letters and digits an underscore. A secret's name is
-# upper case with digits and underscores (`secret_entry.SECRET_NAME_GRAMMAR`), so
+# upper case with digits and underscores (`secret_entry.ENTRY_NAME_GRAMMAR`), so
 # the lower-case prefix of the file name cannot be a secret's file.
 FRAGMENT_SUFFIX = ".env"
 AWS_EXPORT_FILE_PREFIX = "aws-export-"
@@ -1109,10 +1117,10 @@ def secret_fragment_filename(name: str) -> str:
     Raises:
         HostCredsError: the name does not match the rule that made it safe in a path.
     """
-    if secret_entry.SECRET_NAME_PATTERN.fullmatch(name) is None:
+    if secret_entry.ENTRY_NAME_PATTERN.fullmatch(name) is None:
         raise HostCredsError(
             f"ERROR: cannot name the fragment of {name!r}\n"
-            f"The name does not match {secret_entry.SECRET_NAME_GRAMMAR}, so it cannot "
+            f"The name does not match {secret_entry.ENTRY_NAME_GRAMMAR}, so it cannot "
             "be a file name in the store directory. Correct the profile, then retry."
         )
     return f"{name}{FRAGMENT_SUFFIX}"

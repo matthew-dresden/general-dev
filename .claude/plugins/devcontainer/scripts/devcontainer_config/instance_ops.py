@@ -1424,7 +1424,7 @@ def _azure_secrets_present(runner: Runner, vault_name: str) -> bool:
         except CANNOT_START as exc:
             raise _ProbeFailure(_one_line(str(exc))) from exc
         if result.returncode != 0:
-            if certs.SECRET_NOT_FOUND_MARKER in result.stderr:
+            if certs.KEYVAULT_NOT_FOUND_MARKER in result.stderr:
                 return False
             raise _ProbeFailure(
                 f"{' '.join(argv)} exited {result.returncode}: "

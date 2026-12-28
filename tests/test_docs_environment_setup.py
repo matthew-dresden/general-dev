@@ -377,10 +377,12 @@ def _rendered_expiring_fragment(name: str) -> str:
     expires_at = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     document = json.dumps(
         {
-            hostcreds.AWS_ACCESS_KEY_FIELD: "example-access-key-id",
-            hostcreds.AWS_SECRET_KEY_FIELD: "example-secret-access-key",
-            hostcreds.AWS_SESSION_TOKEN_FIELD: "example-session-token",
-            hostcreds.AWS_EXPIRATION_FIELD: expires_at,
+            hostcreds.AWS_RESPONSE_FIELDS["access-key-id"]: "example-access-key-id",
+            hostcreds.AWS_RESPONSE_FIELDS["secret-access-key"]: (
+                "example-secret-access-key"
+            ),
+            hostcreds.AWS_RESPONSE_FIELDS["session-token"]: "example-session-token",
+            hostcreds.AWS_RESPONSE_FIELDS["expiration"]: expires_at,
         }
     )
     credential = hostcreds.ResolvedCredential(
@@ -839,7 +841,7 @@ def test_credential_name_and_reserved_name_claims_match_the_profile_loader() -> 
     )
     documented_pattern = pattern_match.group(1)
     secret_entry = importlib.import_module("gd_kit.profile.secret_entry")
-    enforced_pattern = secret_entry.SECRET_NAME_GRAMMAR
+    enforced_pattern = secret_entry.ENTRY_NAME_GRAMMAR
     assert documented_pattern == enforced_pattern, (
         f"the credential rules state the name pattern as {documented_pattern!r} but "
         f"an entry enforces {enforced_pattern!r}."

@@ -445,7 +445,7 @@ def test_token_fetch_is_bounded_by_azure_token_fetch_timeout(
 ) -> None:
     """The az token fetch carries a deadline, never an unbounded wait."""
     transport_azure = _import_transport_azure()
-    monkeypatch.delenv(transport_azure.AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR, raising=False)
+    monkeypatch.delenv(transport_azure.AZURE_FETCH_TIMEOUT_ENV_VAR, raising=False)
     timeouts: list[float | None] = []
 
     def answer(command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
@@ -457,7 +457,7 @@ def test_token_fetch_is_bounded_by_azure_token_fetch_timeout(
 
     transport_azure.fetch_relay_token(answer)
     assert timeouts == [transport_azure._AZURE_TOKEN_FETCH_TIMEOUT_DEFAULT_SECONDS]
-    monkeypatch.setenv(transport_azure.AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR, "7.5")
+    monkeypatch.setenv(transport_azure.AZURE_FETCH_TIMEOUT_ENV_VAR, "7.5")
     timeouts.clear()
     transport_azure.fetch_relay_token(answer)
     assert timeouts == [7.5]
@@ -483,7 +483,7 @@ def test_a_hung_token_fetch_raises_naming_the_variable_and_the_az_login_remedy()
         transport_azure.fetch_relay_token(_Hanging())
 
     message = str(exc_info.value)
-    assert transport_azure.AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR in message
+    assert transport_azure.AZURE_FETCH_TIMEOUT_ENV_VAR in message
     assert "az login" in message
 
 
@@ -491,7 +491,7 @@ def test_an_unusable_token_fetch_timeout_names_the_variable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     transport_azure = _import_transport_azure()
-    monkeypatch.setenv(transport_azure.AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR, "nope")
+    monkeypatch.setenv(transport_azure.AZURE_FETCH_TIMEOUT_ENV_VAR, "nope")
 
     with pytest.raises(
         transport_azure.RelayTransportError, match="AZURE_TOKEN_FETCH_TIMEOUT"
@@ -527,7 +527,7 @@ def test_a_failed_token_fetch_leaves_the_cache_retryable() -> None:
     now[0] = 1893456000.0  # past the refresh margin: the next get must fetch
     with pytest.raises(transport_azure.RelayTransportError) as exc_info:
         cache.get()
-    assert transport_azure.AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR in str(exc_info.value)
+    assert transport_azure.AZURE_FETCH_TIMEOUT_ENV_VAR in str(exc_info.value)
     assert cache.get() == "fresh", (
         "the retry mints fresh, never re-serves the stale token"
     )

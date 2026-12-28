@@ -300,21 +300,26 @@ def test_an_entry_that_is_not_a_string_is_refused_at_its_place(tmp_path: Path) -
     assert problems == (f"{_EXTENSIONS_KEY}[0]: must be a string",)
 
 
-def test_an_id_listed_twice_is_refused(tmp_path: Path) -> None:
+def test_an_id_listed_twice_is_refused_at_the_second_place(tmp_path: Path) -> None:
     problems = problems_of(
         tmp_path, _document(extensions=[_GITLENS, _GITLENS], command=None)
     )
 
-    assert problems == (f"{_EXTENSIONS_KEY}: {_GITLENS!r} is listed more than once",)
+    assert problems == (
+        f"{_EXTENSIONS_KEY}[1]: {_GITLENS!r} is listed more than once; it was first "
+        f"listed as {_EXTENSIONS_KEY}[0]",
+    )
 
 
-def test_two_ids_that_differ_only_by_case_are_one_extension(tmp_path: Path) -> None:
+def test_two_ids_that_differ_only_by_case_are_one_extension_at_the_second_place(
+    tmp_path: Path,
+) -> None:
     problems = problems_of(
         tmp_path, _document(extensions=[_TERRAFORM, _TERRAFORM.lower()], command=None)
     )
 
     assert problems == (
-        f"{_EXTENSIONS_KEY}: {_TERRAFORM!r} and {_TERRAFORM.lower()!r} differ only "
+        f"{_EXTENSIONS_KEY}[1]: {_TERRAFORM!r} and {_TERRAFORM.lower()!r} differ only "
         "by case, and the editor treats them as one extension",
     )
 
@@ -333,7 +338,8 @@ def test_every_problem_of_the_list_is_in_the_one_error(tmp_path: Path) -> None:
         "parts of letters and digits with single hyphens between them and one dot "
         "between the parts, and a profile adds ids without the '-', which is how a "
         "bundle or the core excludes one",
-        f"{_EXTENSIONS_KEY}: {_GITLENS!r} is listed more than once",
+        f"{_EXTENSIONS_KEY}[2]: {_GITLENS!r} is listed more than once; it was first "
+        f"listed as {_EXTENSIONS_KEY}[1]",
         f"{_EXTENSIONS_KEY}[3]: must be a string",
     )
 

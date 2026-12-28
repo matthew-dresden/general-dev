@@ -766,9 +766,9 @@ def _extensions(reader: _Reader, value: object) -> tuple[str, ...] | None:
     """The extension ids `value` lists, each once however its case is written, or None
     when it has a problem.
 
-    Every entry that is wrong is reported, each at its place, and an id that is fine
-    but that the editor would read as one already listed is reported with the id it
-    duplicates, since the file says two things the editor cannot do.
+    Every entry that is wrong is reported at its own place in the list, and an entry
+    that duplicates one before it is reported with the id it duplicates and where that
+    one sits, since the file says two things the editor cannot do.
     """
     where = "extensions"
     if not isinstance(value, list):
@@ -776,7 +776,7 @@ def _extensions(reader: _Reader, value: object) -> tuple[str, ...] | None:
         return None
     before = len(reader.problems)
     ids: list[str] = []
-    seen: dict[str, str] = {}
+    seen: dict[str, tuple[int, str]] = {}
     for position, entry in enumerate(value):
         text = reader.formatted(
             entry, _index(where, position), fields.extension_id_problem
@@ -786,15 +786,19 @@ def _extensions(reader: _Reader, value: object) -> tuple[str, ...] | None:
         folded = text.casefold()
         earlier = seen.get(folded)
         if earlier is None:
-            seen[folded] = text
+            seen[folded] = (position, text)
             ids.append(text)
-        elif earlier == text:
-            reader.add(where, f"{quoted(text)} is listed more than once")
+        elif earlier[1] == text:
+            reader.add(
+                _index(where, position),
+                f"{quoted(text)} is listed more than once; it was first listed as "
+                f"{_index(where, earlier[0])}",
+            )
         else:
             reader.add(
-                where,
-                f"{quoted(earlier)} and {quoted(text)} differ only by case, and the "
-                "editor treats them as one extension",
+                _index(where, position),
+                f"{quoted(earlier[1])} and {quoted(text)} differ only by case, and "
+                "the editor treats them as one extension",
             )
     return tuple(ids) if len(reader.problems) == before else None
 

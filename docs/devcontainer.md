@@ -1642,8 +1642,8 @@ PROFILE=<name>` followed by it. It runs, in this order:
      engines write the file into the volume as it is, over the seed container's
      standard input, so no value is on a command line. An SSH engine is given the
      transformed `shell.env` its store would hold, since it has none.
-   - Nothing else untracked comes with the clone, so a container does not see
-     the gitignored `.devcontainer/project-setup.local.sh`.
+   - Nothing else untracked comes with the clone, so a container sees no
+     untracked file of this checkout.
    - A remote engine cannot read this checkout, so it clones **origin**, with
      this machine's git credential on the seed container's standard input. The
      EC2, azure and gcp engines bootstrap `shell.env` from their store at

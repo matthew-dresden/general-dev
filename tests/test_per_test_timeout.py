@@ -37,6 +37,7 @@ import pytest
 from conftest import _makefile_text
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from executable_support import child_timeout_seconds
 from test_makefile_contract import _help_recipe_body, _pytest_recipe_body, _run_make
 from workflow_steps import write_stub
 
@@ -258,6 +259,9 @@ def _in_a_group_of_its_own(
             yield child
         finally:
             _kill_group(child)
+            # The group is dead, so the wait returns at once; the bound keeps a case
+            # that ends oddly from ever waiting without one.
+            child.wait(timeout=child_timeout_seconds())
 
 
 # The suite's own conftest, which a child loads as a plugin of this name: the scratch

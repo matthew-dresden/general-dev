@@ -54,8 +54,13 @@ from deep_json import (
     refusal,
     result_of,
 )
+from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
 from refusal_support import raised_error, refused_link
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "ENGINES_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _import_instances() -> ModuleType:
@@ -164,6 +169,7 @@ def _git_root(tmp_path: Path) -> Path:
         ],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     real_repo_root = _import_repo().find_root(Path(__file__).resolve().parent)
     committed_gitignore = subprocess.run(
@@ -171,6 +177,7 @@ def _git_root(tmp_path: Path) -> Path:
         check=True,
         capture_output=True,
         text=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     (root / ".gitignore").write_text(committed_gitignore, encoding="utf-8")
     return root

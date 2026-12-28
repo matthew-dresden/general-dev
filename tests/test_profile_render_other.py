@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from profile_support import (
     FIXTURE,
@@ -35,6 +36,10 @@ from profile_support import (
     profile_module,
     template,
 )
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "PROFILE_RENDER_OTHER_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _profile(
@@ -400,6 +405,7 @@ def _render_all(hash_seed: str) -> str:
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert done.returncode == 0, done.stderr
     return done.stdout

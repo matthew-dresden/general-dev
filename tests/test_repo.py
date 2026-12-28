@@ -51,6 +51,7 @@ from types import ModuleType
 
 import pytest
 from command_wait_support import deadline_seconds, stand_in_lifetime_seconds
+from devcontainer_config.hostprobe import read_positive_seconds
 from executable_support import (
     RELATIVE_ENTRIES,
     Answer,
@@ -65,6 +66,10 @@ from executable_support import (
 )
 from gitfixtures import commit_text, generated_root, init_repo
 from refusal_support import name_too_long, raised_error
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "REPO_MODULE_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _import_repo() -> ModuleType:
@@ -199,6 +204,7 @@ def test_find_root_resolves_inside_a_worktree(tmp_path: Path) -> None:
         ["git", "-C", str(primary), "worktree", "add", str(worktree)],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     nested = worktree / "nested"
     nested.mkdir()
@@ -323,6 +329,7 @@ def _set_origin(root: Path, url: str) -> None:
         ["git", "-C", str(root), "remote", "add", "origin", url],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

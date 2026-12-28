@@ -41,7 +41,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "PRIVATE_TOKENS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 # SHA-256 of each lowercased denied token. Add a digest to deny another name; never add
 # the name.
@@ -186,6 +191,7 @@ def _listed_files(root: Path) -> list[str]:
         text=True,
         check=True,
         env=_git_env(),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return done.stdout.splitlines()
 
@@ -356,6 +362,7 @@ def _git(root: Path, *args: str) -> None:
         text=True,
         check=True,
         env=_git_env(root),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

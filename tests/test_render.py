@@ -62,7 +62,12 @@ from deep_json import (
 )
 from devcontainer_config import answers as answers_module
 from devcontainer_config import repo
+from devcontainer_config.hostprobe import read_positive_seconds
 from refusal_support import name_too_long, raised_error, refused_link
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "RENDER_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _PLACEHOLDER_PATTERN = re.compile(r"<[^<>]*>")
 # Deliberately excludes commented-out lines: shell.env.example ships several
@@ -107,6 +112,7 @@ def _sourced_value(shell_env_path: Path, variable: str) -> str:
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return completed.stdout
 
@@ -747,6 +753,7 @@ def test_end_to_end_remote_render_write_source_and_parse(tmp_path: Path) -> None
         ["bash", "-c", f'source "{shell_env_path}"'],
         capture_output=True,
         text=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert source_result.returncode == 0, source_result.stderr
 

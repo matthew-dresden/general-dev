@@ -32,6 +32,7 @@ from deep_json import (
     result_of,
 )
 from devcontainer_config import plugin_release
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.plugin_release import (
     MANIFEST_RELATIVE,
     ReleaseError,
@@ -41,6 +42,10 @@ from devcontainer_config.plugin_release import (
 from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError, subprocess_runner
 from gitfixtures import commit_text, generated_root, init_repo
 from release_fakes import FakeRunner, completed
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "PLUGIN_RELEASE_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 NAME = "sample"
 PREFIX = f"{NAME}--v"
@@ -266,6 +271,7 @@ def test_the_module_runs_as_a_command() -> None:
         text=True,
         check=False,
         env={**os.environ, "PYTHONPATH": os.pathsep.join([str(scripts), str(source)])},
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert done.returncode == 0, done.stderr
     assert "--root" in done.stdout and "--remote" in done.stdout
@@ -295,7 +301,13 @@ class _RealGitFakeGh:
 
 
 def _git(*args: str) -> str:
-    done = subprocess.run(["git", *args], capture_output=True, text=True, check=True)
+    done = subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+    )
     return done.stdout.strip()
 
 

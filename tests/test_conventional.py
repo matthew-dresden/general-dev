@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config import repo
+from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit import conventional
 from gd_kit.conventional import (
     MAX_TITLE_LENGTH,
@@ -28,6 +29,10 @@ from gd_kit.conventional import (
     title_errors,
 )
 from markdown_blocks import collapse
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "CONVENTIONAL_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _ENV = "PR_TITLE_UNDER_TEST"
 
@@ -252,6 +257,7 @@ def test_the_module_runs_as_a_command_and_treats_the_title_as_text(
         check=False,
         cwd=tmp_path,
         env={**os.environ, "PYTHONPATH": str(source), _ENV: title},
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert done.returncode == code, done.stderr
     assert not (tmp_path / "pwned").exists()

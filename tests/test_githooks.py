@@ -47,9 +47,14 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import commit_text, generated_root, init_repo
 from refusal_support import name_too_long, raised_error, refused_link
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "GITHOOKS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _ZERO_SHA = "0" * 40
 
@@ -98,6 +103,7 @@ def _empty_tree_object_id_for_test(root: Path) -> str:
         input=b"",
         capture_output=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return completed.stdout.decode("utf-8").strip()
 
@@ -115,6 +121,7 @@ def _set_remote_tracking_ref(root: Path, ref: str, commit: str) -> None:
         ["git", "-C", str(root), "update-ref", f"refs/remotes/{ref}", commit],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 
@@ -546,6 +553,7 @@ def test_new_branch_sharing_no_history_with_any_remote_yields_the_empty_tree_for
         ["git", "-C", str(root), "checkout", "--orphan", "unrelated"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     unrelated_commit = commit_text(
         root, "other.py", "print('b')\n", "unrelated orphan root commit"

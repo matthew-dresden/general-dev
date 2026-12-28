@@ -30,8 +30,13 @@ from pathlib import Path
 
 import pytest
 from conftest import _function_body, _postcreate_text
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from markdown_blocks import blocks
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "PYTHON_PATH_WIRING_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _REMOTE_DOCKER = Path(".devcontainer") / "remote-docker"
 _SCRIPTS_RELATIVE = Path(".claude") / "plugins" / "devcontainer" / "scripts"
@@ -69,7 +74,7 @@ def _sourced_python_path() -> str:
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert done.returncode == 0, done.stderr
     return done.stdout
@@ -91,6 +96,7 @@ def _tracked_text_files_outside_tests() -> list[Path]:
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     files: list[Path] = []
     for name in done.stdout.splitlines():
@@ -140,7 +146,7 @@ def test_the_defined_path_holds_both_source_trees_and_both_import() -> None:
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert done.returncode == 0, done.stderr
 

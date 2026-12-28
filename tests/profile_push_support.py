@@ -556,6 +556,7 @@ def bash_major_version(path: str) -> int:
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout.strip()
     assert said.isdigit(), f"the bash at {path} did not say its version: {said!r}"
     return int(said)

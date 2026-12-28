@@ -33,6 +33,7 @@ from pathlib import Path
 
 import pytest
 from conftest import _makefile_text
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import hermetic_git_env
 from test_makefile_contract import _phony_targets, _run_make, _target_recipe_body
@@ -40,6 +41,7 @@ from workflow_steps import write_stub
 
 _TARGETS = ("lint-python", "lint-types", "lint-workflows")
 _TIMEOUT_ENV_VAR = "MAKEFILE_LINT_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 # Records its arguments, and the MYPYPATH it was started with, and fails when its
 # arguments are exactly STUB_FAIL_ON, or always when STUB_FAIL_ALWAYS is set.
@@ -72,6 +74,7 @@ def _tracked_python(root: Path) -> list[str]:
         text=True,
         check=True,
         env=hermetic_git_env(os.environ),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return sorted(name for name in done.stdout.split("\0") if name)
 

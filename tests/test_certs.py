@@ -52,6 +52,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from executable_support import (
     MISSING_TOOL_ERRORS,
     RELATIVE_ENTRIES,
@@ -72,6 +73,10 @@ from refusal_support import (
     refused,
     refused_link,
 )
+
+# The variable and the default bounding every openssl and git command this suite runs.
+_TIMEOUT_ENV_VAR = "CERTS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 if TYPE_CHECKING:
     from devcontainer_config.certs import (
@@ -109,6 +114,7 @@ def _openssl_text(pem_path: Path) -> str:
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return result.stdout
 
@@ -134,6 +140,7 @@ def _lifetime_days(pem_path: Path) -> int:
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     dates: dict[str, datetime.datetime] = {}
     for line in result.stdout.splitlines():
@@ -155,6 +162,7 @@ def _serial(cert_path: Path) -> str:
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return result.stdout.strip()
 
@@ -167,6 +175,7 @@ def _verifies_against_ca(cert_path: Path, ca_cert_path: Path) -> bool:
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return result.returncode == 0
 
@@ -1352,6 +1361,7 @@ def test_not_after_matches_an_independent_openssl_parse(
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     _, _, raw_date = result.stdout.strip().partition("=")
     expected = datetime.datetime.strptime(
@@ -2105,7 +2115,11 @@ def test_publish_publishes_the_server_certificate_and_the_ca_that_signed_it(
 
     def _public_key(*args: str) -> str:
         return subprocess.run(
-            ["openssl", *args], capture_output=True, text=True, check=True
+            ["openssl", *args],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         ).stdout
 
     assert _public_key(
@@ -2854,12 +2868,14 @@ def test_publish_to_key_vault_publishes_the_server_pair_that_verifies(
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     key_public = subprocess.run(
         ["openssl", "pkey", "-in", str(key_path), "-pubout"],
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     assert public_key == key_public
 
@@ -3369,12 +3385,14 @@ def test_publish_to_secret_manager_publishes_the_server_pair_that_verifies(
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     key_public = subprocess.run(
         ["openssl", "pkey", "-in", str(key_path), "-pubout"],
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     assert public_key == key_public
 

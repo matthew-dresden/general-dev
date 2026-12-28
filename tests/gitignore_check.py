@@ -55,6 +55,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from devcontainer_config import repo
+from devcontainer_config.hostprobe import read_positive_seconds
+
+# The variable and the default bounding every `git check-ignore` this module runs.
+_TIMEOUT_ENV_VAR = "GITIGNORE_CHECK_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 class GitIgnoreQueryError(RuntimeError):
@@ -148,6 +153,7 @@ def _run_check_ignore(query: str, *, root: Path) -> subprocess.CompletedProcess[
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

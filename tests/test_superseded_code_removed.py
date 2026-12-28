@@ -22,7 +22,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "SUPERSEDED_CODE_REMOVED_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _PACKAGE = "devcontainer_config"
 _SCRIPTS = Path(".claude") / "plugins" / "devcontainer" / "scripts" / _PACKAGE
@@ -125,6 +130,7 @@ def _tracked_text_files() -> list[Path]:
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     files: list[Path] = []
     for name in done.stdout.splitlines():

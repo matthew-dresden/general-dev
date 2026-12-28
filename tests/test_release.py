@@ -18,11 +18,16 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.release import publish
 from gd_kit.runner import CommandError, subprocess_runner
 from gd_kit.semver import NO_PATH_FILTER, PathFilter
 from gitfixtures import commit_text, generated_root, init_repo
 from release_fakes import FakeRunner, completed
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "RELEASE_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 PREFIX = "sample--v"
 TITLE = "Sample Plugin"
@@ -238,7 +243,13 @@ class _RealGitFakeGh:
 
 
 def _git(*args: str) -> str:
-    done = subprocess.run(["git", *args], capture_output=True, text=True, check=True)
+    done = subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+    )
     return done.stdout.strip()
 
 

@@ -39,6 +39,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import (
     commit_bytes,
     commit_text,
@@ -49,6 +50,10 @@ from gitfixtures import (
     rev_parse,
     stage_text,
 )
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "SECRETS_RANGE_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _scan(secrets_scan: ModuleType, root: Path, revision_range: str) -> Any:
@@ -100,11 +105,13 @@ def test_root_commit_is_scanned_against_the_empty_tree(tmp_path: Path) -> None:
         ["git", "-C", str(root), "checkout", "--orphan", "unrelated"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
         ["git", "-C", str(root), "commit", "--allow-empty", "-m", "unrelated base"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     unrelated_commit = rev_parse(root, "HEAD")
 
@@ -507,11 +514,13 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(
         ["git", "-C", str(root), "rm", "-q", "src/config.py"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "delete credential file"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     delete_commit = rev_parse(root, "HEAD")
 
@@ -553,11 +562,13 @@ def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(
         ["git", "-C", str(root), "mv", "src/old_config.py", "src/new_config.py"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "rename credential file"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     rename_commit = rev_parse(root, "HEAD")
 
@@ -602,11 +613,13 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_
         ["git", "-C", str(root), "rm", "-q", "blob.bin"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "delete binary credential file"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     delete_commit = rev_parse(root, "HEAD")
 

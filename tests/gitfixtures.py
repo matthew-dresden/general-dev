@@ -36,7 +36,7 @@ import os
 import re
 import subprocess
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
 
@@ -66,6 +66,22 @@ ASKPASS_ENVIRONMENT_VARIABLES: tuple[str, ...] = ("GIT_ASKPASS", "SSH_ASKPASS")
 
 _LOCAL_ENV_VARS_COMMAND = ("git", "rev-parse", "--local-env-vars")
 
+# The variable and the default bounding every git command a fixture runs. The reader
+# is imported late, in `_timeout_seconds`, for the reason the module docstring gives:
+# a module-level `devcontainer_config` import here would fail collection for every
+# consumer when the production sources are stashed.
+_TIMEOUT_ENV_VAR = "GIT_FIXTURES_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
+
+
+def _timeout_seconds() -> float:
+    """The seconds one git command a fixture runs may take, read from the environment
+    through the shared reader, imported here for the reason the module docstring
+    gives."""
+    hostprobe = importlib.import_module("devcontainer_config.hostprobe")
+    reader: Callable[[str, float], float] = hostprobe.read_positive_seconds
+    return reader(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+
 
 def git_local_env_variables() -> tuple[str, ...]:
     """The variables git treats as local to one repository, as the installed git reports
@@ -81,7 +97,11 @@ def git_local_env_variables() -> tuple[str, ...]:
     shown = " ".join(_LOCAL_ENV_VARS_COMMAND)
     try:
         done = subprocess.run(
-            _LOCAL_ENV_VARS_COMMAND, capture_output=True, text=True, check=False
+            _LOCAL_ENV_VARS_COMMAND,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_timeout_seconds(),
         )
     except OSError as error:
         raise RuntimeError(
@@ -202,21 +222,29 @@ def generated_root(tmp_path: Path) -> Path:
 
 def init_repo(root: Path) -> None:
     """A minimal, disposable git repository at root, ready to stage content."""
-    subprocess.run(["git", "init", str(root)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", str(root)],
+        check=True,
+        capture_output=True,
+        timeout=_timeout_seconds(),
+    )
     subprocess.run(
         ["git", "-C", str(root), "config", "user.email", "devbench-test@example.com"],
         check=True,
         capture_output=True,
+        timeout=_timeout_seconds(),
     )
     subprocess.run(
         ["git", "-C", str(root), "config", "user.name", "devbench-test"],
         check=True,
         capture_output=True,
+        timeout=_timeout_seconds(),
     )
     subprocess.run(
         ["git", "-C", str(root), "config", "commit.gpgsign", "false"],
         check=True,
         capture_output=True,
+        timeout=_timeout_seconds(),
     )
 
 
@@ -238,7 +266,10 @@ def stage_text(root: Path, relative: str, content: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     subprocess.run(
-        ["git", "-C", str(root), "add", relative], check=True, capture_output=True
+        ["git", "-C", str(root), "add", relative],
+        check=True,
+        capture_output=True,
+        timeout=_timeout_seconds(),
     )
     return path
 
@@ -250,7 +281,10 @@ def stage_bytes(root: Path, relative: str, content: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     subprocess.run(
-        ["git", "-C", str(root), "add", relative], check=True, capture_output=True
+        ["git", "-C", str(root), "add", relative],
+        check=True,
+        capture_output=True,
+        timeout=_timeout_seconds(),
     )
     return path
 
@@ -262,6 +296,7 @@ def commit_text(root: Path, relative: str, content: str, message: str) -> str:
         ["git", "-C", str(root), "commit", "-m", message],
         check=True,
         capture_output=True,
+        timeout=_timeout_seconds(),
     )
     return rev_parse(root, "HEAD")
 
@@ -274,6 +309,7 @@ def commit_bytes(root: Path, relative: str, content: bytes, message: str) -> str
         ["git", "-C", str(root), "commit", "-m", message],
         check=True,
         capture_output=True,
+        timeout=_timeout_seconds(),
     )
     return rev_parse(root, "HEAD")
 
@@ -285,6 +321,7 @@ def rev_parse(root: Path, ref: str) -> str:
         check=True,
         capture_output=True,
         text=True,
+        timeout=_timeout_seconds(),
     )
     return result.stdout.strip()
 

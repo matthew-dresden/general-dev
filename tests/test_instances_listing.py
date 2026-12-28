@@ -31,7 +31,12 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import generated_root, init_repo, run_cli
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "INSTANCES_LISTING_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _import_instance_ops() -> ModuleType:
@@ -114,6 +119,7 @@ def _repo_root(tmp_path: Path) -> Path:
         ],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     (root / "remote-instances").mkdir(exist_ok=True)
     return root

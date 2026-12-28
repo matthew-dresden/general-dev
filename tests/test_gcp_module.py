@@ -36,7 +36,12 @@ from pathlib import Path
 import pytest
 from conftest import _repo_root
 from devcontainer_config import certs, state_store_gcp
+from devcontainer_config.hostprobe import read_positive_seconds
 from markdown_blocks import records, strip_code
+
+# The variable and the default bounding the `terraform` command this suite runs.
+_TIMEOUT_ENV_VAR = "GCP_MODULE_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _GCP = _repo_root() / "provider" / "gcp"
 _GCP_REMOTE_ROOT = _repo_root() / "remote-instances" / "root-gcp.hcl"
@@ -118,7 +123,7 @@ def test_terraform_fmt_is_clean() -> None:
         ["terraform", "fmt", "-check", "-recursive", str(_GCP)],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode == 0, (
         f"terraform fmt -check failed for provider/gcp:\n"

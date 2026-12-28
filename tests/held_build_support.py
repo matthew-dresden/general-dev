@@ -178,7 +178,7 @@ def group_of_its_own(
             # Nothing of the group is left: the process ended, as it does when it was
             # signaled or released.
             pass
-        process.wait()
+        process.wait(timeout=command_timeout())
 
 
 @contextmanager

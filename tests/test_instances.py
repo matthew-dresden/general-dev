@@ -47,8 +47,13 @@ from deep_json import (
     over_deep_documents,
     refusal,
 )
+from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
 from refusal_support import name_too_long, raised_error, refused_link
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "INSTANCES_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _import_instances() -> ModuleType:
@@ -103,6 +108,7 @@ def _init_repo_with_origin(root: Path, slug: str) -> None:
         ],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

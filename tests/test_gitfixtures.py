@@ -131,15 +131,25 @@ def _commit_in_a_fresh_repository(parent: Path, env: Mapping[str, str]) -> int:
         ["git", "-C", str(root), "config", "commit.gpgsign", "false"],
     ]
     for step in steps:
-        subprocess.run(step, check=True, capture_output=True, env=dict(env))
+        subprocess.run(
+            step,
+            check=True,
+            capture_output=True,
+            env=dict(env),
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        )
     (root / "seed.txt").write_text("seed\n", encoding="utf-8")
     subprocess.run(
-        ["git", "-C", str(root), "add", "seed.txt"], check=True, env=dict(env)
+        ["git", "-C", str(root), "add", "seed.txt"],
+        check=True,
+        env=dict(env),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     done = subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "seed"],
         capture_output=True,
         env=dict(env),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return done.returncode
 
@@ -287,6 +297,7 @@ def _local_env_variables_reported_by_git() -> list[str]:
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout.split()
 
 
@@ -408,6 +419,7 @@ def test_a_fixture_commit_lands_in_the_fixture_repository(tmp_path: Path) -> Non
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout.strip()
     assert Path(git_dir).resolve() == (root / ".git").resolve()
 
@@ -430,6 +442,7 @@ def test_a_generated_repository_is_a_fresh_repository_at_its_resolved_path(
             capture_output=True,
             text=True,
             check=True,
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         ).stdout.strip()
         assert root == root.resolve()
         assert Path(top) == root
@@ -445,6 +458,7 @@ def _fingerprint(repository: Path) -> dict[str, object]:
             capture_output=True,
             text=True,
             check=True,
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         ).stdout
 
     return {
@@ -475,6 +489,7 @@ def test_the_fingerprint_sees_a_change_to_the_repository_config(tmp_path: Path) 
         ["git", "-C", str(root), "config", "commit.gpgsign", "true"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
     assert _fingerprint(root) != before

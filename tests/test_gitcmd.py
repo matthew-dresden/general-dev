@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from executable_support import (
     RELATIVE_ENTRIES,
     Answer,
@@ -30,6 +31,10 @@ from executable_support import (
 from gd_kit.executables import ExecutableNotFoundError
 from gd_kit.gitcmd import empty_tree_object_id, repository_root, run_git
 from gitfixtures import generated_root, init_repo
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "GITCMD_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 class _CallerError(Exception):
@@ -207,6 +212,7 @@ def test_run_git_feeds_input_bytes_to_the_command(tmp_path: Path) -> None:
         input=b"",
         capture_output=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     assert stdout == independent
 
@@ -281,6 +287,7 @@ def test_empty_tree_object_id_matches_an_independently_invoked_git_hash_object(
             input=b"",
             capture_output=True,
             check=True,
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         )
         .stdout.decode("utf-8")
         .strip()

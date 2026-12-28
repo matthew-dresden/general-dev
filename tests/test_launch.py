@@ -361,7 +361,7 @@ def test_path_is_read_at_every_call_and_nothing_is_kept(
     name = _tool_name()
     folder = empty_path(monkeypatch, tmp_path)
     with pytest.raises(ExecutableNotFoundError, match=name):
-        launch([name])
+        launch([name], timeout=child_timeout_seconds())
 
     installed = StandInTool(tmp_path, name, Answer(stdout="first\n"))
     only_on_path(monkeypatch, installed.directory)
@@ -470,7 +470,7 @@ def test_launch_bytes_feeds_bytes_to_the_child_and_returns_its_output_as_bytes(
     program = _program(tmp_path, _ECHOES_STDIN)
     payload = b"\x00\xff" + uuid.uuid4().bytes
 
-    done = launch_bytes(program, input=payload)
+    done = launch_bytes(program, input=payload, timeout=child_timeout_seconds())
 
     assert done.stdout == payload
     assert done.stderr == b""
@@ -575,7 +575,7 @@ def test_output_that_is_not_utf8_text_is_an_error_and_not_replaced(
 def test_launch_bytes_returns_output_that_is_not_text_as_it_is(tmp_path: Path) -> None:
     program = _program(tmp_path, _PRINTS_BYTES_THAT_ARE_NOT_TEXT)
 
-    done = launch_bytes([*program, "stdout"])
+    done = launch_bytes([*program, "stdout"], timeout=child_timeout_seconds())
 
     assert done.stdout == b"\xff\xfe"
 

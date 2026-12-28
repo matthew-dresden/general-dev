@@ -421,7 +421,12 @@ every step below on it, in order.
   - Install the listener itself at `/opt/gd-relay/gd-relay-listener.py` and its
     systemd unit at `/opt/gd-relay/gd-relay.service` (the requester supplies
     both from the repository's `provider/azure/modules/compute/` directory),
-    copy the unit into `/etc/systemd/system/`, reload systemd
+    and the `gd_kit` package beside them, at
+    `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, in the same shape it has in
+    the repository: the listener imports it through a bootstrap that walks up
+    from its own location to `packages/gd-kit/src`, and the rendered
+    cloud-config writes all of it the same way. Copy the unit into
+    `/etc/systemd/system/`, reload systemd
     (`systemctl daemon-reload`), and **enable nothing and start nothing**: the
     unit is installed, never enabled.
   - Enabling it would start the listener at every reboot (its `[Install]`

@@ -137,10 +137,13 @@ patch for an engine kind is made from), and prints the override JSON on standard
 it prints nothing to stdout and exits 1 on any refusal.
 
 `workspace-guard` runs the unpushed-work guard in a running container. It is a thin
-handler over `devcontainer_config.workspace_guard`: it sends that module's source on the
-standard input of `docker exec -i -u <user> <container> python3 - <workspace>`, so the
-copy in this checkout runs whatever the container was built with, and it ends with the
-status the guard ended with.
+handler over `devcontainer_config.workspace_guard`: it sends, on the standard
+input of `docker exec -i -u <user> <container> python3 -I - <workspace>`, a
+program built from this checkout that plants this checkout's whole `gd_kit`
+package and this checkout's copy of the guard beside each other in a temporary
+tree shaped like the repository and runs the guard from that file, so what runs
+is this checkout's copy and the kit it imports, whatever the container was built
+with, and it ends with the status the guard ended with.
 
 `tool-resolve` is the `tool_ref` of a profile made usable by a build, a thin handler
 over `devcontainer_config.tool_ref`. It reads the URL of origin from standard input (a
@@ -164,7 +167,6 @@ from __future__ import annotations
 import argparse
 import enum
 import getpass
-import inspect
 import json
 import re
 import shlex
@@ -311,9 +313,9 @@ _PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
 
 _WORKSPACE_GUARD_DESCRIPTION = (
     "Runs the unpushed-work guard inside a running container, as the user "
-    "given, from the source of devcontainer_config.workspace_guard on the "
-    "standard input of `docker exec -i ... python3 -`, so the copy in this "
-    "checkout runs whatever the container was built with. The guard walks "
+    "given, from a program built from this checkout, on the standard input "
+    "of `docker exec -i ... python3 -I -`, so the copy in this checkout and "
+    "the kit it imports run whatever the container was built with. The guard walks "
     "every repository under the workspace, worktrees, submodules and the "
     "clones under repos/ included, and reports each uncommitted change, each "
     "branch with no upstream, each commit that no remote ref contains, each "
@@ -1485,8 +1487,57 @@ def _run_profile_override(args: argparse.Namespace) -> int:
     return 0
 
 
+# What the program sent to the container does with what it is given: plants each file
+# of the kit and the guard at their own paths under a temporary tree shaped like the
+# repository, then runs the guard from its planted file, which is where its bootstrap
+# looks for the kit. The tree lives only for the run; the guard's exit status is this
+# process's, whatever it is.
+_GUARD_RUNNER_BODY = """\\
+with tempfile.TemporaryDirectory(prefix="workspace-guard-") as _root:
+    _tree = Path(_root)
+    for _name, _text in _KIT.items():
+        _path = _tree / _name
+        _path.parent.mkdir(parents=True, exist_ok=True)
+        _path.write_text(_text, encoding="utf-8")
+    _planted = _tree / _GUARD
+    _planted.parent.mkdir(parents=True, exist_ok=True)
+    _planted.write_text(_GUARD_SOURCE, encoding="utf-8")
+    sys.argv = [str(_planted), *sys.argv[1:]]
+    runpy.run_path(str(_planted), run_name="__main__")
+"""
+
+
+def _container_guard_payload() -> str:
+    """The program the container runs for `workspace-guard`, built from this checkout:
+    one program that carries this checkout's whole `gd_kit` package and this checkout's
+    copy of the workspace guard, plants them beside each other in a temporary tree
+    shaped like the repository, and runs the guard from that file, where its bootstrap
+    finds the kit the way it does beside every other file that carries it. What runs is
+    this checkout's copy and this checkout's kit, not what the container was built
+    with, and nothing is left in the container when the run ends.
+    """
+    root = repo.find_root(Path(__file__).resolve().parent)
+    kit_source = root / "packages" / "gd-kit" / "src" / "gd_kit"
+    kit = {
+        str(path.relative_to(root)): path.read_text(encoding="utf-8")
+        for path in sorted(kit_source.rglob("*.py"))
+    }
+    guard_path = Path(workspace_guard.__file__).resolve().relative_to(root)
+    guard_source = Path(workspace_guard.__file__).read_text(encoding="utf-8")
+    return "\n".join(
+        [
+            "import runpy, sys, tempfile",
+            "from pathlib import Path",
+            f"_KIT = {kit!r}",
+            f"_GUARD = {str(guard_path)!r}",
+            f"_GUARD_SOURCE = {guard_source!r}",
+            _GUARD_RUNNER_BODY,
+        ]
+    )
+
+
 def _run_workspace_guard(args: argparse.Namespace) -> int:
-    """Run the guard in `--container`, from its source on stdin, and end with its
+    """Run the guard in `--container`, from the program on stdin, and end with its
     status.
 
     The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes
@@ -1513,7 +1564,7 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
     )
     try:
         done = container(
-            ["python3", "-", args.workspace], inspect.getsource(workspace_guard)
+            ["python3", "-I", "-", args.workspace], _container_guard_payload()
         )
     except hostcreds.CommandTimedOutError as timed_out:
         print(timed_out, file=sys.stderr)

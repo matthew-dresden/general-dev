@@ -7,15 +7,17 @@ directory or a gitfile, so worktrees and submodules count), and reports an uncom
 change, a branch with no upstream, a commit that no remote ref contains, on a branch
 or on a detached HEAD, a stash, and a tag whose commit no remote-tracking ref
 contains. Each git call has a deadline, and the report is cut at a limit of findings and
-of detail lines, with the number left out said. It runs inside the container, from its
-source on the standard input of `docker exec -i ... python3 -`, so what runs is the copy
-in this checkout and never the one the container was built with.
+of detail lines, with the number left out said. It runs inside the container from a
+file: the command sends a program on the standard input of `docker exec -i ...
+python3 -I -` that plants this checkout's kit and this checkout's copy of the guard
+beside each other and runs the guard from there, so what runs is this checkout's copy
+and the kit it imports, never what the container was built with.
 
 These cases run the module against real repositories built under `tmp_path`, with real
 `git`. The session is already free of every variable that points git at a repository
 (the conftest makes it so), so no case can act on the repository that runs the suite.
-The command that ships the source is tested with a fake runner, and the bash that calls
-it is tested in `tests/test_container_lifecycle.py`.
+The command that ships the kit and the guard to the container is tested with a fake
+runner, and the bash that calls it is tested in `tests/test_container_lifecycle.py`.
 
 The module is imported when a case runs, never when the file is collected, and a case
 fails naming the module while it does not exist yet.
@@ -23,7 +25,6 @@ fails naming the module while it does not exist yet.
 
 from __future__ import annotations
 
-import ast
 import math
 import os
 import re
@@ -42,6 +43,7 @@ import pytest
 from command_wait_support import deadline_seconds, stand_in_lifetime_seconds
 from devcontainer_config import hostcreds
 from devcontainer_config.hostprobe import read_positive_seconds
+from devcontainer_config.repo import find_root
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
 from profile_push_support import module, sentinel
 from profile_select_support import completed, git
@@ -155,9 +157,17 @@ def pairs(report: Report) -> list[tuple[str, str]]:
 
 
 def source_of_module() -> str:
-    path = guard().__file__
-    assert path is not None
-    return Path(path).read_text(encoding="utf-8")
+    """The program the container runs: what `cli` builds from this checkout, the kit
+    and the guard beside each other in repository shape."""
+    from devcontainer_config.cli import _container_guard_payload
+
+    return _container_guard_payload()
+
+
+def find_kit_root() -> Path:
+    """The directory of the kit package in this checkout."""
+    root = find_root(Path(__file__).resolve().parent)
+    return root / "packages" / "gd-kit" / "src" / "gd_kit"
 
 
 # ---------------------------------------------------------------------------
@@ -3292,31 +3302,43 @@ def test_a_report_limit_that_is_not_a_positive_whole_number_is_refused_before_gi
 
 
 # ---------------------------------------------------------------------------
-# the module runs from its source on stdin, with the standard library alone
+# the module runs in the container from a planted file, beside the kit
 # ---------------------------------------------------------------------------
 
 
-def test_the_module_imports_only_the_standard_library() -> None:
-    tree = ast.parse(source_of_module())
+def test_the_payload_carries_this_checkouts_kit_and_guard_beside_each_other() -> None:
+    """The container receives one program, built from this checkout: every Python file
+    of the kit and the guard module itself ride in it as text, each named by its own
+    path from the repository root, and the program runs the guard from the file it
+    plants, which is where the guard's bootstrap looks for the kit."""
+    import ast as ast_module
 
-    imported: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            assert node.level == 0, (
-                "a relative import needs the package the container does not run"
-            )
-            assert node.module is not None
-            imported.add(node.module.split(".")[0])
+    from devcontainer_config import workspace_guard as the_guard
 
-    assert imported, "the module imports something, or this check reads nothing"
-    assert imported <= set(sys.stdlib_module_names), sorted(
-        imported - set(sys.stdlib_module_names)
-    )
+    text = source_of_module()
+    planted = {
+        node.targets[0].id: ast_module.literal_eval(node.value)
+        for node in ast_module.parse(text).body
+        if isinstance(node, ast_module.Assign)
+        and isinstance(node.targets[0], ast_module.Name)
+        and node.targets[0].id in {"_KIT", "_GUARD", "_GUARD_SOURCE"}
+    }
+    guard_path = Path(the_guard.__file__)
+    assert guard_path is not None
+    root = find_root(Path(__file__).resolve().parent)
+    guard_name = str(guard_path.resolve().relative_to(root))
+    assert planted["_GUARD"] == guard_name
+    assert planted["_GUARD_SOURCE"] == guard_path.read_text(encoding="utf-8")
+    kit = find_kit_root()
+    assert planted["_KIT"] == {
+        str(path.relative_to(root)): path.read_text(encoding="utf-8")
+        for path in sorted(kit.rglob("*.py"))
+    }
+    assert planted["_KIT"], "the program carries the kit, or this check reads nothing"
+    assert 'run_name="__main__"' in text, "the guard runs from its planted file"
 
 
-def test_the_source_runs_from_stdin_the_way_the_container_runs_it(
+def test_the_payload_runs_from_stdin_the_way_the_container_runs_it(
     tmp_path: Path,
 ) -> None:
     world = seeded(tmp_path)
@@ -3341,9 +3363,9 @@ _RUN_STDIN_WITH_A_RECURSION_LIMIT = (
 def _run_source(
     workspace: Path, *, recursion_limit: int | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """`python3 - <workspace>`, the module's source on stdin and no path to this
-    checkout; with a `recursion_limit`, the same source run by an interpreter that has
-    that limit."""
+    """`python3 -I - <workspace>`, the program that plants the kit and the guard on
+    stdin, and no path to this checkout; with a `recursion_limit`, the same program run
+    by an interpreter that has that limit."""
     command = [sys.executable, "-I", "-", str(workspace)]
     if recursion_limit is not None:
         command = [
@@ -3366,7 +3388,7 @@ def _run_source(
 
 
 # ---------------------------------------------------------------------------
-# the command that ships the source
+# the command that ships the kit and the guard
 # ---------------------------------------------------------------------------
 
 _COMMAND = [
@@ -3380,7 +3402,7 @@ _COMMAND = [
 ]
 
 
-def test_the_command_runs_the_module_source_in_the_container_on_stdin(
+def test_the_command_ships_the_kit_and_the_guard_in_the_container_on_stdin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     calls: list[tuple[list[str], str | None]] = []
@@ -3408,11 +3430,12 @@ def test_the_command_runs_the_module_source_in_the_container_on_stdin(
         "vscode",
         "abc123",
         "python3",
+        "-I",
         "-",
         "/workspaces/general-dev",
     ]
     assert stdin == source_of_module(), (
-        "the container runs this checkout's copy, from stdin"
+        "the container runs this checkout's kit and guard, from stdin"
     )
 
 
@@ -3521,8 +3544,8 @@ def test_the_command_hands_the_container_the_deadline_the_environment_holds(
     assert _environment_given_to_the_container(argv) == [
         f"{GIT_TIMEOUT_VARIABLE}={seconds}"
     ]
-    assert argv[-3:] == ["python3", "-", "/workspaces/general-dev"], (
-        "the guard is started as it always was"
+    assert argv[-4:] == ["python3", "-I", "-", "/workspaces/general-dev"], (
+        "the guard is started in isolated mode, the way the pins run it"
     )
 
 

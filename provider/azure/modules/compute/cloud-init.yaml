@@ -7,9 +7,9 @@
 # hybrid connection. Every value that varies by deployment -- the daemon
 # user, its data-root, the TLS listener's address and port, the docker
 # package repository's base URL and channel, the relay namespace and
-# hybrid connection names, and the base64 payloads of the listener script
-# and its systemd unit -- arrives here as a Terraform variable interpolated
-# at render time.
+# hybrid connection names, and the base64 payloads of the listener script,
+# its systemd unit and the gd_kit package delivered beside it -- arrives here
+# as a Terraform variable interpolated at render time.
 #
 # Paths rooted at /etc/apparmor.d, /etc/systemd/system, /opt/gd-relay and
 # /home/<user> below are OS-level and package conventions Docker, apparmor
@@ -89,6 +89,21 @@ write_files:
     permissions: "0644"
     encoding: b64
     content: ${relay_listener_b64}
+
+  # The gd_kit package, one b64 write_files entry per *.py under the
+  # package (the profile subpackage included), delivered beside the
+  # listener in repository shape: the listener's bootstrap walks up from
+  # its own location to the directory that holds packages/gd-kit/src, so
+  # the files land under /opt/gd-relay/packages/gd-kit/src/gd_kit. The kit
+  # imports the standard library alone and carries no secret, so the
+  # delivery is world-readable like the script beside it and installs
+  # nothing the VM does not already have.
+  %{ for kit_relative, kit_b64 in relay_kit_b64 }
+  - path: /opt/gd-relay/${kit_relative}
+    permissions: "0644"
+    encoding: b64
+    content: ${kit_b64}
+  %{ endfor }
 
   # The listener's systemd unit, embedded the same way. It is installed
   # into /etc/systemd/system by runcmd below and daemon-reloaded there,

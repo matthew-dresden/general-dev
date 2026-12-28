@@ -34,6 +34,24 @@ locals {
   # cloud-config writes them with cloud-init's `encoding: b64`.
   relay_listener_b64 = filebase64("${path.module}/gd-relay-listener.py")
   relay_unit_b64     = filebase64("${path.module}/gd-relay.service")
+
+  # The gd_kit package, delivered beside the listener so the listener's
+  # bootstrap finds it the way every other file that imports the kit does:
+  # the listener walks up from its own location to the directory that holds
+  # packages/gd-kit/src, so the kit is written under
+  # /opt/gd-relay/packages/gd-kit/src/gd_kit in repository shape. The kit
+  # imports the standard library alone, so the delivery adds nothing the VM
+  # must install and carries nothing secret; it is public code, world-readable
+  # like the listener beside it. The walk reads every *.py under the package
+  # (the profile subpackage included, so a later import inside the kit cannot
+  # strand a file on the VM), from the repository root this module sits three
+  # levels below.
+  relay_kit_b64 = {
+    for script in fileset("${path.module}/../../../packages/gd-kit/src/gd_kit", "**/*.py") :
+    "packages/gd-kit/src/gd_kit/${script}" => filebase64(
+      "${path.module}/../../../packages/gd-kit/src/gd_kit/${script}"
+    )
+  }
 }
 
 resource "tls_private_key" "bootstrap" {
@@ -94,6 +112,7 @@ resource "azurerm_linux_virtual_machine" "this" {
     hybrid_connection    = var.hybrid_connection
     relay_listener_b64   = local.relay_listener_b64
     relay_unit_b64       = local.relay_unit_b64
+    relay_kit_b64        = local.relay_kit_b64
   }))
 
   # The user-assigned identity is how the VM reaches its vault (the

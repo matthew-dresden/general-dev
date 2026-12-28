@@ -52,8 +52,11 @@ def test_listener_is_readable_so_this_module_cannot_pass_vacuously() -> None:
     assert "hybrid" in text.lower()
 
 
-def test_listener_imports_stdlib_modules_only() -> None:
-    """The VM has no pip and no checkout of this repository: stdlib or nothing."""
+def test_listener_imports_stdlib_modules_only_and_the_kit() -> None:
+    """The VM has no pip and no checkout of this repository: stdlib, the delivered
+    gd_kit, or nothing. The kit itself imports the standard library alone
+    (`tests/test_gd_kit_package.py` holds it to that), so the delivery stays
+    installer-free."""
     tree = _listener_tree()
     third_party: list[str] = []
     for node in ast.walk(tree):
@@ -66,12 +69,13 @@ def test_listener_imports_stdlib_modules_only() -> None:
         else:
             continue
         for name in names:
-            if name not in sys.stdlib_module_names:
+            if name not in sys.stdlib_module_names and name != "gd_kit":
                 third_party.append(name)
     assert not third_party, (
-        "gd-relay-listener.py imports non-stdlib module(s) "
+        "gd-relay-listener.py imports module(s) the VM does not run "
         f"{sorted(set(third_party))}; "
-        "the VM runs Ubuntu 24.04's system python3 with no package installer"
+        "the VM runs Ubuntu 24.04's system python3 with no package installer, and "
+        "only the delivered gd_kit beside the script is not the standard library"
     )
 
 
@@ -336,12 +340,12 @@ def test_listener_self_stop_runs_systemctl_and_exits_zero() -> None:
     stop = re.search(r"def stop_unit_and_exit\(.*?\n(.*?)\n\ndef ", text, re.DOTALL)
     assert stop is not None, "no stop_unit_and_exit function found"
     body = stop.group(1)
-    assert "subprocess.run(list(UNIT_STOP_COMMAND), check=False)" in body, (
-        "the stop goes through systemd; a failed delivery still ends the same way, "
-        "with this process exiting"
+    assert "launch(list(UNIT_STOP_COMMAND))" in body, (
+        "the stop goes through systemd by way of the kit's launcher; a failed "
+        "delivery still ends the same way, with this process exiting"
     )
     assert "SystemExit(0)" in body
-    assert "check=True" not in body
+    assert "subprocess" not in body
 
 
 def test_listener_tracks_open_rendezvous_bridges() -> None:

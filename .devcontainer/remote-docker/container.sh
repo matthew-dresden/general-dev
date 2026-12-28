@@ -503,8 +503,9 @@ rdc_restart() {
 }
 
 # The unpushed-work guard, for one container, on every engine: the module of devcontainer_config
-# that walks every repository in the workspace runs inside the container from its source on standard
-# input (workspace-guard), so what runs is this checkout's copy and not the container's. A status
+# that walks every repository in the workspace runs inside the container from a program on
+# standard input (workspace-guard) that plants this checkout's kit and guard beside each other
+# and runs the guard from there, so what runs is this checkout's copy and not the container's. A status
 # of 0 is clean, 1 is work that exists nowhere else, and anything else is a workspace that could
 # not be looked at, which is never taken for a clean one.
 rdc_check_one() {

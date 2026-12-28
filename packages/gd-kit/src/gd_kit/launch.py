@@ -27,10 +27,11 @@ module hands on with `CompletedProcess` so that a caller does not import `subpro
 `launch_background` checks and resolves the command the same way and returns the
 running child at once, for a caller that holds it for as long as it works: a forward
 whose output it reads, a daemon whose output is a log. It takes only what those callers
-hand a child: where its three streams go (`stdin`, `stdout`, `stderr`) and
-`start_new_session`. The child is the caller's to read from, wait for and end. `Popen`
-and the three constants that name a stream's destination (`PIPE`, `DEVNULL`, `STDOUT`)
-are handed on like `CompletedProcess`, for the same reason.
+hand a child: where its three streams go (`stdin`, `stdout`, `stderr`), the whole
+environment of the child (`env`), and `start_new_session`. The child is the caller's to
+read from, wait for and end. `Popen` and the three constants that name a stream's
+destination (`PIPE`, `DEVNULL`, `STDOUT`) are handed on like `CompletedProcess`, for
+the same reason.
 
 Nothing is cached and nothing is read when the module is imported: `PATH` is read at
 every call.
@@ -180,6 +181,7 @@ def launch_bytes(
 def launch_background(
     argv: Sequence[str],
     *,
+    env: Mapping[str, str] | None = None,
     stdin: int | IO[bytes] | None = None,
     stdout: int | IO[bytes] | None = None,
     stderr: int | IO[bytes] | None = None,
@@ -188,13 +190,16 @@ def launch_background(
     """Start `argv` and return the running process, without waiting for it.
 
     The command is checked and resolved as `launch` does (see the module's own text).
-    `stdin`, `stdout` and `stderr` say where each stream of the child goes: `PIPE`, for
-    a pipe the caller reads or writes through the returned process; `DEVNULL`, for the
-    null device; an open file, which the child inherits and the caller may close once
-    this returns; and, for `stderr`, `STDOUT`, for wherever `stdout` goes. A stream left
-    out is this process's own. `start_new_session` puts the child in a session of its
-    own, so that a signal sent to this process's group does not reach it. The returned
-    process is the caller's to read from, wait for and end.
+    `env`, where given, is the whole environment of the child; without it the child
+    inherits this one, and a bare name is looked up on this process's `PATH` whatever
+    `env` holds. `stdin`, `stdout` and `stderr` say where each stream of the child
+    goes: `PIPE`, for a pipe the caller reads or writes through the returned process;
+    `DEVNULL`, for the null device; an open file, which the child inherits and the
+    caller may close once this returns; and, for `stderr`, `STDOUT`, for wherever
+    `stdout` goes. A stream left out is this process's own. `start_new_session` puts
+    the child in a session of its own, so that a signal sent to this process's group
+    does not reach it. The returned process is the caller's to read from, wait for and
+    end.
 
     Raises:
         LaunchError: the command was refused, and nothing was started.
@@ -203,6 +208,7 @@ def launch_background(
     """
     return subprocess.Popen(
         _command(argv),
+        env=env,
         stdin=stdin,
         stdout=stdout,
         stderr=stderr,

@@ -215,6 +215,9 @@ def test_the_page_says_the_optional_keys_and_the_schema_stays_one() -> None:
     assert "`bundles`: Optional." in text
     assert "`tool_ref`: Optional." in text
     assert "`setup`: Optional." in text
+    assert "`extensions`: Optional." in text
+    assert "`postAttachCommand`: Optional." in text
+    assert "The five optional keys are additive" in text
     assert "so the schema version stays `1`" in text
     assert "refuses a profile that holds any of them, as an unknown key" in text
     assert (
@@ -294,7 +297,10 @@ def test_the_runtime_keys_example_is_valid_in_the_fixture_profile() -> None:
 def test_the_cross_field_rules_say_the_standalone_keys_stand_alone() -> None:
     section = _subsection("## Cross-field rules")
 
-    assert "`bundles`, `tool_ref` and `setup` are each checked on their own" in section
+    assert (
+        "`bundles`, `tool_ref`, `setup`, `extensions` and `postAttachCommand` are "
+        "each checked on their own" in section
+    )
 
 
 def test_every_reserved_name_the_page_does_not_list_is_listed_where_it_links() -> None:

@@ -19,7 +19,12 @@ This module is standalone: it lives under `.claude/hooks/`, outside the
 (`.claude/plugins/devcontainer/scripts/devcontainer_config`), and imports
 nothing from it, because Claude Code invokes this file directly with a bare
 `python3` and no `PYTHONPATH` of its own (see `.claude/settings.json`'s
-`command` field). Only the standard library is imported here.
+`command` field). It does import `gd_kit`, through `_find_the_kit`, a bootstrap
+that finds the kit beside the file: it walks up from this file's own location to
+the directory that holds `packages/gd-kit/src` and puts that directory on the
+path, and ends the run with a non-zero status naming the path it looked for when
+no directory above the file holds the kit. Nothing else outside the standard
+library is imported here.
 
 Evaluation is structural, not a substring search. A command line can chain
 several statements with `&&`, `||`, `;`, a pipe, a bare `&` background
@@ -56,18 +61,16 @@ path is gitignored. That is a question only git can answer, so `evaluate`
 receives an `is_ignored` callable rather than shelling out itself
 (AC-FUNC-008); `main` is the only function in this module reachable from
 `__main__` that touches stdin, and `_GitIgnoreCheck` -- built only for
-`main`'s default `is_ignored` -- is the only code that ever spawns a
-subprocess.
+`main`'s default `is_ignored` -- is the only code that ever starts a
+process.
 
 `git` is started by the absolute path found on `PATH`, never by its bare name.
-`_GitIgnoreCheck` looks it up when the first path needs checking and keeps the
-answer for the rest of that one invocation, so a command that checks no path
-looks nothing up, a command that checks several looks `git` up once, and
-nothing outlives the invocation. Importing this module looks nothing up either.
-The look-up, `_absolute_path_on_path`, is this module's own copy of the one in
-`gd_kit.executables.resolve_executable`, because this module imports only the
-standard library; `tests/test_executables.py` holds the copies to the same
-answers.
+`_GitIgnoreCheck` looks it up with `gd_kit.executables.resolve_executable` when the
+first path needs checking and keeps the answer for the rest of that one invocation, so
+a command that checks no path looks nothing up, a command that checks several looks
+`git` up once, and nothing outlives the invocation. Importing this module looks
+nothing up either. The check itself is started by `gd_kit.launch.launch_bytes`, which
+starts no shell and returns the child's bytes as they are.
 
 The default is deny for anything this hook cannot understand. An
 untokenizable command line, an `is_ignored` callable that raises (a `git` that
@@ -115,8 +118,6 @@ import json
 import os
 import re
 import shlex
-import shutil
-import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -124,6 +125,34 @@ from pathlib import PurePosixPath
 
 _DENY_EXIT_CODE = 2
 _ALLOW_EXIT_CODE = 0
+
+
+def _find_the_kit() -> None:
+    """Put the gd_kit sources on `sys.path`, found from this file's own location.
+
+    Walks up from this file (its `realpath`) to the directory that holds
+    `packages/gd-kit/src`, and puts that directory on `sys.path`. The working
+    directory and the environment are never read: the kit is found beside this file or
+    the run ends.
+
+    Raises:
+        SystemExit: no directory above this file holds the kit; the message names the
+            path that was looked for.
+    """
+    tail = os.path.join("packages", "gd-kit", "src")
+    directory = os.path.dirname(os.path.realpath(__file__))
+    while not os.path.isdir(os.path.join(directory, tail)):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            raise SystemExit(
+                f"deny_bypass.py: no gd_kit beside {os.path.realpath(__file__)}: "
+                f"no directory above it holds {tail}"
+            )
+        directory = parent
+    sys.path.insert(0, os.path.join(directory, tail))
+
+
+_find_the_kit()
 
 # The punctuation characters `segments` tokenizes as their own tokens
 # instead of folding into a word: the four chain operators Section 4.6.1
@@ -745,7 +774,7 @@ RULES: tuple[Rule, ...] = (
 def evaluate(command: str, is_ignored: Callable[[str], bool]) -> Decision | None:
     """Whether `command` matches a denied pattern; the `Decision` if so, else `None`.
 
-    Pure (AC-FUNC-008): no input is read, no subprocess is spawned and no
+    Pure (AC-FUNC-008): no input is read, no process is started and no
     network is touched here; the only impure operation `evaluate` ever
     triggers is a call to the injected `is_ignored`, and only when a
     segment is a `git add -f`/`--force` invocation.
@@ -818,31 +847,19 @@ def _command_from_event(event: Mapping[str, object]) -> str:
     return command
 
 
-def _absolute_path_on_path(tool: str) -> str | None:
-    """The path of `tool` on the absolute entries of `PATH` as found, or None.
-
-    Relative entries are not searched, because the hook runs with the checkout as its
-    working directory and one of them could find a program the checkout carries. The
-    path is returned as found. This is the module's own copy of
-    `gd_kit.executables.resolve_executable` (see the module docstring and
-    `docs/gd-kit.md`); it answers None where that one raises.
-    """
-    absolute_entries = [entry for entry in os.get_exec_path() if os.path.isabs(entry)]
-    return shutil.which(tool, path=os.pathsep.join(absolute_entries))
-
-
 class _GitIgnoreCheck:
     """`git check-ignore -q -- path`, run in the current working directory; the
     `is_ignored` callable `main` hands to `evaluate`.
 
     The one impure boundary `evaluate` is deliberately kept out of
     (AC-FUNC-008 / the module docstring): only `main` (through this class)
-    ever spawns a subprocess. Relies on the working directory Claude Code
+    ever starts a process. Relies on the working directory Claude Code
     invokes this hook from already being inside the checkout, which is how
     `PreToolUse` hooks run.
 
-    `git` is looked up on `PATH` the first time a path is checked, and the path
-    found is what every later check of this object starts. `main` builds one per
+    `git` is looked up with `gd_kit.executables.resolve_executable` the first time a
+    path is checked, and the path found is what every later check of this object
+    starts, by way of `gd_kit.launch.launch_bytes`. `main` builds one per
     invocation, so the look-up happens at most once for an invocation and never for
     one that checks no path.
     """
@@ -859,13 +876,20 @@ class _GitIgnoreCheck:
                 for example because the current directory is not a git work
                 tree.
         """
+        from gd_kit.executables import resolve_executable
+        from gd_kit.launch import PROGRAM_NOT_FOUND, launch_bytes
+
         if self._git is None:
-            self._git = self._find_git(path)
-        completed = subprocess.run(
-            [self._git, "check-ignore", "-q", "--", path],
-            capture_output=True,
-            check=False,
-        )
+            try:
+                self._git = resolve_executable("git")
+            except PROGRAM_NOT_FOUND as error:
+                raise DenyBypassError(
+                    f"ERROR: {error}\n"
+                    f"deny_bypass.py needs the git binary to check whether {path!r} "
+                    "is gitignored.\n"
+                    "Install git and ensure it is on PATH, then retry."
+                ) from error
+        completed = launch_bytes([self._git, "check-ignore", "-q", "--", path])
         if completed.returncode not in (0, 1):
             stderr = completed.stderr.decode("utf-8", errors="replace").strip()
             raise DenyBypassError(
@@ -874,18 +898,6 @@ class _GitIgnoreCheck:
                 "Confirm this runs inside a git work tree, then retry."
             )
         return completed.returncode == 0
-
-    @staticmethod
-    def _find_git(path: str) -> str:
-        git = _absolute_path_on_path("git")
-        if git is None:
-            raise DenyBypassError(
-                "ERROR: git is not installed\n"
-                f"deny_bypass.py needs the git binary to check whether {path!r} is "
-                "gitignored and none was found on PATH.\n"
-                "Install git and ensure it is on PATH, then retry."
-            )
-        return git
 
 
 def main(
@@ -896,7 +908,7 @@ def main(
     """Read a `PreToolUse` event, deny per `evaluate`, or allow; the process exit code.
 
     `stdin_text` defaults to `sys.stdin.read()` and `is_ignored` defaults
-    to a new `_GitIgnoreCheck` (a real `git check-ignore` subprocess); both are
+    to a new `_GitIgnoreCheck` (a real `git check-ignore` process); both are
     parameters, not hard-wired reads, so a test can supply an in-memory
     event and a canned ignore check without a real stdin stream or a real
     git repository. Denial and error messages go to stderr either way;

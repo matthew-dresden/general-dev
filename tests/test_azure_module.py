@@ -263,6 +263,45 @@ def test_cloud_init_embeds_the_relay_listener_and_unit_as_base64() -> None:
     )
 
 
+def test_cloud_init_writes_the_kit_beside_the_listener_in_repository_shape() -> None:
+    """Every `*.py` of the gd_kit package is delivered beside the listener, under
+    `/opt/gd-relay/packages/gd-kit/src/gd_kit`, as b64 write_files entries from the
+    map the compute module reads with `fileset`.
+
+    The listener's bootstrap walks up from its own location to the directory that
+    holds `packages/gd-kit/src`, so the delivery has to be in repository shape under
+    `/opt/gd-relay` for the walk to find it.
+    """
+    text = _read(_CLOUD_INIT)
+    entry = (
+        r"- path: /opt/gd-relay/\$\{kit_relative\}\n"
+        r'\s+permissions: "0644"\n'
+        r"\s+encoding: b64\n"
+        r"\s+content: \$\{kit_b64\}"
+    )
+    assert re.search(entry, text), (
+        "the kit is not delivered beside the listener as b64 write_files entries"
+    )
+    assert text.count("%{ for kit_relative, kit_b64 in relay_kit_b64 }") == 1, (
+        "one loop delivers every file of the kit"
+    )
+
+
+def test_the_compute_module_reads_the_kit_package_for_the_delivery() -> None:
+    """The delivery rides the same b64 pipeline as the listener and its unit: the
+    module reads every `*.py` under the kit package into `relay_kit_b64` and hands the
+    map to the template."""
+    main_text = _read_code(_AZURE / "modules" / "compute" / "main.tf")
+    assert (
+        'fileset("${path.module}/../../../packages/gd-kit/src/gd_kit", "**/*.py")'
+        in main_text
+    ), "the module reads the kit package beside the repository root"
+    assert "relay_kit_b64        = local.relay_kit_b64" in main_text
+    cloud_init_text = _read_code(_CLOUD_INIT)
+    assert "${kit_b64}" in cloud_init_text
+    assert "relay_kit_b64" in cloud_init_text
+
+
 def test_cloud_init_writes_the_relay_environment_file_in_plain_text() -> None:
     """The env file carries the three resource names directly, never base64."""
     text = _read(_CLOUD_INIT)

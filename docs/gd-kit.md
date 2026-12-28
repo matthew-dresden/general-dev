@@ -79,12 +79,10 @@ Each module has one job. The import name is `gd_kit`.
   the tool, and the caller words the failure for the command that could not run.
   The look-up reads `PATH` at every call and keeps nothing, so a tool installed
   after the process started is found. `launch` starts a bare name by the path it
-  finds. Two scripts cannot import the kit, the hook
-  `.claude/hooks/deny_bypass.py` (a bare `python3` with no `PYTHONPATH`) and
-  `.devcontainer/resmon-disks.py` (a program of its own inside the container),
-  so each keeps its own few lines of the same look-up, and
-  `tests/test_executables.py` puts one table of `PATH` set-ups to all three so a
-  copy cannot drift.
+  finds. The look-up has no copy: every tracked file that looks a tool up uses
+  this one, and the four files that run outside the kit import it through the
+  bootstrap the `launch` entry describes, which `tests/test_kit_bootstrap.py`
+  holds to.
 - `launch`: The one place the kit starts a process. `launch` returns the
   finished process with its output decoded as UTF-8, and text that is not UTF-8
   is `UnicodeDecodeError`, never replaced. `launch_bytes` returns the bytes, for
@@ -114,14 +112,22 @@ Each module has one job. The import name is `gd_kit`.
   an absolute path that is gone), which a caller that words the failure for its
   own command catches. `PATH` is read at every call and nothing is kept.
   `runner` and `gitcmd`, and the `repo`, `hostcreds`, `containers`, `certs`,
-  `instance_ops`, `transport`, `transport_gcp` and `forwards` modules of
-  `devcontainer_config`, start their processes through it; `transport` and
-  `transport_gcp` start a forward and `forwards` its daemon with
-  `launch_background`. The only files that start a process of their own are
-  four that cannot import the kit: the two scripts the `executables` entry
-  names, the relay listener the Azure module ships to a VM that has the
-  standard library alone, and `workspace_guard`, which uses the standard
-  library alone and a test pins that.
+  `instance_ops`, `transport`, `transport_gcp`, `forwards` and `workspace_guard`
+  modules of `devcontainer_config`, start their processes through it; `transport`
+  and `transport_gcp` start a forward and `forwards` its daemon with
+  `launch_background`. Three files that run outside the kit and the package
+  start through it too: the hook `.claude/hooks/deny_bypass.py`, the postAttach
+  script `.devcontainer/resmon-disks.py`, and the relay listener the Azure
+  module ships to a VM that has the standard library alone. Those three and
+  `workspace_guard` import the kit through the same bootstrap, which walks up
+  from the file's own location (its `realpath`, so a symlink to the file
+  resolves into the tree the file lives in) to the directory that holds
+  `packages/gd-kit/src`, puts that directory on the path, and ends the run
+  naming the path it looked for when no directory above the file holds the kit.
+  The provisioning delivers the kit beside the listener, and the command that
+  ships the guard to a container plants this checkout's kit beside the copy it
+  runs. `tests/test_kit_bootstrap.py` runs each of the four as a program beside
+  the kit and without it.
   `tests/test_one_launcher.py` holds the list of the modules
   that import `subprocess`, which can only shrink, and fails when a module that
   is not on it imports `subprocess`, or when one on it does not. It also fails

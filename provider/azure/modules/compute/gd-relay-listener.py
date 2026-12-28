@@ -26,10 +26,15 @@ sender half of, and it obeys the same live-verified wire contract:
 
 The RFC 6455 client here deliberately restates the one in
 `devcontainer_config.transport_azure` instead of importing it: this script
-ships to a VM that has no checkout of that package, and both halves staying
+ships to a VM that has no checkout of that package, and the wire client staying
 stdlib-only (Ubuntu 24.04's system python3, no pip) is the constraint the
-azure layer installs under. One line per state change goes to stdout, where
-systemd captures it.
+azure layer installs under. What the provisioning delivers beside this file is
+the `gd_kit` package, which imports the standard library alone: this script
+imports it through `_find_the_kit`, a bootstrap that walks up from this file's
+own location to the directory that holds `packages/gd-kit/src` and puts that
+directory on the path, and ends the run with a non-zero status naming the path
+it looked for when no directory above the file holds the kit. One line per
+state change goes to stdout, where systemd captures it.
 
 The idle self-stop is the billing guard. Azure bills a hybrid connection
 while a listener is connected, so a unit left running with no rendezvous
@@ -60,7 +65,6 @@ import secrets
 import socket
 import ssl
 import struct
-import subprocess
 import sys
 import threading
 import time
@@ -68,6 +72,34 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from typing import NoReturn
+
+
+def _find_the_kit() -> None:
+    """Put the gd_kit sources on `sys.path`, found from this file's own location.
+
+    Walks up from this file (its `realpath`) to the directory that holds
+    `packages/gd-kit/src`, and puts that directory on `sys.path`. The working
+    directory and the environment are never read: the kit is found beside this file or
+    the run ends.
+
+    Raises:
+        SystemExit: no directory above this file holds the kit; the message names the
+            path that was looked for.
+    """
+    tail = os.path.join("packages", "gd-kit", "src")
+    directory = os.path.dirname(os.path.realpath(__file__))
+    while not os.path.isdir(os.path.join(directory, tail)):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            raise SystemExit(
+                "gd-relay-listener.py: no gd_kit beside "
+                f"{os.path.realpath(__file__)}: no directory above it holds {tail}"
+            )
+        directory = parent
+    sys.path.insert(0, os.path.join(directory, tail))
+
+
+_find_the_kit()
 
 RELAY_RESOURCE = "https://relay.azure.net"
 IMDS_TOKEN_URL = (
@@ -567,15 +599,17 @@ def stop_unit_and_exit(idle_seconds: float, timeout_seconds: float) -> NoReturn:
 
     Exit 0 is the point: `Restart=on-failure` restarts a failed unit, so a
     non-zero exit here would turn the billing guard into a restart loop.
-    The stop is issued without `check`, because a stop that cannot be
-    delivered still ends the same way -- this process exiting takes the
-    unit down with it.
+    The stop is started through `gd_kit.launch`, which returns a stop that
+    failed without raising, because a stop that cannot be delivered still
+    ends the same way -- this process exiting takes the unit down with it.
     """
+    from gd_kit.launch import launch
+
     log(
         f"idle for {idle_seconds:.0f}s (limit {timeout_seconds:.0f}s) with no open "
         "rendezvous bridge; stopping the unit to stop the listener-hours"
     )
-    subprocess.run(list(UNIT_STOP_COMMAND), check=False)
+    launch(list(UNIT_STOP_COMMAND))
     raise SystemExit(0)
 
 

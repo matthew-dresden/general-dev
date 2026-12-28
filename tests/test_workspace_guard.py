@@ -3430,6 +3430,7 @@ def test_the_command_ships_the_kit_and_the_guard_in_the_container_on_stdin(
         "vscode",
         "abc123",
         "python3",
+        "-I",
         "-",
         "/workspaces/general-dev",
     ]
@@ -3543,8 +3544,8 @@ def test_the_command_hands_the_container_the_deadline_the_environment_holds(
     assert _environment_given_to_the_container(argv) == [
         f"{GIT_TIMEOUT_VARIABLE}={seconds}"
     ]
-    assert argv[-3:] == ["python3", "-", "/workspaces/general-dev"], (
-        "the guard is started as it always was"
+    assert argv[-4:] == ["python3", "-I", "-", "/workspaces/general-dev"], (
+        "the guard is started in isolated mode, the way the pins run it"
     )
 
 

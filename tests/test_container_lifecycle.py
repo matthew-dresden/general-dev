@@ -254,6 +254,7 @@ def test_check_runs_on_the_local_engine(tmp_path: Path) -> None:
         "vscode",
         CONTAINER,
         "python3",
+        "-I",
         "-",
         WORKSPACE,
     )
@@ -282,6 +283,7 @@ def test_check_hands_the_guard_the_deadline_the_environment_holds(
     assert call.argv[call.argv.index(CONTAINER) :] == (
         CONTAINER,
         "python3",
+        "-I",
         "-",
         WORKSPACE,
     )

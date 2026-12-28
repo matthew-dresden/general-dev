@@ -294,6 +294,29 @@ def auto_approval_policy(
         UnkeyableChatToolError: if a key is a tool the setting cannot restrict.
         UnregisteredChatToolError: if a key is not an id of the release.
     """
-    raise ChatToolsPolicyError(
-        "auto_approval_policy is not derived yet; the render pins are red"
-    )
+    policy = RISKY_TOOLS if risky is None else risky
+    ids = REGISTERED_TOOLS if registered is None else registered
+    restricted = UNKEYABLE_TOOLS if unkeyable is None else unkeyable
+
+    reasonless = sorted(key for key, reason in policy.items() if not reason.strip())
+    if reasonless:
+        raise ChatToolsPolicyError(
+            f"the policy states no reason for {', '.join(reasonless)}, and an "
+            "entry without its reason cannot be reviewed"
+        )
+    inert = sorted(set(policy) & set(restricted))
+    if inert:
+        raise UnkeyableChatToolError(
+            f"chat.tools.eligibleForAutoApproval cannot restrict "
+            f"{', '.join(inert)} in the release {VSCODE_VERSION} was read at: "
+            f"{restricted[inert[0]]}; naming it would look like a restriction "
+            "and do nothing"
+        )
+    unregistered = sorted(set(policy) - set(ids))
+    if unregistered:
+        raise UnregisteredChatToolError(
+            f"{', '.join(unregistered)} is not an id the release "
+            f"{VSCODE_VERSION} registers; re-read that release's declarations "
+            "and manifests into REGISTERED_TOOLS and RISKY_TOOLS"
+        )
+    return {tool: False for tool in sorted(policy)}

@@ -725,7 +725,10 @@ is in the table below, with a class and the evidence for it.
 file holds and the table lacks fails, so does a kept key that no file holds, and
 so does a key the table calls dead or ineffective that a file still holds.
 
-The audit was made against VS Code 1.151.1. These settings reach the machine
+The audit was made against VS Code 1.151.1, and the ids of the auto-approval
+policy of the chat tools are read from that release
+([Auto-approval of the chat tools](#auto-approval-of-the-chat-tools) says
+where). These settings reach the machine
 settings of the container ([the definition](#definition) says how), and VS Code
 reads that file without the settings registered with the application scope
 ([Telemetry](#telemetry) says where that leaves the telemetry level). A key that
@@ -799,7 +802,7 @@ extensions the container installs.
 | `chat.sendElementsToChat.attachCss` | DEAD | unregistered |
 | `chat.sendElementsToChat.attachImages` | DEAD | unregistered |
 | `chat.sendElementsToChat.enabled` | DEAD | unregistered |
-| `chat.tools.eligibleForAutoApproval` | DEAD | inert |
+| `chat.tools.eligibleForAutoApproval` | KEEP | window |
 | `chat.tools.terminal.autoApprove` | KEEP | window |
 | `chat.tools.terminal.autoReplyToPrompts` | DEAD | unregistered |
 | `chat.tools.terminal.blockDetectedFileWrites` | KEEP | window |
@@ -873,16 +876,16 @@ What the removal of a key changes:
   that was read gates completions on it. The separate GitHub Copilot extension
   was not available to read, and no extension list of this repository names it,
   so nothing the container installs is known to register the key.
-- Three keys held a value of another type than the registered one, and VS Code
+- Two keys held a value of another type than the registered one, and VS Code
   reads each as absent, so they are removed and no behavior changes:
   `chat.mcp.serverSampling` held a boolean where an object of settings per
   server is registered, and VS Code looks a server up as a property of the
   value; `chat.promptFilesRecommendations` held an array where an object is
-  registered, and VS Code reads an array as no recommendation;
-  `chat.tools.eligibleForAutoApproval` held an array where an object is
-  registered, and VS Code looks a tool up as a property of the value, so every
-  tool stays eligible, as it is by default. If a setting per tool was meant,
-  the registered form is an object that maps a tool name to a boolean.
+  registered, and VS Code reads an array as no recommendation. A third key,
+  `chat.tools.eligibleForAutoApproval`, held an array where an object is
+  registered in the same way; it is back in the registered form, with a policy
+  derived from the ids VS Code registers, which
+  [Auto-approval of the chat tools](#auto-approval-of-the-chat-tools) states.
 - Four kept keys held a value of another type than the registered one, and each
   was settled against VS Code. `chat.tools.terminal.terminalProfile.linux` is
   an object with a string `path`, or null: VS Code refuses a string, so the
@@ -908,6 +911,46 @@ not enter a folder that matches. The list names the folders of dependencies and
 caches, so a clone named like one of them, or below one, is not found. It does
 not name `build`, `dist` or `target`, so a nested repository in a folder with
 one of those names stays visible.
+
+### Auto-approval of the chat tools
+
+`chat.tools.eligibleForAutoApproval` holds the auto-approval policy of the chat
+tools. VS Code registers it as an object that maps a tool id to a boolean, and
+looks a tool up as a property of the value, so a tool named `false` always asks
+for approval and a tool the object does not name keeps its default, which is
+eligible. The array this file once held did nothing: an array has no property a
+tool is looked up in, which is what made it inert.
+
+The policy is derived, not hand-listed. `devcontainer_config.chat_tools` holds
+the ids the release registers and the rule, and its `auto_approval_policy()`
+computes the object this file holds; the test of the render compares the file
+to that output and fails when an id is hand-listed, when one is stale, and
+when the policy is dropped.
+
+The rule: a tool must always ask when it starts code running, changes files,
+reaches the network, or sets an agent working unattended. Everything else the
+release registers is a read or local state and stays eligible. The terminal
+settings beside it (`chat.tools.terminal.*`) are the other half of the same
+policy: the terminal tool may auto-approve a command by its rules, and its
+rules make `git add`, `commit`, `push`, `merge` and `rebase` ask.
+
+The ids are read from the release the audit was made against (above) and from
+the manifests that register chat tools: the release's own declarations, the
+manifest of the chat extension the release ships, and the manifests of the two
+extensions this container installs. A core tool is keyed by its reference name
+(`runInTerminal`); a tool of another extension is keyed by the extension id and
+the reference name (`ms-python.python/installPythonPackage`). A key the release
+does not register is refused, not pruned, so a tool VS Code stops registering
+cannot linger, and the ids of a new release arrive by reading that release's
+declarations and manifests into the derivation.
+
+The setting cannot restrict every tool. VS Code makes the fetch tool eligible
+before it reads this object, so the URLs a fetch may open are governed by
+`chat.tools.urls.autoApprove`, which this file sets; `createAndRunTask` asks
+because VS Code requires its confirmation in every session; and a tool
+registered without a reference name cannot be keyed. The derivation refuses a
+key of any of those, because naming one would look like a restriction and do
+nothing.
 
 ### Telemetry
 

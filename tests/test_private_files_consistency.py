@@ -35,7 +35,12 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config import repo
+from devcontainer_config.hostprobe import read_positive_seconds
 from markdown_blocks import collapse
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "PRIVATE_FILES_CONSISTENCY_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _PRINT_TARGET = "print-private-files-under-test"
 
@@ -119,6 +124,7 @@ def _makefile_private_files(makefile_dir: Path) -> tuple[str, ...]:
             text=True,
             check=True,
             env=_make_environment(),
+            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         )
     except FileNotFoundError as exc:
         raise MakeInvocationError(

@@ -14,6 +14,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import (
     commit_text,
     credential_line,
@@ -24,6 +25,10 @@ from gitfixtures import (
     rev_parse,
 )
 
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "SECRETS_FULL_HISTORY_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
+
 
 def _empty_tree(root: Path) -> str:
     """The empty tree's object id under `root`, derived by git and not by the code under
@@ -33,6 +38,7 @@ def _empty_tree(root: Path) -> str:
         input=b"",
         capture_output=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return done.stdout.decode("utf-8").strip()
 

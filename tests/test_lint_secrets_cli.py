@@ -40,6 +40,7 @@ from types import ModuleType
 from typing import cast
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import (
     credential_line,
     generated_root,
@@ -50,6 +51,10 @@ from gitfixtures import (
     stage_bytes,
     stage_text,
 )
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "LINT_SECRETS_CLI_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _import_repo() -> ModuleType:
@@ -274,6 +279,7 @@ def _stage_gitlink(root: Path, relative: str) -> None:
         ],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

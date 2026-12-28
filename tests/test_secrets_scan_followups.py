@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import (
     commit_text,
@@ -42,6 +43,10 @@ from signed_commit_support import (
     verify_with,
 )
 
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "SECRETS_SCAN_FOLLOWUPS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
+
 # ---------------------------------------------------------------------------
 # a staged typechange (item 17)
 # ---------------------------------------------------------------------------
@@ -50,12 +55,16 @@ from signed_commit_support import (
 def _commit_a_symlink(root: Path, name: str) -> None:
     (root / name).symlink_to(f"target-{uuid.uuid4().hex}")
     subprocess.run(
-        ["git", "-C", str(root), "add", name], check=True, capture_output=True
+        ["git", "-C", str(root), "add", name],
+        check=True,
+        capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "add a link"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 
@@ -87,7 +96,10 @@ def test_a_regular_file_replaced_by_a_symlink_is_staged_and_read_as_its_target_t
     (root / "settings").unlink()
     (root / "settings").symlink_to(f"target-{uuid.uuid4().hex}")
     subprocess.run(
-        ["git", "-C", str(root), "add", "settings"], check=True, capture_output=True
+        ["git", "-C", str(root), "add", "settings"],
+        check=True,
+        capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
     assert secrets_scan.staged_paths(root) == ("settings",)
@@ -101,7 +113,10 @@ def test_a_staged_deletion_is_still_left_out(tmp_path: Path) -> None:
     init_repo(root)
     commit_text(root, "gone.py", "value = 1\n", "add a file")
     subprocess.run(
-        ["git", "-C", str(root), "rm", "-q", "gone.py"], check=True, capture_output=True
+        ["git", "-C", str(root), "rm", "-q", "gone.py"],
+        check=True,
+        capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
     assert secrets_scan.staged_paths(root) == ()
@@ -118,6 +133,7 @@ def _commit_with_message(root: Path, name: str, message: str) -> str:
         ["git", "-C", str(root), "commit", "-m", message],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return rev_parse(root, "HEAD")
 
@@ -207,6 +223,7 @@ def test_a_message_and_a_file_in_one_commit_are_both_reported(tmp_path: Path) ->
         ["git", "-C", str(root), "commit", "-m", f"fix: {credential_line().strip()}"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
     scan = secrets_scan.scan_range(
@@ -475,6 +492,7 @@ def _git_output(root: Path, *args: str, input_bytes: bytes | None = None) -> str
         input=input_bytes,
         capture_output=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return done.stdout.decode("utf-8").strip()
 

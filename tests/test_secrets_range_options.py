@@ -18,6 +18,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.gitcmd import run_git as real_run_git
 from gitfixtures import (
     commit_text,
@@ -28,6 +29,10 @@ from gitfixtures import (
     rev_parse,
 )
 from test_githooks import import_githooks
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "SECRETS_RANGE_OPTIONS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 # The calls that take a revision, and so must be told where the options end.
 _TAKES_A_REVISION = {"rev-list", "diff-tree", "log", "show", "merge-base"}
@@ -195,12 +200,16 @@ def test_a_binary_file_read_follows_the_marker_too(
     base = rev_parse(root, "HEAD")
     (root / "image.bin").write_bytes(b"\x00\x01\x02 not text")
     subprocess.run(
-        ["git", "-C", str(root), "add", "image.bin"], check=True, capture_output=True
+        ["git", "-C", str(root), "add", "image.bin"],
+        check=True,
+        capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "add a binary file"],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     calls = _record_git_calls(monkeypatch, secrets_scan)
 
@@ -231,6 +240,7 @@ def test_the_merge_base_a_push_derives_follows_the_marker(
         ],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     calls = _record_git_calls(monkeypatch, githooks)
 

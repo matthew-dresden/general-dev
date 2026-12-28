@@ -45,6 +45,7 @@ from gd_kit.profile import (
     diff,
     parse_profile,
 )
+from markdown_blocks import collapse
 from profile_push_support import (
     PROJECT,
     ContainerCall,
@@ -208,9 +209,10 @@ def test_the_entry_reads_as_the_item_a_report_names() -> None:
 
 
 def _squashed(path: Path) -> str:
-    """The text of `path` with its line breaks taken out, so a fragment a paragraph
-    wraps across is still found."""
-    return " ".join(path.read_text(encoding="utf-8").split())
+    """The text of `path`, collapsed, so a fragment a paragraph wraps across is
+    still found. The one collapse is `markdown_blocks.collapse`, which every
+    document-reading suite shares."""
+    return collapse(path.read_text(encoding="utf-8"))
 
 
 def test_the_profile_page_names_the_field_as_optional() -> None:

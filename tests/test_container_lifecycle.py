@@ -10,8 +10,9 @@ What these cases pin, one target at a time:
 
 - `check` runs the unpushed-work guard on the local engine as it does on a remote one.
   The guard is `devcontainer_config.workspace_guard` (`tests/test_workspace_guard.py`),
-  run in the container from its source on standard input, so a local container is
-  checked by this checkout's copy.
+  run in the container from the program that plants this checkout's kit and guard
+  beside each other, sent on standard input, so a local container is checked by this
+  checkout's copy.
 - `reopen` opens the window with `attached-container+`, by the container's name and the
   engine's context, on every engine.
 - `rebuild` removes the workspace volume and keeps a volume labeled
@@ -55,9 +56,15 @@ from profile_select_support import git
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
-_GUARD_MODULE = (
-    _ROOT / ".claude" / "plugins" / "devcontainer" / "scripts" / "devcontainer_config"
-) / "workspace_guard.py"
+
+
+def _container_guard_payload() -> str:
+    """What `check` sends the container for the guard: the program `cli` builds from
+    this checkout."""
+    from devcontainer_config.cli import _container_guard_payload as built
+
+    return built()
+
 
 CONTAINER = "cid123"
 CONTAINER_NAME = f"{PROJECT}-{PROFILE}"
@@ -250,8 +257,8 @@ def test_check_runs_on_the_local_engine(tmp_path: Path) -> None:
         "-",
         WORKSPACE,
     )
-    assert calls[0].stdin == _GUARD_MODULE.read_text(encoding="utf-8"), (
-        "the program is this checkout's guard module, on standard input"
+    assert calls[0].stdin == _container_guard_payload(), (
+        "the program carries this checkout's kit and guard, on standard input"
     )
     assert "clean and pushed" in done.stdout
 

@@ -568,9 +568,10 @@ def _a_pushed_checkout_with_other_local_branches(build: Build) -> str:
 def _guard_over(cloned: Path) -> subprocess.CompletedProcess[str]:
     """The unpushed-work guard run for real over the folder that holds the clone.
 
-    It is the module the container runs from its source
-    (`devcontainer_config.workspace_guard`), started as a process with the folder as its
-    one argument, over a clone the seed script made.
+    It is the module the container runs, from this checkout
+    (`devcontainer_config.workspace_guard`), started as a process with the folder as
+    its one argument, over a clone the seed script made. Only the scripts directory is
+    on the path, so the gd_kit it starts git through arrives by its own bootstrap.
     """
     environment = hermetic_git_env(
         {

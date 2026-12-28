@@ -70,10 +70,16 @@ the repository path and the names that it is about, never what is in a file. Eve
 printed is made printable first, so a commit subject or a file name from a repository
 this module does not control cannot drive the terminal of the person who reads it.
 
-It runs inside the container, from its source on the standard input of
-`docker exec -i ... python3 -`, so what runs is the copy in the checkout that asked and
-never the one the container was built with. It therefore imports the standard library
-and nothing else, and a test pins that. It starts git without `GIT_DIR`,
+It runs inside the container from a file: the command that asks for the check sends a
+program on the standard input of `docker exec -i ... python3 -`, and that program
+plants this checkout's whole `gd_kit` package and this checkout's copy of this module
+beside each other in a temporary tree shaped like the repository, then runs this module
+from that file. What runs is the copy in the checkout that asked, and the kit it
+imports, never what the container was built with. It imports `gd_kit` through
+`_find_the_kit`, a bootstrap that walks up from this file's own location to the
+directory that holds `packages/gd-kit/src` and puts that directory on the path, and
+ends the run with a non-zero status naming the path it looked for when no directory
+above the file holds the kit. It starts git without `GIT_DIR`,
 `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_NAMESPACE` and `GIT_INDEX_FILE`, so a process
 that has set one of them cannot turn each folder into the repository that it names, or
 have each status read an index that hides a change.
@@ -114,13 +120,16 @@ that could not be looked at is never reported as clean.
 from __future__ import annotations
 
 import contextlib
+import locale
 import os
 import signal
-import subprocess
 import sys
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
+
+if TYPE_CHECKING:
+    from gd_kit.launch import CompletedProcess
 
 UNCOMMITTED = "uncommitted"
 NO_UPSTREAM = "no-upstream"
@@ -132,6 +141,34 @@ UNCHECKED = "unchecked"
 EXIT_CLEAN = 0
 EXIT_FINDINGS = 1
 EXIT_ERROR = 2
+
+
+def _find_the_kit() -> None:
+    """Put the gd_kit sources on `sys.path`, found from this file's own location.
+
+    Walks up from this file (its `realpath`) to the directory that holds
+    `packages/gd-kit/src`, and puts that directory on `sys.path`. The working
+    directory and the environment are never read: the kit is found beside this file or
+    the run ends.
+
+    Raises:
+        SystemExit: no directory above this file holds the kit; the message names the
+            path that was looked for.
+    """
+    tail = os.path.join("packages", "gd-kit", "src")
+    directory = os.path.dirname(os.path.realpath(__file__))
+    while not os.path.isdir(os.path.join(directory, tail)):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            raise SystemExit(
+                f"workspace_guard.py: no gd_kit beside {os.path.realpath(__file__)}: "
+                f"no directory above it holds {tail}"
+            )
+        directory = parent
+    sys.path.insert(0, os.path.join(directory, tail))
+
+
+_find_the_kit()
 
 # The variable that sets how many seconds one git call may take, the variable that sets
 # the most findings, and the most detail lines under a finding, that the report prints,
@@ -284,28 +321,37 @@ def _subcommand(arguments: Sequence[str]) -> str:
     return next(word for word in arguments if not word.startswith("-"))
 
 
+def _as_text(output: bytes) -> str:
+    """What the child printed, decoded the way a text-mode child is read: the
+    interpreter's preferred encoding, with what it cannot decode replaced."""
+    return output.decode(locale.getpreferredencoding(False), errors="replace")
+
+
 def run_in_own_group(
     argv: Sequence[str], *, env: Mapping[str, str], timeout: int
-) -> subprocess.CompletedProcess[str]:
+) -> CompletedProcess[str]:
     """Run `argv` as the leader of a process group of its own, for at most `timeout`
     seconds, and return what it printed.
 
-    `subprocess.run` ends only the process it started when the deadline passes, so a
-    helper that process had started would go on running. Here the whole group is ended,
-    and the leader is waited for, when the deadline passes and on any other way out. The
-    pipes are not read again after that, since a helper that left the group could hold
-    them open for good.
+    The start goes through `gd_kit.launch.launch_background`, which refuses a command
+    that is not a sequence of `str` and starts a bare name by the absolute path found
+    on `PATH`. The child is started in a session of its own: when the deadline passes,
+    the whole group is ended, and the leader is waited for, and the same happens on any
+    other way out, since a helper that left the group could hold the pipes open for
+    good. What the child printed is decoded as the interpreter's preferred encoding,
+    with anything that cannot be decoded replaced, as it was when the child was read
+    as text.
 
     Raises:
-        subprocess.TimeoutExpired: `argv` did not end within `timeout` seconds.
+        TimeoutExpired: `argv` did not end within `timeout` seconds.
     """
-    with subprocess.Popen(
+    from gd_kit.launch import PIPE, CompletedProcess, launch_background
+
+    with launch_background(
         argv,
         env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        errors="replace",
+        stdout=PIPE,
+        stderr=PIPE,
         start_new_session=True,
     ) as leader:
         try:
@@ -315,7 +361,12 @@ def run_in_own_group(
                 os.killpg(leader.pid, signal.SIGKILL)
             leader.wait()
             raise
-        return subprocess.CompletedProcess(argv, leader.returncode, stdout, stderr)
+        return CompletedProcess(
+            argv,
+            leader.returncode,
+            _as_text(stdout),
+            _as_text(stderr),
+        )
 
 
 @dataclass(frozen=True)
@@ -326,7 +377,7 @@ class Git:
 
     def __call__(
         self, repository: str, *arguments: str, accept: tuple[int, ...] = (0,)
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> CompletedProcess[str]:
         """Run git, started without `_REPOSITORY_VARIABLES`.
 
         Raises:
@@ -334,6 +385,8 @@ class Git:
                 status outside `accept`. A call that did not answer is ended, and the
                 message holds none of what git had printed.
         """
+        from gd_kit.launch import PROGRAM_NOT_FOUND, TimeoutExpired
+
         environment = {
             name: value
             for name, value in os.environ.items()
@@ -346,12 +399,16 @@ class Git:
                 env=environment,
                 timeout=self.timeout_seconds,
             )
-        except subprocess.TimeoutExpired:
+        except TimeoutExpired:
             raise GuardError(
                 f"git {subcommand} did not answer in {repository} within "
                 f"{self.timeout_seconds} second(s); set {GIT_TIMEOUT_ENV_VAR} to a "
                 "larger number to wait longer"
             ) from None
+        except PROGRAM_NOT_FOUND as error:
+            raise GuardError(
+                f"git could not be run in {repository}: {error}"
+            ) from error
         except OverflowError:
             raise GuardError(
                 f"{GIT_TIMEOUT_ENV_VAR} is more seconds than this system can wait for"
@@ -412,7 +469,7 @@ def survey(workspace: str) -> Survey:
     return Survey(tuple(repositories), tuple(bare))
 
 
-def _path_output(done: subprocess.CompletedProcess[str]) -> str:
+def _path_output(done: CompletedProcess[str]) -> str:
     """The path that a git command printed: its output without the newline that ends it,
     and nothing else, so a name that ends in a space is read as it is."""
     return done.stdout.removesuffix("\n")

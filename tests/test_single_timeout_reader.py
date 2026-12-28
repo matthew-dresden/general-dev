@@ -108,6 +108,14 @@ def parsed_environment_lines(source: str) -> list[int]:
         'raw = os.environ.get("X")\nvalue = float(raw)',
         'def f():\n    raw = os.getenv("X")\n    return float(raw)',
         'x = {"timeout": float(os.environ.get("X", "30"))}',
+        'from os import environ\nfloat(environ["X"])',
+        'from os import environ as env\nfloat(env.get("X", "30"))',
+        'from os import getenv\nfloat(getenv("X", "30"))',
+        'import os as o\nfloat(o.environ["X"])',
+        'import os as o\nfloat(o.getenv("X", "30"))',
+        'environment = os.environ\nfloat(environment["X"])',
+        'fetch = os.getenv\nfloat(fetch("X", "30"))',
+        'def f():\n    e = os.environ\n    return float(e["X"])',
     ],
     ids=[
         "get",
@@ -117,6 +125,14 @@ def parsed_environment_lines(source: str) -> list[int]:
         "split",
         "split-in-function",
         "nested",
+        "from-import-environ",
+        "from-import-environ-renamed",
+        "from-import-getenv",
+        "import-os-as",
+        "import-os-as-getenv",
+        "one-hop-environ",
+        "one-hop-getenv",
+        "one-hop-in-function",
     ],
 )
 def test_the_scan_flags_a_float_over_an_environment_read(source: str) -> None:
@@ -133,6 +149,8 @@ def test_the_scan_flags_a_float_over_an_environment_read(source: str) -> None:
         'def f():\n    raw = os.environ.get("X")\n    def g(raw):\n        return '
         "float(raw)",
         'name = os.environ.get("X")\ntimeout = read_positive_seconds(name, 30.0)',
+        'def f():\n    e = os.environ\n    def g(e):\n        return float(e["X"])',
+        'from os import getenv\nfloat(my_getenv("X", "30"))',
     ],
     ids=[
         "shared-reader",
@@ -141,6 +159,8 @@ def test_the_scan_flags_a_float_over_an_environment_read(source: str) -> None:
         "other-name",
         "shadowed-name",
         "delegated",
+        "shadowed-one-hop",
+        "unbound-name",
     ],
 )
 def test_the_scan_leaves_a_call_to_the_shared_reader_alone(source: str) -> None:

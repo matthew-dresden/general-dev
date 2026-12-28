@@ -709,11 +709,13 @@ class FakeContainer:
         }
 
     def _translate(self, argument: str) -> str:
-        return (
-            str(self.root / argument.lstrip("/"))
-            if argument.startswith("/etc/")
-            else argument
-        )
+        """`argument` as a path of this container: the absolute folders the container
+        has, `/etc` and the workspaces root, live under `root`, the way `/etc` always
+        has, so a case seeds what a build leaves in them and a script the push runs
+        finds it."""
+        if argument.startswith(("/etc/", "/workspaces/")):
+            return str(self.root / argument.lstrip("/"))
+        return argument
 
     def __call__(
         self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False

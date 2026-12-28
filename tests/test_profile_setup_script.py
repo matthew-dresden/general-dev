@@ -28,25 +28,53 @@ type-checking once it exists.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
-from gd_kit.profile import Entry, Profile, State, desired_state, diff, parse_profile
+from devcontainer_config import repo
+from devcontainer_config.profile_state import DIFFERS
+from devcontainer_config.profile_verify import UNDECLARED
+from gd_kit.profile import (
+    Diff,
+    Entry,
+    Profile,
+    State,
+    desired_state,
+    diff,
+    parse_profile,
+)
+from profile_push_support import (
+    PROJECT,
+    ContainerCall,
+    FakeContainer,
+    FakeMac,
+    PushReported,
+    VerifyReported,
+    a_container,
+    a_mac,
+    module,
+)
 from profile_support import (
+    TEMPLATES,
     changed,
     fixture_document,
     mentioning,
     problems_of,
+    profile_module,
+    write_profile,
 )
 from token_samples_support import a_github_token
 
 # The name the example profile gives its script, the one place the delivered copy lands
-# in the container, home-relative like every managed file, and the item a report names.
+# in the container, home-relative like every managed file, the item a report names, and
+# the item a difference and an undeclared finding name.
 SETUP_NAME = "profile-setup.sh"
 SETUP_PATH = ".config/devcontainer/profile-setup.sh"
 SETUP_ITEM = "profile setup script"
 SETUP_ENTRY = ("setup", "script")
+SETUP_DIFF_ITEM = " ".join(SETUP_ENTRY)
 
 _ROOT = Path(__file__).resolve().parent.parent
 _PROFILES_PAGE = _ROOT / "docs" / "profiles.md"
@@ -204,3 +232,344 @@ def test_the_container_page_says_where_in_the_chain_the_hook_runs() -> None:
 
     assert "setup script" in text
     assert "after the project script" in text, "the order the issue asks about"
+
+
+# ---------------------------------------------------------------------------
+# the push: delivery, run, replacement, removal
+# ---------------------------------------------------------------------------
+
+# The script a profile folder holds in these cases. It writes a marker into the home
+# folder of whatever runs it and records what the environment carried, so a case can
+# read back that the run happened, that it ran as the container user with the
+# container's own home, and that it saw the shell.env a push sources for it.
+_SETUP_SCRIPT = 'printf "%s %s\\n" setup-ran "$PROFILE_SETUP_SAW" > "$HOME/setup-ran"\n'
+# What shell.env exports in the container these cases build, so the marker says the run
+# sourced it.
+_SHELLENV_EXPORT = "PROFILE_SETUP_SAW"
+_SHELLENV_VALUE = "shell-env-sourced"
+
+# The workspace folder of the container, where the build leaves shell.env, composed the
+# way the code composes it.
+_WORKSPACE = f"/workspaces/{repo.PROJECT_NAME}"
+
+
+def _a_profile_folder(
+    tmp_path: Path,
+    *,
+    setup: str | None = SETUP_NAME,
+    script: str = _SETUP_SCRIPT,
+) -> tuple[Profile, Path]:
+    """A profile folder with its file and, when `setup` names one, the script beside
+    it, and the `Profile` loaded from it."""
+    document = fixture_document()
+    if setup is not None:
+        document = changed(document, (("setup",), setup))
+    root = tmp_path / "profiles"
+    write_profile(root, document, name="demo")
+    if setup is not None:
+        (root / "demo" / setup).write_text(script, encoding="utf-8")
+    return profile_module().load_profile(root / "demo" / "profile.json"), root / "demo"
+
+
+def _a_container_with_shell_env(root: Path, values: Mapping[str, str]) -> FakeContainer:
+    """A container whose workspace holds the shell.env a build leaves there."""
+    container = a_container(root, values)
+    workspace = container.path(f"{_WORKSPACE}/shell.env")
+    workspace.parent.mkdir(parents=True, exist_ok=True)
+    workspace.write_text(f"export {_SHELLENV_EXPORT}='{_SHELLENV_VALUE}'\n", "utf-8")
+    return container
+
+
+def _push(
+    profile: Profile, container: FakeContainer, mac: FakeMac, profile_dir: Path
+) -> PushReported:
+    report: PushReported = module("profile_push").push(
+        profile,
+        templates_dir=TEMPLATES,
+        keychain_project=PROJECT,
+        container=container,
+        mac=mac,
+        profile_dir=profile_dir,
+        workspace=_WORKSPACE,
+    )
+    return report
+
+
+def _verify(
+    profile: Profile, container: FakeContainer, profile_dir: Path
+) -> VerifyReported:
+    report: VerifyReported = module("profile_verify").verify(
+        profile, templates_dir=TEMPLATES, container=container, profile_dir=profile_dir
+    )
+    return report
+
+
+def _diff(profile: Profile, container: FakeContainer, profile_dir: Path) -> Diff:
+    difference: Diff = module("profile_push").diff_profile(
+        profile, templates_dir=TEMPLATES, container=container, profile_dir=profile_dir
+    )
+    return difference
+
+
+def _run_calls(container: FakeContainer) -> list[ContainerCall]:
+    """The calls that run the delivered script: each is a `bash -c` whose script names
+    the delivered copy."""
+    return [
+        call
+        for call in container.calls
+        if call.argv[:2] == ("bash", "-c") and SETUP_PATH in call.argv[2]
+    ]
+
+
+def _write_positions(container: FakeContainer) -> list[int]:
+    return [
+        position
+        for position, call in enumerate(container.calls)
+        if call.argv[3:4] == ("write",)
+    ]
+
+
+def test_the_push_delivers_the_script_and_runs_it_once_as_the_container_user(
+    tmp_path: Path,
+) -> None:
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+
+    report = _push(profile, container, mac, folder)
+
+    assert container.path(SETUP_PATH).read_text(encoding="utf-8") == _SETUP_SCRIPT
+    assert container.mode(SETUP_PATH) == 0o755, "runnable by the container user"
+    (run,) = _run_calls(container)
+    assert run.root is False, "the container user runs it, not root"
+    marker = container.path("setup-ran").read_text(encoding="utf-8")
+    assert marker == f"setup-ran {_SHELLENV_VALUE}\n", (
+        "the run wrote the marker, and saw the shell.env the run sources"
+    )
+    assert f"ran {SETUP_ITEM}" in report.lines()
+
+
+def test_the_run_is_the_last_thing_the_push_acts_on(tmp_path: Path) -> None:
+    """The order pin: the hook runs after every write, never before the declarative
+    state it belongs to is in place."""
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+
+    _push(profile, container, mac, folder)
+
+    run_position = container.calls.index(_run_calls(container)[0])
+    assert _write_positions(container) != []
+    assert all(position < run_position for position in _write_positions(container))
+
+
+def test_verify_names_the_delivered_file_and_its_mode(tmp_path: Path) -> None:
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+
+    _push(profile, container, mac, folder)
+    assert _verify(profile, container, folder).ok
+
+    container.path(SETUP_PATH).chmod(0o644)
+    found = [
+        (finding.item, finding.problem)
+        for finding in _verify(profile, container, folder).findings
+    ]
+
+    assert [item for item, _ in found if item == SETUP_ITEM] != []
+    assert any("mode" in problem for item, problem in found if item == SETUP_ITEM)
+
+
+def test_a_second_push_replaces_the_copy_and_runs_the_new_script(
+    tmp_path: Path,
+) -> None:
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+    _push(profile, container, mac, folder)
+    (folder / SETUP_NAME).write_text(
+        'printf "%s\\n" setup-ran-v2 > "$HOME/setup-ran"\n', encoding="utf-8"
+    )
+
+    stale = _diff(profile, container, folder)
+    assert [entry.label for entry in stale.changed] == [SETUP_DIFF_ITEM]
+    assert stale.added == () and stale.removed == ()
+
+    _push(profile, container, mac, folder)
+
+    assert "setup-ran-v2" in container.path("setup-ran").read_text(encoding="utf-8")
+    assert container.path(SETUP_PATH).read_text(encoding="utf-8").endswith("v2")
+    assert len(_run_calls(container)) == 2
+
+
+def test_dropping_the_field_removes_the_delivered_copy_and_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    with_script, folder = _a_profile_folder(tmp_path)
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+    _push(with_script, container, mac, folder)
+    container.path("setup-ran").unlink()
+
+    # Before the removing push, verify names the copy the profile no longer declares.
+    dropped_profile = parse_profile(fixture_document(), name="demo")
+    found = [
+        (finding.item, finding.problem)
+        for finding in _verify(dropped_profile, container, folder).findings
+    ]
+    assert (SETUP_DIFF_ITEM, UNDECLARED) in found
+
+    report = _push(dropped_profile, container, mac, folder)
+
+    assert not container.path(SETUP_PATH).exists()
+    assert _run_calls(container) == [], "the removing push runs nothing"
+    assert f"removed {SETUP_ITEM}" in report.lines()
+
+
+def test_a_profile_without_a_script_delivers_none_and_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    profile = _bare_profile()
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+
+    report = _push(profile, container, mac, tmp_path / "profiles")
+
+    assert not container.path(SETUP_PATH).exists()
+    assert _run_calls(container) == []
+    assert "setup-ran" not in [path.name for path in container.home.iterdir()]
+    assert not any(line.startswith("ran") for line in report.lines())
+
+
+def test_a_script_that_fails_stops_the_push_naming_the_item(tmp_path: Path) -> None:
+    profile, folder = _a_profile_folder(
+        tmp_path, script="echo the hook failed >&2\nexit 3\n"
+    )
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+
+    with pytest.raises(module("profile_push").PushError) as raised:
+        _push(profile, container, mac, folder)
+
+    assert SETUP_ITEM in str(raised.value)
+    assert "exit 3" in str(raised.value)
+
+
+def test_a_folder_that_lacks_the_script_stops_the_push_before_it_writes(
+    tmp_path: Path,
+) -> None:
+    profile, folder = _a_profile_folder(tmp_path)
+    (folder / SETUP_NAME).unlink()
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+
+    with pytest.raises(module("profile_push").PushError) as raised:
+        _push(profile, container, mac, folder)
+
+    assert SETUP_NAME in str(raised.value), "the missing file is named"
+    assert _write_positions(container) == [], "nothing was written"
+
+
+# ---------------------------------------------------------------------------
+# the state the collector reads back
+# ---------------------------------------------------------------------------
+
+
+def _collected(
+    profile: Profile, container: FakeContainer, setup_text: str | None
+) -> State:
+    settings = module("profile_push").settings_for(profile, TEMPLATES)
+    state: State = module("profile_state").collect(
+        profile, container, settings, setup_text=setup_text
+    )
+    return state
+
+
+def test_the_collector_reads_the_delivered_copy_into_the_slot(tmp_path: Path) -> None:
+    """A copy that is the profile's script holds the declared name; a copy that is not,
+    including one a profile without a script left behind, holds the collector's
+    marker."""
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+    _push(profile, container, mac, folder)
+
+    matching = _collected(profile, container, _SETUP_SCRIPT)
+    assert _setup_slot_of(matching) == SETUP_NAME
+
+    stale = _collected(profile, container, "echo other\n")
+    assert _setup_slot_of(stale) == DIFFERS
+
+    bare = _collected(_bare_profile(), container, None)
+    assert _setup_slot_of(bare) == DIFFERS
+
+
+def test_a_container_without_the_copy_holds_no_slot(tmp_path: Path) -> None:
+    profile = _bare_profile()
+    mac, values = a_mac()
+    container = _a_container_with_shell_env(tmp_path / "container", values)
+
+    assert _setup_slot_of(_collected(profile, container, None)) is None
+
+
+# ---------------------------------------------------------------------------
+# readiness: what make profile-validate asks of the profile folder
+# ---------------------------------------------------------------------------
+
+
+def _checked(profile: Profile, folder: Path, mac: FakeMac) -> Any:
+    readiness: Any = module("profile_ready").check(
+        profile, mac, committed=True, profile_dir=folder
+    )
+    return readiness
+
+
+def test_readiness_asks_for_the_script_and_names_its_fix(tmp_path: Path) -> None:
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, _ = a_mac()
+
+    ready = _checked(profile, folder, mac)
+
+    assert SETUP_ITEM in ready.ready
+
+    (folder / SETUP_NAME).unlink()
+    missing = _checked(profile, folder, mac)
+    (hit,) = [item for item in missing.missing if item.item == SETUP_ITEM]
+    assert SETUP_NAME in hit.problem
+    assert SETUP_NAME in hit.fix
+
+
+def test_readiness_refuses_an_empty_or_unreadable_script(tmp_path: Path) -> None:
+    profile, folder = _a_profile_folder(tmp_path, script="")
+    mac, _ = a_mac()
+
+    (hit,) = [
+        item
+        for item in _checked(profile, folder, mac).missing
+        if item.item == SETUP_ITEM
+    ]
+    assert "empty" in hit.problem or "no text" in hit.problem
+
+    (folder / SETUP_NAME).write_bytes(b"\xff\xfe not text\n")
+    unreadable = [
+        item
+        for item in _checked(profile, folder, mac).missing
+        if item.item == SETUP_ITEM
+    ]
+    assert len(unreadable) == 1 and "UTF-8" in unreadable[0].problem
+
+
+# ---------------------------------------------------------------------------
+# the documents of the push
+# ---------------------------------------------------------------------------
+
+
+def test_the_profile_page_states_the_run_and_the_removal(tmp_path: Path) -> None:
+    text = _PROFILES_PAGE.read_text(encoding="utf-8")
+
+    assert f"`ran {SETUP_ITEM}`" in text, (
+        "the report line, exactly as the push prints it"
+    )
+    assert "removes the delivered copy" in text, "the declarative removal"
+    assert "delivers it on standard input" in text, "no value on a command line"

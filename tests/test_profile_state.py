@@ -40,6 +40,7 @@ def _empty_state() -> Any:
         bundles=frozenset(),
         tool={},
         files=frozenset(),
+        setup=None,
     )
 
 
@@ -110,6 +111,7 @@ def test_a_state_holds_what_a_push_compares_and_nothing_about_the_image() -> Non
         "bundles",
         "tool",
         "files",
+        "setup",
     ]
 
 
@@ -556,6 +558,7 @@ def test_every_entry_belongs_to_a_known_section() -> None:
         "bundles",
         "tool",
         "files",
+        "setup",
     }
 
 

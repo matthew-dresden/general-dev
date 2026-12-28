@@ -612,12 +612,12 @@ def test_a_key_written_twice_is_a_problem_for_the_new_keys_too(tmp_path: Path) -
         )
 
 
-def test_the_unknown_key_problem_lists_the_two_new_keys_last(tmp_path: Path) -> None:
+def test_the_unknown_key_problem_lists_the_optional_keys_last(tmp_path: Path) -> None:
     problems = problems_of(tmp_path, _document(surprise=1))
 
     assert problems == (
         "profile: unknown key 'surprise'; the keys are schema, engine, github, "
-        "secrets, aws, claude, bundles, tool_ref",
+        "secrets, aws, claude, bundles, tool_ref, setup",
     )
 
 

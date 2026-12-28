@@ -1012,6 +1012,12 @@ that runs on the Mac, or by organization policy.
    It then hands `$HOME` back to the container user and runs `project-setup.sh`
    as that user.
 
+   The setup script of a profile is not part of this chain: postCreate is over
+   before the push that follows the build begins, and it is the push that
+   delivers the profile's script into the container and runs it there, as the
+   container user, after the project script did run
+   ([setup](profiles.md#setup)).
+
    The npm handover is what lets a globally installed CLI update itself.
 
    - A feature installs one as root at image build time, so the package
@@ -1636,8 +1642,8 @@ PROFILE=<name>` followed by it. It runs, in this order:
      engines write the file into the volume as it is, over the seed container's
      standard input, so no value is on a command line. An SSH engine is given the
      transformed `shell.env` its store would hold, since it has none.
-   - Nothing else untracked comes with the clone, so a container does not see
-     the gitignored `.devcontainer/project-setup.local.sh`.
+   - Nothing else untracked comes with the clone, so a container sees no
+     untracked file of this checkout.
    - A remote engine cannot read this checkout, so it clones **origin**, with
      this machine's git credential on the seed container's standard input. The
      EC2, azure and gcp engines bootstrap `shell.env` from their store at

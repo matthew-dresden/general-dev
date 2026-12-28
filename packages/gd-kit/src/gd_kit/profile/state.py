@@ -4,7 +4,8 @@ only.
 `desired_state` reduces a profile to a `State`: the names of its secrets, of the AWS
 profiles the Mac exports and of the accounts `gh` and git are signed in as, the account
 each scope commits as, the Claude provider, the bundles and the ref the container is
-built with, and the paths of the files a push manages. A `State` holds no secret, no
+built with, the paths of the files a push manages, and the name the profile declares
+for its setup script. A `State` holds no secret, no
 email address and no URL. The `actual` side of a comparison is a `State` of the same
 shape, collected from a container by the unit that reads one.
 
@@ -54,6 +55,7 @@ SECTION_CLAUDE = "claude"
 SECTION_BUNDLES = "bundles"
 SECTION_TOOL = "tool"
 SECTION_FILES = "files"
+SECTION_SETUP = "setup"
 
 SECTIONS = (
     SECTION_SECRETS,
@@ -65,6 +67,7 @@ SECTIONS = (
     SECTION_BUNDLES,
     SECTION_TOOL,
     SECTION_FILES,
+    SECTION_SETUP,
 )
 
 # The sections a container's environment records, so only a rebuild changes an entry of
@@ -73,6 +76,7 @@ REBUILD_SECTIONS = (SECTION_BUNDLES, SECTION_TOOL)
 
 PROVIDER_ENTRY = "provider"
 TOOL_ENTRY = "ref"
+SETUP_ENTRY = "script"
 
 # What the one entry of a container that records no bundles is named. It is no bundle's
 # name, and it is the only entry that says a record is missing.
@@ -85,6 +89,10 @@ class State:
 
     `bundles` is a set of bundle names, which is empty for none, or None for a container
     that records no bundles. `tool` is `{"ref": text}` for a ref and empty for none.
+    `setup` is the name the profile declares for its setup script when the container's
+    delivered copy is that script, and None when the profile names none and none is
+    there. What an actual state holds for a copy that is not the profile's script is the
+    collector's marker for that, as it is for the provider.
     """
 
     secrets: frozenset[str]
@@ -96,6 +104,7 @@ class State:
     bundles: frozenset[str] | None
     tool: Mapping[str, str]
     files: frozenset[str]
+    setup: str | None
 
 
 @dataclass(frozen=True)
@@ -156,6 +165,7 @@ def desired_state(profile: Profile) -> State:
             {} if profile.tool_ref is None else {TOOL_ENTRY: profile.tool_ref}
         ),
         files=frozenset(files),
+        setup=profile.setup,
     )
 
 
@@ -164,7 +174,8 @@ def diff(desired: State, actual: State) -> Diff:
 
     A name only `desired` holds is added and a name only `actual` holds is removed. A
     name both hold with a different value, which only the account of a scope, the
-    provider and the ref have, is changed. A side that records no bundles, which only an
+    provider, the ref and the setup script have, is changed. A side that records no
+    bundles, which only an
     actual state can be, is one changed entry named `NOT_RECORDED`, and no bundle is
     added or removed then, since nothing says which the container holds. Only names are
     returned.
@@ -195,6 +206,7 @@ def diff(desired: State, actual: State) -> Diff:
         (SECTION_IDENTITY, desired.identity, actual.identity),
         (SECTION_TOOL, desired.tool, actual.tool),
         (SECTION_CLAUDE, _provider(desired), _provider(actual)),
+        (SECTION_SETUP, _setup(desired), _setup(actual)),
     ):
         added += [Entry(section, name) for name in wanted_map.keys() - held_map.keys()]
         removed += [
@@ -215,6 +227,12 @@ def diff(desired: State, actual: State) -> Diff:
 def _provider(state: State) -> Mapping[str, str]:
     """The provider as a one-name mapping, so it is compared as every other value is."""
     return {} if state.provider is None else {PROVIDER_ENTRY: state.provider}
+
+
+def _setup(state: State) -> Mapping[str, str]:
+    """The setup script as a one-name mapping, so it is compared as every other value
+    is."""
+    return {} if state.setup is None else {SETUP_ENTRY: state.setup}
 
 
 def _ordered(entries: list[Entry]) -> tuple[Entry, ...]:

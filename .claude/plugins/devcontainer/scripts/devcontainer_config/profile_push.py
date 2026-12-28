@@ -18,6 +18,12 @@ A push is four steps, and nothing in the container changes before the last.
    the checks of `profile_checks` run over everything the push wrote, and a finding
    fails the push.
 
+The last operation of a profile that names a setup script runs it, after every write
+and every removal, as the container user, in the context the project script runs in
+during postCreate. The project script of the same build is over before the push begins,
+so the hook of a build always runs after it, and once: a push delivers the script, runs
+it, and removes the copy of a profile that no longer names one.
+
 A value travels on stdin only. The writer script takes the path, the mode, the mode of
 the directory and an umask as arguments and the text on stdin, writes a temporary file
 next to the target under that umask, sets the mode and renames it into place, so no
@@ -79,6 +85,7 @@ from devcontainer_config.profile_checks import (
     GITCONFIG_PATH,
     ITEM_GH_HOSTS,
     ITEM_GIT_INCLUDE,
+    ITEM_SETUP,
     PRIVATE_FILE,
     SHARED_FILE,
     FileSpec,
@@ -94,6 +101,7 @@ from devcontainer_config.profile_checks import (
     secret_item,
 )
 from devcontainer_config.profile_state import (
+    SETUP_CONTAINER_PATH,
     TARGET_PRELUDE,
     UNRECOGNIZED,
     CollectError,
@@ -148,6 +156,24 @@ _GH_LOGIN = ("gh", "auth", "login", "--with-token", "--insecure-storage", "--hos
 # know the flag fails the step, and the push with it, quoting what `gh` said, which
 # names the flag.
 _GH_LOGOUT = ("gh", "auth", "logout", "--no-revoke", "--hostname")
+
+# The context the delivered setup script runs in, the one `run_project_setup` builds for
+# the project script during postCreate: the workspace folder named, its shell.env
+# sourced, the workspace the working folder, and the container functions on BASH_ENV,
+# so a script that wants `log_info` or the workspace has them. The script itself is the
+# last command, so its own status is the step's.
+#
+# The workspace folder is the one argument, an absolute path the container knows, as the
+# target of every write script is. What it runs is the delivered copy in the container
+# user's home, and a run that fails fails the push, naming the item.
+_RUN_SCRIPT = (
+    'export WORK_DIR="$1"\n'
+    'source "$1/shell.env"\n'
+    'cd "${WORK_DIR}"\n'
+    'BASH_ENV="$1/.devcontainer/devcontainer-functions.sh" '
+    f'bash "$HOME/{SETUP_CONTAINER_PATH}"\n'
+)
+_RUN_ARGUMENTS = ("bash", "-c", _RUN_SCRIPT, "run-setup")
 
 
 class PushError(RuntimeError):
@@ -211,6 +237,42 @@ def settings_for(profile: Profile, templates_dir: Path) -> str:
     """The managed settings text of `profile`, from the template of its own provider."""
     template = load_provider_template(templates_dir, profile.claude.provider)
     return managed_settings_text(profile, template)
+
+
+def setup_for(profile: Profile, profile_dir: Path | None) -> str | None:
+    """The text of the profile's setup script, read from the profile folder, or None
+    when the profile names none.
+
+    The file is read here, before the container is observed, so a folder that does not
+    hold it stops the push before anything changes. A script is not a secret, but it is
+    read and carried like one until it is written, which is why it never sits on a
+    command line.
+
+    Raises:
+        PushError: the profile names a script and no folder was given to read it from,
+            or the file cannot be read, or is not UTF-8 text, which no push could
+            deliver.
+    """
+    if profile.setup is None:
+        return None
+    if profile_dir is None:
+        raise PushError(
+            f"the profile names the setup script {profile.setup}: give the push the "
+            "profile folder to read it from"
+        )
+    path = profile_dir / profile.setup
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise PushError(
+            f"the setup script the profile names cannot be read: {path}: "
+            f"{error.strerror or error}"
+        ) from error
+    except UnicodeDecodeError as error:
+        raise PushError(
+            f"the setup script the profile names is not UTF-8 text, which cannot be "
+            f"delivered: {path}: {error.reason}"
+        ) from error
 
 
 @dataclass(frozen=True)
@@ -459,6 +521,31 @@ class GhLogout:
         return Step(self.item, (*_GH_LOGOUT, self.host, "--user", self.username))
 
 
+@dataclass(frozen=True)
+class RunScript:
+    """Run the delivered setup script in the container, as the container user.
+
+    The script runs once a push has written everything, in the context the project
+    script runs in during postCreate, which by then has finished: the hook of a build
+    therefore runs after the project script did, and after every write of the push.
+    Nothing travels on its standard input, and what it prints goes to the push's own,
+    which `run_step` quotes the first line of when it fails.
+    """
+
+    workspace: str
+
+    @property
+    def item(self) -> str:
+        return ITEM_SETUP
+
+    @property
+    def removes(self) -> bool:
+        return False
+
+    def prepare(self, context: Context) -> Step:
+        return Step(self.item, (*_RUN_ARGUMENTS, self.workspace))
+
+
 # The entry of a `gh` account that is named by something that is no GitHub user name,
 # which a pasted token can be. The state holds `UNRECOGNIZED` in the place of every such
 # name, so this is the one entry for all of them, and no sign-out can be given its name.
@@ -488,20 +575,45 @@ class Plan:
             operation.item for operation in self.operations if not operation.removes
         )
 
+    @property
+    def ran_items(self) -> tuple[str, ...]:
+        """The items the plan runs, in order: the setup script of a profile that names
+        one, and nothing for a profile that names none."""
+        return tuple(
+            operation.item
+            for operation in self.operations
+            if isinstance(operation, RunScript)
+        )
+
 
 def plan(
-    profile: Profile, observed: State, settings_text: str, keychain_project: str
+    profile: Profile,
+    observed: State,
+    settings_text: str,
+    keychain_project: str,
+    *,
+    setup_text: str | None = None,
+    workspace: str | None = None,
 ) -> Plan:
     """The operations that make a container that holds `observed` match `profile`.
 
     A file the profile owns is always written, and what `observed` holds that the
     profile does not declare is removed: a secret or an AWS session fragment, a managed
-    file, and a `gh` sign-in. Nothing is read or run here, so the plan names where each
-    value comes from and holds none.
+    file, a delivered setup script, and a `gh` sign-in. Nothing is read or run here, so
+    the plan names where each value comes from and holds none. `setup_text` is the text
+    of the profile's setup script, which the caller read from the profile folder, and
+    `workspace` is the folder of the checkout in the container, which the run of the
+    script runs from; a profile that names a script with either missing is refused,
+    since the plan would have nowhere to take the copy from and nowhere to run it.
 
     The sign-outs come first. Besides the account, a sign-out removes git's saved
     credentials for the host, which is the `~/.git-credentials` this plan writes, so
     nothing may be written ahead of the last one that it would take away.
+
+    The run of the setup script is the last operation, after every write and every
+    removal: the declarative state is in place before the hook acts, and the project
+    script of the same build ran during postCreate, which is over before the push
+    began.
 
     An account of `hosts.yml` that `observed` names `UNRECOGNIZED` is one that no
     sign-out can name, since `gh auth logout` takes a user name and the entry has none.
@@ -511,13 +623,13 @@ def plan(
 
     Raises:
         PushError: a name in the profile cannot be written, the profile cannot be
-            rendered, or an account of `gh` in the container has no name that a
-            command could be given.
+            rendered, a named setup script has no text or no workspace to run in, or an
+            account of `gh` in the container has no name that a command could be given.
     """
     try:
         specs = hostcreds.specs_from_profile(profile, keychain_project)
         files = {file.path: file for file in declared_files(profile)}
-        texts = rendered_texts(profile, settings_text)
+        texts = rendered_texts(profile, settings_text, setup_text=setup_text)
         fragments = [
             (spec, fragment_path(hostcreds.fragment_filename(spec))) for spec in specs
         ]
@@ -561,7 +673,19 @@ def plan(
             WriteFile(files[AWS_CONFIG_PATH], Literal(texts[AWS_CONFIG_PATH]))
         )
     operations.append(WriteFile(files[CLAUDE_SETTINGS_PATH], Literal(settings_text)))
+    run_workspace: str | None = None
+    if profile.setup is not None:
+        if setup_text is None or workspace is None:
+            raise PushError(
+                f"the profile names the setup script {profile.setup}: give the push "
+                "the profile folder to read it from and the workspace folder of the "
+                "container to run it in"
+            )
+        operations.append(WriteFile(files[SETUP_CONTAINER_PATH], Literal(setup_text)))
+        run_workspace = workspace
     operations += _removals(desired, observed)
+    if run_workspace is not None:
+        operations.append(RunScript(workspace=run_workspace))
     return Plan(tuple(operations), rebuild_entries(diff(desired, observed)))
 
 
@@ -593,12 +717,16 @@ def _removals(desired: State, observed: State) -> list[Operation]:
     """The files and fragments the container holds and the profile does not declare.
 
     A name here comes from a file name in the container, so its path is the file name
-    again and is not checked against the rules for a name in a profile.
+    again and is not checked against the rules for a name in a profile. The delivered
+    setup script is its own slot and not in the files, so its removal names the item
+    and the path the one constant of it names.
     """
     removals: list[Operation] = [
         RemoveFile(item_of_path(path), path)
         for path in sorted(observed.files - desired.files)
     ]
+    if observed.setup is not None and desired.setup is None:
+        removals.append(RemoveFile(ITEM_SETUP, SETUP_CONTAINER_PATH))
     removals += [
         RemoveFile(
             secret_item(name), fragment_path(f"{name}{hostcreds.FRAGMENT_SUFFIX}")
@@ -672,13 +800,25 @@ CLOSING_WAITING = (
 )
 
 
-def compare(profile: Profile, settings_text: str, container: ContainerRunner) -> Diff:
+def compare(
+    profile: Profile,
+    settings_text: str,
+    container: ContainerRunner,
+    *,
+    setup_text: str | None = None,
+) -> Diff:
     """What a push of `profile` would add to, change in and remove from `container`.
+
+    `setup_text` is the text of the profile's setup script, which the delivered copy is
+    compared with, as `collect` says.
 
     Raises:
         CollectError: the container cannot be read as a state.
     """
-    return diff(desired_state(profile), collect(profile, container, settings_text))
+    return diff(
+        desired_state(profile),
+        collect(profile, container, settings_text, setup_text=setup_text),
+    )
 
 
 def diff_lines(profile_name: str, difference: Diff) -> tuple[str, ...]:
@@ -710,16 +850,25 @@ def diff_lines(profile_name: str, difference: Diff) -> tuple[str, ...]:
 
 
 def diff_profile(
-    profile: Profile, *, templates_dir: Path, container: ContainerRunner
+    profile: Profile,
+    *,
+    templates_dir: Path,
+    container: ContainerRunner,
+    profile_dir: Path | None = None,
 ) -> Diff:
     """`compare`, with the managed settings text taken from the profile's provider
-    template.
+    template and the setup script from the profile folder.
 
     Raises:
         PushError: the provider template cannot be used.
         CollectError: the container cannot be read as a state.
     """
-    return compare(profile, settings_for(profile, templates_dir), container)
+    return compare(
+        profile,
+        settings_for(profile, templates_dir),
+        container,
+        setup_text=setup_for(profile, profile_dir),
+    )
 
 
 def prepare(planned: Plan, context: Context) -> tuple[Step, ...]:
@@ -776,12 +925,14 @@ class PushReport:
 
     written: tuple[str, ...]
     removed: tuple[str, ...]
+    ran: tuple[str, ...]
     rebuild: tuple[Entry, ...]
 
     def lines(self) -> tuple[str, ...]:
         return (
             *(f"wrote {item}" for item in self.written),
             *(f"removed {item}" for item in self.removed),
+            *(f"ran {item}" for item in self.ran),
             *(f"{entry.label}: {rebuild_problem(entry)}" for entry in self.rebuild),
         )
 
@@ -807,8 +958,15 @@ def push(
     keychain_project: str,
     container: ContainerRunner,
     mac: hostcreds.Runner,
+    profile_dir: Path | None = None,
+    workspace: str | None = None,
 ) -> PushReport:
     """Make `container` hold what `profile` declares, then check that it does.
+
+    `profile_dir` is the folder of the profile, which the setup script is read from,
+    and `workspace` is the folder of the checkout in the container, which the run of
+    that script runs from; a profile that names a script refuses a push that gives
+    neither.
 
     Raises:
         PushError: a template or a value cannot be had, a step fails, or the container
@@ -816,24 +974,39 @@ def push(
             value is in hand.
     """
     settings_text = settings_for(profile, templates_dir)
+    setup_text = setup_for(profile, profile_dir)
     try:
-        observed = collect(profile, container, settings_text)
+        observed = collect(profile, container, settings_text, setup_text=setup_text)
     except CollectError as error:
         raise PushError(
             f"reading the state of the container failed: {error}"
         ) from error
-    planned = plan(profile, observed, settings_text, keychain_project)
+    planned = plan(
+        profile,
+        observed,
+        settings_text,
+        keychain_project,
+        setup_text=setup_text,
+        workspace=workspace,
+    )
     steps = prepare(planned, Context(mac, container))
     for step in steps:
         run_step(step, container)
-    _require_matching(profile, settings_text, container)
-    return PushReport(planned.written_items, planned.removed_items, planned.rebuild)
+    _require_matching(profile, settings_text, setup_text, container)
+    return PushReport(
+        planned.written_items, planned.removed_items, planned.ran_items, planned.rebuild
+    )
 
 
 def _require_matching(
-    profile: Profile, settings_text: str, container: ContainerRunner
+    profile: Profile,
+    settings_text: str,
+    setup_text: str | None,
+    container: ContainerRunner,
 ) -> None:
-    _, findings = run_checks(declared_checks(profile, settings_text), container)
+    _, findings = run_checks(
+        declared_checks(profile, settings_text, setup_text=setup_text), container
+    )
     if findings:
         problems = "; ".join(
             f"{finding.item} {finding.problem}" for finding in findings

@@ -1459,6 +1459,7 @@ def _run_profile_validate(args: argparse.Namespace) -> int:
         committed=profile_ready.folder_is_committed(
             located.root, profile.name, git_runner
         ),
+        profile_dir=located.path.parent,
     )
     for line in readiness.ready_lines():
         print(line)
@@ -2264,9 +2265,9 @@ def _run_ci_git_credentials(args: argparse.Namespace) -> int:
 
 def _profile_and_container(
     args: argparse.Namespace,
-) -> tuple[Profile, Path, profile_state.DockerExec]:
-    """The profile in `--profile-file`, the provider templates of this checkout, and the
-    container `--container` reached as `--user`.
+) -> tuple[Profile, Path, profile_state.DockerExec, Path]:
+    """The profile in `--profile-file`, its folder, the provider templates of this
+    checkout, and the container `--container` reached as `--user`.
 
     The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes
     a fake there, and it is what reaches both the container (`docker exec -i`) and this
@@ -2277,23 +2278,27 @@ def _profile_and_container(
         repo.RepoError: this is not run in a checkout.
     """
     profile = load_profile(args.profile_file)
-    templates = profile_push.provider_templates_dir(repo.find_root(Path.cwd()))
+    root = repo.find_root(Path.cwd())
+    templates = profile_push.provider_templates_dir(root)
+    profile_dir = Path(args.profile_file).resolve().parent
     container = profile_state.DockerExec(
         ("docker",), args.container, args.user, hostcreds.subprocess_runner
     )
-    return profile, templates, container
+    return profile, templates, container, profile_dir
 
 
 def _run_profile_push(args: argparse.Namespace) -> int:
-    """Push the profile into the container and print what was written or removed, by
-    name."""
-    profile, templates, container = _profile_and_container(args)
+    """Push the profile into the container and print what was written, removed and
+    run, by name."""
+    profile, templates, container, profile_dir = _profile_and_container(args)
     report = profile_push.push(
         profile,
         templates_dir=templates,
         keychain_project=repo.PROJECT_NAME,
         container=container,
         mac=hostcreds.subprocess_runner,
+        profile_dir=profile_dir,
+        workspace=repo.container_workspace(repo.find_root(Path.cwd())),
     )
     for line in report.lines():
         print(line)
@@ -2309,9 +2314,9 @@ def _run_profile_verify(args: argparse.Namespace) -> int:
     fixes and another for the items only a rebuild does, so the script that runs this
     adds none of its own.
     """
-    profile, templates, container = _profile_and_container(args)
+    profile, templates, container, profile_dir = _profile_and_container(args)
     report = profile_verify.verify(
-        profile, templates_dir=templates, container=container
+        profile, templates_dir=templates, container=container, profile_dir=profile_dir
     )
     for line in report.passed_lines():
         print(line)
@@ -2328,9 +2333,9 @@ def _run_profile_verify(args: argparse.Namespace) -> int:
 
 def _run_profile_diff(args: argparse.Namespace) -> int:
     """Print what a push would change, by section and name, and change nothing."""
-    profile, templates, container = _profile_and_container(args)
+    profile, templates, container, profile_dir = _profile_and_container(args)
     difference = profile_push.diff_profile(
-        profile, templates_dir=templates, container=container
+        profile, templates_dir=templates, container=container, profile_dir=profile_dir
     )
     for line in profile_push.diff_lines(profile.name, difference):
         print(line)

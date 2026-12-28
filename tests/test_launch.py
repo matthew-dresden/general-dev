@@ -430,6 +430,31 @@ def test_a_child_with_no_environment_given_inherits_this_one(
     assert Path(json.loads(done.stdout)["cwd"]).resolve() == Path.cwd().resolve()
 
 
+def test_a_start_that_does_not_wait_hands_the_child_the_environment_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`launch_background` takes `env` as `launch` does: the whole environment of the
+    child, with a bare name looked up on this process's `PATH` whatever `env`
+    holds."""
+    seen, parent = f"SEEN_{uuid.uuid4().hex}", f"PARENT_{uuid.uuid4().hex}"
+    monkeypatch.setenv(parent, "from the parent")
+    program = _program(tmp_path, _REPORTS_ITS_SURROUNDINGS)
+
+    with ended_at_exit(
+        launch_background(
+            [*program, seen, parent],
+            env={"PATH": os.environ["PATH"], seen: "given"},
+            stdout=PIPE,
+            stderr=PIPE,
+        )
+    ) as child:
+        stdout, _ = child.communicate(timeout=child_timeout_seconds())
+
+    reported = json.loads(stdout.decode("utf-8"))
+    assert reported["seen"] == "given"
+    assert reported["parent"] is None, "env is the whole environment of the child"
+
+
 def test_input_is_the_text_on_the_childs_stdin(tmp_path: Path) -> None:
     program = _program(tmp_path, _ECHOES_STDIN)
     payload = f"line one\nvalue {uuid.uuid4().hex} \u00e9\n"
@@ -612,11 +637,12 @@ def _reporting_command(root: Path, *after: str) -> tuple[list[str], Path]:
     return [*_program(root, REPORTS_HOW_IT_WAS_STARTED), str(report), *after], report
 
 
-def test_the_start_that_does_not_wait_takes_the_streams_and_the_session_only() -> None:
+def test_the_start_that_does_not_wait_takes_the_env_streams_and_session_only() -> None:
     parameters = inspect.signature(launch_background).parameters
 
     assert list(parameters) == [
         "argv",
+        "env",
         "stdin",
         "stdout",
         "stderr",

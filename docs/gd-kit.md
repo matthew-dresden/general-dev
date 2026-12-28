@@ -92,8 +92,8 @@ Each module has one job. The import name is `gd_kit`.
   `launch_background` starts a process and returns it running, a `Popen[bytes]`,
   without waiting for it, for a caller that holds a child for as long as it
   works: a forward it reads from a pipe, a daemon whose output goes to a log. It
-  takes `stdin`, `stdout`, `stderr` and `start_new_session` and no other option,
-  and refuses and resolves a command as `launch` does; the child is the
+  takes `stdin`, `stdout`, `stderr`, `env` and `start_new_session` and no other
+  option, and refuses and resolves a command as `launch` does; the child is the
   caller's to read from and to end. A command is a sequence of `str`: a word of
   another type is `LaunchError`, which names its position and its type and
   never its value, before anything starts. A bare program name is looked up

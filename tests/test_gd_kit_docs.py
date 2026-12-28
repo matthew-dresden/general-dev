@@ -190,7 +190,8 @@ def test_the_page_says_what_the_start_that_does_not_wait_takes_and_returns() -> 
     assert "`launch_background` starts a process and returns it running" in text
     assert "without waiting for it" in text
     assert (
-        "takes `stdin`, `stdout`, `stderr` and `start_new_session` and no other option"
+        "takes `stdin`, `stdout`, `stderr`, `env` and `start_new_session` and no "
+        "other option"
     ) in text
     assert "refuses and resolves a command as `launch` does" in text
 

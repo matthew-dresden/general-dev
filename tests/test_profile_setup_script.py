@@ -581,3 +581,39 @@ def test_the_profile_page_states_the_run_and_the_removal() -> None:
     )
     assert "removes the delivered copy" in text, "the declarative removal"
     assert "travels on standard input" in text, "no value on a command line"
+
+
+# ---------------------------------------------------------------------------
+# the superseded seam: the gitignored per-user file, its example and its sourcing
+# ---------------------------------------------------------------------------
+
+
+def test_no_devcontainer_file_names_the_superseded_seam() -> None:
+    """The example file and the sourcing branch are gone, read from the one file that
+    names them so this test spells none of it. The repository-wide scan of
+    `tests/test_superseded_references.py` covers every tracked file; this one names the
+    folder the seam lived in, so a reintroduction there fails here first, naming the
+    file and the line."""
+    from superseded_terms import load_terms
+
+    folder = _ROOT / ".devcontainer"
+    held = [
+        (path.relative_to(_ROOT), hit)
+        for path in sorted(folder.rglob("*"))
+        if path.is_file() and "__pycache__" not in path.parts
+        for term in load_terms()
+        for hit in term.lines_in(path.read_text(encoding="utf-8", errors="replace"))
+    ]
+
+    assert held == []
+
+
+def test_the_gitignore_ignores_no_setup_file() -> None:
+    """The per-developer identity and secrets block keeps its two entries and gains
+    none: a file the push delivers has no gitignored twin."""
+    from superseded_terms import load_terms
+
+    text = (_ROOT / ".gitignore").read_text(encoding="utf-8")
+
+    assert [hit for term in load_terms() for hit in term.lines_in(text)] == []
+    assert ".claude/settings.local.json" in text

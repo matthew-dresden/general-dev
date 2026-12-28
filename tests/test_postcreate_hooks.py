@@ -35,6 +35,7 @@ from conftest import (
 )
 from devcontainer_config.repo import find_root
 from gd_kit.githooks import HOOK_NAMES, hook_body
+from superseded_terms import load_terms
 
 _FORGIVING_SUFFIXES: tuple[str, ...] = (
     "|| true",
@@ -472,17 +473,25 @@ def _run_project_setup_body() -> str:
     return _function_body("run_project_setup")
 
 
-def test_run_project_setup_sources_the_per_user_seam_file() -> None:
-    """After the project script, the gitignored per-user file is sourced in the
-    same environment context when present."""
+def test_run_project_setup_names_no_superseded_interface() -> None:
+    """The per-user seam is gone: no identifier the removal listed appears in the
+    step, read from the one file that names them so this test spells none of it. The
+    setup a developer wants in every container of a profile is the profile's setup
+    script, which the push delivers and runs (`docs/profiles.md`, setup)."""
+    held = [
+        hit for term in load_terms() for hit in term.lines_in(_run_project_setup_body())
+    ]
+
+    assert held == []
+
+
+def test_run_project_setup_still_runs_the_project_script() -> None:
+    """The removal took the sourcing branch and left the project script: the step is
+    still the place postCreate runs it, as `docs/devcontainer.md` says."""
     body = _run_project_setup_body()
-    assert "project-setup.local.sh" in body
-    seam_idx = body.index(". '${local_setup}'")
-    assert re.search(r"if\s+\[\s+-f\s+'\$\{local_setup\}'", body), (
-        "the seam file is not sourced behind an existence check"
-    )
-    project_idx = body.index("bash '${PROJECT_SETUP}'")
-    assert seam_idx > project_idx, "the seam must be sourced after the project script"
+
+    assert "bash '${PROJECT_SETUP}'" in body
+    assert "log_section" in body and "log_section_done" in body
 
 
 # ---------------------------------------------------------------- scrub rule

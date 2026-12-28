@@ -68,7 +68,7 @@ from gd_kit.profile.model import Profile
 from gd_kit.profile.render_git import CREDENTIALS_PATH
 from gd_kit.profile.state import GH_HOSTS_PATH
 from gd_kit.secrets_scan import (
-    GITHUB_TOKEN_BODY_CHARS,
+    GITHUB_PAT_BODY_CHARS,
     GITHUB_TOKEN_LEAST_BODY,
     GITHUB_TOKEN_PREFIXES,
 )
@@ -92,7 +92,7 @@ _TOOLS = ("awk", "tr", "cmp")
 # What `awk` is given for the shape of a token: where one starts (a character a word is
 # not made of, then a prefix), what ends its body (a character a word is not made of),
 # and how long the body is at least.
-_NOT_A_WORD = f"[^{GITHUB_TOKEN_BODY_CHARS}]"
+_NOT_A_WORD = f"[^{GITHUB_PAT_BODY_CHARS}]"
 _TOKEN_START = f"{_NOT_A_WORD}({'|'.join(GITHUB_TOKEN_PREFIXES)})"
 
 # Arguments: the path from the home folder, the `awk` program, the start of a token, the

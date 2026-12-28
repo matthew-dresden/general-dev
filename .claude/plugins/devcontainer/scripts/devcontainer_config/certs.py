@@ -309,14 +309,14 @@ _PUBLISHABLE: dict[str, str] = {
 # is absent from this mapping for the same reason it is absent from
 # `_PUBLISHABLE`, and `azure_publication_set` refuses it by name through the
 # same `_is_ca_private_key_request` rule.
-AZURE_SERVER_KEY_SECRET = "tls-server-key"
-AZURE_SERVER_CERT_SECRET = "tls-server-cert"
-AZURE_CA_SECRET = "tls-ca"
+AZURE_SERVER_KEY_NAME = "tls-server-key"
+AZURE_SERVER_CERT_NAME = "tls-server-cert"
+AZURE_CA_NAME = "tls-ca"
 
 AZURE_PUBLISHABLE: dict[str, str] = {
-    SERVER_KEY_FILENAME: AZURE_SERVER_KEY_SECRET,
-    SERVER_CERT_FILENAME: AZURE_SERVER_CERT_SECRET,
-    CA_CERT_FILENAME: AZURE_CA_SECRET,
+    SERVER_KEY_FILENAME: AZURE_SERVER_KEY_NAME,
+    SERVER_CERT_FILENAME: AZURE_SERVER_CERT_NAME,
+    CA_CERT_FILENAME: AZURE_CA_NAME,
 }
 
 # The marker `certs publication-set` prints after each Key Vault secret name
@@ -330,15 +330,15 @@ AZURE_KEYVAULT_MARK = "azure-key-vault"
 # private key is absent from this mapping for the same reason it is absent
 # from `_PUBLISHABLE`, and `gcp_publication_set` refuses it by name through
 # the same `_is_ca_private_key_request` rule.
-GCP_SERVER_KEY_SECRET = "tls-server-key"
-GCP_SERVER_CERT_SECRET = "tls-server-cert"
-GCP_CA_SECRET = "tls-ca"
-GCP_CHECKSUM_SECRET = "tls-checksum"
+GCP_SERVER_KEY_ID = "tls-server-key"
+GCP_SERVER_CERT_ID = "tls-server-cert"
+GCP_CA_ID = "tls-ca"
+GCP_CHECKSUM_ID = "tls-checksum"
 
 GCP_PUBLISHABLE: dict[str, str] = {
-    SERVER_KEY_FILENAME: GCP_SERVER_KEY_SECRET,
-    SERVER_CERT_FILENAME: GCP_SERVER_CERT_SECRET,
-    CA_CERT_FILENAME: GCP_CA_SECRET,
+    SERVER_KEY_FILENAME: GCP_SERVER_KEY_ID,
+    SERVER_CERT_FILENAME: GCP_SERVER_CERT_ID,
+    CA_CERT_FILENAME: GCP_CA_ID,
 }
 
 # The configuration-payload secret-id leaf `push-secrets.sh` publishes
@@ -347,12 +347,12 @@ GCP_PUBLISHABLE: dict[str, str] = {
 # than each restating its own literal. It is not part of `GCP_PUBLISHABLE`:
 # publishing it is the shell publish's job, and the certificate publication
 # set never grows a non-certificate entry.
-GCP_SHELL_ENV_SECRET = "shell-env"
+GCP_SHELL_ENV_ID = "shell-env"
 
 # The marker `certs publication-set` prints after each Secret Manager secret
 # id when the instance's engine kind is gcp, the same role
 # AZURE_KEYVAULT_MARK plays for the azure set.
-GCP_SECRET_MANAGER_MARK = "gcp-secret-manager"
+GCP_SECRETMANAGER_MARK = "gcp-secret-manager"
 
 # Every spelling of "the CA private key" `publication_set` must recognize and
 # refuse by name rather than falling through to the generic "not
@@ -865,12 +865,12 @@ KEYVAULT_SHOW_OP = "keyvault secret show"
 # The write's `--file` document, created at mode 0600 inside the temporary
 # 0700 directory the write removes before returning -- the same discipline
 # `PUT_DOCUMENT_FILENAME` documents for the aws path.
-PUT_SECRET_FILENAME = "put-secret.txt"
+KEYVAULT_SET_FILENAME = "put-secret.txt"
 
 # Substrings the az CLI's stderr carries for the error conditions this
 # client distinguishes from an unclassified failure. Matched literally,
 # not parsed as JSON, because the CLI's own error rendering is plain text.
-SECRET_NOT_FOUND_MARKER = "SecretNotFound"
+KEYVAULT_NOT_FOUND_MARKER = "SecretNotFound"
 FORBIDDEN_MARKER = "AuthorizationFailed"
 AZURE_LOGIN_MARKER = "az login"
 
@@ -951,7 +951,7 @@ def _keyvault_unclassified_failure_message(
 def _raise_keyvault_for_failure(
     secret_name: str, vault_name: str, operation: str, returncode: int, stderr: str
 ) -> NoReturn:
-    if SECRET_NOT_FOUND_MARKER in stderr:
+    if KEYVAULT_NOT_FOUND_MARKER in stderr:
         raise KeyVaultSecretNotFoundError(
             _keyvault_not_found_message(secret_name, vault_name)
         )
@@ -1126,7 +1126,7 @@ class KeyVaultClient:
                 for a reason this client does not classify.
         """
         with tempfile.TemporaryDirectory() as directory:
-            document_path = Path(directory) / PUT_SECRET_FILENAME
+            document_path = Path(directory) / KEYVAULT_SET_FILENAME
             descriptor = os.open(
                 document_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
             )
@@ -1159,9 +1159,9 @@ SECRETS_DESCRIBE_OP = "secrets describe"
 
 # The write's `--data-file` document, created at mode 0600 inside the
 # temporary 0700 directory the write removes before returning -- the same
-# discipline `PUT_DOCUMENT_FILENAME` and `PUT_SECRET_FILENAME` document for
+# discipline `PUT_DOCUMENT_FILENAME` and `KEYVAULT_SET_FILENAME` document for
 # the aws and azure paths.
-PUT_SECRET_DATA_FILENAME = "put-secret.bin"
+SECRETS_VERSIONS_ADD_FILENAME = "put-secret.bin"
 
 # Substrings the gcloud CLI's stderr carries when the thing a probe names
 # does not exist, and when the caller has no ambient identity. Matched
@@ -1445,7 +1445,7 @@ class SecretManagerClient:
                 operation for a reason this client does not classify.
         """
         with tempfile.TemporaryDirectory() as directory:
-            document_path = Path(directory) / PUT_SECRET_DATA_FILENAME
+            document_path = Path(directory) / SECRETS_VERSIONS_ADD_FILENAME
             descriptor = os.open(
                 document_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
             )
@@ -2391,11 +2391,11 @@ def gcp_instance_secret_ids(prefix: str) -> tuple[str, ...]:
     the other is impossible by construction.
     """
     return (
-        gcp_secret_id(prefix, GCP_SERVER_KEY_SECRET),
-        gcp_secret_id(prefix, GCP_SERVER_CERT_SECRET),
-        gcp_secret_id(prefix, GCP_CA_SECRET),
-        gcp_secret_id(prefix, GCP_CHECKSUM_SECRET),
-        gcp_secret_id(prefix, GCP_SHELL_ENV_SECRET),
+        gcp_secret_id(prefix, GCP_SERVER_KEY_ID),
+        gcp_secret_id(prefix, GCP_SERVER_CERT_ID),
+        gcp_secret_id(prefix, GCP_CA_ID),
+        gcp_secret_id(prefix, GCP_CHECKSUM_ID),
+        gcp_secret_id(prefix, GCP_SHELL_ENV_ID),
     )
 
 
@@ -2450,7 +2450,7 @@ def gcp_publication_set(
     # The checksum secret rides every publication: the boot-applied install
     # is decided by it, so a set without it would publish material no VM
     # could ever confirm.
-    ids.append(gcp_secret_id(prefix, GCP_CHECKSUM_SECRET))
+    ids.append(gcp_secret_id(prefix, GCP_CHECKSUM_ID))
     return tuple(ids)
 
 
@@ -2505,7 +2505,7 @@ def publish_to_secret_manager(
         (gcp_secret_id(prefix, GCP_PUBLISHABLE[filename]), contents[filename])
         for filename in GCP_PUBLISHABLE
     ]
-    publications.append((gcp_secret_id(prefix, GCP_CHECKSUM_SECRET), checksum))
+    publications.append((gcp_secret_id(prefix, GCP_CHECKSUM_ID), checksum))
     written: list[str] = []
     for secret_id, value in publications:
         client.write_secret(secret_id, value)
@@ -2986,7 +2986,7 @@ def _run_publication_set(args: argparse.Namespace) -> int:
         return 0
     if kind == instances.ENGINE_KIND_GCP:
         for secret_id in gcp_publication_set(args.instance):
-            print(f"{secret_id} {GCP_SECRET_MANAGER_MARK}")
+            print(f"{secret_id} {GCP_SECRETMANAGER_MARK}")
         return 0
     for entry in publication_set(args.instance):
         print(f"{entry.parameter_path} {entry.parameter_type}")

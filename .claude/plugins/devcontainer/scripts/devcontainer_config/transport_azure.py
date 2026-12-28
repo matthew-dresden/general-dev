@@ -140,7 +140,7 @@ from devcontainer_config.hostprobe import (
 
 # The Entra audience the relay hybrid-connection tokens are minted for; the
 # same literal `az account get-access-token --resource` takes.
-RELAY_TOKEN_RESOURCE = "https://relay.azure.net"
+RELAY_AUTH_RESOURCE = "https://relay.azure.net"
 
 _AZ_BINARY = "az"
 
@@ -159,7 +159,7 @@ _RELAY_DIAL_TIMEOUT_DEFAULT_SECONDS = 30.0
 # network -- would wedge every accepted connection behind it while
 # `connect-status` kept reporting the forward listening. The deadline is
 # read through `read_positive_seconds` like every other bounded wait here.
-AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR = "AZURE_TOKEN_FETCH_TIMEOUT"
+AZURE_FETCH_TIMEOUT_ENV_VAR = "AZURE_TOKEN_FETCH_TIMEOUT"
 _AZURE_TOKEN_FETCH_TIMEOUT_DEFAULT_SECONDS = 30.0
 
 _LOCALHOST = "127.0.0.1"
@@ -225,7 +225,7 @@ _VAULT_URI_KEY = "vault_uri"
 # once so the script builder composes them rather than inlining literals
 # per line.
 _KEYVAULT_RESOURCE = "https://vault.azure.net"
-_IDENTITY_TOKEN_API_VERSION = "2018-02-01"
+_IDENTITY_API_VERSION = "2018-02-01"
 _KEYVAULT_API_VERSION = "7.4"
 _IDENTITY_ENDPOINT = "http://169.254.169.254"
 
@@ -387,7 +387,7 @@ def build_az_token_argv() -> list[str]:
         "account",
         "get-access-token",
         "--resource",
-        RELAY_TOKEN_RESOURCE,
+        RELAY_AUTH_RESOURCE,
         "--output",
         "json",
     ]
@@ -483,7 +483,7 @@ def _token_fetch_timeout_seconds() -> float:
     """
     try:
         return read_positive_seconds(
-            AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR,
+            AZURE_FETCH_TIMEOUT_ENV_VAR,
             _AZURE_TOKEN_FETCH_TIMEOUT_DEFAULT_SECONDS,
         )
     except HostProbeError as exc:
@@ -519,7 +519,7 @@ def fetch_relay_token(runner: CommandRunner) -> tuple[str, float]:
             f"{timeout_seconds:g}s\n"
             "The token cache's lock is held only for bounded fetches, so every waiting "
             "connection retries with its own attempt.\n"
-            f"Raise {AZURE_TOKEN_FETCH_TIMEOUT_ENV_VAR} if this machine is simply "
+            f"Raise {AZURE_FETCH_TIMEOUT_ENV_VAR} if this machine is simply "
             "slow, or run 'az login' to refresh the credentials, then retry."
         )
     if result.exit_code != 0:
@@ -807,7 +807,7 @@ def build_install_commands(
     lines.append(
         f"token=\"$(curl -sf -H 'Metadata:true' --connect-timeout 2 "
         f"'{_IDENTITY_ENDPOINT}/metadata/identity/oauth2/token"
-        f"?api-version={_IDENTITY_TOKEN_API_VERSION}&resource={_KEYVAULT_RESOURCE}'"
+        f"?api-version={_IDENTITY_API_VERSION}&resource={_KEYVAULT_RESOURCE}'"
         " | python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "
         'access_token)"'
     )

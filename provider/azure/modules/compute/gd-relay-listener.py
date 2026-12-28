@@ -70,7 +70,7 @@ from collections.abc import Callable
 from typing import NoReturn
 
 RELAY_RESOURCE = "https://relay.azure.net"
-IMDS_TOKEN_URL = (
+IMDS_IDENTITY_URL = (
     "http://169.254.169.254/metadata/identity/oauth2/token"
     "?api-version=2018-02-01&resource=https://relay.azure.net"
 )
@@ -393,7 +393,7 @@ def fetch_identity_token() -> str:
     opener = _http_only_opener()
     for attempt in range(1, IMDS_ATTEMPTS + 1):
         request = urllib.request.Request(
-            IMDS_TOKEN_URL, headers={IMDS_METADATA_HEADER: "true"}
+            IMDS_IDENTITY_URL, headers={IMDS_METADATA_HEADER: "true"}
         )
         try:
             with opener.open(request, timeout=IMDS_TIMEOUT_SECONDS) as answer:

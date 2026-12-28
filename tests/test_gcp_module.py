@@ -67,10 +67,10 @@ _DEPLOY_REQUIRED_PIN = [
 # the assertions below -- they are read from `devcontainer_config.certs`'s
 # constants, the same constants the publication flows write with.
 _TLS_LEAVES = (
-    certs.GCP_SERVER_KEY_SECRET,
-    certs.GCP_SERVER_CERT_SECRET,
-    certs.GCP_CA_SECRET,
-    certs.GCP_CHECKSUM_SECRET,
+    certs.GCP_SERVER_KEY_ID,
+    certs.GCP_SERVER_CERT_ID,
+    certs.GCP_CA_ID,
+    certs.GCP_CHECKSUM_ID,
 )
 
 
@@ -868,11 +868,11 @@ def test_the_platform_unit_carries_the_two_tier_secret_model() -> None:
     """Five secrets from one list, the accessor role, no project-wide grant."""
     text = _read_code(_PLATFORM_MAIN)
     for leaf in (
-        certs.GCP_SERVER_KEY_SECRET,
-        certs.GCP_SERVER_CERT_SECRET,
-        certs.GCP_CA_SECRET,
-        certs.GCP_CHECKSUM_SECRET,
-        certs.GCP_SHELL_ENV_SECRET,
+        certs.GCP_SERVER_KEY_ID,
+        certs.GCP_SERVER_CERT_ID,
+        certs.GCP_CA_ID,
+        certs.GCP_CHECKSUM_ID,
+        certs.GCP_SHELL_ENV_ID,
     ):
         assert f'"{leaf}",' in text, (
             f"the platform unit's secret list is missing the {leaf!r} leaf "

@@ -592,7 +592,7 @@ def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds
 
 def test_the_page_links_the_name_grammar_instead_of_restating_it() -> None:
     text = _squashed(_PAGE)
-    grammar = profile_module("secret_entry").SECRET_NAME_GRAMMAR
+    grammar = profile_module("secret_entry").ENTRY_NAME_GRAMMAR
     credentials = _squashed(Path("docs") / "environment-files.md")
 
     assert grammar not in text

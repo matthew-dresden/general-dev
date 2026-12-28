@@ -488,12 +488,18 @@ sso_auto_populated = true
 `render_claude_settings(profile, template)` returns a copy of the provider's
 template, the settings the caller loaded for `claude.provider`, for
 `/etc/claude-code/managed-settings.json`. For the `bedrock` provider it also
-sets three variables in the template's `env` from `claude.bedrock`:
-`CLAUDE_CODE_USE_BEDROCK` is `"1"`, `AWS_PROFILE` is `aws_profile` and
-`AWS_REGION` is `region`. It raises `RenderError` when the template is not an
-object, when its `env` is not an object, when it is nested more deeply than a
-profile may be ([the limit](#schema-reference)), or when the template already
-sets one of those three variables, since the profile owns them.
+sets variables in the template's `env` from `claude.bedrock`:
+`CLAUDE_CODE_USE_BEDROCK` is `"1"` and `AWS_REGION` is `region`. `AWS_PROFILE`
+is `aws_profile` only when `aws.profiles` defines that profile, since
+`~/.aws/config` is written from `aws.profiles` alone: a container whose session
+is only exported holds no entry the variable could select, and an `AWS_PROFILE`
+with no entry behind it would have the AWS SDKs defer the exported session's
+own credentials to the profile and fail to load them, so the variable is left
+out and the session's own variables are what the SDKs read. It raises
+`RenderError` when the template is not an object, when its `env` is not an
+object, when it is nested more deeply than a profile may be ([the
+limit](#schema-reference)), or when the template already sets one of those
+three variables, since the profile owns them.
 
 ## Desired state and difference
 

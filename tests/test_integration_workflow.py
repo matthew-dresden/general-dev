@@ -130,8 +130,10 @@ SSH_PROFILE_TARGETS = (
 # What each of those steps needs and no more, by the target it runs: the variables of
 # its make command and the variables its environment adds to the one every step of the
 # job has, which is the job's own. Nothing else is set for a step, so no step can carry
-# a value, an image tag included, that these do not name.
-SSH_JOB_ENVIRONMENT = {"LOCAL_DOCKER_CONTEXT": "default"}
+# a value, an image tag included, that these do not name. The job itself sets nothing:
+# the local row of `make list-containers` follows the runner's active docker context,
+# which is exactly what a host that sets nothing should resolve to.
+SSH_JOB_ENVIRONMENT: dict[str, str] = {}
 _PROFILE_ARGUMENT = {"PROFILE": SSH_PROFILE}
 _PROFILE_FOLDER = {PROFILES_VARIABLE: PROFILES_FOLDER_EXPRESSION}
 SSH_STEP_NEEDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
@@ -249,8 +251,15 @@ def test_the_integration_workflow_builds_the_ci_profiles_through_make_only() -> 
     steps = _run_steps(BUILD_JOB)
     scripts = [_script(step) for step in steps]
 
+    # The one exempt step repairs the disposable runner, and builds nothing:
+    # the hosted runner image's docker configuration names a context that does
+    # not resolve, and the anchor ahead of the first make step is what lets
+    # every later make command reach docker at all.
     not_make = [
-        script for script in scripts if _ONE_MAKE_COMMAND.fullmatch(script) is None
+        script
+        for script in scripts
+        if script != _RUNNER_CONTEXT_ANCHOR
+        and _ONE_MAKE_COMMAND.fullmatch(script) is None
     ]
     assert not_make == [], f"every step of {BUILD_JOB} is one make command: {not_make}"
     build = _build_commands()
@@ -321,6 +330,40 @@ def test_every_step_of_the_integration_workflow_runs_in_bash_and_none_sleeps() -
             assert _SLEEP.search(step["run"]) is None, (
                 f"{job}: {step.get('name')} sleeps"
             )
+
+
+# The hosted runner image's docker configuration names a context that does not
+# resolve: general-dev run 52091618495 shows docker itself answering
+# `local (context orbstack)` and failing with `context "orbstack": context not
+# found` for the context `docker context show` names active. No variable of
+# this repository sets that name: the workflows pin no LOCAL_DOCKER_CONTEXT,
+# and the dynamic resolution faithfully reports the runner's own active
+# context, which is the one that is broken. Every plain docker call and every
+# local-engine target fails before any make step can work, so each job anchors
+# the disposable runner to docker's built-in default context -- present in
+# every docker installation, no provider's name -- ahead of its first make
+# step. The anchor repairs the runner only; the repository stays
+# provider-free and the resolution stays dynamic.
+_RUNNER_CONTEXT_ANCHOR = "docker context use default"
+
+
+@pytest.mark.parametrize("job", [BUILD_JOB, SSH_JOB])
+def test_every_job_anchors_the_runners_docker_context_before_its_first_make(
+    job: str,
+) -> None:
+    make_positions = [
+        position
+        for position, step in enumerate(_run_steps(job))
+        if "make " in _script(step)
+    ]
+    assert make_positions, f"{job} runs no make step"
+    ahead = [_script(step) for step in _run_steps(job)[: make_positions[0]]]
+    assert _RUNNER_CONTEXT_ANCHOR in ahead, (
+        f"{job}: no step runs `{_RUNNER_CONTEXT_ANCHOR}` ahead of its first make "
+        "step; the hosted runner image's docker configuration names a context "
+        "that does not resolve, so every plain docker call fails before any "
+        "target runs"
+    )
 
 
 def test_the_build_job_has_its_own_timeout_and_a_read_only_token() -> None:

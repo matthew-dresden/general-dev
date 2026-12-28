@@ -5,7 +5,8 @@ postCreate ran has been removed. Its text is the same bytes that program wrote: 
 golden file `tests/data/profiles/golden/aws-config` is that program's own output for the
 fixture's profiles, and this suite is its only specification. The Claude renderer takes
 the provider template the caller loaded and returns the managed settings, adding the
-three Bedrock variables from the profile when the provider is Bedrock.
+Bedrock variables from the profile when the provider is Bedrock, `AWS_PROFILE` among
+them only when `aws.profiles` defines the profile.
 
 Every renderer is pure and deterministic: nothing here imports a module that reaches the
 file system or a process, and the same profile gives the same output in every
@@ -193,6 +194,33 @@ def test_bedrock_adds_the_three_variables_from_the_profile() -> None:
         "AWS_REGION": "eu-west-1",
     }
     assert settings["model"] == template("bedrock")["model"]
+
+
+def test_bedrock_without_an_aws_profile_entry_omits_aws_profile() -> None:
+    """`aws.export` alone is a valid bedrock profile, and it gives the container the
+    exported session's own AWS variables and no `~/.aws/config` entry to answer
+    `AWS_PROFILE` with. An `AWS_PROFILE` the container cannot resolve would have the
+    SDKs defer the exported session's static credentials to the profile and then fail
+    to load any credentials, so the render sets the two variables that need nothing
+    from `aws.profiles` and leaves `AWS_PROFILE` out."""
+    profile = _profile(
+        (("aws", "profiles"), {}),
+        (
+            ("claude",),
+            {
+                "provider": "bedrock",
+                "bedrock": {"aws_profile": "example-dev", "region": "eu-west-1"},
+            },
+        ),
+    )
+
+    assert profile_module().render_claude_settings(profile, template("bedrock"))[
+        "env"
+    ] == {
+        **template("bedrock")["env"],
+        "CLAUDE_CODE_USE_BEDROCK": "1",
+        "AWS_REGION": "eu-west-1",
+    }
 
 
 def test_the_bedrock_region_is_the_one_in_claude_bedrock_not_the_profiles_own() -> None:

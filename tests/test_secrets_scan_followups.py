@@ -317,6 +317,54 @@ def test_this_repositorys_range_report_names_the_leaked_secret_procedure(
     assert "\n" not in remedy
 
 
+def _documents_stating_the_procedure(root: Path) -> list[str]:
+    """The markdown under `root` that states the leaked-secret procedure, as paths
+    relative to `root`, sorted.
+
+    A holder is a document this repository owns. Agent worktrees stand under
+    `.claude/worktrees`, and the workspace keeps the repositories it clones beside
+    this one under `repos/` (`.gitignore`): either may restate the procedure, and
+    that copy is its own repository's to keep in step, so both are walked past.
+    """
+    holders: list[str] = []
+    for path in sorted(root.rglob("*.md")):
+        shown = str(path.relative_to(root))
+        if shown.split("/")[0] == "repos" or ".claude/worktrees" in shown:
+            continue
+        if "git filter-repo" in path.read_text(encoding="utf-8"):
+            holders.append(shown)
+    return holders
+
+
+def test_a_worktree_of_an_agent_is_no_holder_of_the_procedure(tmp_path: Path) -> None:
+    """A worktree under .claude/worktrees may restate the procedure; its copy is the
+    worktree's own, so the walk counts only what the repository owns."""
+    owned = tmp_path / "docs" / "environment-files.md"
+    owned.parent.mkdir(parents=True)
+    owned.write_text("the remedy names git filter-repo\n", encoding="utf-8")
+    worktree = tmp_path / ".claude" / "worktrees" / "a-branch" / "docs" / "note.md"
+    worktree.parent.mkdir(parents=True)
+    worktree.write_text("git filter-repo\n", encoding="utf-8")
+
+    assert _documents_stating_the_procedure(tmp_path) == ["docs/environment-files.md"]
+
+
+def test_a_clone_beside_the_workspace_is_no_holder_of_the_procedure(
+    tmp_path: Path,
+) -> None:
+    """The workspace clones other repositories beside this one and keeps them under
+    `repos/` (`.gitignore`), so a clone may restate the procedure too, and its copy is
+    that repository's to keep in step, never a holder of this repository's rule."""
+    owned = tmp_path / "docs" / "environment-files.md"
+    owned.parent.mkdir(parents=True)
+    owned.write_text("the remedy names git filter-repo\n", encoding="utf-8")
+    clone = tmp_path / "repos" / "another-repository" / "docs" / "runbook.md"
+    clone.parent.mkdir(parents=True)
+    clone.write_text("git filter-repo\n", encoding="utf-8")
+
+    assert _documents_stating_the_procedure(tmp_path) == ["docs/environment-files.md"]
+
+
 def test_the_procedure_the_remedy_links_to_is_stated_once_in_the_scanner_docs() -> None:
     root = find_root(Path(__file__).resolve().parent)
     page = collapse(
@@ -336,13 +384,7 @@ def test_the_procedure_the_remedy_links_to_is_stated_once_in_the_scanner_docs() 
         "Never push past the hook",
     ):
         assert step in section, step
-    holders = [
-        str(path.relative_to(root))
-        for path in sorted(root.rglob("*.md"))
-        if ".claude/worktrees" not in str(path.relative_to(root))
-        and "git filter-repo" in path.read_text(encoding="utf-8")
-    ]
-    assert holders == ["docs/environment-files.md"]
+    assert _documents_stating_the_procedure(root) == ["docs/environment-files.md"]
 
 
 def test_the_quality_skill_does_not_tell_an_operator_to_push_past_the_hook() -> None:

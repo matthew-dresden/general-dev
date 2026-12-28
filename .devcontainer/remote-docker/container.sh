@@ -220,10 +220,14 @@ rdc_backend() {
     # ENGINE names the engine this whole run addresses, so classification is
     # decided by it directly ('local' is the local engine, anything else a
     # remote instance's) and never by the machine-wide active context,
-    # which another terminal may have switched while this one runs.
-    # rd_engine_context has already failed fast when ENGINE names nothing.
-    case "$(rd_engine_context)" in
-      "$LOCAL_DOCKER_CONTEXT") printf 'local\n' ;;
+    # which another terminal may have switched while this one runs, and
+    # never by a context-name comparison either: the local engine's name is
+    # only known dynamically when LOCAL_DOCKER_CONTEXT is unset, so the
+    # caller's own word is the answer. The dispatch prelude has already
+    # pinned the process through rd_engine_context, which has already
+    # failed fast when ENGINE names nothing.
+    case "$ENGINE" in
+      local) printf 'local\n' ;;
       *) printf 'remote\n' ;;
     esac
     return 0

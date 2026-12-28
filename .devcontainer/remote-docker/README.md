@@ -281,7 +281,7 @@ make clean PROFILE=review
   running (`shutdownAction: "none"`), including any long-lived agent sessions
   inside them.
 - `make disconnect` is only needed when you want NEW VS Code / docker operations
-  to target the local OrbStack engine again. It stops nothing remotely, and
+  to target the local engine again. It stops nothing remotely, and
   already-open remote windows are unaffected.
 
 ### Git credentials when nothing is attached
@@ -782,8 +782,9 @@ relayed together or not at all.
   parameter prefix differs; an EC2 build gives the container
   `DEVCONTAINER_SSM_PREFIX`, which is `/devcontainer/general-dev` because the
   project name is pinned.
-- **Back to local development:** `make disconnect`, switches to the
-  `LOCAL_DOCKER_CONTEXT` from `config.env` (`orbstack`).
+- **Back to local development:** `make disconnect`, switches to the local
+  engine's context: `LOCAL_DOCKER_CONTEXT` from `config.env` when it is set,
+  otherwise the context `docker context show` names active.
   - The `default` context points at Docker Desktop's socket, which is not what
     runs on this laptop.
   - Nothing about the remote engine depends on the local one; the local context

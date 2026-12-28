@@ -41,7 +41,6 @@ from pathlib import Path
 import pytest
 from command_wait_support import (
     COMMAND_TIMEOUT_VARIABLE,
-    deadline_seconds,
     stand_in_lifetime_seconds,
 )
 from profile_push_support import sentinel
@@ -315,19 +314,22 @@ class MacStubs:
         path = os.pathsep.join([str(self.bin_dir), os.environ["PATH"]])
         return {"PATH": path, "HOME": str(self._home), **extra}
 
-    def on_path(self, monkeypatch: pytest.MonkeyPatch) -> float:
+    def on_path(self, monkeypatch: pytest.MonkeyPatch, *, deadline: float) -> float:
         """Put the stand-ins first on PATH of this process, for a case that runs
-        `hostcreds.subprocess_runner` itself, and give the runner the deadline a case
-        expects of it.
+        `hostcreds.subprocess_runner` itself, and give the runner the deadline the
+        case names.
 
-        Returns the deadline in seconds. Nothing of the session's real PATH is reached
-        before a stand-in, so no run can reach the real keychain.
+        `deadline` is the seconds the runner waits for a command: `deadline_seconds()`
+        for a case about a stand-in that never answers, which is the deadline that
+        ends it, and `answer_deadline_seconds()` for a case that expects an answer,
+        which no load makes a stand-in miss. Returns the deadline in seconds. Nothing
+        of the session's real PATH is reached before a stand-in, so no run can reach
+        the real keychain.
         """
         for variable, value in self.environment().items():
             monkeypatch.setenv(variable, value)
-        seconds = deadline_seconds()
-        monkeypatch.setenv(COMMAND_TIMEOUT_VARIABLE, str(seconds))
-        return seconds
+        monkeypatch.setenv(COMMAND_TIMEOUT_VARIABLE, str(deadline))
+        return deadline
 
 
 def stock_the_fixture_profile(

@@ -34,10 +34,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 from devcontainer_config import state_store
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.state_store import StateStoreError
 from executable_support import MISSING_TOOL_ERRORS
 from missing_tool_support import MissingOn, containing
 from refusal_support import raised_error, refused_link
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "STATE_STORE_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 _PRINCIPAL_ID_HINT = f"00000000-0000-0000-0000-{1:012d}"
 
@@ -1114,6 +1119,7 @@ def test_main_list_and_delete_run_end_to_end(
         ],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     azure_instance = _instance_name()
     (root / "remote-instances").mkdir(exist_ok=True)

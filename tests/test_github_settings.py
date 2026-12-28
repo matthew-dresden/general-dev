@@ -25,6 +25,7 @@ from typing import Any
 
 import gd_kit
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.github_settings import (
     GitHubSettingsError,
     Settings,
@@ -53,6 +54,10 @@ from github_fakes import (
     write_config,
 )
 from release_fakes import completed
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "GITHUB_SETTINGS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _drift(live: FakeGitHub, mutate: Callable[[FakeGitHub], None]) -> FakeGitHub:
@@ -2137,6 +2142,7 @@ def test_the_module_runs_as_a_command() -> None:
         text=True,
         check=False,
         env={**os.environ, "PYTHONPATH": str(source)},
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert done.returncode == 0, done.stderr
     assert "--config" in done.stdout and "--repo" in done.stdout

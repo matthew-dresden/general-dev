@@ -68,6 +68,7 @@ from command_wait_support import (
     deadline_seconds,
     stand_in_lifetime_seconds,
 )
+from devcontainer_config.hostprobe import read_positive_seconds
 from executable_support import (
     MISSING_TOOL_ERRORS,
     Answer,
@@ -79,6 +80,10 @@ from executable_support import (
 )
 from gd_kit.executables import ExecutableNotFoundError
 from keychain_support import ITEM_NOT_FOUND_STATUS
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "HOSTCREDS_SCRIPT_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 if TYPE_CHECKING:
     # Type-only: erased at runtime, so the TDD RED gate's stash of this
@@ -1206,7 +1211,12 @@ def _run_block(
     script = block + ("\n" + after if after else "")
     env = {"HOME": str(home), "PATH": os.environ.get("PATH", "")}
     return subprocess.run(
-        [shell, "-c", script], capture_output=True, text=True, env=env, check=False
+        [shell, "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

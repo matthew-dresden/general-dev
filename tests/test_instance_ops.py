@@ -45,6 +45,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from executable_support import (
     MISSING_TOOL_ERRORS,
     Answer,
@@ -64,6 +65,10 @@ from refusal_support import (
     refused_link,
 )
 from sizing_text_support import prices_in, rankings_in
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "INSTANCE_OPS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -234,6 +239,7 @@ def _git_root(tmp_path: Path) -> Path:
         ],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     real_repo_root = _import_repo().find_root(Path(__file__).resolve().parent)
     committed_gitignore = subprocess.run(
@@ -241,6 +247,7 @@ def _git_root(tmp_path: Path) -> Path:
         check=True,
         capture_output=True,
         text=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     (root / ".gitignore").write_text(committed_gitignore, encoding="utf-8")
     return root
@@ -681,6 +688,7 @@ def test_scaffold_directory_is_ignored_by_git(
         capture_output=True,
         text=True,
         check=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert not any("remote-instances" in line for line in status.stdout.splitlines()), (
         status.stdout
@@ -695,6 +703,7 @@ def test_scaffold_directory_is_ignored_by_git(
         capture_output=True,
         text=True,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert promoted.returncode == 1, (
         "the promoted deployment's terragrunt.hcl must be trackable, not ignored"
@@ -859,6 +868,7 @@ def _git_root_gitignore_text() -> str:
         check=True,
         capture_output=True,
         text=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
 
 

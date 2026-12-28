@@ -49,6 +49,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import (
     commit_text,
     credential_line,
@@ -59,6 +60,10 @@ from gitfixtures import (
     run_cli,
 )
 from markdown_blocks import collapse
+
+# The variable and the default bounding every process this suite starts.
+_TIMEOUT_ENV_VAR = "CONFIG_CLI_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 if TYPE_CHECKING:
     pass
@@ -361,6 +366,7 @@ def test_shell_block_module_invocation_prints_the_block_via_subprocess() -> None
         text=True,
         env=env,
         check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[0] == "# hostcreds-credential-startup-block"
@@ -478,6 +484,7 @@ def _git_root_with_origin(tmp_path: Path) -> Path:
         ],
         check=True,
         capture_output=True,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     return root
 

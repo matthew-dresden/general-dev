@@ -102,6 +102,12 @@ _IDENTITY_FOLDER, _, _ = IDENTITY_PATH.rpartition("/")
 IDENTITY_FILE_PREFIX = account_identity_path("x").removesuffix("x")
 _IDENTITY_GLOB = IDENTITY_FILE_PREFIX + "*"
 
+# Where the copy of a profile's setup script lands, home-relative like every managed
+# file, and the same for every profile, so the state can name it and a push of a profile
+# that names none removes it. The push writes it, runs it, and removes it; the collector
+# only says whether it is there.
+SETUP_CONTAINER_PATH = ".config/devcontainer/profile-setup.sh"
+
 # The files whose existence is part of a state, relative to the home folder. The managed
 # settings are the one absolute path and the collector asks for it by its own word.
 _MANAGED_FILES = (
@@ -161,6 +167,7 @@ done
 for path in "$HOME"/@IDENTITY_GLOB@; do
   if [ -e "$path" ]; then printf 'file @IDENTITY_FOLDER@/%s\n' "${path##*/}"; fi
 done
+if [ -e "$HOME/@SETUP@" ]; then printf 'setup-file\n'; fi
 if [ -e "$settings" ]; then printf 'settings\n'; fi
 for path in "$HOME"/@STORE@/*@SUFFIX@; do
   [ -e "$path" ] || continue
@@ -191,6 +198,7 @@ COLLECT_SCRIPT = (
     _COLLECT_TEMPLATE.replace("@FILES@", " ".join(_MANAGED_FILES))
     .replace("@IDENTITY_GLOB@", _IDENTITY_GLOB)
     .replace("@IDENTITY_FOLDER@", _IDENTITY_FOLDER)
+    .replace("@SETUP@", SETUP_CONTAINER_PATH)
     .replace("@STORE@", hostcreds.DEFAULT_STORE_DIR_NAME)
     .replace("@SUFFIX@", hostcreds.FRAGMENT_SUFFIX)
     .replace("@CREDENTIALS@", CREDENTIALS_PATH)
@@ -304,13 +312,22 @@ def read_file(
 
 
 def collect(
-    profile: Profile, container: ContainerRunner, expected_settings: str
+    profile: Profile,
+    container: ContainerRunner,
+    expected_settings: str,
+    *,
+    setup_text: str | None = None,
 ) -> State:
-    """The `State` of `container`, found by one script and two comparisons.
+    """The `State` of `container`, found by one script and three comparisons.
 
     `expected_settings` is the text the push writes as the managed settings for
     `profile`; the provider is `profile.claude.provider` when the file is that text,
     `DIFFERS` when it is something else, and None when there is no file.
+    `setup_text` is the text of the profile's setup script; the setup slot is the
+    declared name when the delivered copy is that text, `DIFFERS` when a copy is there
+    that is not, and None when none is there. A copy that is there with no text to
+    compare reads as `DIFFERS`, which is the state of a copy a profile that names no
+    script left behind.
 
     Raises:
         CollectError: the script fails, or its answer holds a line that is not a name.
@@ -356,7 +373,11 @@ def collect(
         bundles=answer.bundles,
         tool=MappingProxyType({TOOL_ENTRY: answer.tool_ref} if answer.tool_ref else {}),
         files=frozenset(files),
-        setup=None,
+        setup=(
+            _setup_slot(profile, container, setup_text)
+            if answer.setup_present
+            else None
+        ),
     )
 
 
@@ -376,12 +397,14 @@ def _not_a_name() -> CollectError:
 
 @dataclass(frozen=True)
 class _Answer:
-    """What `COLLECT_SCRIPT` printed: the names of each kind, whether the settings
-    exist, the bundles the environment records (None when it records none, which is not
-    an empty set) and the ref it records (empty for none)."""
+    """What `COLLECT_SCRIPT` printed: the names of each kind, whether the settings and
+    the delivered setup script exist, the bundles the environment records (None when it
+    records none, which is not an empty set) and the ref it records (empty for
+    none)."""
 
     names: dict[str, list[str]]
     settings_present: bool
+    setup_present: bool
     bundles: frozenset[str] | None
     tool_ref: str
 
@@ -390,12 +413,15 @@ def _parse(output: str) -> _Answer:
     """The answer of `COLLECT_SCRIPT`."""
     found: dict[str, list[str]] = {kind: [] for kind in _NAME_KINDS}
     settings_present = False
+    setup_present = False
     bundles: frozenset[str] | None = None
     tool_ref = ""
     for line in output.splitlines():
         kind, separator, name = line.partition(" ")
         if line == "settings":
             settings_present = True
+        elif line == "setup-file":
+            setup_present = True
         elif kind == "gh-active" and separator:
             # which account is active is a check's to make, and a state has no place
             continue
@@ -409,7 +435,7 @@ def _parse(output: str) -> _Answer:
             found[kind].append(name)
         else:
             raise _not_a_name()
-    return _Answer(found, settings_present, bundles, tool_ref)
+    return _Answer(found, settings_present, setup_present, bundles, tool_ref)
 
 
 def _bundle_names(record: str) -> frozenset[str]:
@@ -439,6 +465,33 @@ def _provider(
         return DIFFERS
     raise CollectError(
         "comparing the managed settings in the container failed (exit "
+        f"{done.returncode}): "
+        f"{first_line(done.stderr)}"
+    )
+
+
+def _setup_slot(
+    profile: Profile, container: ContainerRunner, setup_text: str | None
+) -> str:
+    """What the state's setup slot holds for a delivered copy that is there: the name
+    the profile declares when the copy is byte for byte its script, and `DIFFERS`
+    when there is no script of the profile's to compare with, or the copy is not
+    it."""
+    if setup_text is None:
+        return DIFFERS
+    # The delivered path is home-relative, and `cmp` resolves a relative name from the
+    # working folder, so the compare names it from `$HOME` the way the scripts of the
+    # checks do with `TARGET_PRELUDE`.
+    done = container(
+        ["sh", "-c", f'cmp -s - "$HOME/{SETUP_CONTAINER_PATH}"', "compare"],
+        setup_text,
+    )
+    if done.returncode == 0:
+        return profile.setup if profile.setup is not None else DIFFERS
+    if done.returncode == 1:
+        return DIFFERS
+    raise CollectError(
+        "comparing the delivered setup script in the container failed (exit "
         f"{done.returncode}): "
         f"{first_line(done.stderr)}"
     )

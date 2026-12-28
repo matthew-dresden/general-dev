@@ -207,10 +207,14 @@ def test_the_entry_reads_as_the_item_a_report_names() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_profile_page_names_the_field_as_optional() -> None:
-    text = _PROFILES_PAGE.read_text(encoding="utf-8")
+def _squashed(path: Path) -> str:
+    """The text of `path` with its line breaks taken out, so a fragment a paragraph
+    wraps across is still found."""
+    return " ".join(path.read_text(encoding="utf-8").split())
 
-    assert "`setup`: Optional." in text
+
+def test_the_profile_page_names_the_field_as_optional() -> None:
+    assert "`setup`: Optional." in _PROFILES_PAGE.read_text(encoding="utf-8")
 
 
 def test_the_profile_page_has_a_setup_section() -> None:
@@ -220,7 +224,7 @@ def test_the_profile_page_has_a_setup_section() -> None:
 
 
 def test_the_profile_page_names_the_container_path_and_the_run() -> None:
-    text = _PROFILES_PAGE.read_text(encoding="utf-8")
+    text = _squashed(_PROFILES_PAGE)
 
     assert SETUP_PATH in text, "where the delivered copy lands"
     assert SETUP_ITEM in text, "the item the push, the diff and verify name"
@@ -228,7 +232,7 @@ def test_the_profile_page_names_the_container_path_and_the_run() -> None:
 
 
 def test_the_container_page_says_where_in_the_chain_the_hook_runs() -> None:
-    text = _CONTAINER_PAGE.read_text(encoding="utf-8")
+    text = _squashed(_CONTAINER_PAGE)
 
     assert "setup script" in text
     assert "after the project script" in text, "the order the issue asks about"
@@ -399,7 +403,10 @@ def test_a_second_push_replaces_the_copy_and_runs_the_new_script(
     _push(profile, container, mac, folder)
 
     assert "setup-ran-v2" in container.path("setup-ran").read_text(encoding="utf-8")
-    assert container.path(SETUP_PATH).read_text(encoding="utf-8").endswith("v2")
+    assert (
+        container.path(SETUP_PATH).read_text(encoding="utf-8")
+        == 'printf "%s\\n" setup-ran-v2 > "$HOME/setup-ran"\n'
+    )
     assert len(_run_calls(container)) == 2
 
 
@@ -411,6 +418,7 @@ def test_dropping_the_field_removes_the_delivered_copy_and_runs_nothing(
     container = _a_container_with_shell_env(tmp_path / "container", values)
     _push(with_script, container, mac, folder)
     container.path("setup-ran").unlink()
+    runs_before = len(_run_calls(container))
 
     # Before the removing push, verify names the copy the profile no longer declares.
     dropped_profile = parse_profile(fixture_document(), name="demo")
@@ -423,7 +431,7 @@ def test_dropping_the_field_removes_the_delivered_copy_and_runs_nothing(
     report = _push(dropped_profile, container, mac, folder)
 
     assert not container.path(SETUP_PATH).exists()
-    assert _run_calls(container) == [], "the removing push runs nothing"
+    assert len(_run_calls(container)) == runs_before, "the removing push runs nothing"
     assert f"removed {SETUP_ITEM}" in report.lines()
 
 
@@ -565,11 +573,11 @@ def test_readiness_refuses_an_empty_or_unreadable_script(tmp_path: Path) -> None
 # ---------------------------------------------------------------------------
 
 
-def test_the_profile_page_states_the_run_and_the_removal(tmp_path: Path) -> None:
-    text = _PROFILES_PAGE.read_text(encoding="utf-8")
+def test_the_profile_page_states_the_run_and_the_removal() -> None:
+    text = _squashed(_PROFILES_PAGE)
 
     assert f"`ran {SETUP_ITEM}`" in text, (
         "the report line, exactly as the push prints it"
     )
     assert "removes the delivered copy" in text, "the declarative removal"
-    assert "delivers it on standard input" in text, "no value on a command line"
+    assert "travels on standard input" in text, "no value on a command line"

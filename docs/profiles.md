@@ -366,6 +366,25 @@ Whether the file exists is not a schema rule.
 it asks for every item the profile names, and a push reads it before it writes
 anything.
 
+A push delivers the script to `.config/devcontainer/profile-setup.sh` in the
+container, mode `0755` in a folder of the same mode, and runs it as the
+container user once, after every write and removal of the push. The run happens in
+the context the project script runs in during postCreate, which by then is
+over, so the script of a build always runs after the project script did: the
+workspace folder is the working folder, its `shell.env` is sourced, and the
+container functions are on `BASH_ENV`. The script travels on standard input
+and never on a command line, and what the run prints goes to the push's own
+output. A push reports the run as `ran profile setup script`, between the
+`removed` lines and the lines that wait for a rebuild, and a run that fails
+fails the push naming the item.
+
+The delivered copy is a pushed item like any other. The next push after a
+profile drops `setup` removes the delivered copy, and a copy whose content is
+no longer the script the profile holds says so as changed in
+[the difference](#desired-state-and-difference) and is written again. A script
+holds no credential: a credential belongs in `secrets`, and a script that wants
+the exported variables reads what the container's shells read.
+
 ## Cross-field rules
 
 A field that depends on another is checked against it, and a problem in the
@@ -551,6 +570,12 @@ names only: the ref is compared, and a line says `tool ref` and never the ref.
   one `.config/git/identity-<account>` for each routed account,
   `.config/gh/hosts.yml` when `github.gh` is true and `.aws/config` when
   `aws.profiles` is not empty.
+- `setup` is the name `setup` declares, or None when it names no script. The
+  state of a container holds the declared name when its delivered copy is byte
+  for byte that script, the marker the collector holds for a copy that is not
+  when one is there anyway, and None when none is there. It is a slot of its
+  own, not a member of `files`: the delivered path is the same for every
+  profile, and [the removal](#setup) needs no path from the state to name it.
 
 `diff(desired, actual)` compares two states, the second collected from a
 container by the caller, and returns the `Entry` values a push would add, change
@@ -591,7 +616,9 @@ A push has four steps, and nothing in the container changes before the fourth.
 4. It runs the steps in order and stops at the first that fails, then checks
    everything it wrote with the file and sign-in checks that `verify` runs. The
    probe of the bundles is `verify`'s alone, since a push cannot install a tool
-   and so cannot answer for one.
+   and so cannot answer for one. The last step of a profile that names a setup
+   script runs it ([setup](#setup)); a profile that names none has no such
+   step.
 
 A value travels on standard input and never on a command line. A failed step
 names its item and its exit status and quotes the first line of its standard
@@ -1343,6 +1370,10 @@ with, so it is ready exactly when a push would resolve it.
   as that account.
 - The session in `aws.export`: `aws` has one for the profile. The fix is
   `aws sso login --profile <aws-profile>`.
+- The setup script, when `setup` names one: the profile folder holds the file
+  the field names, it is a file, and it reads as UTF-8 text that is not empty,
+  which is how a push reads it. The fix is to write the script beside
+  `profile.json`, at the path the field gives.
 
 It prints `READY <item>` on standard output for each item that is there and
 `MISSING <item>: <problem>. Fix: <command>` on standard error for each one that

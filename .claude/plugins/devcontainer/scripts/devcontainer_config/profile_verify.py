@@ -41,6 +41,7 @@ from devcontainer_config.profile_push import (
     rebuild_entries,
     rebuild_problem,
     settings_for,
+    setup_for,
 )
 from devcontainer_config.profile_state import ContainerRunner, collect
 from devcontainer_config.profile_tokens import HOSTS_ITEM, token_checks
@@ -130,9 +131,16 @@ def _routed(finding: Finding, rebuild_items: set[str], *, nameless: bool) -> Fin
 
 
 def verify(
-    profile: Profile, *, templates_dir: Path, container: ContainerRunner
+    profile: Profile,
+    *,
+    templates_dir: Path,
+    container: ContainerRunner,
+    profile_dir: Path | None = None,
 ) -> VerifyReport:
     """Check `container` against `profile`.
+
+    `profile_dir` is the folder of the profile, which the setup script is read from,
+    so the delivered copy of a profile that names one is checked against it.
 
     Raises:
         PushError: the provider template cannot be used, so the managed settings cannot
@@ -140,8 +148,9 @@ def verify(
         CollectError: the container cannot be read as a state.
     """
     settings_text = settings_for(profile, templates_dir)
+    setup_text = setup_for(profile, profile_dir)
     declared_passed, declared_findings = run_checks(
-        declared_checks(profile, settings_text), container
+        declared_checks(profile, settings_text, setup_text=setup_text), container
     )
     # A check of what a shell or a clock makes of a file is not run for a file whose own
     # check failed: that is one finding with the remedy of the file, and a second one
@@ -152,7 +161,7 @@ def verify(
     )
     provider_passed, provider_findings = run_checks(provider, container)
     rebuild_provider = {check.item for check in provider if check.rebuild}
-    observed = collect(profile, container, settings_text)
+    observed = collect(profile, container, settings_text, setup_text=setup_text)
     tokens = token_checks(profile)
     token_passed, token_findings = run_checks(tokens, container)
     rebuild_tokens = {check.item for check in tokens if check.rebuild}

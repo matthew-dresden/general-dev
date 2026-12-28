@@ -52,6 +52,7 @@ from gd_kit.runner import run as run_command
 
 from devcontainer_config import gitcreds, hostcreds, repo
 from devcontainer_config.profile_checks import (
+    ITEM_SETUP,
     aws_export_item,
     gh_sign_in_item,
     git_store_item,
@@ -244,16 +245,61 @@ def _aws_probe(spec: hostcreds.CredentialSpec) -> Probe:
     return Probe(aws_export_item(profile), ask)
 
 
-def probes(profile: Profile, *, committed: bool) -> tuple[Probe, ...]:
+def _setup_probe(profile_dir: Path, name: str) -> Probe:
+    """Whether the profile folder holds the setup script the profile names.
+
+    The file is read the way a push reads it, as UTF-8 text, so what is not ready here
+    is not ready for a push either. No command is run: this question is of the folder,
+    not of the machine's helpers, which is why the runner passes unused.
+    """
+    path = profile_dir / name
+    folder = f"{PROFILES_FOLDER}/"
+    fix = f"write the script at {folder}<name>/{name}, beside profile.json"
+
+    def ask(runner: hostcreds.Runner) -> Problem | None:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return Problem(f"the profile folder holds no {name}", fix)
+        except IsADirectoryError:
+            return Problem(f"{name} in the profile folder is a folder, not a file", fix)
+        except OSError as error:
+            return Problem(
+                f"the setup script cannot be read: {error.strerror or error}", fix
+            )
+        except UnicodeDecodeError:
+            return Problem(
+                f"the setup script at {folder}<name>/{name} is not UTF-8 text, which a "
+                "push cannot deliver",
+                fix,
+            )
+        if not text:
+            return Problem(f"the setup script at {folder}<name>/{name} is empty", fix)
+        return None
+
+    return Probe(ITEM_SETUP, ask)
+
+
+def probes(
+    profile: Profile, *, committed: bool, profile_dir: Path | None = None
+) -> tuple[Probe, ...]:
     """Every question the profile asks of this machine, in the order a push resolves
     them.
 
     `committed` is whether a commit touched the profile's folder, which decides the fix
-    of a keychain item (`creds_init_fix`).
+    of a keychain item (`creds_init_fix`). `profile_dir` is the folder of the profile,
+    which the setup script of a profile that names one is looked for in; a profile that
+    names one with no folder given is refused.
 
     Raises:
+        ReadinessError: the profile names a setup script and no folder was given.
         hostcreds.HostCredsError: the profile's secrets cannot be read as credentials.
     """
+    if profile.setup is not None and profile_dir is None:
+        raise ReadinessError(
+            f"ERROR: the profile names the setup script {profile.setup}: give the "
+            "check the profile folder to look for it in"
+        )
     specs = hostcreds.specs_from_profile(profile, repo.PROJECT_NAME)
     asked = [
         _keychain_probe(spec, profile.name, committed=committed)
@@ -269,6 +315,8 @@ def probes(profile: Profile, *, committed: bool) -> tuple[Probe, ...]:
     asked += [
         _aws_probe(spec) for spec in specs if spec.source == hostcreds.SOURCE_AWS_EXPORT
     ]
+    if profile.setup is not None and profile_dir is not None:
+        asked.append(_setup_probe(profile_dir, profile.setup))
     return tuple(asked)
 
 
@@ -295,21 +343,29 @@ def _installed(runner: hostcreds.Runner) -> hostcreds.Runner:
     return run
 
 
-def check(profile: Profile, runner: hostcreds.Runner, *, committed: bool) -> Readiness:
+def check(
+    profile: Profile,
+    runner: hostcreds.Runner,
+    *,
+    committed: bool,
+    profile_dir: Path | None = None,
+) -> Readiness:
     """Ask this machine every question the profile puts, and report every item that is
     missing.
 
     `committed` is whether a commit touched the profile's folder
-    (`folder_is_committed`).
+    (`folder_is_committed`). `profile_dir` is the folder of the profile, which the
+    setup script of a profile that names one is looked for in.
 
     Raises:
-        ReadinessError: a command the check needs is not installed.
+        ReadinessError: a command the check needs is not installed, or the profile
+            names a setup script and no folder was given.
         hostcreds.HostCredsError: the profile's secrets cannot be read as credentials.
     """
     run = _installed(runner)
     ready: list[str] = []
     missing: list[Missing] = []
-    for probe in probes(profile, committed=committed):
+    for probe in probes(profile, committed=committed, profile_dir=profile_dir):
         problem = probe.ask(run)
         if problem is None:
             ready.append(probe.item)

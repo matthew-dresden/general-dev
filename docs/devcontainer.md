@@ -1012,6 +1012,12 @@ that runs on the Mac, or by organization policy.
    It then hands `$HOME` back to the container user and runs `project-setup.sh`
    as that user.
 
+   The setup script of a profile is not part of this chain: postCreate is over
+   before the push that follows the build begins, and it is the push that
+   delivers the profile's script into the container and runs it there, as the
+   container user, after the project script did run
+   ([setup](profiles.md#setup)).
+
    The npm handover is what lets a globally installed CLI update itself.
 
    - A feature installs one as root at image build time, so the package

@@ -168,15 +168,17 @@ both.
   profile that leaves it out gets the default bundles.
 - `tool_ref`: Optional. The git ref the container's tooling comes from, below. A
   profile that leaves it out uses the checkout it is run from.
+- `setup`: Optional. The profile's setup script, [below](#setup). A profile
+  that leaves it out ships no script.
 
 `engine.instance` follows the same name grammar as a profile name, with no
 reserved word.
 
-The two optional keys are additive, so the schema version stays `1`: a profile
-that holds neither is the profile it was before they existed. A release of this
-tool from before they were added refuses a profile that holds either, as an
-unknown key, so a profiles repository moves its pin of gd-kit to a release that
-reads them before it adds one.
+The three optional keys are additive, so the schema version stays `1`: a
+profile that holds none of them is the profile it was before they existed. A
+release of this tool from before they were added refuses a profile that holds
+any of them, as an unknown key, so a profiles repository moves its pin of
+gd-kit to a release that reads them before it adds one.
 
 ### `github`
 
@@ -344,6 +346,26 @@ tag a branch holds, over one at a tag none holds, and over one at a tag a branch
 holds whose origin has another tag none holds, each made with the steps the seed
 prints.
 
+### `setup`
+
+`setup` names the profile's setup script: a file that sits in the profile
+folder, beside `profile.json`, at the path the field gives. The schema checks
+the shape of the path and nothing else, so a profile is checked with no network
+and no file system: the value is one line of printable characters, relative to
+the folder that holds `profile.json`, with no empty part between slashes and no
+`.` or `..` part, so it cannot name a file outside the folder.
+
+```json
+{
+  "setup": "profile-setup.sh"
+}
+```
+
+Whether the file exists is not a schema rule.
+[`make profile-validate PROFILE=<name>`](#checking-this-machine) asks for it as
+it asks for every item the profile names, and a push reads it before it writes
+anything.
+
 ## Cross-field rules
 
 A field that depends on another is checked against it, and a problem in the
@@ -358,9 +380,9 @@ field it depends on does not hide a problem in this one.
 - `claude.bedrock.aws_profile` must be one of `aws.export`, since it is the
   Mac's session that Claude signs in with.
 - `aws.output` is required exactly when `aws.profiles` is not empty.
-- `bundles` and `tool_ref` are each checked on their own and against no other
-  key. A rule that needs more than the file, such as whether a ref is on origin,
-  is not a rule of this page.
+- `bundles`, `tool_ref` and `setup` are each checked on their own and against
+  no other key. A rule that needs more than the file, such as whether a ref is
+  on origin or whether the setup script exists, is not a rule of this page.
 - Two rules need the build and not the file, and a build that breaks one stops
   before it makes anything and says how to fix it.
   [ADR 0004](adr/0004-bundles-and-tool-ref.md) records why for both.

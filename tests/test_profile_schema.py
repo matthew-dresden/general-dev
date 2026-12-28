@@ -4,9 +4,9 @@ A profile is one JSON file that names everything a container is built with and h
 value: no secret, no token, no password. The loader returns a frozen, typed `Profile`,
 or it raises one `ProfileError` that lists every problem in the file, so a person fixes
 the whole file in one pass. Every field is required, no default is invented for one, and
-a key the schema does not know is a problem wherever it sits. The two optional keys,
-`bundles` and `tool_ref`, are the exception, and `tests/test_profile_bundles.py` holds
-their cases.
+a key the schema does not know is a problem wherever it sits. The optional keys,
+`bundles`, `tool_ref` and `setup`, are the exception: `tests/test_profile_bundles.py`
+holds the cases of the first two, and `tests/test_profile_setup_script.py` the third.
 
 Every case starts from the fixture profile
 (`tests/data/fixture-root/profiles/fixture/profile.json` with its account numbers
@@ -472,7 +472,7 @@ def test_a_section_unknown_to_the_schema_is_one_unknown_key_problem_whatever_it_
 
     assert problems == (
         "profile: unknown key 'no_such_section'; the keys are schema, engine, github, "
-        "secrets, aws, claude, bundles, tool_ref",
+        "secrets, aws, claude, bundles, tool_ref, setup",
     )
 
 

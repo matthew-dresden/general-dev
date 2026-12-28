@@ -129,7 +129,7 @@ def test_a_value_that_looks_like_a_credential_is_refused_as_one(
     tmp_path: Path,
 ) -> None:
     problems = problems_of(
-        tmp_path, changed(fixture_document(), (("setup",), a_github_token("setup")))
+        tmp_path, changed(fixture_document(), (("setup",), a_github_token("ghp_")))
     )
 
     assert mentioning(problems, "credential") != []

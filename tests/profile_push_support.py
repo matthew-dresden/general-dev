@@ -1086,4 +1086,5 @@ def nothing_observed() -> object:
         bundles=frozenset(DEFAULT_BUNDLES),
         tool={},
         files=frozenset(),
+        setup=None,
     )

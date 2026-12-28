@@ -201,7 +201,9 @@ class Profile:
     `bundles` is the bundles the container gets on top of its core, already resolved:
     the profile's list in canonical order, the default when the file left the key out,
     and empty for the core only. `tool_ref` is the git ref the container's tooling comes
-    from, or None when the profile names none.
+    from, or None when the profile names none. `setup` is the path, within the profile
+    folder, of the setup script the push delivers into the container and runs there, or
+    None when the profile names none.
     """
 
     name: str
@@ -213,3 +215,4 @@ class Profile:
     claude: Claude
     bundles: tuple[str, ...]
     tool_ref: str | None
+    setup: str | None

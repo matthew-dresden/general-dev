@@ -356,6 +356,7 @@ def collect(
         bundles=answer.bundles,
         tool=MappingProxyType({TOOL_ENTRY: answer.tool_ref} if answer.tool_ref else {}),
         files=frozenset(files),
+        setup=None,
     )
 
 

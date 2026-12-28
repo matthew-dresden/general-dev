@@ -6,7 +6,7 @@ a person fixes the whole file in one pass. The rules are those of schema version
 
 - every field is required, and none has a default, except that `aws.output` may be left
   out while there are no AWS profiles, `claude.bedrock` belongs to the Bedrock provider
-  alone, `tool_ref` may be left out, and a profile without `bundles` gets
+  alone, `tool_ref` and `setup` may be left out, and a profile without `bundles` gets
   `gd_kit.profile.bundles.DEFAULT_BUNDLES`;
 - a key the schema does not know is a problem wherever it sits, and so is a key written
   twice;
@@ -17,9 +17,9 @@ a person fixes the whole file in one pass. The rules are those of schema version
   would make its workspace volume another profile's Claude volume;
 - a field that depends on another is checked against it: the default account and each
   organization's account are among the accounts, a provider that reads a key needs its
-  secret in `secrets`, and Bedrock needs an AWS profile the Mac exports. `bundles` and
-  `tool_ref` depend on no other field, and `tool_ref` is checked for its shape alone,
-  since the rest needs origin.
+  secret in `secrets`, and Bedrock needs an AWS profile the Mac exports. `bundles`,
+  `tool_ref` and `setup` depend on no other field, and `tool_ref` and `setup` are
+  checked for their shape alone, since the rest needs origin or the file system.
 
 A problem names where it was found as a path into the document
 (`github.accounts['a'].email`) and says what is wrong. A section that is the wrong kind
@@ -74,9 +74,9 @@ from gd_kit.profile.secret_entry import (
 from gd_kit.semver import name_problem as grammar_problem
 
 TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude")
-# Both are additive, so schema 1 holds them without a new number: a profile without them
-# is what it was before they existed.
-OPTIONAL_TOP_LEVEL_KEYS = ("bundles", "tool_ref")
+# All three are additive, so schema 1 holds them without a new number: a profile
+# without them is what it was before they existed.
+OPTIONAL_TOP_LEVEL_KEYS = ("bundles", "tool_ref", "setup")
 
 _ROOT = ""
 _ROOT_LABEL = "profile"
@@ -749,6 +749,12 @@ def _tool_ref(reader: _Reader, value: object) -> str | None:
     return reader.formatted(value, "tool_ref", fields.tool_ref_problem)
 
 
+def _setup(reader: _Reader, value: object) -> str | None:
+    """`value` when it is a path within the profile folder that names the setup
+    script; the shape is all that is checked."""
+    return reader.formatted(value, "setup", fields.setup_path_problem)
+
+
 # ---------------------------------------------------------------------------
 # the whole document
 # ---------------------------------------------------------------------------
@@ -801,6 +807,7 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         _bundles(reader, found["bundles"]) if "bundles" in found else DEFAULT_BUNDLES
     )
     tool_ref = _tool_ref(reader, found["tool_ref"]) if "tool_ref" in found else None
+    setup = _setup(reader, found["setup"]) if "setup" in found else None
     if (
         reader.problems
         or engine is None
@@ -821,6 +828,7 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         claude=claude,
         bundles=bundles,
         tool_ref=tool_ref,
+        setup=setup,
     )
 
 

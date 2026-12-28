@@ -9,9 +9,9 @@ or on a detached HEAD, a stash, and a tag whose commit no remote-tracking ref
 contains. Each git call has a deadline, and the report is cut at a limit of findings and
 of detail lines, with the number left out said. It runs inside the container from a
 file: the command sends a program on the standard input of `docker exec -i ...
-python3 -` that plants this checkout's kit and this checkout's copy of the guard beside
-each other and runs the guard from there, so what runs is this checkout's copy and the
-kit it imports, never what the container was built with.
+python3 -I -` that plants this checkout's kit and this checkout's copy of the guard
+beside each other and runs the guard from there, so what runs is this checkout's copy
+and the kit it imports, never what the container was built with.
 
 These cases run the module against real repositories built under `tmp_path`, with real
 `git`. The session is already free of every variable that points git at a repository
@@ -3363,7 +3363,7 @@ _RUN_STDIN_WITH_A_RECURSION_LIMIT = (
 def _run_source(
     workspace: Path, *, recursion_limit: int | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """`python3 - <workspace>`, the program that plants the kit and the guard on
+    """`python3 -I - <workspace>`, the program that plants the kit and the guard on
     stdin, and no path to this checkout; with a `recursion_limit`, the same program run
     by an interpreter that has that limit."""
     command = [sys.executable, "-I", "-", str(workspace)]

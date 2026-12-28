@@ -137,13 +137,13 @@ patch for an engine kind is made from), and prints the override JSON on standard
 it prints nothing to stdout and exits 1 on any refusal.
 
 `workspace-guard` runs the unpushed-work guard in a running container. It is a thin
-handler over `devcontainer_config.workspace_guard`: it sends, on the standard input of
-`docker exec -i -u <user> <container> python3 - <workspace>`, a program built from this
-checkout that plants this checkout's whole `gd_kit` package and this checkout's copy of
-the guard beside each other in a temporary tree shaped like the repository and runs the
-guard from that file, so what runs is this checkout's copy and the kit it imports,
-whatever the container was built with, and it ends with the status the guard ended
-with.
+handler over `devcontainer_config.workspace_guard`: it sends, on the standard
+input of `docker exec -i -u <user> <container> python3 -I - <workspace>`, a
+program built from this checkout that plants this checkout's whole `gd_kit`
+package and this checkout's copy of the guard beside each other in a temporary
+tree shaped like the repository and runs the guard from that file, so what runs
+is this checkout's copy and the kit it imports, whatever the container was built
+with, and it ends with the status the guard ended with.
 
 `tool-resolve` is the `tool_ref` of a profile made usable by a build, a thin handler
 over `devcontainer_config.tool_ref`. It reads the URL of origin from standard input (a
@@ -313,9 +313,9 @@ _PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
 
 _WORKSPACE_GUARD_DESCRIPTION = (
     "Runs the unpushed-work guard inside a running container, as the user "
-    "given, from the source of devcontainer_config.workspace_guard on the "
-    "standard input of `docker exec -i ... python3 -`, so the copy in this "
-    "checkout runs whatever the container was built with. The guard walks "
+    "given, from a program built from this checkout, on the standard input "
+    "of `docker exec -i ... python3 -I -`, so the copy in this checkout and "
+    "the kit it imports run whatever the container was built with. The guard walks "
     "every repository under the workspace, worktrees, submodules and the "
     "clones under repos/ included, and reports each uncommitted change, each "
     "branch with no upstream, each commit that no remote ref contains, each "
@@ -1563,7 +1563,9 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
         environment=workspace_guard.settings_to_hand_on(),
     )
     try:
-        done = container(["python3", "-", args.workspace], _container_guard_payload())
+        done = container(
+            ["python3", "-I", "-", args.workspace], _container_guard_payload()
+        )
     except hostcreds.CommandTimedOutError as timed_out:
         print(timed_out, file=sys.stderr)
         return workspace_guard.EXIT_ERROR

@@ -1716,11 +1716,30 @@ rdc_write_lock_config() {
     "" \
     "Regenerate it the way docs/devcontainer.md, The feature lockfile, describes."
   RDC_LOCK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rdc-lock.XXXXXX")" || exit $?
-  cp "$root/.devcontainer/devcontainer.json" "$RDC_LOCK_DIR/devcontainer.json"
+  cp "$root/.devcontainer/devcontainer.json" "$RDC_LOCK_DIR/devcontainer.json" \
+    || rd_fail "The configuration copy beside the lockfile could not be made" \
+      "A build that honors the lockfile hands the CLI a copy of" \
+      "${root}/.devcontainer/devcontainer.json in a scratch folder, with the subset" \
+      "of ${union} beside it, and the copy failed, so there is no configuration" \
+      "to build from. Nothing else was made." \
+      "" \
+      "cp's own message is in the output above. Check that ${TMPDIR:-/tmp} is" \
+      "writable and has room, then run it again:" \
+      "  ${RD_BOLD}$(rdc_make "$RDC_COMMAND")${RD_RESET}"
   PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli lock-subset \
     --union "$union" \
     --override "$RDC_OVERRIDE_CONFIG" \
-    --out "$RDC_LOCK_DIR/devcontainer-lock.json"
+    --out "$RDC_LOCK_DIR/devcontainer-lock.json" \
+    || rd_fail "The subset of the feature lockfile could not be materialized" \
+      "The lockfile ${union} was read, but making the subset that profile" \
+      "'${PROFILE}' resolves from the override configuration failed, so there is" \
+      "nothing to hand the CLI and no configuration to build from. Nothing else" \
+      "was made." \
+      "" \
+      "lock-subset's own message is in the output above, and names the feature or" \
+      "the file it refused. Bring the lockfile back in step the way" \
+      "docs/devcontainer.md, The feature lockfile, describes, then run it again:" \
+      "  ${RD_BOLD}$(rdc_make "$RDC_COMMAND")${RD_RESET}"
 }
 
 # The three commands that run a profile against its container (push, verify, diff) are

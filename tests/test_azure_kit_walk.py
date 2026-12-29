@@ -243,35 +243,42 @@ def test_the_walk_reads_one_declared_base_path() -> None:
     )
 
 
+def _vm_precondition(text: str) -> str:
+    """The VM resource's precondition body, scoped to that resource's block.
+
+    The search runs inside the `azurerm_linux_virtual_machine` block only, so
+    a second precondition on any other resource can never stand in for this
+    one.
+    """
+    resource = re.search(
+        r'resource "azurerm_linux_virtual_machine" "this" \{(.*?)\n\}',
+        text,
+        re.DOTALL,
+    )
+    assert resource is not None, "no azurerm_linux_virtual_machine resource found"
+    guard = re.search(r"precondition \{(.*?)\n    \}", resource.group(1), re.DOTALL)
+    assert guard is not None, (
+        "the VM resource carries no precondition: an empty kit walk would "
+        "render a kit-less cloud-init behind a green apply again"
+    )
+    return guard.group(1)
+
+
 def test_the_vm_resource_carries_the_empty_walk_guard() -> None:
     """The VM resource fails the plan when the walk matches nothing.
 
     There is no default kit, no embedded copy, no second source: the guard's
     condition is the only answer to an empty walk, and it is a failure.
     """
-    text = _read_code(_COMPUTE_MAIN)
-    match = re.search(
-        r'resource "azurerm_linux_virtual_machine" "this" \{(.*?)\n\}',
-        text,
-        re.DOTALL,
+    guard = _vm_precondition(_read_code(_COMPUTE_MAIN))
+    assert re.search(r"condition\s*=\s*length\(local\.relay_kit_b64\) > 0", guard), (
+        "the precondition must fail the plan exactly when the kit map is empty"
     )
-    assert match is not None, "no azurerm_linux_virtual_machine resource found"
-    guard = re.search(r"precondition \{(.*?)\n    \}", match.group(1), re.DOTALL)
-    assert guard is not None, (
-        "the VM resource carries no precondition: an empty kit walk would "
-        "render a kit-less cloud-init behind a green apply again"
-    )
-    assert re.search(
-        r"condition\s*=\s*length\(local\.relay_kit_b64\) > 0", guard.group(1)
-    ), "the precondition must fail the plan exactly when the kit map is empty"
 
 
 def test_the_guard_message_names_the_module_the_path_and_the_pattern() -> None:
     """The precondition's message names the module, the walked path, the pattern."""
-    text = _read_code(_COMPUTE_MAIN)
-    match = re.search(r"precondition \{(.*?)\n    \}", text, re.DOTALL)
-    assert match is not None, "no precondition found in the compute module"
-    message = match.group(1)
+    message = _vm_precondition(_read_code(_COMPUTE_MAIN))
     for fragment in (
         "module provider/azure/modules/compute",
         "applied at ${path.module}",

@@ -1874,8 +1874,12 @@ def test_a_sigterm_in_the_connect_flow_lands_in_its_own_trap(
 
     timer = threading.Timer(0.5, os.kill, args=(os.getpid(), signal.SIGTERM))
     timer.start()
-
-    exit_code = transport_gcp.main(_connect_argv(_CONTEXT))
+    try:
+        exit_code = transport_gcp.main(_connect_argv(_CONTEXT))
+    finally:
+        # A run that ended early must not leave the kill armed: the next
+        # handler this process holds could be the default one.
+        timer.cancel()
 
     assert exit_code == 0
     assert launcher.children, "the spawn happened before the trap was read"

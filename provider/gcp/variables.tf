@@ -192,6 +192,33 @@ variable "sa_email" {
   }
 }
 
+variable "kit_bucket_name" {
+  description = <<-EOT
+    Name of an existing bucket the kit archive uploads into (for example
+    "devcontainer-remote-prod-kit"). Type string, defaults to null (unset).
+    Required when var.create_platform is false, in which case it is passed
+    straight to the compute submodule: a reused platform unit must also
+    carry roles/storage.objectViewer on that bucket for the service account
+    this deployment reuses, since the boot fetches the archive through
+    exactly that grant and this composition grants nothing outside the unit
+    it creates. Must be left unset when var.create_platform is true: this
+    deployment creates its own bucket in that case, and supplying an
+    existing one at the same time is ambiguous.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.create_platform || var.kit_bucket_name != null
+    error_message = "var.kit_bucket_name is required when var.create_platform is false: supply the name of the existing bucket the kit archive uploads into."
+  }
+
+  validation {
+    condition     = !var.create_platform || var.kit_bucket_name == null
+    error_message = "var.kit_bucket_name must be left unset when var.create_platform is true: this deployment creates its own kit bucket, and also supplying var.kit_bucket_name would leave it ambiguous which bucket is in use. Set var.create_platform to false to reuse var.kit_bucket_name instead."
+  }
+}
+
 # --- Compute inputs -------------------------------------------------------
 
 variable "instance_name" {

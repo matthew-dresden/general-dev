@@ -47,6 +47,24 @@ locals {
   # from the disk's own name, so the template and the resource cannot
   # disagree.
   data_disk_name = "${var.name_prefix}-data"
+
+  # The gd_kit package's walk, the azure twin's, feeding the same
+  # deterministic archive: the composition's scope fence keeps the two
+  # clouds structurally parallel, and both get the kit as a fetched,
+  # verified archive rather than boot data. The base path is declared once,
+  # four levels up from this module directory to the root of the tree the
+  # module is applied from -- provider, gcp, modules and compute sit
+  # between -- and the same four levels hold in terragrunt's .terragrunt-cache
+  # copy of the module, whose internal paths are preserved (the azure
+  # twin's main.tf carries the full doctrine). fileset over a missing
+  # directory answers an empty set silently, which is why the instance
+  # resource below carries the precondition that fails the plan when this
+  # walk matches nothing.
+  relay_kit_src = "${path.module}/../../../../packages/gd-kit/src/gd_kit"
+  relay_kit_files = {
+    for script in fileset(local.relay_kit_src, "**/*.py") :
+    "packages/gd-kit/src/gd_kit/${script}" => "${local.relay_kit_src}/${script}"
+  }
 }
 
 resource "google_compute_instance" "this" {
@@ -112,6 +130,8 @@ resource "google_compute_instance" "this" {
       docker_repo_base_url = var.docker_repo_base_url
       docker_repo_channel  = var.docker_repo_channel
       data_disk_name       = local.data_disk_name
+      kit_archive_url      = "https://storage.googleapis.com/${var.kit_bucket_name}/${google_storage_bucket_object.relay_kit.name}"
+      kit_archive_sha256   = data.archive_file.relay_kit.output_sha256
     })
     startup-script = templatefile("${path.module}/boot-startup-script.sh", {
       secrets_prefix         = var.name_prefix
@@ -142,6 +162,61 @@ resource "google_compute_instance" "this" {
   labels = var.tags
 
   allow_stopping_for_update = true
+
+  # The empty-walk guard: the kit delivery must never ship silently empty.
+  # The walk in locals resolves against the tree the module is applied from,
+  # and a layout change that leaves it matching nothing would otherwise
+  # build an archive with nothing in it -- an apply that succeeds, a boot
+  # that fails at its fetch gate, and no engine. The condition is static
+  # (fileset over local files), so terraform evaluates it during the plan
+  # and the plan itself fails with the message (an empty source list also
+  # refuses to build the archive data source at all, so the plan fails
+  # twice over). There is no fallback kit, no embedded copy, no second
+  # source: an empty walk is a broken plan.
+  lifecycle {
+    precondition {
+      condition     = length(local.relay_kit_files) > 0
+      error_message = "the gd_kit delivery is empty: module provider/gcp/modules/compute applied at ${path.module} walked ${local.relay_kit_src} with pattern **/*.py and matched zero files, so the kit archive would carry nothing and the boot would fail at its fetch gate; correct the kit base path for the layout terraform runs in, there is no fallback kit"
+    }
+  }
+}
+
+# The kit archive: the walked files in repository shape, tar.gz'd by the
+# archive provider -- the same deterministic build the azure twin runs
+# (zeroed entry timestamps, sorted entries, pinned file modes), so
+# output_sha256 is a content address: a changed kit moves the checksum, and
+# with it the object's name below, which makes the checksum both the
+# deploy's idempotency key and the boot script's one verification value.
+# The data source writes its output into the module directory terraform
+# actually runs from (the terragrunt cache copy during a deploy), never
+# into the repository tree.
+data "archive_file" "relay_kit" {
+  type             = "tar.gz"
+  output_path      = "${path.module}/.gd-kit-archive.tar.gz"
+  output_file_mode = "0644"
+
+  dynamic "source" {
+    for_each = local.relay_kit_files
+    iterator = kit_file
+
+    content {
+      content  = file(kit_file.value)
+      filename = kit_file.key
+    }
+  }
+}
+
+# The upload into the engine's own bucket (var.kit_bucket_name, the
+# platform module's <prefix>-kit bucket). The instance reads it back at
+# boot through its service account's objectViewer grant on that bucket and
+# nothing else. The user-data payload interpolates this resource's name,
+# which is also the edge that keeps the boot behind the upload: an apply
+# never creates the instance before its kit archive exists.
+resource "google_storage_bucket_object" "relay_kit" {
+  name         = "gd-kit-${data.archive_file.relay_kit.output_sha256}.tar.gz"
+  bucket       = var.kit_bucket_name
+  source       = data.archive_file.relay_kit.output_path
+  content_type = "application/gzip"
 }
 
 # The data disk exists only when the caller opts in; a deployment that

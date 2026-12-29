@@ -227,6 +227,23 @@ variable "hybrid_connection" {
   type        = string
 }
 
+variable "kit_container_id" {
+  description = <<-EOT
+    Resource id of the private blob container the kit archive uploads into
+    (for example
+    /subscriptions/<id>/storageAccounts/<name>/blobServices/default/containers/gd-kit).
+    Required, no default: the kit does not ride in boot data (main.tf
+    carries the cap and the measure), so the module builds a
+    deterministic archive from its kit walk, uploads it here
+    content-addressed, and the boot fetches it through the VM identity's
+    Storage Blob Data Reader grant on exactly this container -- the grant
+    the security module carries or, on a reused platform unit, the caller
+    carries. Typically the kit_container_id output of the security module
+    via the root composition.
+  EOT
+  type        = string
+}
+
 variable "tags" {
   description = <<-EOT
     Common resource tags merged onto the instance, its network interface

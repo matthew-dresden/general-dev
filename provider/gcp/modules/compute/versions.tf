@@ -12,14 +12,18 @@
 # against this module.
 #
 # The google floor is the 6.x series the root composition and its sibling
-# submodules declare: the resources here (instance, disk, attached disk)
+# submodules declare: the resources here (instance, disk, attached disk,
+# the kit archive's bucket object)
 # and every argument referenced are available across the whole 6.x series,
 # and the ~> 6.0 pessimistic constraint keeps a future breaking 7.0 series
 # with breaking resource-schema changes out until this module is reviewed
-# against it. No auxiliary provider is required here: this module embeds
-# no key material and generates none (the trust chain is the cert-publish
-# flow's, minted on the laptop), so unlike the azure twin no tls provider
-# is declared.
+# against it. The archive floor is the 2.x series of hashicorp/archive,
+# the same data source the azure twin's kit delivery runs: the multiple
+# source blocks, output_file_mode and output_sha256 are stable across that
+# series, and the build is deterministic there, which is what makes the
+# archive's checksum a content address. No tls provider is declared: this
+# module embeds no key material and generates none (the trust chain is the
+# cert-publish flow's, minted on the laptop).
 terraform {
   required_version = ">= 1.10"
 
@@ -27,6 +31,10 @@ terraform {
     google = {
       source  = "hashicorp/google"
       version = "~> 6.0"
+    }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.0"
     }
   }
 }

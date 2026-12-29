@@ -17,7 +17,10 @@
 # here because the composition passes the compute submodule through, and a
 # module composing a tls-using submodule must be able to resolve that
 # requirement (the root generates no tls provider configuration of its own;
-# the provider's defaults are what run).
+# the provider's defaults are what run). The archive provider is required
+# for the same pass-through reason: the compute submodule's kit archive
+# data source needs it, and the root's requirement is what lets terraform
+# resolve the composition's full provider set.
 terraform {
   required_version = ">= 1.10"
 
@@ -29,6 +32,10 @@ terraform {
     tls = {
       source  = "hashicorp/tls"
       version = "~> 4.0"
+    }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.0"
     }
   }
 }

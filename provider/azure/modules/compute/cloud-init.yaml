@@ -7,9 +7,11 @@
 # hybrid connection. Every value that varies by deployment -- the daemon
 # user, its data-root, the TLS listener's address and port, the docker
 # package repository's base URL and channel, the relay namespace and
-# hybrid connection names, and the base64 payloads of the listener script,
-# its systemd unit and the gd_kit package delivered beside it -- arrives here
-# as a Terraform variable interpolated at render time.
+# hybrid connection names, the base64 payloads of the listener script and
+# its systemd unit, and the kit archive's URL and checksum -- arrives here
+# as a Terraform variable interpolated at render time. The gd_kit package
+# does NOT ride this payload: the gate below fetches it as a verified
+# archive from the engine's own container (main.tf carries the measure).
 #
 # Paths rooted at /etc/apparmor.d, /etc/systemd/system, /opt/gd-relay and
 # /home/<user> below are OS-level and package conventions Docker, apparmor
@@ -25,15 +27,15 @@
 # for a mounted data disk; and /etc/general-dev-provisioned is an internal
 # readiness-marker path this template alone reads and writes.
 #
-# This template reaches three separate outbound destinations, all over the
+# This template reaches four separate outbound destinations, all over the
 # instance's own outbound path (the instance is never reachable from
 # outside except through the relay hybrid connection): the Ubuntu package
 # archives, pulled by the package_update/packages cloud-config keys before
 # runcmd executes; var.docker_repo_base_url (download.docker.com by
 # default), for the apt signing key and the docker-ce/containerd packages;
-# and the azure Relay service, reached later by the listener unit's
-# outbound control channel -- nothing this template installs dials out on
-# its own at provision time.
+# the kit archive's blob container, fetched by the gate below over the
+# instance identity's token; and the azure Relay service, reached later by
+# the listener unit's outbound control channel.
 #
 # Deliberately absent: no `usermod -aG docker`, and no AWS surface of any
 # kind (no SSM agent, no AWS CLI, no unzip for its archive -- none of it
@@ -90,25 +92,11 @@ write_files:
     encoding: b64
     content: ${relay_listener_b64}
 
-  # The gd_kit package, one b64 write_files entry per *.py under the
-  # package (the profile subpackage included), delivered beside the
-  # listener in repository shape: the listener's bootstrap walks up from
-  # its own location to the directory that holds packages/gd-kit/src, so
-  # the files land under /opt/gd-relay/packages/gd-kit/src/gd_kit. The kit
-  # imports the standard library alone and carries no secret, so the
-  # delivery is world-readable like the script beside it and installs
-  # nothing the VM does not already have.
-  %{ for kit_relative, kit_b64 in relay_kit_b64 }
-  - path: /opt/gd-relay/${kit_relative}
-    permissions: "0644"
-    encoding: b64
-    content: ${kit_b64}
-  %{ endfor }
-
   # The listener's systemd unit, embedded the same way. It is installed
-  # into /etc/systemd/system by runcmd below and daemon-reloaded there,
-  # never enabled and never started by provisioning; it is started
-  # exclusively on demand, by the connect flow.
+  # into /etc/systemd/system by runcmd below -- only after the kit gate has
+  # verified and unpacked the archive -- and daemon-reloaded there, never
+  # enabled and never started by provisioning; it is started exclusively on
+  # demand, by the connect flow.
   - path: /opt/gd-relay/gd-relay.service
     permissions: "0644"
     encoding: b64
@@ -295,8 +283,52 @@ runcmd:
     set -e
     DAEMON_UID=$(id -u ${daemon_user})
     runuser -u ${daemon_user} -- env HOME=/home/${daemon_user} XDG_RUNTIME_DIR=/run/user/$DAEMON_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$DAEMON_UID/bus systemctl --user enable docker.service
+  # The kit gate: fetch, verify, unpack, or fail the boot naming what and
+  # where. The archive rides no boot data (main.tf carries the measure);
+  # the token reaches curl through stdin, never argv; every miss exits
+  # under the set -e above, so the marker is never written and the unit
+  # below is never installed. No fallback kit, no retry.
+  - |
+    set -e
+    KIT_URL="${kit_archive_url}"
+    KIT_SHA="${kit_archive_sha256}"
+    KIT_TMP=/tmp/gd-kit.tar.gz
+    if ! KIT_DOC="$(curl -fsSL -H Metadata:true "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://storage.azure.com/")"; then
+      echo "FATAL: no storage token document from the instance identity endpoint - the managed identity is absent or refused" | tee /dev/console
+      exit 1
+    fi
+    KIT_TOKEN="$(printf '%s' "$KIT_DOC" | sed -n 's/.*"access_token": *"\([^"]*\)".*/\1/p')"
+    if [ -z "$KIT_TOKEN" ]; then
+      echo "FATAL: the storage token document carried no access_token - the managed identity refused the storage audience" | tee /dev/console
+      exit 1
+    fi
+    if ! curl -fsSL -H @- -o "$KIT_TMP" "$KIT_URL" <<KIT_AUTH
+    Authorization: Bearer $KIT_TOKEN
+    KIT_AUTH
+    then
+      echo "FATAL: the kit archive $KIT_URL could not be fetched - the object is missing, or the identity's Storage Blob Data Reader grant on its container is missing or has not propagated; there is no fallback kit" | tee /dev/console
+      exit 1
+    fi
+    echo "general-dev: kit archive fetched from $KIT_URL"
+    echo "$KIT_SHA  $KIT_TMP" | sha256sum -c --status || {
+      echo "FATAL: the kit archive $KIT_URL failed its checksum: expected $KIT_SHA, got $(sha256sum "$KIT_TMP" | awk '{print $1}'); there is no fallback kit" | tee /dev/console
+      exit 1
+    }
+    echo "general-dev: kit archive verified (sha256 $KIT_SHA)"
+    tar -xzf "$KIT_TMP" -C /opt/gd-relay --no-same-owner || {
+      echo "FATAL: the verified kit archive $KIT_URL did not unpack into /opt/gd-relay" | tee /dev/console
+      exit 1
+    }
+    rm -f "$KIT_TMP"
+    test -d /opt/gd-relay/packages/gd-kit/src/gd_kit || {
+      echo "FATAL: the kit archive unpacked without packages/gd-kit/src/gd_kit under /opt/gd-relay" | tee /dev/console
+      exit 1
+    }
+    echo "general-dev: kit unpacked into /opt/gd-relay/packages/gd-kit/src/gd_kit"
   # The relay listener is installed and daemon-reloaded, and nothing more:
-  # no enable and no start. It is started exclusively on demand, by the
+  # no enable and no start. It is installed only after the gate above, so
+  # the unit never exists for a kit-less boot to start. It is started
+  # exclusively on demand, by the
   # connect flow's run command, because azure bills listener-hours while a
   # hybrid connection has a connected listener. Enabling the unit here
   # would do worse than nothing: its [Install] WantedBy=multi-user.target
@@ -312,7 +344,8 @@ runcmd:
   # where every step above -- rootless docker installed, the rootful
   # daemon disabled and verified gone, sshd disabled, linger/AppArmor/
   # cgroup delegation applied, the data disk formatted and mounted,
-  # docker.service enabled, and the relay listener unit installed --
+  # docker.service enabled, the kit archive fetched, verified and
+  # unpacked, and the relay listener unit installed --
   # has already succeeded under `set -e`. A consumer polling
   # this path for readiness must never see it before the module's actual
   # work is done.

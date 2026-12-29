@@ -99,13 +99,15 @@ Plan-time validation messages:
 
 Default `true`. Stops creating: the platform unit (the zero-inbound network
 security group and its subnet association, the user-assigned identity, the Key
-Vault, the relay namespace and hybrid connection, and their role assignments).
+Vault, the relay namespace and hybrid connection, the kit archive's private
+container, and their role assignments).
 
-- When `false`, `var.identity_id`, `var.relay_namespace` and
-  `var.hybrid_connection` are all required, and are passed straight to the
+- When `false`, `var.identity_id`, `var.relay_namespace`,
+  `var.hybrid_connection` and `var.kit_container_id` are all required, and are
+  passed straight to the
   compute submodule; `var.instance_name`, `var.relay_sender_object_ids` and
   `var.keyvault_officer_object_ids` are ignored.
-- When `true` (the default), those three replacement inputs must be left unset,
+- When `true` (the default), those four replacement inputs must be left unset,
   and `var.instance_name` is required instead.
 
 Note for the deploy flow: `make instance-deploy` writes the engine address
@@ -143,6 +145,12 @@ Plan-time validation messages:
   this deployment creates its own hybrid connection, and also supplying
   var.hybrid_connection would leave it ambiguous which connection is in use. Set
   var.create_platform to false to reuse var.hybrid_connection instead.`
+- `var.kit_container_id is required when var.create_platform is false: supply
+  the resource id of the private blob container the kit archive uploads into.`
+- `var.kit_container_id must be left unset when var.create_platform is true:
+  this deployment creates its own kit container, and also supplying
+  var.kit_container_id would leave it ambiguous which container is in use. Set
+  var.create_platform to false to reuse var.kit_container_id instead.`
 
 ### create_data_volume
 
@@ -157,9 +165,10 @@ with its root disk only.
 
 ## Inputs
 
-Eight inputs default to `null` (unset) rather than declaring no default at all:
+Nine inputs default to `null` (unset) rather than declaring no default at all:
 `vnet_cidr`, `subnet_cidr`, `resource_group_name`, `subnet_id`, `instance_name`,
-`identity_id`, `relay_namespace` and `hybrid_connection`. Each of those becomes
+`identity_id`, `relay_namespace`, `hybrid_connection` and `kit_container_id`.
+Each of those becomes
 required only under the condition named in its entry below.
 
 Four inputs declare no default and are always required regardless of any toggle:
@@ -235,6 +244,13 @@ Four inputs declare no default and are always required regardless of any toggle:
   - Required: required when `create_platform = false`; must be unset when `true`
   - Default: `null`
   - Effect: Name of an existing hybrid connection this deployment reuses.
+- `kit_container_id`
+  - Type: `string`
+  - Required: required when `create_platform = false`; must be unset when `true`
+  - Default: `null`
+  - Effect: Resource id of an existing private blob container the kit archive
+    uploads into and the reused identity reads through its Storage Blob Data
+    Reader grant on that container.
 - `relay_sender_object_ids`
   - Type: `list(string)`
   - Required: optional

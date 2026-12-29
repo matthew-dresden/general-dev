@@ -386,10 +386,27 @@ def test_cloud_init_binds_the_interface_address_with_tls_verify() -> None:
         assert f"/home/${{daemon_user}}/tls/{filename}" in daemon_json
 
 
-def test_cloud_init_has_no_aws_surface_and_no_relay_unit() -> None:
-    """None of the aws twin's client surface, none of the azure twin's listener."""
+def test_cloud_init_has_no_aws_surface_and_no_relay_listener() -> None:
+    """None of the aws twin's client surface, none of the azure twin's listener.
+
+    The kit's canonical /opt/gd-relay tree is the one /opt/gd-relay shape
+    the gcp payload may carry (the fetched archive unpacks into it, see
+    tests/test_gcp_kit_delivery.py), so the absence this pin holds is the
+    listener's own artifacts, not the path: no listener script, no unit,
+    no unit installation, no listener start.
+    """
     text = _read_code(_CLOUD_INIT)
-    for absent in ("amazon-ssm-agent", "awscli", "unzip", "snap install", "gd-relay"):
+    for absent in (
+        "amazon-ssm-agent",
+        "awscli",
+        "unzip",
+        "snap install",
+        "gd-relay-listener",
+        "gd-relay.service",
+        "/etc/systemd/system/gd-relay",
+        "systemctl start gd-relay",
+        "systemctl enable gd-relay",
+    ):
         assert absent not in text, (
             f"the gcp cloud-config carries {absent!r}; the gcp transport is "
             "google's IAP front end and pulls its material through Secret "
@@ -799,13 +816,22 @@ def test_the_other_roots_stay_untouched_by_the_gcp_root() -> None:
 
 
 def test_no_state_bucket_resource_exists_anywhere() -> None:
-    """The state bucket is state_store_gcp's ensure, never a terraform resource."""
+    """The state bucket is state_store_gcp's ensure, never a terraform resource.
+
+    The platform module's kit bucket is the one storage bucket the
+    composition may manage (the kit delivery's, dying with the deployment);
+    a bucket anywhere else would race state_store_gcp's ensure or stand in
+    for it.
+    """
     for tf_file in sorted(_GCP.rglob("*.tf")):
         text = _read_code(tf_file)
-        assert "google_storage_bucket" not in text, (
-            f"{tf_file} declares a storage bucket; the state bucket is "
-            "provisioned by state_store_gcp, and a resource here would race "
-            "its ensure"
+        bucket_resources = re.findall(r'resource "google_storage_bucket" "(\w+)"', text)
+        unexpected = [name for name in bucket_resources if name != "kit"]
+        assert not unexpected, (
+            f"{tf_file} declares storage bucket resource(s) {unexpected}; the "
+            "state bucket is provisioned by state_store_gcp, and a resource "
+            "here would race its ensure, and the kit delivery's bucket is "
+            "the platform module's `kit` resource alone"
         )
 
 

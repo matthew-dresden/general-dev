@@ -12,11 +12,13 @@
 #
 # module.platform is instantiated whenever var.create_platform is true,
 # because the platform submodule creates the service account the instance
-# assumes and the five per-instance secrets with their secretAccessor
-# bindings as a single unit with no internal toggle of its own. A
+# assumes, the five per-instance secrets with their secretAccessor
+# bindings, and the kit archive's bucket with its objectViewer binding as
+# a single unit with no internal toggle of its own. A
 # deployment that needs none of the platform unit sets
-# var.create_platform false and supplies the one replacement input the
-# compute module still requires (var.sa_email); a deployment that wants
+# var.create_platform false and supplies the two replacement inputs the
+# compute module still requires (var.sa_email, var.kit_bucket_name); a
+# deployment that wants
 # only some of the unit cannot have that, by the same reasoning
 # provider/azure records for its own security submodule -- the unit's
 # resources reference one another (every binding needs both the secret and
@@ -29,11 +31,12 @@ locals {
   # matching replacement input when it was not.
   subnet_id = var.create_network ? module.network[0].subnet_id : var.subnet_id
 
-  # The service account email the compute submodule attaches to the
-  # instance, resolved from the platform submodule's own output when the
-  # platform unit was created or from the matching replacement input when
+  # The service account email and the kit bucket name the compute submodule
+  # consumes, resolved from the platform submodule's own outputs when the
+  # platform unit was created or from the matching replacement inputs when
   # it was not.
-  sa_email = var.create_platform ? module.platform[0].sa_email : var.sa_email
+  sa_email        = var.create_platform ? module.platform[0].sa_email : var.sa_email
+  kit_bucket_name = var.create_platform ? module.platform[0].kit_bucket_name : var.kit_bucket_name
 
   # The network tag the instance carries and the IAP firewall targets: one
   # value, composed once here, so the firewall's target and the instance's
@@ -74,6 +77,7 @@ module "platform" {
 
   name_prefix = var.name_prefix
   project_id  = var.project_id
+  region      = var.region
   tags        = var.tags
 }
 
@@ -86,6 +90,7 @@ module "compute" {
   zone                      = var.zone
   subnet_id                 = local.subnet_id
   sa_email                  = local.sa_email
+  kit_bucket_name           = local.kit_bucket_name
   vm_size                   = var.vm_size
   os_image                  = var.os_image
   root_volume_size_gb       = var.root_volume_size_gb

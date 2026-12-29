@@ -462,7 +462,7 @@ def test_every_delivery_miss_fails_the_boot_named() -> None:
         "the identity's Storage Blob Data Reader grant",
         "FATAL: the kit archive $KIT_URL failed its checksum",
         "expected $KIT_SHA, got",
-        "FATAL: the kit archive $KIT_URL did not unpack into /opt/gd-relay",
+        "FATAL: the verified kit archive $KIT_URL did not unpack into /opt/gd-relay",
         "FATAL: the kit archive unpacked without packages/gd-kit/src/gd_kit",
         "there is no fallback kit",
     ):
@@ -493,8 +493,12 @@ def test_the_security_module_provisions_the_private_kit_container() -> None:
     assert re.search(
         r"allow_nested_items_to_be_public\s*=\s*false", account.group(1)
     ), "the account must refuse anonymous access to every nested item"
-    assert re.search(r"https_only\s*=\s*true", account.group(1)), (
-        "the account must accept HTTPS only"
+    assert re.search(r"https_traffic_only_enabled\s*=\s*true", account.group(1)), (
+        "the account must accept HTTPS only (azurerm 4.x names the setting "
+        "https_traffic_only_enabled)"
+    )
+    assert re.search(r"public_network_access_enabled\s*=\s*true", account.group(1)), (
+        "the account's reachable public endpoint is the boundary, stated not inherited"
     )
     assert re.search(r'min_tls_version\s*=\s*"TLS1_2"', account.group(1)), (
         "the account must pin the TLS floor"

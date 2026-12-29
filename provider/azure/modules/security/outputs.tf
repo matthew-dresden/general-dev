@@ -37,6 +37,11 @@ output "hybrid_connection_name" {
   value       = azurerm_relay_hybrid_connection.this.name
 }
 
+output "kit_container_id" {
+  description = "Resource id of the private blob container this module creates for the kit archive, which the compute module uploads into and the root composition resolves into the compute module's inputs when this module is instantiated."
+  value       = azurerm_storage_container.kit.id
+}
+
 output "nsg_id" {
   description = "Identifier of the zero-inbound network security group this module creates and associates with the subnet."
   value       = azurerm_network_security_group.this.id

@@ -219,6 +219,35 @@ variable "identity_id" {
   }
 }
 
+variable "kit_container_id" {
+  description = <<-EOT
+    Resource id of the private blob container the kit archive uploads into
+    (for example
+    /subscriptions/<id>/storageAccounts/<name>/blobServices/default/containers/gd-kit).
+    Type string, defaults to null (unset). Required when var.create_platform
+    is false, in which case it is passed straight to the compute submodule:
+    a reused platform unit must also carry Storage Blob Data Reader on that
+    container for the VM identity this deployment reuses, since the boot
+    fetches the archive through exactly that grant and this composition
+    grants nothing outside the unit it creates. Must be left unset when
+    var.create_platform is true: this deployment creates its own container
+    in that case, and supplying an existing one at the same time is
+    ambiguous.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.create_platform || var.kit_container_id != null
+    error_message = "var.kit_container_id is required when var.create_platform is false: supply the resource id of the private blob container the kit archive uploads into."
+  }
+
+  validation {
+    condition     = !var.create_platform || var.kit_container_id == null
+    error_message = "var.kit_container_id must be left unset when var.create_platform is true: this deployment creates its own kit container, and also supplying var.kit_container_id would leave it ambiguous which container is in use. Set var.create_platform to false to reuse var.kit_container_id instead."
+  }
+}
+
 variable "relay_namespace" {
   description = <<-EOT
     Fully qualified host name of an existing relay namespace this

@@ -453,7 +453,7 @@ def test_every_gcp_delivery_miss_fails_the_boot_named() -> None:
         "objectViewer grant",
         "FATAL: the kit archive $KIT_URL failed its checksum",
         "expected $KIT_SHA, got",
-        "FATAL: the kit archive $KIT_URL did not unpack into /opt/gd-relay",
+        "FATAL: the verified kit archive $KIT_URL did not unpack into /opt/gd-relay",
         "FATAL: the kit archive unpacked without packages/gd-kit/src/gd_kit",
         "there is no fallback kit",
     ):
@@ -463,6 +463,97 @@ def test_every_gcp_delivery_miss_fails_the_boot_named() -> None:
     )
     assert gate.count("FATAL:") == gate.count("exit 1"), (
         "every FATAL line must be followed by an exit that fails the boot"
+    )
+
+
+def test_the_gcp_user_data_stays_under_the_metadata_cap(tmp_path: Path) -> None:
+    """The rendered user-data stays inside google's 256 KiB metadata value cap.
+
+    The gcp payload rides metadata plain-text, so azure's cap argument does
+    not bind here; the bound this pin holds is google's own, and a
+    re-embedding of the kit (312,575 bytes raw, 416,808 as base64) would
+    breach it. The pin renders the committed template against the template
+    arguments the committed main.tf passes -- the same honesty the azure
+    size pin renders with -- so a re-embedded kit map flows straight back
+    into the measurement.
+    """
+    text = _read_code(_COMPUTE_MAIN)
+    call = re.search(
+        r'user-data = templatefile\("\$\{path\.module\}'
+        r'/boot-user-data\.yaml", \{(.*?)\n    \}\)',
+        text,
+        re.DOTALL,
+    )
+    assert call is not None, "no boot-user-data templatefile call found in main.tf"
+    names = re.findall(r"^      (\w+)\s+=", call.group(1), re.MULTILINE)
+    assert names, "the boot-user-data templatefile call carries no arguments"
+    kit_src = None
+    values = {
+        "daemon_user": '"dockerd"',
+        "data_root": '"/mnt/dockerd-data"',
+        "tls_listen_address": '"0.0.0.0"',
+        "tls_listen_port": '"2376"',
+        "create_data_volume": "true",
+        "docker_repo_base_url": '"https://download.docker.com/linux/ubuntu"',
+        "docker_repo_channel": '"stable"',
+        "data_disk_name": '"fixture-data"',
+        "kit_archive_url": '"https://fixture.invalid/gd-kit.tar.gz"',
+        "kit_archive_sha256": '"' + "0" * 64 + '"',
+    }
+    if "relay_kit_b64" in names:
+        kit_src = tmp_path / "kit"
+        shutil.copytree(_KIT_PACKAGE, kit_src)
+        values["relay_kit_b64"] = (
+            '{ for script in fileset("KITSRC", "**/*.py") : '
+            '"packages/gd-kit/src/gd_kit/${script}" => filebase64("KITSRC/${script}") }'
+        ).replace("KITSRC", str(kit_src))
+    missing = [name for name in names if name not in values]
+    assert not missing, (
+        f"the fixture carries no value for the template arguments {missing}"
+    )
+    fixture = tmp_path / "render"
+    fixture.mkdir()
+    shutil.copy2(_BOOT_USER_DATA, fixture / "boot-user-data.yaml")
+    arguments = ", ".join(f"{name} = {values[name]}" for name in names)
+    expression = 'length(templatefile("boot-user-data.yaml", {' + arguments + "}))"
+    (fixture / "main.tf").write_text(
+        'output "user_data_bytes" {\n  value = null\n}\n', encoding="utf-8"
+    )
+    terraform = _terraform()
+    timeout = _timeout()
+    init = subprocess.run(
+        [terraform, "init", "-input=false", "-no-color"],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        cwd=fixture,
+    )
+    assert init.returncode == 0, (
+        f"terraform init failed in the rendering fixture:\n{init.stdout}{init.stderr}"
+    )
+    console = subprocess.run(
+        [terraform, "console", "-no-color"],
+        input=f"{expression}\n",
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        cwd=fixture,
+    )
+    assert console.returncode == 0, (
+        f"terraform console failed in the rendering fixture:\n"
+        f"{console.stdout}{console.stderr}"
+    )
+    answered = [line.strip() for line in console.stdout.strip().splitlines() if line]
+    if not answered or not answered[-1].isdigit():
+        pytest.fail(
+            "terraform console did not answer a byte count from the rendering "
+            f"fixture: stdout={console.stdout!r} stderr={console.stderr!r}"
+        )
+    bytes_rendered = int(answered[-1])
+    assert bytes_rendered <= _GCP_METADATA_VALUE_CAP_BYTES, (
+        f"the rendered user-data is {bytes_rendered} bytes against google's "
+        f"{_GCP_METADATA_VALUE_CAP_BYTES}-byte metadata value cap: boot data "
+        "cannot carry the kit here either"
     )
 
 

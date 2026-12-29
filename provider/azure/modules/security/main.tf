@@ -2,8 +2,9 @@
 # zero-inbound network security group and its subnet association, the
 # user-assigned managed identity the instance assumes, the Key Vault that
 # holds the instance's published TLS material, the Relay namespace and
-# hybrid connection the docker API travels over, and the role assignments
-# that wire the four together. The azure twin of provider/aws/modules/
+# hybrid connection the docker API travels over, the private blob container
+# the engine's kit archive uploads into, and the role assignments that wire
+# them together. The azure twin of provider/aws/modules/
 # security, mirroring its structure and its comment discipline. See Section
 # 5.6 of repos/spec/devcontainer-platform.md.
 #
@@ -23,7 +24,9 @@
 # The four roles the identity carries are exactly: Key Vault Secrets User
 # on the vault (read the published TLS material -- never an Officer role,
 # which could rewrite it), Azure Relay Listener on the namespace (hold the
-# hybrid connection's listener end), and nothing else. The human-side role
+# hybrid connection's listener end), Storage Blob Data Reader on the kit
+# container (read the engine's own kit archive at boot, and nothing wider
+# than that one container), and nothing else. The human-side role
 # assignments come in through var.relay_sender_object_ids and
 # var.keyvault_officer_object_ids, each granted exactly its one role; no
 # for_each here grants anything wider.
@@ -47,6 +50,14 @@ data "azurerm_client_config" "current" {}
 locals {
   vault_name           = "${var.name_prefix}-vault"
   relay_namespace_name = "${var.name_prefix}-relay"
+
+  # The kit archive's storage account, named from the shared prefix like the
+  # vault and the relay namespace are. Azure's storage-account name law is
+  # 3-24 lowercase alphanumerics with no dashes, so the prefix's dashes drop:
+  # the suffix keeps the junction inside the law exactly when var.name_prefix
+  # satisfies the root composition's own validation, which is where the
+  # length and charset rules are enforced -- not duplicated here.
+  kit_storage_account_name = "${replace(var.name_prefix, "-", "")}kit"
 }
 
 resource "azurerm_network_security_group" "this" {
@@ -150,6 +161,54 @@ resource "azurerm_relay_hybrid_connection" "this" {
   # couple (the VM listener and the laptop sender) present Entra tokens for
   # their roles on every connection, so an unauthenticated dial is refused
   # by the service before any bridge exists.
+}
+
+resource "azurerm_storage_account" "kit" {
+  name                     = local.kit_storage_account_name
+  resource_group_name      = var.resource_group_name
+  location                 = var.location
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+
+  # The kit archive's boundary is the role assignments, exactly like the
+  # vault's, and the settings below are that boundary stated rather than
+  # inherited: the public endpoint stays reachable on purpose -- the VM
+  # reads its archive through it over the instance's own outbound path, the
+  # same shape as the vault's pulls -- and holding it teaches nothing: the
+  # container admits exactly one reader, the identity's Storage Blob Data
+  # Reader grant below; anonymous access is refused at the account (no
+  # nested item may be public, and the one container is private); HTTPS is
+  # the only protocol and TLS 1.2 the floor. The deploy-time upload is the
+  # compute module's blob resource riding the deploying identity's own
+  # control-plane rights through Shared Key authorization, so no credential
+  # is created, stored or shipped for it.
+  public_network_access_enabled   = true
+  https_traffic_only_enabled      = true
+  min_tls_version                 = "TLS1_2"
+  allow_nested_items_to_be_public = false
+
+  tags = merge(var.tags, {
+    Name = local.kit_storage_account_name
+  })
+}
+
+resource "azurerm_storage_container" "kit" {
+  name                  = "gd-kit"
+  storage_account_id    = azurerm_storage_account.kit.id
+  container_access_type = "private"
+
+  # Private, and that is the property: the archive is read back through the
+  # identity's grant and nothing else, so the account key's reach never
+  # extends to anonymous readers.
+}
+
+resource "azurerm_role_assignment" "identity_kit_reader" {
+  scope                = azurerm_storage_container.kit.id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = azurerm_user_assigned_identity.this.principal_id
+
+  # Scoped to the container alone, never the account: the identity reads
+  # its own engine's kit archive and nothing else in the subscription.
 }
 
 # The VM identity's two grants, and the caller-supplied humans' two. Each

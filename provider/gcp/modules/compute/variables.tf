@@ -228,6 +228,23 @@ variable "tags" {
   default     = {}
 }
 
+variable "kit_bucket_name" {
+  description = <<-EOT
+    Name of the bucket the kit archive uploads into (for example
+    "devcontainer-remote-prod-kit", the platform module's derived name).
+    Required, no default: the kit does not ride in boot data (the azure
+    twin's main.tf carries the cap and the measure; the same structural
+    parallel is why this module fetches too), so the module builds a
+    deterministic archive from its kit walk, uploads it here
+    content-addressed, and the boot fetches it through the instance's
+    service account's objectViewer grant on exactly this bucket -- the
+    grant the platform module carries or, on a reused platform unit, the
+    caller carries. Typically the kit_bucket_name output of the platform
+    module via the root composition.
+  EOT
+  type        = string
+}
+
 
 variable "boot_marker_timeout" {
   description = "Seconds the every-boot startup script waits for the cloud-init provisioning marker before failing the apply step; the default covers a first boot still installing packages."

@@ -1888,15 +1888,17 @@ def _print_address_block(root: Path, name: str) -> None:
     each.
 
     The block is kind-specific, keyed on `instances.read_kind`: an EC2
-    instance prints exactly the six rows it always printed (Terragrunt
-    directory, state key, docker context, parameter prefix, certificate
-    directory; every line the existing consumers pin), an SSH
+    instance prints exactly the five rows it prints (Terragrunt
+    directory, state key, docker context, certificate directory; every line
+    the existing consumers pin; the Parameter Store prefix row is gone with
+    the shell.env store it addressed, whose readers were the publish and the
+    container environment entry), an SSH
     engine prints `ENGINE_`-prefixed lines from its manifest instead of the
-    Terragrunt/state/Parameter Store rows that do not exist for it, and the
+    Terragrunt/state rows that do not exist for it, and the
     azure and gcp kinds print the Terragrunt/docker-context/certificate
-    rows without the state-key and Parameter Store rows -- their
+    rows without the state-key row -- their
     deployment state lives behind their own cloud layer and their tunnels
-    carry no SSM material, so those two derivations name nothing either
+    carry no SSM material, so that derivation names nothing either
     kind addresses.
     The `ENGINE_` prefix is what lets the shell export loop consume the
     block unchanged: it exports every `KEY=value` line generically, so the
@@ -1936,7 +1938,6 @@ def _print_address_block(root: Path, name: str) -> None:
     print(f"TERRAGRUNT_DIR={instances.terragrunt_dir(root, name)}")
     print(f"STATE_KEY={instances.state_key(name)}")
     print(f"DOCKER_CONTEXT={instances.docker_context(root, name)}")
-    print(f"PARAMETER_PREFIX={instances.parameter_prefix(name)}")
     print(f"CERTS_DIR={instances.certs_dir(name)}")
 
 

@@ -3,12 +3,9 @@
 set -euo pipefail
 
 : "${DEVCONTAINER_USER:=vscode}"
-: "${DEVCONTAINER_SSM_PREFIX:=/devcontainer/$(basename "$(pwd)")}"
 : "${DEVCONTAINER_ENGINE_KIND:=}"
 : "${DEVCONTAINER_VAULT_NAME:=}"
-: "${DEVCONTAINER_IMDS_ENDPOINT:=http://169.254.169.254}"
 : "${DEVCONTAINER_IMDS_TIMEOUT_SECONDS:=2}"
-: "${DEVCONTAINER_IMDS_TOKEN_TTL_SECONDS:=60}"
 : "${DEVCONTAINER_SECRET_UMASK:=077}"
 
 # The azure bootstrap's platform constants, each overridable the same way
@@ -46,38 +43,15 @@ POSTCREATE="${WORK_DIR}/.devcontainer/.devcontainer.postcreate.sh"
 source "${WORK_DIR}/.devcontainer/devcontainer-functions.sh"
 
 fail_bootstrap() {
-  log_error "shell.env not found in ${WORK_DIR} and Parameter Store bootstrap failed: $1"
-  log_error "  Local dev:  run 'make init' to generate shell.env"
-  log_error "  Remote dev: run 'make push-secrets' from your machine, then rebuild"
+  log_error "shell.env not found in ${WORK_DIR} and the store bootstrap failed: $1"
+  log_error "  Local, ssh and EC2 dev: a build seeds shell.env into the workspace volume (make init first, when this machine's own shell.env is missing), so rebuild the container"
+  log_error "  Azure and gcp dev: run 'make push-secrets' from your machine, then rebuild"
   exit 1
 }
 
-imds_token() {
-  curl -sf -X PUT "${DEVCONTAINER_IMDS_ENDPOINT}/latest/api/token" \
-    -H "X-aws-ec2-metadata-token-ttl-seconds: ${DEVCONTAINER_IMDS_TOKEN_TTL_SECONDS}" \
-    --connect-timeout "${DEVCONTAINER_IMDS_TIMEOUT_SECONDS}" 2> /dev/null || true
-}
-
-imds_get() {
-  curl -sf -H "X-aws-ec2-metadata-token: $1" \
-    --connect-timeout "${DEVCONTAINER_IMDS_TIMEOUT_SECONDS}" \
-    "${DEVCONTAINER_IMDS_ENDPOINT}/latest/meta-data/$2"
-}
-
-fetch_parameter() {
-  local region="$1" name="$2" destination="$3" decrypt="${4:-}"
-  local args=(--region "${region}" --name "${DEVCONTAINER_SSM_PREFIX}/${name}"
-    --query 'Parameter.Value' --output text)
-  [ -z "${decrypt}" ] || args+=(--with-decryption)
-
-  aws ssm get-parameter "${args[@]}" > "${destination}" \
-    || fail_bootstrap "could not fetch ${DEVCONTAINER_SSM_PREFIX}/${name} (was 'make push-secrets' run for this project?)"
-  [ -s "${destination}" ] || fail_bootstrap "fetched ${name} is empty"
-}
-
-# The azure twin of imds_token/imds_get: a managed-identity access token for
+# The azure twin of an identity fetch: a managed-identity access token for
 # the Key Vault resource, fetched from the identity endpoint the VM answers
-# on. The endpoint answers a GET (not aws IMDSv2's PUT), the token rides the
+# on. The endpoint answers a GET, the token rides the
 # JSON body, and python3 -- already the container's own tool -- extracts it.
 azure_imds_token() {
   curl -sf --connect-timeout "${DEVCONTAINER_IMDS_TIMEOUT_SECONDS}" \
@@ -182,37 +156,25 @@ bootstrap_secrets() {
   fi
   # The azure engine's secrets live in the instance's own Key Vault, named
   # by the build's containerEnv; its VM answers the managed-identity
-  # endpoint instead of aws IMDSv2, so the bootstrap mode is selected here,
-  # before the aws arm -- whose IMDS variables stay untouched -- can run.
+  # endpoint, so the bootstrap mode is selected here, before the gcp arm
+  # can run.
   if [ "${DEVCONTAINER_ENGINE_KIND}" = "azure" ]; then
     bootstrap_secrets_from_key_vault
     return 0
   fi
   # The gcp engine's secrets live in Secret Manager in the instance's own
   # project, named under the prefix the build's containerEnv carries; its
-  # VM answers the metadata server instead of aws IMDSv2, so this mode is
-  # selected beside the azure one, before the aws arm can run.
+  # VM answers the metadata server, so this mode is selected beside the
+  # azure one.
   if [ "${DEVCONTAINER_ENGINE_KIND}" = "gcp" ]; then
     bootstrap_secrets_from_secret_manager
     return 0
   fi
-  log_info "shell.env not found, bootstrapping from Parameter Store (${DEVCONTAINER_SSM_PREFIX})"
-
-  command -v aws > /dev/null 2>&1 || fail_bootstrap "aws CLI is not installed"
-
-  local token region
-  token="$(imds_token)"
-  [ -n "${token}" ] || fail_bootstrap "instance metadata (IMDSv2) unreachable, not on an instance-role host"
-  region="$(imds_get "${token}" "placement/region")" \
-    || fail_bootstrap "could not read region from instance metadata"
-
-  local previous_umask
-  previous_umask="$(umask)"
-  umask "${DEVCONTAINER_SECRET_UMASK}"
-  fetch_parameter "${region}" "shell.env" "${SHELL_ENV}" decrypt
-  umask "${previous_umask}"
-
-  log_success "Bootstrapped shell.env from Parameter Store"
+  # No other kind has a store: an EC2 container reads the copy its build
+  # seeded into the workspace volume, exactly as an ssh or a local one does,
+  # so a container that reaches this point without the file is failed, not
+  # sent to a store.
+  fail_bootstrap "no store bootstrap applies to this container"
 }
 
 normalize_line_endings() {

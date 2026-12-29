@@ -296,8 +296,9 @@ differently than the target it is about to run.
     which `rdc_rebuild` also calls directly, before `rdc_clean` ever runs, the
     same order the rebuild line of `make help` already promises:
     "Prerequisites are checked before anything is destroyed". Everything the
-    build then needs is read first: the tools, `shell.env` on the local and ssh
-    engines that seed it, and the override configuration. Every engine seeds
+    build then needs is read first: the tools, `shell.env` on every engine
+    whose container reads the seeded copy (local, ssh and ec2), and the
+    override configuration. Every engine seeds
     the workspace from a clone, which carries commits and not the working tree,
     so an uncommitted edit under `.devcontainer` is read by the build from this
     machine but is not in the container's clone, and nothing on origin would
@@ -451,9 +452,10 @@ with what the target itself claims.
   states it unchanged: an operator action (start the engine), waited on, then
   re-verified with a fresh `make status` before this skill's own inventory
   proceeds, never assumed to have succeeded. A remote rebuild's own
-  `rdc_ensure_secrets_current` step needs a valid AWS credential to publish
-  `shell.env`; a failure there is reported and waited on the same way
-  (`aws sso login`), before `rdc_clean` or `rdc_build` ever run. Within
+  `rdc_ensure_secrets_current` step needs a valid cloud credential on the azure
+  and gcp kinds, whose store copy of `shell.env` it refreshes; a failure there
+  is reported and waited on the same way (the kind's sign-in remedy), before
+  `rdc_clean` or `rdc_build` ever run. Within
   `## Guards` itself, the operator action a guard names is pushing from inside
   the container, pushing this machine's own branch, or committing and pushing
   `.devcontainer` or the profile folder; each is stated exactly, waited on, and

@@ -412,18 +412,22 @@ clones under clones visible: the Definition section of
 ## Caveats
 
 - This repo's `.devcontainer` is self-managed: minikube is disabled, and the
-  postcreate wrapper carries the SSM secret bootstrap. Nothing regenerates the
+  postcreate wrapper carries no store bootstrap: the build of an EC2 or ssh
+  container seeds the transformed `shell.env` into the workspace volume before
+  the wrapper runs. Nothing regenerates the
   directory, so changes here stay. (Provenance and license attribution:
   `NOTICE`.)
 - A credential is rotated in the keychain and pushed, never by a `shell.env`
   edit: [Rotating a credential](docs/environment-files.md#rotating-a-credential).
-  After any `shell.env` change, re-run `make push-secrets` so the remote copies
-  match.
+  After any `shell.env` change, rebuild the container so its freshly seeded
+  copy reaches it; a store kind (azure, gcp) re-runs `make push-secrets`
+  instead, so its store copy matches.
 - Credentials live only in the macOS keychain, git's own credential helper and
   the AWS SSO session, all named by the profile, plus the fragments
   `make push-creds PROFILE=<name>` writes inside the container.
-  - Parameter Store (`/devcontainer/<project>/…`) holds the credential-free
-    `shell.env` for an EC2 engine; an azure engine's copy publishes to the
+  - An EC2 engine holds no store copy of `shell.env`: its build seeds the
+    credential-free transformed file into the container's workspace volume,
+    fresh on every rebuild. An azure engine's copy publishes to the
     instance's own Key Vault instead, one vault per instance; a gcp engine's
     publishes into its project's Secret Manager under the instance's own
     secrets prefix, five per-instance secrets.

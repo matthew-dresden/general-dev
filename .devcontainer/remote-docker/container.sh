@@ -4,9 +4,9 @@ set -euo pipefail
 # shellcheck source=.devcontainer/remote-docker/lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # The one remote transform of the configuration payload, shared with
-# push-secrets.sh's Parameter Store publish: sourcing it here is what lets
-# the SSH engine's volume seed apply the exact rules the EC2 path publishes,
-# rather than a second copy of them.
+# push-secrets.sh's store publishes: sourcing it here is what lets the volume
+# seed of every kind whose container reads it apply the exact rules those
+# stores publish, rather than a second copy of them.
 # shellcheck source=.devcontainer/remote-docker/config-payload.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
 
@@ -24,7 +24,6 @@ rd_set_project_name
 : "${CONTAINER_UID_GID:=1000:1000}"
 : "${CLONE_IMAGE:=mcr.microsoft.com/devcontainers/base:ubuntu}"
 : "${DEVCONTAINER_CLI:=devcontainer}"
-: "${DEVCONTAINER_SSM_PREFIX:=/devcontainer/${PROJECT_NAME}}"
 : "${CONTAINER_WORKSPACES_ROOT:=/workspaces}"
 # Where a seed container sees what it is to read, so a build can never change it: the checkout the
 # local engine clones the workspace from, mounted read-only.
@@ -417,16 +416,20 @@ rdc_status() {
     printf '\033[1mContainer\033[0m      none, create one with: %s\n\n' "$(rdc_make build)"
     return 0
   fi
-  local name state image volumes profile
+  local name state image volumes profile ref
   for id in $ids; do
     name="$(rdc_container_name "$id")"
     state="$(rdc_container_state "$id")"
     image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
     profile="$(rd_docker inspect "$id" --format '{{index .Config.Labels "devcontainer.profile"}}')"
+    ref="$(rd_docker inspect "$id" --format '{{index .Config.Labels "devcontainer.profile.ref"}}')"
     volumes="$(rdc_project_volumes "$id" | tr '\n' ' ')"
     printf '\n\033[1mContainer\033[0m      %s  [%s]\n' "$name" "$state"
     printf '\033[1mProfile\033[0m        %s\n' "${profile:-none, built before profiles}"
     printf '\033[1mImage\033[0m          %s\n' "$image"
+    # The ref the container was built at, which its image tag agrees with. A container
+    # built before profiles carries no ref label and prints no line for it.
+    [ -z "$ref" ] || printf '\033[1mRef\033[0m            %s\n' "$ref"
     printf '\033[1mVolumes\033[0m        %s\n' "$volumes"
   done
   printf '\n'
@@ -822,11 +825,14 @@ rdc_build_prereqs() {
 
   # What the build seeds, and what it clones with, is read here and not once the first volume
   # exists: a build that finds either missing after it made a volume has a volume to clean up, and
-  # a rebuild that finds it after the removal has nothing to build from (decision D21). The
-  # engines whose container bootstraps shell.env from a store are given none.
-  if [ "$(rdc_backend)" != "remote" ] || [ "$(rd_engine_kind)" = "ssh" ]; then
-    rdc_require_shell_env
-  fi
+  # a rebuild that finds it after the removal has nothing to build from (decision D21). Every
+  # engine's build seeds shell.env, so every engine's build requires it; the two kinds whose
+  # container still bootstraps from their store at postCreate (azure and gcp, until their kinds'
+  # seed units land) are the exception.
+  case "$(rdc_backend):$(rd_engine_kind)" in
+    remote:azure | remote:gcp) ;;
+    *) rdc_require_shell_env ;;
+  esac
   if [ "$clones_origin" -eq 1 ]; then
     rdc_origin_credentials "$origin" > /dev/null
   fi
@@ -849,17 +855,22 @@ rdc_require_shell_env() {
 }
 
 rdc_ensure_secrets_current() {
-  [ "${SKIP_SECRETS_CHECK:-0}" != "1" ] || { rd_log "SKIP_SECRETS_CHECK=1, leaving Parameter Store untouched"; return 0; }
   rd_require_remote_config
-  # An SSH engine has no Parameter Store behind it, so there is nothing to
-  # compare against and nothing to publish: the build below seeds the
-  # transformed payload straight into the workspace volume (rdc_seed_volume),
-  # fresh on every rebuild, which is the freshness guarantee this function
-  # exists to give the EC2 path a different way.
-  if [ "$(rd_engine_kind)" = "ssh" ]; then
-    rd_log "SSH engine: config seeds into the workspace volume at build time (fresh on every rebuild), no Parameter Store check"
-    return 0
-  fi
+  # An SSH engine has no store behind it, and an EC2 engine's container is
+  # seeded the transformed payload at build time like an SSH one's (fresh on
+  # every rebuild), so for both there is nothing to compare against and
+  # nothing to publish: the build seeds the payload straight into the
+  # workspace volume (rdc_seed_volume), which is the freshness guarantee this
+  # function exists to give the store kinds a different way. Only azure and
+  # gcp still hold a store copy of shell.env for their containers' postCreate
+  # bootstrap to read, until their kinds' seed units land.
+  case "$(rd_engine_kind)" in
+    ssh | ec2)
+      rd_log "config seeds into the workspace volume at build time (fresh on every rebuild), no store check"
+      return 0
+      ;;
+  esac
+  [ "${SKIP_SECRETS_CHECK:-0}" != "1" ] || { rd_log "SKIP_SECRETS_CHECK=1, leaving the store copy of shell.env untouched"; return 0; }
 
   local local_env published store_label vault prefix project
   local_env="${REPO_ROOT}/shell.env"
@@ -872,14 +883,15 @@ rdc_ensure_secrets_current() {
     "" \
     "What each value does: docs/environment-files.md"
 
-  # The published timestamp answers the same question for all three kinds
+  # The published timestamp answers the same question for both kinds
   # -- "when was this project's shell.env last published?" -- from its own
-  # store: Key Vault carries it on the secret's attributes.updated,
-  # Parameter Store on the parameter's LastModifiedDate, and Secret Manager
-  # on the secret's createTime. Everything after the store-specific read
-  # (the epoch comparison, the stale-and-missing verdict, the re-publish)
-  # is shared, so the three kinds can never disagree about what "current"
-  # means.
+  # store: Key Vault carries it on the secret's attributes.updated, and
+  # Secret Manager on the secret's createTime. Everything after the
+  # store-specific read (the epoch comparison, the stale-and-missing verdict,
+  # the re-publish) is shared, so the two kinds can never disagree about what
+  # "current" means. The kinds that reach this read are exactly azure and
+  # gcp: the seeded kinds returned above, so the else is gcp's and not a
+  # guess.
   if [ "$(rd_engine_kind)" = "azure" ]; then
     rd_require_cmd az "Install: brew install azure-cli"
     store_label="Key Vault"
@@ -894,7 +906,7 @@ rdc_ensure_secrets_current() {
       || rd_fail "The shell-env secret in Key Vault '${vault}' could not be read" \
         "If az reported an authentication failure, sign in and retry:" \
         "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
-  elif [ "$(rd_engine_kind)" = "gcp" ]; then
+  else
     rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
     store_label="Secret Manager"
     prefix="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
@@ -912,13 +924,6 @@ rdc_ensure_secrets_current() {
       || rd_fail "The ${prefix}-shell-env secret in project '${project}' could not be read" \
         "If gcloud reported an authentication failure, sign in and retry:" \
         "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
-  else
-    rd_require_cmd aws "Install: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
-    store_label="Parameter Store"
-    published="$(rd_aws ssm describe-parameters \
-      --profile "$REMOTE_AWS_PROFILE" --region "$REMOTE_AWS_REGION" \
-      --parameter-filters "Key=Name,Values=${DEVCONTAINER_SSM_PREFIX}/shell.env" \
-      --query 'Parameters[0].LastModifiedDate' --output text)"
   fi
 
   if [ -n "$published" ] && [ "$published" != "None" ] \
@@ -935,7 +940,7 @@ PY
 
   rd_log "shell.env is newer than ${store_label} (or was never published), publishing"
   SECRETS_PUBLISH_ONLY=1 "${RD_DIR}/push-secrets.sh" \
-    || rd_die "failed to publish secrets to Parameter Store"
+    || rd_die "failed to publish secrets to the engine's store"
 }
 
 # The scheme of a URL, with the '://' that follows it, or a failure when the text is not a URL with a
@@ -1350,14 +1355,18 @@ rdc_seed_config_payload() {
 
 # What the container is told besides its checkout. shell.env is not tracked, so a clone does not
 # carry it. The local engine is given the file as it is: the transform is the remote flavor of it.
-# An SSH engine is given the transformed payload. The other remote engines are given nothing, for
-# the reason above.
+# A remote engine whose container reads the seeded volume is given the transformed payload, one
+# call for every such kind. The azure and gcp containers still bootstrap from their store at
+# postCreate, so they are given nothing until their kinds' seed units land.
 rdc_seed_environment() {
   local volume="$1"
   if [ "$(rdc_backend)" != "remote" ]; then
     rdc_seed_shell_env "$volume" "$SHELL_ENV_SOURCE"
-  elif [ "$(rd_engine_kind)" = "ssh" ]; then
-    rdc_seed_config_payload "$volume"
+  else
+    case "$(rd_engine_kind)" in
+      azure | gcp) ;;
+      *) rdc_seed_config_payload "$volume" ;;
+    esac
   fi
 }
 
@@ -1659,7 +1668,6 @@ rdc_write_override_config() {
     "CONTAINER_WORKSPACES_ROOT=${CONTAINER_WORKSPACES_ROOT}"
   )
   case "$kind" in
-    ec2) settings+=("DEVCONTAINER_SSM_PREFIX=${DEVCONTAINER_SSM_PREFIX:-}") ;;
     azure) settings+=("DEVCONTAINER_VAULT_NAME=${DEVCONTAINER_VAULT_NAME:-}") ;;
     gcp)
       settings+=(
@@ -2313,10 +2321,12 @@ rdc_require_claude_volume_kept() {
 }
 
 # One container's teardown: guards, container, its private volumes, then the image, only when the
-# engine still holds it and no surviving container still uses it. Several containers of this project
-# share one image, so an unconditional rmi would either fail mid-teardown (docker refuses an image a
-# sibling still runs) or, once it succeeded, strand the sibling without its image; the ancestor probe
-# runs after this container's removal so the probe cannot count the container being torn down.
+# engine still holds it and no surviving container still uses it. Each profile's build tags its own
+# image (the name the override configuration gives it), so the container of another profile never
+# records this tag and this removal cannot take a tag it expects; the ancestor probe stays because a
+# container need not be this project's to run from the tag, and an unconditional rmi would either
+# fail mid-teardown (docker refuses an image a container still runs) or strand that container; the
+# probe runs after this container's removal so it cannot count the container being torn down.
 #
 # The name the container records can be one the engine does not have: the tag was removed, or moved
 # to another image, after the container was made. An image that is not there is the state the step
@@ -2332,7 +2342,7 @@ rdc_require_claude_volume_kept() {
 # $1 says what becomes of a volume labeled as state that outlives the container: `keep` leaves it
 # (a rebuild), `remove` takes it with the container (a clean). The run says which, volume by volume.
 rdc_clean_one() {
-  local persist="$1" id="$2" name image volumes image_held=1
+  local persist="$1" id="$2" name image ref volumes image_held=1
   if [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
     rdc_check_one "$id"
   else
@@ -2341,6 +2351,7 @@ rdc_clean_one() {
 
   name="$(rdc_container_name "$id")"
   image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
+  ref="$(rd_docker inspect "$id" --format '{{index .Config.Labels "devcontainer.profile.ref"}}')"
   volumes="$(rdc_project_volumes "$id")"
   if [ "$persist" = "keep" ]; then
     rdc_require_claude_volume_kept "$volumes"
@@ -2370,14 +2381,17 @@ rdc_clean_one() {
     removed+=" ${vol}"
   done
 
-  local image_note=""
+  local image_note="" ref_note=""
+  # The ref the container was built at, named beside its image wherever the run names
+  # the image. A container built before profiles carries no ref label and says none.
+  [ -z "$ref" ] || ref_note=" (ref ${ref})"
   if [ "$image_held" -eq 0 ]; then
-    rd_log "image ${image} is already gone, so there is none to remove"
+    rd_log "image ${image}${ref_note} is already gone, so there is none to remove"
     image_note=", the image was already gone"
   elif [ -n "$(rd_docker ps -aq --filter "ancestor=${image}")" ]; then
     image_note=", the image was kept (another container still uses it)"
   else
-    rd_log "removing image ${image}"
+    rd_log "removing image ${image}${ref_note}"
     rd_docker rmi "$image" > /dev/null
   fi
 
@@ -2526,24 +2540,18 @@ if command -v docker > /dev/null 2>&1; then
   # an export that would have re-aimed every plain docker call at the
   # resolved instance's engine even when the active context named another.
   if rd_resolve_instance_quiet; then
-    if [ "$(rd_engine_kind)" = "ssh" ]; then
-      # An ssh engine has no Parameter Store behind it, so its resolved block
-      # carries no PARAMETER_PREFIX and the assignment below would
-      # dereference an unset variable under set -u, ending every command
-      # before its dispatch (`make status ENGINE=<ssh engine>` died exactly
-      # there). Clear the variable entirely, the way the resolver clears
-      # REMOTE_INSTANCE_ID for an unlinked instance: no EC2 value may
-      # survive, from this run or a leaked one, for an ssh engine.
-      unset DEVCONTAINER_SSM_PREFIX
-    elif [ "$(rd_engine_kind)" = "azure" ]; then
-      # An azure engine has no Parameter Store behind it either: clear any
-      # EC2 value the same way, then set the azure pair the build override
-      # and the container's postCreate bootstrap read. The vault comes from
-      # the engine address record the deploy wrote, through the same
-      # `secrets-vault` reader push-secrets.sh resolves it with, so a
-      # missing or key-less record fails here -- before any command runs --
-      # naming that deploy.
-      unset DEVCONTAINER_SSM_PREFIX
+    # The two kinds whose container still bootstraps shell.env from their
+    # store at postCreate are the only ones this prelude assigns anything
+    # for: their build override and their container read the pair (azure)
+    # and the trio (gcp) below, and each value comes from the engine
+    # address record the deploy wrote, through the one reader
+    # push-secrets.sh resolves the same key with, so a missing or key-less
+    # record fails here -- before any command runs -- naming that deploy.
+    # An EC2 engine's container is seeded the transformed payload at build
+    # time like an SSH one's, and an ssh engine has no store, so neither
+    # kind needs store addressing, and no Parameter Store prefix exists in
+    # this script for any kind.
+    if [ "$(rd_engine_kind)" = "azure" ]; then
       DEVCONTAINER_ENGINE_KIND=azure
       export DEVCONTAINER_ENGINE_KIND
       DEVCONTAINER_VAULT_NAME="$(PYTHONPATH="$RD_PYTHONPATH" \
@@ -2554,15 +2562,6 @@ if command -v docker > /dev/null 2>&1; then
           "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
       export DEVCONTAINER_VAULT_NAME
     elif [ "$(rd_engine_kind)" = "gcp" ]; then
-      # A gcp engine has no Parameter Store behind it either: clear any EC2
-      # value the same way, then set the gcp trio the build override and
-      # the container's postCreate bootstrap read -- the engine kind, the
-      # project the secrets live in, and the prefix they are named under.
-      # Both values come from the engine address record the deploy wrote,
-      # through the same `gcp-project-id`/`gcp-secrets-prefix` readers
-      # push-secrets.sh resolves them with, so a missing or key-less
-      # record fails here -- before any command runs -- naming that deploy.
-      unset DEVCONTAINER_SSM_PREFIX
       DEVCONTAINER_ENGINE_KIND=gcp
       export DEVCONTAINER_ENGINE_KIND
       DEVCONTAINER_GCP_PROJECT="$(PYTHONPATH="$RD_PYTHONPATH" \
@@ -2579,9 +2578,6 @@ if command -v docker > /dev/null 2>&1; then
           "" \
           "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
       export DEVCONTAINER_SECRETS_PREFIX
-    else
-      DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX%/}"
-      export DEVCONTAINER_SSM_PREFIX
     fi
   fi
 

@@ -1,11 +1,11 @@
-"""The first deploy of an EC2 instance installs its TLS material and publishes its
-secrets with the instance id it has just recorded, in one run.
+"""The first deploy of an EC2 instance installs and publishes its TLS material with
+the instance id it has just recorded, in one run.
 
 `make instance-deploy` resolves the instance before it applies anything. At that moment
 no id is recorded, so the resolver leaves the id unset and tells every later step that
 resolution is done. The apply then creates the instance and the recipe records its id,
-and the steps that follow (the install of the TLS material, the publish of the secrets)
-are processes of their own that inherit that state. They must resolve the instance
+and the steps that follow (the install of the TLS material, its publish) are processes
+of their own that inherit that state. They must resolve the instance
 again, read the id the deploy has just written, and use it; a first deploy that sends a
 stand-in for the id to the cloud ends in an error after the instance exists. A deploy
 that replaces an instance resolves before the apply as well, and holds the id of the
@@ -71,13 +71,11 @@ def _position(deploy: Ec2Deploy, command: str, *tokens: str) -> int:
     raise AssertionError(f"no call of {command} holds {tokens}")
 
 
-def test_a_first_deploy_installs_and_publishes_with_the_id_it_recorded(
+def test_a_first_deploy_installs_with_the_id_it_recorded(
     tmp_path: Path,
 ) -> None:
     deploy = Ec2Deploy(tmp_path)
-    publishing = deploy.watch(
-        "instance-legacy-remove", environment=("REMOTE_INSTANCE_ID",)
-    )
+    legacy = deploy.watch("instance-legacy-remove")
     assert not deploy.id_file.exists(), "a first deploy starts with no id recorded"
 
     stdout = _deploy(deploy)
@@ -96,16 +94,18 @@ def test_a_first_deploy_installs_and_publishes_with_the_id_it_recorded(
         assert _ids_named(deploy, tokens, flag) == [recorded], (
             f"{' '.join(tokens)} must name the recorded id exactly once"
         )
-    # The publish of the secrets ran with the id too: the variable it requires, and
-    # hands to the command it runs, holds the recorded id.
-    assert [call.environment["REMOTE_INSTANCE_ID"] for call in publishing.calls()] == [
-        recorded
-    ]
-    assert (
-        _position(deploy, "terragrunt", "apply")
-        < _position(deploy, "aws", "send-command")
-        < _position(deploy, "aws", "put-parameter")
-    ), "apply, then install, then publish, in one run"
+    # The publish left on the deploy is the TLS material's: the shell.env publish
+    # is gone with the EC2 store, and the legacy-entry removal that rode beside
+    # it is no part of an EC2 deploy either (the leftovers of existing instances
+    # are issue #84's work). Only cert-publish puts a parameter, after the
+    # install it serves.
+    assert legacy.calls() == [], (
+        "an EC2 deploy removes no legacy store entry: the publish it rode beside "
+        "is gone with the store"
+    )
+    assert _position(deploy, "terragrunt", "apply") < _position(
+        deploy, "aws", "send-command"
+    ), "the install reaches the instance only after the apply created it, in one run"
 
 
 def test_a_deploy_that_replaces_the_instance_installs_on_the_one_it_created(
@@ -140,6 +140,7 @@ def test_a_second_deploy_of_the_same_instance_installs_nothing_again(
     assert len(deploy.clouds.calls("aws", "ssm", "send-command")) == 1, (
         "the material is installed once: the second deploy finds it installed"
     )
-    assert len(deploy.clouds.calls("aws", "ssm", "put-parameter")) == 2, (
-        "each deploy publishes the secrets"
+    assert len(deploy.clouds.calls("aws", "ssm", "put-parameter")) == 0, (
+        "a deploy publishes no secret: the shell.env publish is gone with the "
+        "store, and the installed material is already in it"
     )

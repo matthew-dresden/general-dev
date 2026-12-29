@@ -4,7 +4,7 @@ set -euo pipefail
 # shellcheck source=.devcontainer/remote-docker/lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # The one remote transform of the configuration payload, shared with
-# container.sh's SSH-engine volume seed: sourcing it here is what keeps a
+# container.sh's build-time volume seed: sourcing it here is what keeps a
 # second copy of the rules from growing beside the first.
 # shellcheck source=.devcontainer/remote-docker/config-payload.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
@@ -28,6 +28,17 @@ rd_load_config
 # another instance will read them; the resolver runs before any AWS call for
 # that reason.
 rd_resolve_instance
+# The kind whose container is seeded at build time is refused before the
+# remote requirements, since the settings they demand would serve a store
+# this kind does not have: an EC2 engine holds no copy of shell.env to
+# publish or to refresh, so there is nothing this script can do for it.
+if [ "$(rd_engine_kind)" = "ec2" ]; then
+  rd_fail "an EC2 engine has no store to publish secrets to" \
+    "Its container is seeded the transformed shell.env at build time, fresh on" \
+    "every rebuild, so there is nothing to publish and nothing to refresh here." \
+    "" \
+    "To refresh a container's copy:  ${RD_BOLD}make rebuild PROFILE=<name>${RD_RESET}"
+fi
 rd_require_remote_config
 
 REPO_ROOT="$(cd "${RD_DIR}/../.." && pwd)"
@@ -50,9 +61,9 @@ rd_engine_docker() {
   docker --context "$REMOTE_DOCKER_CONTEXT" "$@"
 }
 
-# The SSH engine's channel is the running container, not Parameter Store:
-# an engine declared by engine.json has no Parameter Store behind it, so the
-# same transformed payload the EC2 path publishes is written straight into
+# The SSH engine's channel is the running container, not a store:
+# an engine declared by engine.json has no store behind it, so the
+# transformed payload is written straight into
 # the checkout the container already mounts, and the container can be
 # refreshed without a rebuild. The resolver has already run (above), so the
 # project's workspace path is addressed on the engine this run resolved.
@@ -83,7 +94,7 @@ rd_deliver_config_payload_to_container() {
   # a global, not a local, for the same reason: the trap is evaluated when
   # the whole script exits, after this function's scope is gone, and under
   # set -u an unbound name there turns a successful delivery into a failed
-  # run, the same shape the EC2 publish's RD_PUT_DIR below already uses.
+  # run, the same shape the store publishes' RD_PUT_DIR below already use.
   # Rendered once: every receiver is given the same file.
   RD_PAYLOAD_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-push.XXXXXX")"
   trap 'rm -rf "$RD_PAYLOAD_DIR"' EXIT
@@ -136,7 +147,7 @@ fi
 # before it, and so can neither delete nor fail on a delete.
 rd_remove_legacy_store_entry() {
   [ "${SECRETS_PUBLISH_ONLY:-0}" != "1" ] || { rd_log "SECRETS_PUBLISH_ONLY=1, removing nothing from the store"; return 0; }
-  PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli instance-legacy-remove "$INSTANCE" "$@" \
+  PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli instance-legacy-remove "$INSTANCE" \
     || rd_fail "The legacy entry of instance '${INSTANCE}' could not be removed" \
       "The secrets above were published; the removal's own message is above this one." \
       "" \
@@ -144,8 +155,8 @@ rd_remove_legacy_store_entry() {
 }
 
 # The azure engine's config channel is its own Key Vault, named in the
-# engine address record the deploy wrote: the same transformed payload the
-# EC2 path publishes to Parameter Store is stored there as the secret
+# engine address record the deploy wrote: the transformed payload is
+# stored there as the secret
 # shell-env, and the container's postCreate fetches it through the VM's
 # managed identity. The value rides a --file pointing at the 0700
 # trap-cleaned directory the payload was rendered into, never an argument --
@@ -164,8 +175,8 @@ rd_publish_config_payload_to_key_vault() {
   # credential this repository has, and an argument is visible in the
   # process table to any other process on this machine for as long as the
   # call runs. One directory, created at mode 0700 and removed by an EXIT
-  # trap, the same discipline the EC2 publish below applies to its
-  # --cli-input-json document.
+  # trap, the same discipline every value-carrying directory of this
+  # script applies.
   RD_PUT_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-put.XXXXXX")"
   trap 'rm -rf "$RD_PUT_DIR"' EXIT
   write_shell_env_payload "$RD_PUT_DIR"
@@ -186,8 +197,8 @@ if [ "${KIND:-}" = "azure" ]; then
 fi
 
 # The gcp engine's config channel is Secret Manager in the project the
-# engine address record names: the same transformed payload the EC2 path
-# publishes to Parameter Store is stored there as one secret named under
+# engine address record names: the transformed payload is stored there as
+# one secret named under
 # the instance's sanitized prefix, and the VM's startup fetch (the
 # container's postCreate for the container's own workspace) reads it back
 # with the VM's metadata-server identity. The value rides a --data-file
@@ -218,8 +229,8 @@ rd_publish_config_payload_to_secret_manager() {
   # carries every credential this repository has, and an argument is
   # visible in the process table to any other process on this machine for
   # as long as the call runs. One directory, created at mode 0700 and
-  # removed by an EXIT trap, the same discipline the EC2 publish below
-  # applies to its --cli-input-json document.
+  # removed by an EXIT trap, the same discipline every value-carrying
+  # directory of this script applies.
   RD_PUT_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-put.XXXXXX")"
   trap 'rm -rf "$RD_PUT_DIR"' EXIT
   write_shell_env_payload "$RD_PUT_DIR"
@@ -252,63 +263,3 @@ if [ "${KIND:-}" = "gcp" ]; then
   rd_ok "Secrets published to Secret Manager for instance '${INSTANCE}'. Remote workspaces of this project can now bootstrap."
   exit 0
 fi
-
-# The Parameter Store prefix is the EC2 publish's address alone, and the
-# resolver's ssh block carries no PARAMETER_PREFIX line: assigning it before
-# the ssh branch dereferenced an unset variable under set -u and ended the
-# run there. The Linux bash CI runs refuses `${unset%/}` on an unset
-# variable, where macOS's stock bash 3.2 silently expands it to empty. The
-# ssh branch has exited above, so this assignment runs only where the
-# resolver printed the prefix.
-SSM_PREFIX="${PARAMETER_PREFIX%/}"
-
-rd_require_cmd aws "Install: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
-rd_check_aws_auth
-
-# The value travels inside a --cli-input-json document, never in argv:
-# shell.env carries every credential this repository has, and an argument is
-# visible in the process table to any other process on this machine for as
-# long as the call runs, and is echoed back verbatim by rd_run's own error
-# translator. This is the same invariant devcontainer_config.certs'
-# ParameterStoreClient enforces for every put-parameter it issues: the value
-# travels in a 0600 --cli-input-json file:// document, never an argument.
-#
-# The document is a real file rather than stdin because the aws CLI v2 does
-# not read file:///dev/stdin: it reports "Invalid JSON received" whether stdin
-# is a pipe or a redirected regular file, and blocks indefinitely on a FIFO.
-#
-# One directory, created at mode 0700 and removed by an EXIT trap. The trap is
-# on EXIT rather than RETURN because rd_aws reports a failure through rd_fail,
-# which calls exit: a RETURN trap never runs on that path, and the document
-# would outlive the script holding the secret it carried.
-RD_PUT_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-put.XXXXXX")"
-trap 'rm -rf "$RD_PUT_DIR"' EXIT
-
-# The EC2 publish sources are the shared transform's output, byte-identical
-# to what this script's own inline sed produced before the SSH engine's
-# volume seed needed the same rules (config-payload.sh is the one owner).
-write_shell_env_payload "$RD_PUT_DIR"
-
-rd_put_parameter() {
-  local name="$1" type="$2" value="$3" document="${RD_PUT_DIR}/put-parameter.json"
-  # printf, not a here-string: a here-string appends a newline, which would
-  # store bytes the local file does not have and make every later comparison
-  # against it report a difference that is not there.
-  ( umask 077
-    printf '%s' "$value" \
-      | python3 -c 'import json,sys; sys.stdout.write(json.dumps({"Name":sys.argv[1],"Value":sys.stdin.read(),"Type":sys.argv[2],"Overwrite":True}))' \
-        "$name" "$type" > "$document" )
-  rd_aws ssm put-parameter \
-    --profile "$REMOTE_AWS_PROFILE" --region "$REMOTE_AWS_REGION" \
-    --cli-input-json "file://${document}" > /dev/null
-}
-
-rd_log "Publishing ${SSM_PREFIX}/shell.env (SecureString)..."
-rd_put_parameter "${SSM_PREFIX}/shell.env" SecureString "$(cat "${RD_PUT_DIR}/shell.env")"
-
-# The removal is given the region and the profile the publish above used, as
-# arguments: the aws CLI reads access keys exported in the environment ahead of
-# AWS_PROFILE, which would send the delete to another account.
-rd_remove_legacy_store_entry --region "$REMOTE_AWS_REGION" --profile "$REMOTE_AWS_PROFILE"
-
-rd_ok "Secrets published for project '${PROJECT_NAME}'. Remote workspaces of this project can now bootstrap."

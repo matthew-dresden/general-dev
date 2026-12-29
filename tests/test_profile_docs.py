@@ -425,7 +425,7 @@ def test_the_page_names_every_key_profile_resolve_prints() -> None:
 
     printed = [key for key, _ in selection.keys()]
 
-    assert len(printed) == len(set(printed)) == 10
+    assert len(printed) == len(set(printed)) == 12
     assert [key for key in printed if f"`{key}`" not in page] == []
 
 

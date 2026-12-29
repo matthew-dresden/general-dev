@@ -154,6 +154,14 @@ class Selection:
     def claude_volume(self) -> str:
         return repo.claude_volume(self.profile)
 
+    @property
+    def vscode_server_volume(self) -> str:
+        return repo.vscode_server_volume(self.profile)
+
+    @property
+    def vscode_extensions_volume(self) -> str:
+        return repo.vscode_extensions_volume(self.profile)
+
     def keys(self) -> tuple[tuple[str, str], ...]:
         """Every key and its value, in the order they are printed.
 
@@ -172,6 +180,8 @@ class Selection:
             ("CONTAINER_NAME", self.container_name),
             ("WORKSPACE_VOLUME", self.workspace_volume),
             ("CLAUDE_VOLUME", self.claude_volume),
+            ("VSCODE_SERVER_VOLUME", self.vscode_server_volume),
+            ("VSCODE_EXTENSIONS_VOLUME", self.vscode_extensions_volume),
         )
 
 
@@ -879,6 +889,12 @@ def resolve_from_environment(
 # ---------------------------------------------------------------------------
 
 
+def shown_volumes(profile: str) -> str:
+    """The four volumes the container built from `profile` mounts, space separated, as
+    one cell of `profile-list` shows them."""
+    return " ".join(repo.profile_volumes(profile))
+
+
 @dataclass(frozen=True)
 class ProfileRow:
     """A profile or a container as `profile-list` shows it. A field that does not apply
@@ -886,8 +902,10 @@ class ProfileRow:
 
     `state` is the container's state, or `absent` for a profile with no container,
     `unknown profile` for a container whose profile file is gone, or `unreachable` for
-    an engine that could not answer. A folder whose name the schema refuses is a
-    `RefusedProfileRow`.
+    an engine that could not answer. `volumes` is the four volumes the profile's
+    container mounts, space separated, for a row that names a profile the repository
+    holds, and None for a row that names none. A folder whose name the schema refuses
+    is a `RefusedProfileRow`.
     """
 
     profile: str | None
@@ -895,6 +913,7 @@ class ProfileRow:
     engine: str | None
     container: str | None
     ref: str | None
+    volumes: str | None
 
 
 @dataclass(frozen=True)
@@ -911,7 +930,13 @@ class RefusedProfileRow(ProfileRow):
 
 def _refused_row(name: str) -> RefusedProfileRow:
     return RefusedProfileRow(
-        shown_name(name), NAME_REFUSED, None, None, None, tuple(name_problems(name))
+        shown_name(name),
+        NAME_REFUSED,
+        None,
+        None,
+        None,
+        None,
+        tuple(name_problems(name)),
     )
 
 
@@ -929,28 +954,39 @@ def profile_rows(
     answering engine holds a container for it: an engine that could not answer is a row
     of its own, after the rest, because nothing can be said about what it holds. Rows of
     one profile keep the order of the engines. A folder in `refused` is not a profile,
-    so no container belongs to it: it is a `name refused` row of its own.
+    so no container belongs to it: it is a `name refused` row of its own. A row of a
+    known profile names the volumes the profile's container mounts, whether a container
+    is there or not, since those are the names a clean of it acts on.
     """
     present: list[ProfileRow] = []
     found: set[str] = set()
     unreachable: list[ProfileRow] = []
     for engine in engines:
         if engine.containers is None:
-            unreachable.append(ProfileRow(None, UNREACHABLE, engine.engine, None, None))
+            unreachable.append(
+                ProfileRow(None, UNREACHABLE, engine.engine, None, None, None)
+            )
             continue
         for container in engine.containers:
             profile = container.profile or None
             state = UNKNOWN_PROFILE
+            volumes = None
             if profile is not None and profile in known:
                 found.add(profile)
                 state = container.state
+                volumes = shown_volumes(profile)
             present.append(
                 ProfileRow(
-                    profile, state, engine.engine, container.name, container.ref or None
+                    profile,
+                    state,
+                    engine.engine,
+                    container.name,
+                    container.ref or None,
+                    volumes,
                 )
             )
     absent = [
-        ProfileRow(name, ABSENT, None, None, None)
+        ProfileRow(name, ABSENT, None, None, None, shown_volumes(name))
         for name in sorted(set(known) - found)
     ]
     by_profile = sorted(

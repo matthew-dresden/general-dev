@@ -140,6 +140,7 @@ def answer_a_leftover_container(
         f"{SERVER_VOLUME} /home/vscode/.vscode-server/bin\n"
     )
     docker.answer("inspect", OLD_CONTAINER_ID, MOUNTS_FORMAT, stdout=mounts)
+    docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, SERVER_VOLUME, stdout="\n")
     docker.answer("volume", "ls", stdout=f"{MOUNTED_VOLUME}\n{ORPHAN_VOLUME}\n")
     # The old container mounts the first volume, so it is not a leftover of its
     # own; the second nothing mounts, so the listing names it and the removal

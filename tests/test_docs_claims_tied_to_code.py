@@ -40,6 +40,7 @@ from devcontainer_config import (
     profile_ready,
     profile_select,
     profile_state,
+    repo,
     workspace_guard,
 )
 from devcontainer_config.repo import find_root
@@ -705,4 +706,75 @@ def test_the_remote_docker_troubleshooting_list_sends_an_idle_end_to_the_entry()
     assert "(../../docs/environment-setup.md#troubleshooting)" in entries[0]
     assert f'"{_UNREACHABLE_TITLE}"' in entries[0], (
         "the link lands on the section, so the bullet names the entry to look for"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The volumes a profile owns, and what a clean removes (issue #108)
+# ---------------------------------------------------------------------------
+
+# The retired static names: bare, with no profile in them, so no profile's
+# container can be told from another's by the volumes it mounts.
+_SHARED_VOLUME_NAMES = frozenset(
+    {"vscode-server-general-dev", "vscode-extensions-cache-general-dev"}
+)
+
+
+def test_the_naming_bullet_names_all_four_volumes_of_a_profile() -> None:
+    """The document that says every container has volumes of its own names the four
+    the profile owns, the two VS Code ones with the workspace and Claude ones, and the
+    patterns it prints are the functions' own outputs with `<name>` in the profile's
+    place."""
+    naming = _section(_DEVCONTAINER, "One container for each profile")
+
+    for pattern in (
+        repo.workspace_volume("<name>"),
+        repo.claude_volume("<name>"),
+        repo.vscode_server_volume("<name>"),
+        repo.vscode_extensions_volume("<name>"),
+    ):
+        assert pattern in naming, f"the naming bullet names {pattern}"
+
+
+def test_the_clean_list_names_the_two_vscode_volumes_of_the_profile() -> None:
+    """The document that says what a clean removes lists the volumes exactly: the
+    profile's two VS Code volumes are removed with the workspace and Claude ones."""
+    removes = _section(_DEVCONTAINER, "A volume with no container")
+
+    assert "vscode-server-general-dev-<name>" in removes
+    assert "vscode-extensions-cache-general-dev-<name>" in removes
+
+
+@pytest.mark.parametrize(
+    "claim",
+    (
+        "the shared pair of the base configuration",
+        "one pair for every profile on an engine",
+        "shared by every profile on an engine",
+        "identified by its mount point rather than its name",
+    ),
+)
+def test_a_claim_that_the_vscode_volumes_are_shared_is_gone(claim: str) -> None:
+    assert claim not in _collapsed(_DEVCONTAINER), (
+        "the volumes are per profile now, and the document says so once"
+    )
+
+
+def test_no_document_names_a_bare_shared_volume() -> None:
+    """The static names named no profile, so a document that still holds one tells
+    the reader volumes exist that no profile owns and no target removes."""
+    for relative in (_DEVCONTAINER, _PROFILES):
+        held = _backticked(_collapsed(relative)) & _SHARED_VOLUME_NAMES
+
+        assert held == set(), f"{relative} still names the shared pair: {sorted(held)}"
+
+
+def test_the_profile_list_section_names_the_volumes_it_shows() -> None:
+    listing = _section(_PROFILES, "Selecting a profile")
+
+    assert "four volumes" in listing, (
+        "the listing is documented as naming the volumes of each profile"
+    )
+    assert "one-container-for-each-profile" in listing, (
+        "the names are stated once, where every profile's volumes are named"
     )

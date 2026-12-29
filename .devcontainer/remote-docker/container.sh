@@ -32,9 +32,12 @@ rd_set_project_name
 : "${CLAUDE_SEED_MOUNT:=/claude}"
 # The label that says a volume holds state that outlives the container it is mounted in (decision
 # D17): a rebuild keeps such a volume and only a clean removes it. Its value says what it holds, and
-# the Claude state volume is made with it.
+# the Claude state volume is made with it, as are the profile's two VS Code volumes
+# (issue #108), each with the value naming what it holds.
 : "${PERSIST_LABEL_KEY:=devcontainer.persist}"
 : "${CLAUDE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=claude}"
+: "${VSCODE_SERVER_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=vscode-server}"
+: "${VSCODE_EXTENSIONS_CACHE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=vscode-extensions-cache}"
 CONTAINER_WORKSPACE="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
 RDC_OVERRIDE_CONFIG=""
 # The scratch folder of the configuration a lock-honoring build hands the CLI, or nothing when no
@@ -355,9 +358,13 @@ rdc_other_mounters() {
   printf '%s\n' "$holders" | awk -v own="$own" 'NF && $0 != own'
 }
 
-# The volumes of the container that its teardown handles: every named volume but the shared ones
-# and the VS Code server and extension volumes, which belong to the engine and not to a profile.
-rdc_project_volumes() {
+# The volume mounts of the container that its teardown handles, one "name destination"
+# line each: every named volume but the ones named as the engine's shared volumes. The
+# mounts under the VS Code server directory stay in the list: a volume there that the
+# build made carries the persist label, which is what decides (rdc_clean_one), and one
+# that carries none is the shared pair the containers of every profile built before
+# per-profile volumes mounted, which the teardown keeps and says so.
+rdc_project_volume_mounts() {
   local id="$1" vol target
   rdc_volume_mounts "$id" \
     | while read -r vol target; do
@@ -365,11 +372,13 @@ rdc_project_volumes() {
         case " ${SHARED_VOLUMES} " in
           *" ${vol} "*) continue ;;
         esac
-        case "$target" in
-          */"${VSCODE_SERVER_DIRNAME}"/*) continue ;;
-        esac
-        printf '%s\n' "$vol"
+        printf '%s %s\n' "$vol" "$target"
       done
+}
+
+# The names of those volumes, for the listing `status` prints.
+rdc_project_volumes() {
+  rdc_project_volume_mounts "$1" | awk '{ print $1 }'
 }
 
 rdc_status() {
@@ -591,7 +600,7 @@ rdc_refuse_branch_not_on_origin() {
 # be set and may be empty: a selection that lacks it is a make that does not know the key.
 rdc_require_build_selection() {
   local missing=() name
-  for name in PROFILE PROFILE_FILE PROFILE_REF WORKSPACE_VOLUME CLAUDE_VOLUME; do
+  for name in PROFILE PROFILE_FILE PROFILE_REF WORKSPACE_VOLUME CLAUDE_VOLUME VSCODE_SERVER_VOLUME VSCODE_EXTENSIONS_VOLUME; do
     [ -n "${!name:-}" ] || missing+=("$name")
   done
   [ -n "${TOOL_REF+set}" ] || missing+=(TOOL_REF)
@@ -1608,22 +1617,30 @@ rdc_seed_volume() {
   rd_ok "checkout seeded at ${CONTAINER_WORKSPACE}"
 }
 
+# Makes sure the named volume of the profile is there and carries the persist label that
+# says what it holds, and says so when it is kept rather than made. A volume of the name
+# that carries another label, or none, is not this profile's, and is refused before the
+# build uses it or keeps it (rdc_require_persist_label).
+rdc_ensure_labeled_volume() {
+  local volume="$1" label="$2" what="$3"
+  rdc_require_persist_label "$volume" "$what" "${label#*=}"
+  if docker volume inspect "$volume" > /dev/null 2>&1; then
+    rd_log "keeping volume ${volume}, it holds this profile's ${what}"
+  else
+    rd_log "creating volume ${volume}"
+    rd_docker volume create --label "$label" "$volume" > /dev/null
+  fi
+}
+
 # The volume that holds a profile's Claude state. A build that finds it keeps what it holds, because
 # Claude's login and history are worth more than the container, and the label says that it holds
-# state that outlives the container: a rebuild keeps it, and only a clean removes it. A volume of
-# that name that does not carry the label is not this profile's, and is refused before the build
-# gives it to the container user and mounts it. A volume is made owned by root and the container
+# state that outlives the container: a rebuild keeps it, and only a clean removes it. A volume is
+# made owned by root and the container
 # user is not root, so the ownership is set on every build, which also repairs a volume that an
 # earlier build made and did not finish.
 rdc_ensure_claude_volume() {
   local volume="$CLAUDE_VOLUME"
-  rdc_require_persist_label "$volume" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
-  if docker volume inspect "$volume" > /dev/null 2>&1; then
-    rd_log "keeping volume ${volume}, it holds this profile's Claude state"
-  else
-    rd_log "creating volume ${volume}"
-    rd_docker volume create --label "$CLAUDE_VOLUME_LABEL" "$volume" > /dev/null
-  fi
+  rdc_ensure_labeled_volume "$volume" "$CLAUDE_VOLUME_LABEL" "Claude state"
   docker run --rm -v "${volume}:${CLAUDE_SEED_MOUNT}" "$CLONE_IMAGE" \
     chown "$CONTAINER_UID_GID" "$CLAUDE_SEED_MOUNT" \
     || rd_fail "Volume '${volume}' could not be given to ${CONTAINER_USER}" \
@@ -1636,6 +1653,20 @@ rdc_ensure_claude_volume() {
       "" \
       "  the engine cannot write the volume" \
       "      check free space on the engine: ${RD_BOLD}docker system df${RD_RESET}"
+}
+
+# The two volumes the profile's editor state is made of: the VS Code server builds, and
+# the extension packages the editor caches. Each is made with the label naming what it
+# holds, so a rebuild keeps it and a clean removes it with the Claude state volume, and
+# so no volume of the name that says otherwise is mounted for this profile. No seed
+# container runs for either one: the image owns the directories they mount, and docker
+# fills an empty volume from what the image holds there when the container is created,
+# which is what hands them to the container user.
+rdc_ensure_vscode_volumes() {
+  rdc_ensure_labeled_volume "$VSCODE_SERVER_VOLUME" "$VSCODE_SERVER_VOLUME_LABEL" \
+    "VS Code server cache"
+  rdc_ensure_labeled_volume "$VSCODE_EXTENSIONS_VOLUME" \
+    "$VSCODE_EXTENSIONS_CACHE_VOLUME_LABEL" "VS Code extension cache"
 }
 
 # The kind of engine the override configuration is made for: the local engine has none of the
@@ -2280,6 +2311,7 @@ rdc_build() {
   # The Claude volume first: it is kept when a build fails, so a failure to prepare it leaves
   # nothing the retry is refused for, and the workspace volume is made only once the rest is ready.
   rdc_ensure_claude_volume
+  rdc_ensure_vscode_volumes
   rdc_seed_volume "$WORKSPACE_VOLUME"
 
   rd_log "building, this runs the image build and postCreate, and will take a while"
@@ -2342,7 +2374,7 @@ rdc_require_claude_volume_kept() {
 # $1 says what becomes of a volume labeled as state that outlives the container: `keep` leaves it
 # (a rebuild), `remove` takes it with the container (a clean). The run says which, volume by volume.
 rdc_clean_one() {
-  local persist="$1" id="$2" name image ref volumes image_held=1
+  local persist="$1" id="$2" name image ref mounts names image_held=1
   if [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
     rdc_check_one "$id"
   else
@@ -2352,9 +2384,10 @@ rdc_clean_one() {
   name="$(rdc_container_name "$id")"
   image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
   ref="$(rd_docker inspect "$id" --format '{{index .Config.Labels "devcontainer.profile.ref"}}')"
-  volumes="$(rdc_project_volumes "$id")"
+  mounts="$(rdc_project_volume_mounts "$id")"
+  names="$(printf '%s\n' "$mounts" | awk '{ print $1 }')"
   if [ "$persist" = "keep" ]; then
-    rdc_require_claude_volume_kept "$volumes"
+    rdc_require_claude_volume_kept "$names"
   fi
   if ! docker image inspect "$image" > /dev/null 2>&1; then
     rd_docker version --format '{{.Server.Version}}' > /dev/null
@@ -2364,8 +2397,9 @@ rdc_clean_one() {
   rd_log "removing container ${name}"
   rd_docker rm -f "$id" > /dev/null
 
-  local vol label removed="" held=""
-  for vol in $volumes; do
+  local vol target label removed="" held=""
+  while read -r vol target; do
+    [ -n "$vol" ] || continue
     label="$(rdc_persist_label "$vol")"
     if [ -n "$label" ] && [ "$persist" = "keep" ]; then
       rd_log "keeping volume ${vol}, labeled ${PERSIST_LABEL_KEY}=${label}: it holds state that outlives the container"
@@ -2375,11 +2409,18 @@ rdc_clean_one() {
     if [ -n "$label" ]; then
       rd_log "removing volume ${vol}, labeled ${PERSIST_LABEL_KEY}=${label}: the state it holds goes with it"
     else
+      case "$target" in
+        */"${VSCODE_SERVER_DIRNAME}"/*)
+          rd_log "keeping volume ${vol}, it is the ${VSCODE_SERVER_DIRNAME} cache the containers of every profile built before per-profile volumes shared, and no ${PERSIST_LABEL_KEY} label marks it this profile's"
+          held+=" ${vol}"
+          continue
+          ;;
+      esac
       rd_log "removing volume ${vol}"
     fi
     rd_docker volume rm "$vol" > /dev/null
     removed+=" ${vol}"
-  done
+  done <<< "$mounts"
 
   local image_note="" ref_note=""
   # The ref the container was built at, named beside its image wherever the run names
@@ -2395,7 +2436,7 @@ rdc_clean_one() {
     rd_docker rmi "$image" > /dev/null
   fi
 
-  rd_ok "torn down ${name}; volumes removed:${removed:- none}; kept:${held:- none}, with the shared volumes (${SHARED_VOLUMES}) and the VS Code server cache${image_note}"
+  rd_ok "torn down ${name}; volumes removed:${removed:- none}; kept:${held:- none}, with the shared volumes (${SHARED_VOLUMES})${image_note}"
 }
 
 # Refuses to go on when `volume` exists and its `devcontainer.persist` label is not `expected` (empty
@@ -2422,9 +2463,9 @@ rdc_require_persist_label() {
     "If it is yours to remove:  ${RD_BOLD}docker volume rm ${volume}${RD_RESET}"
 }
 
-# What a profile left behind when its container is gone: its workspace volume, and the Claude state
-# volume for a clean. $1 is `keep` or `remove`, as in rdc_clean_one, and $2 is the make target that
-# asked, which a refusal names.
+# What a profile left behind when its container is gone: its workspace volume, and for a clean
+# the Claude state volume and the profile's two VS Code volumes with it. $1 is `keep` or `remove`,
+# as in rdc_clean_one, and $2 is the make target that asked, which a refusal names.
 #
 # The unpushed-work guard runs inside a container, so with none it cannot look at the workspace
 # volume, which holds the clone of the checkout and whatever was committed or changed in it. It is
@@ -2434,18 +2475,26 @@ rdc_require_persist_label() {
 # one of them for a rebuild too, which leaves the volume: the build that follows keeps it and refuses
 # one that lacks the label (rdc_ensure_claude_volume), and by then the workspace volume would be gone.
 rdc_remove_orphans() {
-  local persist="$1" target="$2" workspace_held=0 claude_held=0 removed=""
+  local persist="$1" target="$2" workspace_held=0 claude_held=0 server_held=0 extensions_held=0 removed=""
   if docker volume inspect "$WORKSPACE_VOLUME" > /dev/null 2>&1; then
     workspace_held=1
   fi
   if [ "$persist" = "remove" ] && docker volume inspect "$CLAUDE_VOLUME" > /dev/null 2>&1; then
     claude_held=1
   fi
+  if [ "$persist" = "remove" ] && docker volume inspect "$VSCODE_SERVER_VOLUME" > /dev/null 2>&1; then
+    server_held=1
+  fi
+  if [ "$persist" = "remove" ] && docker volume inspect "$VSCODE_EXTENSIONS_VOLUME" > /dev/null 2>&1; then
+    extensions_held=1
+  fi
 
   if [ "$workspace_held" -eq 1 ]; then
     rdc_require_persist_label "$WORKSPACE_VOLUME" workspace ""
   fi
   rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
+  rdc_require_persist_label "$VSCODE_SERVER_VOLUME" "VS Code server cache" "${VSCODE_SERVER_VOLUME_LABEL#*=}"
+  rdc_require_persist_label "$VSCODE_EXTENSIONS_VOLUME" "VS Code extension cache" "${VSCODE_EXTENSIONS_CACHE_VOLUME_LABEL#*=}"
   if [ "$workspace_held" -eq 1 ] && [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
     rd_fail "Profile '${PROFILE:-<none>}' has no container, and its workspace volume '${WORKSPACE_VOLUME}' is still there" \
       "The unpushed-work guard runs inside the container, and there is no container, so nothing has" \
@@ -2464,6 +2513,16 @@ rdc_remove_orphans() {
     rd_log "removing orphaned Claude state volume ${CLAUDE_VOLUME}, it holds Claude's login and its history"
     rd_docker volume rm "$CLAUDE_VOLUME" > /dev/null
     removed+=" ${CLAUDE_VOLUME}"
+  fi
+  if [ "$server_held" -eq 1 ]; then
+    rd_log "removing orphaned VS Code server volume ${VSCODE_SERVER_VOLUME}, the builds it holds are fetched again"
+    rd_docker volume rm "$VSCODE_SERVER_VOLUME" > /dev/null
+    removed+=" ${VSCODE_SERVER_VOLUME}"
+  fi
+  if [ "$extensions_held" -eq 1 ]; then
+    rd_log "removing orphaned VS Code extension cache volume ${VSCODE_EXTENSIONS_VOLUME}, the packages it holds are fetched again"
+    rd_docker volume rm "$VSCODE_EXTENSIONS_VOLUME" > /dev/null
+    removed+=" ${VSCODE_EXTENSIONS_VOLUME}"
   fi
   if [ -z "$removed" ]; then
     rd_ok "nothing left to remove"

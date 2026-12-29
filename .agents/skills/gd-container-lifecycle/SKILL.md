@@ -23,10 +23,13 @@ never against the bare word `clean` or `rebuild`.
 A container belongs to one profile, so both operations act on the profile the
 operator names with `PROFILE=<name>`, and this skill puts it on every target it
 states. The profile owns the container `general-dev-<name>`, the workspace
-volume of the same name and the Claude state volume `general-dev-<name>-claude`;
-`docs/profiles.md`'s Selecting a profile section lists them, and this skill does
-not restate it. `make clean PROFILE=<name>` already refuses when the workspace
-holds unpushed work, or, with no container, when a workspace volume is left
+volume of the same name, the Claude state volume `general-dev-<name>-claude`,
+and its two VS Code volumes `vscode-server-general-dev-<name>` and
+`vscode-extensions-cache-general-dev-<name>`;
+`docs/profiles.md`'s Selecting a profile section lists them, and this skill
+does not restate what each holds. `make clean PROFILE=<name>` already refuses
+when the workspace holds unpushed work, or, with no container, when a workspace
+volume is left
 that nothing has looked at, and `make rebuild PROFILE=<name>` already refuses,
 before anything is destroyed, when the build prerequisites fail or a volume
 with the name of the Claude state volume cannot be kept (`## Guards`);
@@ -130,7 +133,9 @@ re-deriving the container id, its image or its volumes a second way:
    inside a
    container and nothing has looked at what that volume holds, and, for a clean
    only, it removes an orphaned Claude state volume named by `CLAUDE_VOLUME`
-   without asking (a rebuild keeps that one). This skill reads both names with
+   and the profile's orphaned VS Code volumes named by `VSCODE_SERVER_VOLUME`
+   and `VSCODE_EXTENSIONS_VOLUME` without asking (a rebuild keeps them). This
+   skill reads the names with
    `docker volume ls`, states which of them exist, and treats an existing
    workspace volume as the first guard of `## Guards` unresolved, rather than
    reporting only the container's own absence. A profile owns one container on an

@@ -236,7 +236,7 @@ def test_the_walk_reads_one_declared_base_path() -> None:
     assert 'filebase64("${local.relay_kit_src}/${script}")' in text, (
         "the kit read must read the declared base path, not restate a path of its own"
     )
-    assert "../../../packages" not in text, (
+    assert '"${path.module}/../../../packages' not in text, (
         "the three-levels-up base path that matched nothing must not return: "
         "from provider/azure/modules/compute it resolves inside provider/, "
         "where no packages/ tree exists"

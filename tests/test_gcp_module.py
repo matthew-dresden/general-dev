@@ -52,6 +52,7 @@ _STARTUP_SCRIPT = _GCP / "modules" / "compute" / "boot-startup-script.sh"
 _NETWORK_MAIN = _GCP / "modules" / "network" / "main.tf"
 _PLATFORM_MAIN = _GCP / "modules" / "platform" / "main.tf"
 _COMPUTE_MAIN = _GCP / "modules" / "compute" / "main.tf"
+_COMPUTE_DIR = _GCP / "modules" / "compute"
 
 # The six outputs the deploy flow's gcp branch requires, read from the
 # Makefile's own required list by `_deploy_required_outputs` below -- the
@@ -394,6 +395,39 @@ def test_cloud_init_has_no_aws_surface_and_no_relay_unit() -> None:
             "google's IAP front end and pulls its material through Secret "
             "Manager, so neither twin's extras belong here"
         )
+
+
+def test_the_compute_module_ships_no_kit_walk_or_relay_listener() -> None:
+    """The azure twin's gd_kit walk has no gcp counterpart, and the pin says why.
+
+    The azure compute module walks `packages/gd-kit/src` above the module
+    directory to feed its relay listener's bootstrap, and carries the
+    precondition that fails the plan when that walk matches nothing
+    (`tests/test_azure_kit_walk.py`). The gcp compute module shares none of
+    that shape: its transport is google's IAP front end, there is no relay
+    listener to boot, nothing writes `/opt/gd-relay`, and so there is no kit
+    delivery for a walk to feed -- which is why this pin pins the absence
+    rather than a copy of the azure fix. If a kit walk or a listener ever
+    appears here, this suite fails until the walk and its empty-walk guard
+    arrive with it, so the silence azure's first round suffered cannot
+    appear on gcp either.
+    """
+    text = _read_code(_COMPUTE_MAIN)
+    assert "fileset(" not in text, (
+        "the gcp compute module declares a fileset walk; a kit walk here "
+        "would need the azure twin's plan-time guard beside it"
+    )
+    assert "relay_kit_b64" not in text, (
+        "the gcp compute module carries the azure twin's kit map"
+    )
+    assert "/opt/gd-relay" not in text, (
+        "the gcp compute module provisions the azure twin's relay directory"
+    )
+    shipped = {path.name for path in _COMPUTE_DIR.iterdir()}
+    listener_files = sorted(name for name in shipped if name.startswith("gd-relay"))
+    assert not listener_files, (
+        f"the gcp compute module ships azure-twin relay files: {listener_files}"
+    )
 
 
 def test_cloud_init_disables_ssh_without_purging_it() -> None:

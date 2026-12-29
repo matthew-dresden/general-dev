@@ -44,13 +44,25 @@ locals {
   # must install and carries nothing secret; it is public code, world-readable
   # like the listener beside it. The walk reads every *.py under the package
   # (the profile subpackage included, so a later import inside the kit cannot
-  # strand a file on the VM), from the repository root this module sits three
-  # levels below.
+  # strand a file on the VM).
+  #
+  # The base path is declared once, four levels up from this module directory
+  # to the root of the tree the module is applied from -- provider, azure,
+  # modules and compute sit between -- and the same four levels hold in the
+  # tree terraform actually reads the module from, because terragrunt
+  # downloads the module source into its .terragrunt-cache copy with the
+  # tree's internal paths preserved: the module's position under the copy
+  # root is identical to its position under the repository root, so one base
+  # path resolves in both layouts. Three levels would stop inside provider/,
+  # where no packages/ tree exists, and fileset over a missing directory
+  # answers an empty set silently -- the empty delivery that once shipped a
+  # kit-less listener behind a green apply, which is why the VM resource
+  # below carries the precondition that fails the plan when this walk
+  # matches nothing.
+  relay_kit_src = "${path.module}/../../../../packages/gd-kit/src/gd_kit"
   relay_kit_b64 = {
-    for script in fileset("${path.module}/../../../packages/gd-kit/src/gd_kit", "**/*.py") :
-    "packages/gd-kit/src/gd_kit/${script}" => filebase64(
-      "${path.module}/../../../packages/gd-kit/src/gd_kit/${script}"
-    )
+    for script in fileset(local.relay_kit_src, "**/*.py") :
+    "packages/gd-kit/src/gd_kit/${script}" => filebase64("${local.relay_kit_src}/${script}")
   }
 }
 
@@ -128,6 +140,22 @@ resource "azurerm_linux_virtual_machine" "this" {
   tags = merge(var.tags, {
     Name = var.name_prefix
   })
+
+  # The empty-walk guard: the kit delivery must never ship silently empty.
+  # The walk in locals resolves against the tree the module is applied from,
+  # and a layout change that leaves it matching nothing would otherwise
+  # render a cloud-init with no kit entries -- an apply that succeeds, a
+  # listener that crash-loops at its bootstrap, and a first docker call
+  # through the relay meeting a 404. The condition is static (fileset over
+  # local files), so terraform evaluates it during the plan and the plan
+  # itself fails with the message. There is no fallback kit, no embedded
+  # copy, no second source: an empty walk is a broken plan.
+  lifecycle {
+    precondition {
+      condition     = length(local.relay_kit_b64) > 0
+      error_message = "the gd_kit delivery is empty: module provider/azure/modules/compute applied at ${path.module} walked ${local.relay_kit_src} with pattern **/*.py and matched zero files, so the relay listener would boot without its kit and crash-loop; correct the kit base path for the layout terraform runs in, there is no fallback kit"
+    }
+  }
 }
 
 resource "azurerm_network_interface" "this" {

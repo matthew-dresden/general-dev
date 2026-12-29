@@ -3,8 +3,9 @@ skipped.
 
 `lint-security` joins the lint composition, so the pre-commit hook, `make validate` and
 the CI `lint` job run it. bandit comes from the locked `dev` dependency group and reads
-`[tool.bandit]` from `pyproject.toml`. It scans the tracked Python files outside
-`tests/`, at every severity: the config sets no severity floor and no excluded path.
+`[tool.bandit]` from `pyproject.toml`. It scans every tracked Python file, at every
+severity: the config sets no severity floor and no excluded path, and scopes one
+rule, the pytest assertion, to the tests tree.
 
 Two rules are skipped, B404 and B603, and after the hook, the postAttach script, the
 workspace guard and the relay listener moved their starts to `gd_kit.launch`, the only
@@ -20,10 +21,18 @@ executable by its absolute path is the only way to start one.
 The text tests pin the wiring. The behavior tests run the real recipe with a stub tool
 for what it asks of bandit and for the guard against an empty file list, and the real
 bandit over throwaway files for what the config does.
+
+The last tests run the real bandit over `tests/` itself, with the same repository
+config, and hold the tree to nothing: the scan set names every tracked Python file,
+and the config scopes the pytest assertion to this tree, the operator's decision on
+issue #66. Every rule the scan raised on test code beyond the assertion was fixed in
+the code of the tests (measured 2026-12-29: 203 findings, B607, B604, B105, B106,
+B108, B324 and B311), and a reintroduced one fails here.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -35,6 +44,7 @@ import pytest
 from conftest import _makefile_text
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gitfixtures import tracked_files
 from markdown_blocks import collapse
 from test_lint_python_and_workflows import _assignment, _lint_prerequisites, _Run
 from test_makefile_contract import _phony_targets, _target_recipe_body
@@ -44,6 +54,8 @@ _ROOT = find_root(Path(__file__).resolve().parent)
 _PYPROJECT = _ROOT / "pyproject.toml"
 _TIMEOUT_ENV_VAR = "BANDIT_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 120.0
+_SCAN_TIMEOUT_ENV_VAR = "BANDIT_TESTS_SCAN_TIMEOUT_SECONDS"
+_SCAN_DEFAULT_TIMEOUT_SECONDS = 240.0
 
 # The skipped rules, each with the issue that records it. The launcher is the one
 # module that starts a process; after the last caller moved to it, its own import and
@@ -87,7 +99,8 @@ def test_the_recipe_scans_the_listed_files_with_the_repository_config() -> None:
 
 
 # ---------------------------------------------------------------------------
-# The config: exactly the approved skips, nothing that lowers the bar
+# The config: exactly the approved skips and the one scoped rule, nothing that
+# lowers the bar
 # ---------------------------------------------------------------------------
 
 
@@ -95,10 +108,17 @@ def test_the_skipped_rules_are_exactly_the_launchers_own_two() -> None:
     assert sorted(_bandit_config()["skips"]) == sorted(_SKIPS)
 
 
-def test_the_config_sets_nothing_but_the_skips() -> None:
-    """No severity floor, no confidence floor, no excluded path, no per-test
-    override."""
-    assert set(_bandit_config()) == {"skips"}
+def test_the_config_names_nothing_but_the_skips_and_the_scoped_rule() -> None:
+    """No severity floor, no confidence floor, no excluded path. The one per-plugin
+    config is the approved scope of the pytest assertion to the tests tree, and a
+    plugin config beyond it fails here the way a third skip does."""
+    assert set(_bandit_config()) == {"skips", "assert_used"}
+
+
+def test_the_scoped_rule_is_exactly_the_tests_tree() -> None:
+    """The per-plugin config freezes the one approved scope: the pytest assertion
+    for the tests tree alone, the value the operator approved on issue #66."""
+    assert _bandit_config()["assert_used"]["skips"] == ["./tests/*"]
 
 
 @pytest.mark.parametrize(("rule", "issue"), sorted(_SKIPS.items()))
@@ -196,9 +216,7 @@ def test_bandit_without_skips_reports_only_the_launchers_own_findings(
 # ---------------------------------------------------------------------------
 
 
-def test_the_recipe_hands_bandit_the_tracked_python_outside_tests(
-    tmp_path: Path,
-) -> None:
+def test_the_recipe_hands_bandit_the_tracked_python(tmp_path: Path) -> None:
     run = _Run(tmp_path, "lint-security", "SECURITY_LINT", fail_on="never")
     assert run.done.returncode == 0, run.done.stderr
     (call,) = run.calls
@@ -209,7 +227,7 @@ def test_the_recipe_hands_bandit_the_tracked_python_outside_tests(
     assert ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py" in files
     assert "packages/gd-kit/src/gd_kit/secrets_scan.py" in files
     assert "packages/gd-kit/src/gd_kit/github_settings.py" in files
-    assert not [name for name in files if name.startswith("tests/")]
+    assert "tests/test_lint_security.py" in files
     assert all(name.endswith(".py") for name in files)
 
 
@@ -305,3 +323,64 @@ def test_a_process_started_by_an_absolute_path_is_not_reported_as_a_bare_name(
     source = "import subprocess\n\nsubprocess.run(['/usr/bin/git', 'status'])\n"
     done = _bandit(tmp_path, source)
     assert "B607" not in done.stdout
+
+
+# ---------------------------------------------------------------------------
+# The scan over the tracked Python under `tests/`, held to nothing
+# ---------------------------------------------------------------------------
+
+
+# The fixes removed every finding but the pytest assertion, and the config scopes
+# that one rule to this tree, so the real bandit over these files reports nothing.
+
+
+def _tracked_tests() -> list[str]:
+    """The tracked Python under `tests/`, relative to the root: the names the scan set
+    would hand bandit."""
+    timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    names = tracked_files(_ROOT, "tests/*.py", timeout=timeout)
+    assert names, f"git lists no tracked Python under tests/ in {_ROOT}"
+    return names
+
+
+@pytest.fixture(scope="module")
+def _tests_findings() -> dict[str, Any]:
+    """What the real bandit, with this repository's config, reports over the tracked
+    Python under `tests/`: one scan's JSON answer, parsed. bandit exits 1 when it has
+    findings and 0 when it has none, and both are answers the pins read."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "bandit",
+            "--quiet",
+            "--configfile",
+            str(_PYPROJECT),
+            "-f",
+            "json",
+            *_tracked_tests(),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=read_positive_seconds(
+            _SCAN_TIMEOUT_ENV_VAR, _SCAN_DEFAULT_TIMEOUT_SECONDS
+        ),
+        check=False,
+    )
+    assert done.returncode in (0, 1), done.stderr
+    parsed = json.loads(done.stdout)
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def test_bandit_reports_no_error_over_the_tests(
+    _tests_findings: dict[str, Any],
+) -> None:
+    """A file bandit cannot parse is not a finding; it is a hole in the scan."""
+    assert _tests_findings["errors"] == []
+
+
+def test_bandit_over_the_tests_reports_nothing(
+    _tests_findings: dict[str, Any],
+) -> None:
+    assert _tests_findings["results"] == []

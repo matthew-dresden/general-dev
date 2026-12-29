@@ -55,6 +55,7 @@ from deep_json import (
     result_of,
 )
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
 from refusal_support import raised_error, refused_link
 from superseded_terms import hits_in
@@ -160,7 +161,7 @@ def _git_root(tmp_path: Path) -> Path:
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",
@@ -174,7 +175,13 @@ def _git_root(tmp_path: Path) -> Path:
     )
     real_repo_root = _import_repo().find_root(Path(__file__).resolve().parent)
     committed_gitignore = subprocess.run(
-        ["git", "-C", str(real_repo_root), "show", "HEAD:.gitignore"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(real_repo_root),
+            "show",
+            "HEAD:.gitignore",
+        ],
         check=True,
         capture_output=True,
         text=True,

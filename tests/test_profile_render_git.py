@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from profile_support import changed, fixture_document, golden, load, profile_module
 
 # The variable and the default bounding every process this suite starts.
@@ -48,7 +49,7 @@ def _git_env(home: Path) -> dict[str, str]:
 
 def _git(home: Path, *args: str, cwd: Path | None = None) -> str:
     done = subprocess.run(
-        ["git", *args],
+        [resolve_executable("git"), *args],
         cwd=cwd or home,
         env=_git_env(home),
         capture_output=True,

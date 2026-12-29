@@ -1,4 +1,4 @@
-"""The store entries earlier releases published, which nothing publishes or reads now.
+"""What an earlier release left behind, which nothing publishes or reads now.
 
 Before profiles, `make push-secrets` also published the AWS profile map to the store
 of each cloud engine: a Parameter Store parameter on EC2, a Key Vault secret on Azure
@@ -17,6 +17,13 @@ An entry is addressed by exactly its name. `name_under` composes the name from t
 of the store that belongs to one instance, and the removal matches that name whole,
 never a part of it, and reads no value, so a neighboring entry that merely contains the
 name is never touched.
+
+The registry also holds the private files an earlier release's local setup kept in a
+checkout, under `.devcontainer/`, beside the two this release keeps. A profile holds
+what both carried, nothing reads them, and their entries are gone from the root
+allowlist, so a leftover sits on disk with nothing that names it: `make lint-private`
+reads `LEGACY_PRIVATE_FILES` through the CLI and fails naming each file it finds,
+with the command that deletes it.
 """
 
 from __future__ import annotations
@@ -72,4 +79,13 @@ ENTRIES: Mapping[str, LegacyStoreEntry] = MappingProxyType(
             instances.ENGINE_KIND_GCP, "Secret Manager", _secret_id_under
         ),
     }
+)
+
+# The private files an earlier release kept under `.devcontainer/`, as the paths
+# `make lint-private` checks for, relative to the checkout. One held the AWS
+# profile map the store entries above carried, and one the host credentials the
+# profile holds now.
+LEGACY_PRIVATE_FILES: tuple[str, ...] = (
+    ".devcontainer/aws-profile-map.json",
+    ".devcontainer/hostcreds.map.json",
 )

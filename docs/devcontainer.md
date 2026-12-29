@@ -33,6 +33,12 @@ a container on this machine's engine or on a remote instance's.
   volumes of its own and each attached to by a VS Code window of its own.
   `make status` and `make list-containers` list every profile's container, and
   `make profile-list` adds the profiles that have none.
+- A container built before profiles carries no profile label, and a workspace
+  volume named for a branch is selected by nothing, so neither is a target's
+  selection: `make list-leftovers` lists both, each with the command that
+  removes it, and `make clean-leftovers CONFIRM=destroy` removes the ones of
+  this project behind the guard and the confirmation
+  ([Upgrading from before profiles](environment-setup.md#upgrading-from-before-profiles)).
 - The workspace volume holds a clone of this checkout, or of origin at the ref
   of a profile that pins a `tool_ref` ([A pinned `tool_ref`](#a-pinned-tool_ref)),
   and is the only copy of whatever in it is not pushed, so the targets that
@@ -48,7 +54,10 @@ a container on this machine's engine or on a remote instance's.
   is untouched. `status`, `start`, `stop`, `restart`, `check` and `clean` also
   take `ALL=1` in place of `PROFILE`, which acts on every container of this
   project on every engine, one engine after the other, and `clean` then needs
-  `CONFIRM=destroy`.
+  `CONFIRM=destroy`. `list-leftovers` and `clean-leftovers` name no profile at
+  all: the first reports what no profile target selects, the second removes it
+  behind the guard and the confirmation, and `ALL=1` takes both across every
+  engine.
 
 ## Definition
 
@@ -1447,8 +1456,8 @@ duplicated between the two `.git/hooks/*` files. The command behind it is in
 - **pre-commit** execs `make hooks-run`, which is `make lint`: private files
   untracked, no nested repos, JSON parses, shellcheck over every tracked shell
   script, ruff over the Python (lint rules and formatting), mypy in strict
-  mode over every tracked Python file, bandit over the tracked Python outside
-  the tests, actionlint over the workflows, markdown, US English spelling, no
+  mode over every tracked Python file, bandit over every tracked Python file,
+  actionlint over the workflows, markdown, US English spelling, no
   em or en dash in any tracked file, and a secrets scan of whatever is
   currently staged.
 - **pre-push** execs `make hooks-run-push`, which runs `lint`, then scans every
@@ -1477,8 +1486,10 @@ Every linter runs with its rules intact.
 
 - No rule is disabled and no severity floor narrows a tool. Each tool is handed
   every tracked file it covers, and mypy runs over every tracked Python file.
-  The one exception is bandit, which skips `tests/` ([issue
-  #66](https://github.com/matthew-dresden/general-dev/issues/66)). A finding is
+  The one rule that does not run everywhere is pytest's assertion, B101: the
+  `assert_used` plugin's own skips configuration scopes it to the tests tree,
+  the operator's decision on [issue
+  #66](https://github.com/matthew-dresden/general-dev/issues/66). A finding is
   fixed in the code or the document and never hidden.
 - The only skips are bandit's two, both the launcher's own: `gd_kit.launch` is
   the one module that starts a process, and the skips cover its import and its

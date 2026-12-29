@@ -60,6 +60,8 @@ BUILD                             every target blocks until the container is up 
   make build-no-cache     both    build with the image rebuilt from scratch. PROFILE=<name>
   make rebuild-no-cache   both    rebuild with the image rebuilt from scratch. Use when a feature or base image changed. PROFILE=<name>
   make clean              both    Destroy the container, its private volumes (Claude state included) and its image; the image is kept when a sibling uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)
+  make list-leftovers     both    Containers of this project with no profile, containers of another project, and branch-keyed volumes nothing mounts, with the command that removes each. ALL=1 sweeps every engine.
+  make clean-leftovers    both    Remove the pre-profile containers and branch-keyed volumes list-leftovers names. Needs CONFIRM=destroy; an unmounted volume also needs ALLOW_UNPUSHED=1. ALL=1 for every engine.
 
 LIFECYCLE
   make status             both    Backend, and every container this project owns with its profile, image, ref and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other.
@@ -87,7 +89,7 @@ QUALITY
   make lint               host    Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, dash rule, staged secrets. Fails on any finding.
   make lint-python        host    ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list.
   make lint-types         host    mypy in strict mode over every tracked Python file: tests, scripts, hooks and both packages. A finding is fixed in the code; there is no ignore list.
-  make lint-security      host    bandit over the tracked Python outside tests, at every severity, with two rules skipped, the launcher's own. A finding is fixed in the code.
+  make lint-security      host    bandit over every tracked Python file, at every severity, with two rules skipped, the launcher's own. A finding is fixed in the code.
   make lint-workflows     host    actionlint over .github/workflows, with shellcheck over the shell in each run step.
   make lint-secrets       host    Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Make exits non-zero on any finding (docs/gd-kit.md#commands); there is no ignore list.
   make format             host    Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left.

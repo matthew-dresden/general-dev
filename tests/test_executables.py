@@ -182,7 +182,7 @@ def test_an_unset_path_is_searched_where_the_system_looks_for_a_bare_name(
     assert expected is not None
 
     started = subprocess.run(
-        ["sh", "-c", "exit 0"],
+        [resolve_executable("sh"), "-c", "exit 0"],
         env={},
         check=False,
         timeout=child_timeout_seconds(),

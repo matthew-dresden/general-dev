@@ -36,6 +36,7 @@ from typing import Protocol
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 from gd_kit.runner import subprocess_runner
 from gitfixtures import generated_root
@@ -128,7 +129,7 @@ def git(root: Path, *args: str, input_bytes: bytes | None = None) -> str:
     """`git -C <root> <args>`, which must succeed; its stdout without the final
     newline."""
     done = subprocess.run(
-        ["git", "-C", str(root), *args],
+        [resolve_executable("git"), "-C", str(root), *args],
         input=input_bytes,
         capture_output=True,
         check=False,
@@ -152,7 +153,7 @@ class Origin:
         for folder, flags in ((self.bare, ["--bare"]), (self.work, [])):
             subprocess.run(
                 [
-                    "git",
+                    resolve_executable("git"),
                     "init",
                     "--quiet",
                     f"--object-format={object_format}",
@@ -484,7 +485,7 @@ def archived(origin: Origin, commit: str) -> Files:
     export."""
     done = subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(origin.work),
             "-c",

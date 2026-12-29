@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.conventional import Level
+from gd_kit.executables import resolve_executable
 from gd_kit.runner import CommandError, subprocess_runner
 from gd_kit.semver import (
     INITIAL_VERSION,
@@ -61,7 +62,7 @@ PLAIN_LOG = ["--no-show-signature", "--no-decorate", "--no-color"]
 
 def _tag(root: Path, name: str) -> None:
     subprocess.run(
-        ["git", "-C", str(root), "tag", name],
+        [resolve_executable("git"), "-C", str(root), "tag", name],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),

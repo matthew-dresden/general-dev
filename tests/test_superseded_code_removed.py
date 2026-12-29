@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 
 # The variable and the default bounding every process this suite starts.
 _TIMEOUT_ENV_VAR = "SUPERSEDED_CODE_REMOVED_TEST_TIMEOUT_SECONDS"
@@ -119,7 +120,7 @@ def _defined_names(relative: Path) -> set[str]:
 def _tracked_text_files() -> list[Path]:
     done = subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(_root()),
             "ls-files",

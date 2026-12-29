@@ -101,6 +101,17 @@ behind is exactly the case where the exit code and the truth disagree.
   - Confirmation: The same confirmation gate as rebuild: both replace the
     container and its image, and are for when a feature or base image changed
     (`make help`'s own BUILD lines).
+- Leftovers of a checkout from before profiles
+  - What this skill runs: `make list-leftovers`, and, on the operator's
+    confirmed request, `make clean-leftovers CONFIRM=destroy`, with `ALL=1`
+    for either to sweep every engine
+  - Confirmation: Confirmation, always, taken against what
+    `make list-leftovers` prints, which names each container and volume with
+    the command that removes it. A container of another project's name is
+    listed and removed by nothing this skill runs; a branch-keyed volume
+    nothing mounts is removed only with `ALLOW_UNPUSHED=1`, which this skill
+    states and never sets
+    ([Upgrading from before profiles](../../../docs/environment-setup.md#upgrading-from-before-profiles)).
 
 ## Inventory
 

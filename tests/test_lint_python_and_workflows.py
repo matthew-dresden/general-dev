@@ -35,6 +35,7 @@ import pytest
 from conftest import _makefile_text
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from gitfixtures import hermetic_git_env
 from test_makefile_contract import _phony_targets, _run_make, _target_recipe_body
 from workflow_steps import write_stub
@@ -69,7 +70,7 @@ def _assignment(name: str) -> str:
 
 def _tracked_python(root: Path) -> list[str]:
     done = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-z", "--", "*.py"],
+        [resolve_executable("git"), "-C", str(root), "ls-files", "-z", "--", "*.py"],
         capture_output=True,
         text=True,
         check=True,

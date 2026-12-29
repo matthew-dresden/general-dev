@@ -92,8 +92,8 @@ PER_PROFILE_TARGETS = ("build", "verify-container", "check", "clean")
 # The sign-in target, and the one line it is run on: the token comes from the step's
 # environment variable by a here-string, which is the target's standard input.
 SIGN_IN_TARGET = "ci-git-credentials"
-TOKEN_VARIABLE = "GITHUB_TOKEN"
-TOKEN_SECRET = "${{ secrets.GITHUB_TOKEN }}"
+CREDENTIAL_VARIABLE = "GITHUB_TOKEN"
+CREDENTIAL_EXPRESSION = "${{ secrets.GITHUB_TOKEN }}"
 PROFILES_VARIABLE = "GD_PROFILES_DIR"
 PROFILES_FOLDER_EXPRESSION = "${{ github.workspace }}/tests/data"
 
@@ -141,7 +141,7 @@ SSH_STEP_NEEDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     "init": ({}, {}),
     SIGN_IN_TARGET: (
         _PROFILE_ARGUMENT,
-        {**_PROFILE_FOLDER, TOKEN_VARIABLE: TOKEN_SECRET},
+        {**_PROFILE_FOLDER, CREDENTIAL_VARIABLE: CREDENTIAL_EXPRESSION},
     ),
     "build": ({**_PROFILE_ARGUMENT, "ALLOW_UNSAVED": "1"}, _PROFILE_FOLDER),
     "verify-container": (_PROFILE_ARGUMENT, _PROFILE_FOLDER),
@@ -162,11 +162,11 @@ NOTHING_LEFT = "nothing left to remove"
 
 _ONE_MAKE_COMMAND = re.compile(
     r"make [a-z][a-z0-9-]*(?: [A-Za-z_][A-Za-z0-9_]*=[^\s\"']+)*(?: <<< \"\$"
-    + TOKEN_VARIABLE
+    + CREDENTIAL_VARIABLE
     + r"\")?"
 )
 _SLEEP = re.compile(r"\bsleep\b")
-_TOKEN_USE = re.compile(r"\$\{?" + TOKEN_VARIABLE + r"\}?")
+_TOKEN_USE = re.compile(r"\$\{?" + CREDENTIAL_VARIABLE + r"\}?")
 
 
 _Item = TypeVar("_Item")
@@ -424,15 +424,15 @@ def test_the_token_reaches_make_on_stdin_from_one_step_variable_only(job: str) -
     step = _sign_in_step(job)
     workflow = load_workflow(WORKFLOW)
 
-    assert step["env"][TOKEN_VARIABLE] == TOKEN_SECRET
-    assert set(step["env"]) <= {TOKEN_VARIABLE, PROFILES_VARIABLE}, (
+    assert step["env"][CREDENTIAL_VARIABLE] == CREDENTIAL_EXPRESSION
+    assert set(step["env"]) <= {CREDENTIAL_VARIABLE, PROFILES_VARIABLE}, (
         "the step holds the token and the folder of the profile, and nothing else"
     )
     assert re.fullmatch(
         r"make "
         + SIGN_IN_TARGET
         + r" PROFILE=[a-z0-9-]+ <<< \"\$"
-        + TOKEN_VARIABLE
+        + CREDENTIAL_VARIABLE
         + r"\"",
         _script(step),
     ), _script(step)
@@ -587,8 +587,8 @@ def test_the_secret_appears_only_as_the_environment_of_each_jobs_sign_in_step() 
     for path, text in holding:
         job, step = path[1], _steps(path[1])[int(path[3])]
         assert path[:4:2] == ("jobs", "steps")
-        assert text == TOKEN_SECRET
-        assert path[-2:] == ("env", TOKEN_VARIABLE)
+        assert text == CREDENTIAL_EXPRESSION
+        assert path[-2:] == ("env", CREDENTIAL_VARIABLE)
         assert step == _sign_in_step(job)
 
 

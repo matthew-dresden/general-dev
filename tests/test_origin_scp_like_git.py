@@ -28,6 +28,7 @@ from typing import NamedTuple
 
 import pytest
 from docker_stub import command_timeout
+from gd_kit.executables import resolve_executable
 from gitfixtures import hermetic_git_env
 from origin_password_cases import made_for_the_run
 
@@ -146,7 +147,7 @@ def _ssh_calls(tmp_path: Path, address: str) -> list[list[str]]:
         }
     )
     subprocess.run(
-        ["git", "ls-remote", "--", address],
+        [resolve_executable("git"), "ls-remote", "--", address],
         cwd=tmp_path,
         env=environment,
         stdin=subprocess.DEVNULL,

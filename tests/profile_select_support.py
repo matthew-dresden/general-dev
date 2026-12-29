@@ -33,6 +33,7 @@ from types import ModuleType
 import pytest
 from devcontainer_config import profile_select
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import commit_text, generated_root, init_repo
 from profile_support import changed, fixture_document
 
@@ -124,7 +125,7 @@ def profile_file(root: Path, name: str = PROFILE) -> Path:
 def git(root: Path, *args: str) -> str:
     """`git -C <root> <args>`, which must succeed; its stdout."""
     done = subprocess.run(
-        ["git", "-C", str(root), *args],
+        [resolve_executable("git"), "-C", str(root), *args],
         check=True,
         capture_output=True,
         text=True,
@@ -161,7 +162,7 @@ def pushed(root: Path) -> Path:
     upstream."""
     origin = root.parent / f"origin-{uuid.uuid4().hex}.git"
     subprocess.run(
-        ["git", "init", "--bare", str(origin)],
+        [resolve_executable("git"), "init", "--bare", str(origin)],
         check=True,
         capture_output=True,
         timeout=subprocess_timeout(),

@@ -43,6 +43,7 @@ from pathlib import Path
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 
 # The variable and the default bounding every process this suite starts.
 _TIMEOUT_ENV_VAR = "PRIVATE_TOKENS_TEST_TIMEOUT_SECONDS"
@@ -179,7 +180,7 @@ def _git_env(home: Path | None = None) -> dict[str, str]:
 def _listed_files(root: Path) -> list[str]:
     done = subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "ls-files",
@@ -357,7 +358,7 @@ def test_a_very_long_dotted_token_is_read_without_expanding_every_run() -> None:
 
 def _git(root: Path, *args: str) -> None:
     subprocess.run(
-        ["git", "-C", str(root), *args],
+        [resolve_executable("git"), "-C", str(root), *args],
         capture_output=True,
         text=True,
         check=True,

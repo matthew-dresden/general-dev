@@ -178,8 +178,8 @@ sub-target's own author never gave it.
     `[tool.mypy]` table, is this sub-target's own instance of `## Never`'s
     suppression prohibition, not an exception to it.
 - `lint-security`
-  - Failure means: `bandit` reported a finding in a tracked `*.py` file outside
-    `tests/`.
+  - Failure means: `bandit` reported a finding in a tracked `*.py` file, the
+    tests included.
   - Root cause: A real weakness or fragile construct, named by bandit's own rule
     id, severity and line (for example a weak hash, an `assert` that ships, or a
     swallowed exception).
@@ -187,7 +187,10 @@ sub-target's own author never gave it.
     entry in `[tool.bandit]`'s `skips`, a severity floor or an excluded path is
     this sub-target's own instance of `## Never`'s suppression prohibition. The
     two skips already there (B404, B603) cover only `gd_kit.launch` itself, the
-    one module that starts a process; do not add a third.
+    one module that starts a process; do not add a third. The one rule that is
+    not live everywhere is the tests' `assert`, scoped in `pyproject.toml`'s
+    `[tool.bandit.assert_used]` and owned, with its rationale, by
+    `docs/devcontainer.md`'s lint section.
 - `lint-workflows`
   - Failure means: `actionlint` reported a finding in a file under
     `.github/workflows`, including a shellcheck finding in a `run` step.

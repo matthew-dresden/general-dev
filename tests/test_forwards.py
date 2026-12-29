@@ -27,6 +27,7 @@ import os
 import signal
 import socket
 import subprocess
+import time
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -2036,10 +2037,17 @@ def test_main_open_accepts_the_iap_flag_form(
 # ---------------------------------------------------------------------------
 
 
-def test_the_production_poll_clock_is_a_real_sleep_of_the_seconds_given() -> None:
+def test_the_production_poll_clock_is_a_real_sleep_of_the_seconds_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The one place a real sleep happens, named so nothing else reaches `time`
-    directly: the clock the polls are paced by."""
+    directly: the clock the polls are paced by. The bound is the seconds
+    given, passed to `time.sleep` whole."""
+    seen: list[float] = []
+    monkeypatch.setattr(time, "sleep", seen.append)
     forwards.time_sleep(0)
+    forwards.time_sleep(3)
+    assert seen == [0, 3]
 
 
 def test_a_record_that_is_not_an_object_is_refused(tmp_path: Path) -> None:

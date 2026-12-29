@@ -1423,40 +1423,6 @@ def test_gcp_project_id_and_secrets_prefix_print_one_line_from_the_record(
     assert captured.out == "sandbox\n"
 
 
-def test_secrets_vault_prints_one_line_from_the_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """`secrets-vault` prints the record's vault and nothing else; a missing
-    record names the deploy that writes it, the same refusal every other
-    accessor on the record raises."""
-    from devcontainer_config import instances as instances_module
-
-    root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(
-        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
-    )
-
-    exit_code = run_cli(monkeypatch, root, ["secrets-vault", "sandbox"])
-    captured = capsys.readouterr()
-    assert exit_code == 1
-    assert "make instance-deploy INSTANCE=sandbox" in captured.err
-
-    vault = f"gd-vault-{uuid.uuid4().hex[:8]}"
-    instances_module.write_engine_address(
-        root,
-        "sandbox",
-        {
-            "vault_name": vault,
-            "relay_namespace": "gd.servicebus.windows.net",
-            "hybrid_connection": "gd-conn",
-        },
-    )
-    exit_code = run_cli(monkeypatch, root, ["secrets-vault", "sandbox"])
-    captured = capsys.readouterr()
-    assert exit_code == 0
-    assert captured.out == f"{vault}\n"
-
-
 def test_gcp_secrets_prefix_refuses_an_unsanitized_prefix(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

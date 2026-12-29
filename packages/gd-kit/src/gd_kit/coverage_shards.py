@@ -26,7 +26,7 @@ coverage-combine` runs it under the locked dev group). The floor is given by the
 who declares it once for the whole-suite run and for this one.
 
     python3 -m gd_kit.coverage_shards combine --directory-env COVERAGE_DATA_DIR \\
-        --file-template 'shard-{index}-of-{count}' --fail-under 90
+        --file-template 'shard-{index}-of-{count}' --fail-under 100
 
 The count of slices is read from `TEST_SHARD_COUNT`, the variable that names it for the
 slices themselves. The exit status is 0 when the data is complete and the total reaches

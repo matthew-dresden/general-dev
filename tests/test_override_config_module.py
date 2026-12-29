@@ -420,7 +420,6 @@ def _settings_arguments(
 def test_parse_settings_returns_the_settings_the_arguments_give() -> None:
     arguments = _settings_arguments(
         ENGINE_KIND="azure",
-        DEVCONTAINER_VAULT_NAME="the-vault",
         PROFILE_FILE="profiles/other/profile.json",
     )
 
@@ -430,9 +429,7 @@ def test_parse_settings_returns_the_settings_the_arguments_give() -> None:
     assert settings.profile_ref == REF
     assert settings.config_dir == str(REPO_CONFIG_DIR)
     assert settings.workspaces_root == WORKSPACES_ROOT
-    assert settings.engine == override_config.EngineEnvironment(
-        kind="azure", values={override_config.VAULT_NAME_VARIABLE: "the-vault"}
-    )
+    assert settings.engine == override_config.EngineEnvironment(kind="azure", values={})
 
 
 def test_parse_settings_refuses_a_setting_it_does_not_know() -> None:
@@ -502,14 +499,28 @@ def test_configuration_of_refuses_a_dump_with_no_configuration_object(
 def test_an_engine_patch_refuses_a_kind_missing_its_value() -> None:
     error = raised_error(
         lambda: override_config.engine_patch(
-            override_config.EngineEnvironment(kind="azure", values={})
+            override_config.EngineEnvironment(kind="gcp", values={})
         ),
         override_config.OverrideConfigError,
     )
 
     message = str(error)
-    assert "an azure engine needs DEVCONTAINER_VAULT_NAME" in message
+    assert (
+        "the gcp engine needs DEVCONTAINER_GCP_PROJECT, DEVCONTAINER_SECRETS_PREFIX"
+        in message
+    )
     assert "make list-instances" in message
+
+
+def test_an_engine_patch_gives_the_seeded_kinds_nothing() -> None:
+    """The kinds whose container reads the seeded copy of `shell.env` add no
+    store addressing: an azure engine with no values composes an empty patch."""
+    assert (
+        override_config.engine_patch(
+            override_config.EngineEnvironment(kind="azure", values={})
+        )
+        == {}
+    )
 
 
 def test_the_run_args_the_build_owns_are_dropped_in_both_spellings() -> None:

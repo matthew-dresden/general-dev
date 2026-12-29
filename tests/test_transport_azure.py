@@ -47,6 +47,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from devcontainer_config import certs, instances, repo
@@ -2750,3 +2751,638 @@ def test_wait_agent_ready_surfaces_a_failed_az_call() -> None:
         )
 
     assert "az login" in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# Every deadline variable's refusal, every az seam's missing-binary answer,
+# and the WebSocket protocol's own refusals, each on a real socketpair.
+# ---------------------------------------------------------------------------
+
+
+def test_an_unusable_material_install_timeout_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport_azure = _import_transport_azure()
+    monkeypatch.setenv(transport_azure.AZURE_MATERIAL_INSTALL_TIMEOUT_ENV_VAR, "later")
+
+    with pytest.raises(transport_azure.RelayTransportError) as excinfo:
+        transport_azure._material_install_timeout_seconds()
+
+    message = str(excinfo.value)
+    assert transport_azure.AZURE_MATERIAL_INSTALL_TIMEOUT_ENV_VAR in message
+    assert "positive number of seconds" in message
+
+
+def test_an_unusable_relay_dial_timeout_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport_azure = _import_transport_azure()
+    monkeypatch.setenv(transport_azure.RELAY_DIAL_TIMEOUT_ENV_VAR, "later")
+
+    with pytest.raises(transport_azure.RelayTransportError) as excinfo:
+        transport_azure.relay_dial_timeout_seconds()
+
+    assert transport_azure.RELAY_DIAL_TIMEOUT_ENV_VAR in str(excinfo.value)
+
+
+def test_an_unusable_handshake_budget_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport_azure = _import_transport_azure()
+    monkeypatch.setenv(transport_azure.DOCKER_HANDSHAKE_TIMEOUT_ENV_VAR, "later")
+
+    with pytest.raises(transport_azure.RelayTransportError) as excinfo:
+        transport_azure._handshake_budget_seconds()
+
+    assert transport_azure.DOCKER_HANDSHAKE_TIMEOUT_ENV_VAR in str(excinfo.value)
+
+
+def test_run_az_refuses_a_missing_az_binary() -> None:
+    transport_azure = _import_transport_azure()
+
+    class _Missing:
+        def __call__(
+            self, command: Sequence[str], timeout_seconds: float | None
+        ) -> CommandResult:
+            del command, timeout_seconds
+            return CommandResult(exit_code=127, binary_missing=True)
+
+    with pytest.raises(transport_azure.RelayConfigError, match="not on PATH"):
+        transport_azure._run_az(_Missing(), ("account", "show"))
+
+
+def test_install_material_refuses_a_missing_az_binary() -> None:
+    transport_azure = _import_transport_azure()
+    _write_install_address(_NAME)
+
+    class _Missing:
+        def __call__(
+            self, command: Sequence[str], timeout_seconds: float | None
+        ) -> CommandResult:
+            del timeout_seconds
+            assert "invoke" in tuple(command)
+            return CommandResult(exit_code=127, binary_missing=True)
+
+    with pytest.raises(transport_azure.RelayConfigError, match="not on PATH"):
+        transport_azure.install_material(
+            _Missing(), instance=_NAME, daemon_user="dockerd"
+        )
+
+
+def test_install_material_refuses_a_failed_invoke() -> None:
+    transport_azure = _import_transport_azure()
+    _write_install_address(_NAME)
+
+    def failed(command: tuple[str, ...]) -> CommandResult:
+        assert "invoke" in command
+        return CommandResult(exit_code=1, stderr="ERROR: Please run az login")
+
+    with pytest.raises(
+        transport_azure.RelayConfigError, match="az vm run-command invoke failed"
+    ) as excinfo:
+        transport_azure.install_material(
+            RecordingRunner(failed), instance=_NAME, daemon_user="dockerd"
+        )
+
+    assert "az login" in str(excinfo.value)
+
+
+def test_start_listener_refuses_a_missing_az_binary() -> None:
+    transport_azure = _import_transport_azure()
+    _write_engine_address(_NAME)
+
+    class _Missing:
+        def __call__(
+            self, command: Sequence[str], timeout_seconds: float | None
+        ) -> CommandResult:
+            del command, timeout_seconds
+            return CommandResult(exit_code=127, binary_missing=True)
+
+    with pytest.raises(transport_azure.RelayConfigError, match="not on PATH"):
+        transport_azure.start_listener(_Missing(), instance=_NAME)
+
+
+def _encode_server_frame(payload: bytes, *, masked: bool = False) -> bytes:
+    """One server-to-client binary frame, of the length encoding `payload` needs."""
+    first = 0x80 | 0x2
+    length = len(payload)
+    if length <= 125:
+        header = struct.pack("!BB", first, (0x80 if masked else 0) | length)
+        mask = b"\x01\x02\x03\x04" if masked else b""
+    elif length <= 0xFFFF:
+        header = struct.pack("!BBH", first, (0x80 if masked else 0) | 126, length)
+        mask = b"\x01\x02\x03\x04" if masked else b""
+    else:
+        header = struct.pack("!BBQ", first, (0x80 if masked else 0) | 127, length)
+        mask = b"\x01\x02\x03\x04" if masked else b""
+    body = (
+        bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload))
+        if masked
+        else payload
+    )
+    return header + mask + body
+
+
+def _bare_websocket(local: socket.socket) -> Any:
+    """A RelayWebSocket bypassing the handshake, reading only through the socket.
+
+    The frame reader's contract is the socket, the buffer and the send lock,
+    the same bypass the oversized-frame test takes for the reads. The class is
+    reached through its module at call time, so the double is the real thing
+    and only its construction is bypassed.
+    """
+    transport_azure = _import_transport_azure()
+    websocket: Any = object.__new__(transport_azure.RelayWebSocket)
+    websocket._socket = local
+    websocket._buffer = bytearray()
+    websocket._send_lock = threading.Lock()
+    return websocket
+
+
+def test_a_two_byte_length_frame_reads_its_extended_length() -> None:
+    _import_transport_azure()
+    local, remote = socket.socketpair()
+    payload = b"p" * 200
+    try:
+        remote.sendall(_encode_server_frame(payload))
+        fin, opcode, read = _bare_websocket(local).recv_frame()
+
+        assert (fin, opcode, read) == (True, 0x2, payload)
+    finally:
+        local.close()
+        remote.close()
+
+
+def test_a_masked_frame_has_the_server_mask_removed() -> None:
+    _import_transport_azure()
+    local, remote = socket.socketpair()
+    payload = b"m" * 40
+    try:
+        remote.sendall(_encode_server_frame(payload, masked=True))
+        _, _, read = _bare_websocket(local).recv_frame()
+
+        assert read == payload
+    finally:
+        local.close()
+        remote.close()
+
+
+def test_a_64_bit_length_frame_reads_its_eight_byte_length() -> None:
+    _import_transport_azure()
+    local, remote = socket.socketpair()
+    payload = b"q" * 70_000
+    try:
+        remote.sendall(_encode_server_frame(payload))
+        _, _, read = _bare_websocket(local).recv_frame()
+
+        assert read == payload
+    finally:
+        local.close()
+        remote.close()
+
+
+def test_a_connection_that_closes_mid_frame_raises_connection_error() -> None:
+    _import_transport_azure()
+    local, remote = socket.socketpair()
+    try:
+        remote.sendall(struct.pack("!BBH", 0x82, 126, 200))
+        remote.close()
+        with pytest.raises(ConnectionError, match="the relay connection closed"):
+            _bare_websocket(local).recv_frame()
+    finally:
+        local.close()
+
+
+def test_encode_client_frame_uses_the_64_bit_length_for_huge_payloads() -> None:
+    transport_azure = _import_transport_azure()
+
+    frame = transport_azure.encode_client_frame(0x1, b"x" * 65_537)
+
+    first, second, declared = struct.unpack("!BBQ", frame[:10])
+    assert first == 0x80 | 0x1
+    assert second == 0x80 | 127
+    assert declared == 65_537
+    assert len(frame) == 10 + 4 + 65_537
+
+
+def test_an_unsolicited_pong_is_dropped() -> None:
+    _import_transport_azure()
+    local, remote = socket.socketpair()
+    try:
+        remote.sendall(struct.pack("!BB", 0x8A, 0) + _encode_server_frame(b"hello"))
+        opcode, payload = _bare_websocket(local).recv_message()
+
+        assert (opcode, payload) == (0x2, b"hello")
+    finally:
+        local.close()
+        remote.close()
+
+
+def test_an_unexpected_opcode_is_refused() -> None:
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+    try:
+        remote.sendall(struct.pack("!BB", 0x80 | 0x3, 0))
+        with pytest.raises(
+            transport_azure.RelayProtocolError, match="unexpected frame"
+        ) as excinfo:
+            _bare_websocket(local).recv_message()
+
+        assert "opcode 3" in str(excinfo.value)
+    finally:
+        local.close()
+        remote.close()
+
+
+def test_send_close_tolerates_a_dead_socket() -> None:
+    _import_transport_azure()
+    local, remote = socket.socketpair()
+    websocket = _bare_websocket(local)
+    local.close()
+    remote.close()
+
+    websocket.send_close()
+
+
+def test_close_tolerates_a_peer_that_closed_first() -> None:
+    """A socket whose close the OS refuses (the peer's RST already arrived) still
+    ends the close, the tolerance the bridge teardown leans on."""
+    transport_azure = _import_transport_azure()
+    websocket = object.__new__(transport_azure.RelayWebSocket)
+
+    class _RefusingClose:
+        def close(self) -> None:
+            raise OSError("already reset by peer")
+
+    websocket._socket = _RefusingClose()
+
+    websocket.close()
+
+
+class _OneShotDial:
+    """A dial that hands back one end of a socketpair the test holds the other of."""
+
+    def __init__(self, local: socket.socket) -> None:
+        self._local = local
+
+    def __call__(self, host: str, port: int, timeout_seconds: float) -> socket.socket:
+        del host, port, timeout_seconds
+        return self._local
+
+
+def _handshake_answer(head: str) -> bytes:
+    return head.encode("ascii")
+
+
+_BAD_ACCEPT = "dGhlIHNhbXBsZSBub25jZQ==wrong=="
+
+
+def test_a_non_101_handshake_answer_refuses_with_the_status_and_a_redacted_body() -> (
+    None
+):
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+    remote.sendall(
+        _handshake_answer(
+            "HTTP/1.1 503 Busy\r\n"
+            f"ServiceBusAuthorization: {_CREDENTIAL} echoed in the answer\r\n"
+            "\r\n"
+        )
+    )
+    try:
+        with pytest.raises(transport_azure._HandshakeRefusal) as excinfo:
+            transport_azure.RelayWebSocket(
+                "wss://relay.example/$hc/x",
+                _CREDENTIAL,
+                timeout_seconds=_HANG_GUARD_SECONDS,
+                dial=_OneShotDial(local),
+            )
+    finally:
+        remote.close()
+
+    assert excinfo.value.status == 503
+    assert _CREDENTIAL not in excinfo.value.body, (
+        "the token in the answer is scrubbed from the body"
+    )
+    assert "echoed in the answer" in excinfo.value.body
+
+
+def test_a_101_answer_with_a_bad_accept_key_is_refused() -> None:
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+    remote.sendall(
+        _handshake_answer(
+            "HTTP/1.1 101 Switching Protocols\r\n"
+            f"Sec-WebSocket-Accept: {_BAD_ACCEPT}\r\n"
+            "\r\n"
+        )
+    )
+    try:
+        with pytest.raises(
+            transport_azure.RelayProtocolError, match="bad Sec-WebSocket-Accept"
+        ):
+            transport_azure.RelayWebSocket(
+                "wss://relay.example/$hc/x",
+                None,
+                timeout_seconds=_HANG_GUARD_SECONDS,
+                dial=_OneShotDial(local),
+            )
+    finally:
+        remote.close()
+
+
+def test_a_connection_that_closes_during_the_handshake_refuses() -> None:
+    """A relay that answers nothing and hangs up is a refusal whose body says the
+    connection closed, never a hang: the half-shut pair here sends the same EOF
+    the production dial reads."""
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+    remote.shutdown(socket.SHUT_WR)
+
+    with pytest.raises(transport_azure._HandshakeRefusal) as excinfo:
+        transport_azure.RelayWebSocket(
+            "wss://relay.example/$hc/x",
+            None,
+            timeout_seconds=_HANG_GUARD_SECONDS,
+            dial=_OneShotDial(local),
+        )
+
+    assert excinfo.value.status is None
+    assert "connection closed during handshake" in excinfo.value.body
+
+
+def test_a_socket_that_refuses_to_read_during_the_handshake_refuses() -> None:
+    """A socket whose read the network refuses is a refusal, never a hang: the
+    short timeout here is answered by a read that raises, the outcome every
+    refused read produces, with no data to wait for."""
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+
+    with pytest.raises(transport_azure._HandshakeRefusal) as excinfo:
+        transport_azure.RelayWebSocket(
+            "wss://relay.example/$hc/x",
+            None,
+            timeout_seconds=0.05,
+            dial=_OneShotDial(local),
+        )
+
+    assert excinfo.value.status is None
+    remote.close()
+
+
+def test_a_refused_handshake_closes_its_socket() -> None:
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+    remote.sendall(_handshake_answer("HTTP/1.1 500 Internal\r\n\r\n"))
+    try:
+        with pytest.raises(transport_azure._HandshakeRefusal):
+            transport_azure.RelayWebSocket(
+                "wss://relay.example/$hc/x",
+                None,
+                timeout_seconds=_HANG_GUARD_SECONDS,
+                dial=_OneShotDial(local),
+            )
+    finally:
+        remote.close()
+
+    assert local.fileno() == -1, "the refused dial's socket is closed"
+
+
+def test_the_production_dial_wraps_the_connection_in_tls_naming_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+    names: list[str] = []
+
+    class _Context:
+        def wrap_socket(
+            self, raw: socket.socket, server_hostname: str
+        ) -> socket.socket:
+            names.append(server_hostname)
+            return raw
+
+    monkeypatch.setattr(
+        transport_azure.socket, "create_connection", lambda *_, **__: local
+    )
+    monkeypatch.setattr(
+        transport_azure.ssl, "create_default_context", lambda **_: _Context()
+    )
+    try:
+        wrapped = transport_azure.dial_wss("relay.example", 443, _HANG_GUARD_SECONDS)
+        assert wrapped is local
+        assert names == ["relay.example"]
+    finally:
+        local.close()
+        remote.close()
+
+
+def test_a_failed_tls_wrap_closes_the_raw_socket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+    closed: list[bool] = []
+
+    class _Raw:
+        def close(self) -> None:
+            closed.append(True)
+
+    class _RawFactory:
+        def __call__(self, *_: object, **__: object) -> _Raw:
+            return _Raw()
+
+    class _Context:
+        def wrap_socket(self, raw: object, server_hostname: str) -> socket.socket:
+            del server_hostname
+            del raw
+            raise OSError("certificate verify failed")
+
+    monkeypatch.setattr(transport_azure.socket, "create_connection", _RawFactory())
+    monkeypatch.setattr(
+        transport_azure.ssl, "create_default_context", lambda **_: _Context()
+    )
+
+    with pytest.raises(OSError, match="certificate verify failed"):
+        transport_azure.dial_wss("relay.example", 443, _HANG_GUARD_SECONDS)
+
+    assert closed == [True], "the raw connection is closed on a failed wrap"
+    remote.close()
+
+
+def test_open_relay_sender_never_retries_a_second_401(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both the cached and the refreshed token refused is a dead end: one retry,
+    then the refusal propagates with the instance named."""
+    transport_azure = _import_transport_azure()
+    tokens_seen: list[str] = []
+    double = _RefusingWebSocket(transport_azure, [401, 401], tokens_seen)
+    _swap_websocket(monkeypatch, transport_azure, double)
+    cache = transport_azure.TokenCache(_TokenRunner())
+
+    with pytest.raises(transport_azure.RelayHandshakeError) as excinfo:
+        transport_azure.open_relay_sender(
+            cache,
+            namespace=_NAMESPACE,
+            hybrid_connection=_HYBRID_CONNECTION,
+            instance=_NAME,
+            timeout_seconds=_HANG_GUARD_SECONDS,
+        )
+
+    assert tokens_seen == ["token-1", "token-2"], (
+        "the retry dials with the refreshed token"
+    )
+    assert excinfo.value.status == 401
+
+
+class _RefusingSocket:
+    """A client socket whose every teardown call is refused, as a dead peer's is."""
+
+    def shutdown(self, how: int) -> None:
+        del how
+        raise OSError("the peer is gone")
+
+    def close(self) -> None:
+        raise OSError("the peer is gone")
+
+
+def test_shutting_the_tcp_write_tolerates_a_socket_that_refuses_it() -> None:
+    transport_azure = _import_transport_azure()
+    bridge = transport_azure._Bridge(_RefusingSocket(), _FakeBridgeWebSocket([]))
+
+    bridge.shut_tcp_write()
+    bridge.shut_tcp_write()
+
+
+def test_finishing_a_bridge_tolerates_a_socket_that_refuses_its_close() -> None:
+    transport_azure = _import_transport_azure()
+    websocket = _FakeBridgeWebSocket([])
+    bridge = transport_azure._Bridge(_RefusingSocket(), websocket)
+
+    bridge.finish()
+
+    assert websocket.close_calls == 1
+
+
+def test_a_pump_over_a_socket_that_refuses_reads_tears_the_pipe_down() -> None:
+    transport_azure = _import_transport_azure()
+    websocket = _FakeBridgeWebSocket([])
+
+    class _RefusingRead:
+        def recv(self, count: int) -> bytes:
+            del count
+            raise OSError("the peer is gone")
+
+        def close(self) -> None:
+            pass
+
+    bridge = transport_azure._Bridge(_RefusingRead(), websocket)
+    pump = threading.Thread(
+        target=transport_azure._pump_tcp_to_websocket,
+        args=(bridge, _RefusingRead(), websocket),
+        daemon=True,
+    )
+    pump.start()
+    _wait_until(lambda: not pump.is_alive(), _HANG_GUARD_SECONDS, "the pump ending")
+
+    assert websocket.close_calls == 1, "a refused read finishes the whole pipe"
+
+
+def test_a_sender_that_never_opens_closes_the_accepted_socket(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The daemon's accept loop goes on: one connection's failed sender is logged
+    and its socket closed, even when the close itself is refused."""
+    transport_azure = _import_transport_azure()
+    closed: list[bool] = []
+
+    class _Client:
+        def close(self) -> None:
+            closed.append(True)
+            raise OSError("the peer is gone")
+
+    transport_azure.bridge_connection(
+        _Client(),
+        sender_opener=lambda: (_ for _ in ()).throw(
+            transport_azure.RelayTransportError("the relay is down")
+        ),
+        registry=transport_azure._BridgeRegistry(),
+        namespace=_NAMESPACE,
+    )
+
+    assert closed == [True], "the accepted socket is closed with the sender gone"
+    assert "the relay is down" in capsys.readouterr().err, (
+        "the daemon log names the failure"
+    )
+
+
+def test_a_name_that_is_not_an_instance_is_refused_before_the_context_read() -> None:
+    transport_azure = _import_transport_azure()
+
+    with pytest.raises(transport_azure.RelayConfigError, match=_NAME):
+        transport_azure._validated_pair(f"{_NAME}/extra", _CONTEXT)
+
+
+def test_a_taken_port_is_refused_naming_the_remedy() -> None:
+    transport_azure = _import_transport_azure()
+    holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    holder.bind(("127.0.0.1", 0))
+    holder.listen(1)
+    port = int(holder.getsockname()[1])
+    try:
+        with pytest.raises(
+            transport_azure.RelayTransportError, match="could not bind"
+        ) as excinfo:
+            transport_azure._bind_acceptor(port)
+
+        assert "free it and retry" in str(excinfo.value)
+    finally:
+        holder.close()
+
+
+def test_a_docker_version_answer_that_is_not_the_two_fields_is_refused() -> None:
+    transport_azure = _import_transport_azure()
+
+    for stdout in (
+        "not json at all",
+        '{"ApiVersion": "1.51"}',
+        '[{"Version": "x", "ApiVersion": "1.51"}]',
+    ):
+        with pytest.raises(transport_azure.RelayTransportError, match="unparsable"):
+            transport_azure._parse_server_payload(stdout, _CONTEXT)
+
+
+def test_the_verify_refuses_a_missing_docker_binary_and_tears_everything_down(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    transport_azure = _import_transport_azure()
+    _issue_client_material(_NAME)
+    _write_engine_address(_NAME)
+
+    def answer(command: tuple[str, ...]) -> CommandResult:
+        if command == _context_inspect_command(_CONTEXT):
+            return _no_such_context_result(_CONTEXT)
+        if command[:3] == ("docker", "context", "create"):
+            return _ok()
+        if command[:4] == ("docker", "--context", _CONTEXT, "version"):
+            return CommandResult(exit_code=127, binary_missing=True)
+        raise AssertionError(f"unexpected command: {command}")
+
+    runner = RecordingRunner(answer)
+    monkeypatch.setattr(transport_azure.transport, "subprocess_command_runner", runner)
+
+    exit_code = transport_azure.main(["verify", "--name", _NAME, "--context", _CONTEXT])
+
+    assert exit_code == 1
+    stderr = capsys.readouterr().err
+    assert "docker is not on PATH" in stderr
+    create_commands = [
+        c for c in runner.commands if c[:3] == ("docker", "context", "create")
+    ]
+    docker_value = create_commands[0][create_commands[0].index("--docker") + 1]
+    port = int(docker_value.split("tcp://127.0.0.1:")[1].split(",")[0])
+    _wait_until(
+        lambda: not _port_accepts(port), _HANG_GUARD_SECONDS, "the acceptor closing"
+    )

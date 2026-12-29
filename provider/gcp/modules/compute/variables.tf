@@ -228,6 +228,42 @@ variable "tags" {
   default     = {}
 }
 
+variable "kit_bucket_name" {
+  description = <<-EOT
+    Name of the bucket the kit archive uploads into (for example
+    "devcontainer-remote-prod-kit", the platform module's derived name).
+    Required, no default: the kit does not ride in boot data (the azure
+    twin's main.tf carries the cap and the measure; the same structural
+    parallel is why this module fetches too), so the module builds a
+    deterministic archive from its kit walk, uploads it here
+    content-addressed, and the boot fetches it through the instance's
+    service account's objectViewer grant on exactly this bucket -- the
+    grant the platform module carries or, on a reused platform unit, the
+    caller carries. Typically the kit_bucket_name output of the platform
+    module via the root composition.
+  EOT
+  type        = string
+}
+
+variable "kit_fetch_timeout_seconds" {
+  description = <<-EOT
+    Seconds the boot's kit-fetch gate waits, retrying at fixed intervals,
+    before refusing for good: google's IAM bindings reach the storage data
+    plane some time after their creation, and the first boot of a fresh
+    deployment lands inside that window. Required to be positive; defaults
+    to 300, which covers the common propagation lag with room. Tunable per
+    deployment: a project with slower IAM propagation raises it in the
+    instance's terragrunt.hcl rather than by editing this module.
+  EOT
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.kit_fetch_timeout_seconds > 0
+    error_message = "kit_fetch_timeout_seconds must be a positive number of seconds: the gate's bounded wait needs a real budget."
+  }
+}
+
 
 variable "boot_marker_timeout" {
   description = "Seconds the every-boot startup script waits for the cloud-init provisioning marker before failing the apply step; the default covers a first boot still installing packages."

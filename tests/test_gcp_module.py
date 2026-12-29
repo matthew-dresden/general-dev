@@ -386,10 +386,27 @@ def test_cloud_init_binds_the_interface_address_with_tls_verify() -> None:
         assert f"/home/${{daemon_user}}/tls/{filename}" in daemon_json
 
 
-def test_cloud_init_has_no_aws_surface_and_no_relay_unit() -> None:
-    """None of the aws twin's client surface, none of the azure twin's listener."""
+def test_cloud_init_has_no_aws_surface_and_no_relay_listener() -> None:
+    """None of the aws twin's client surface, none of the azure twin's listener.
+
+    The kit's canonical /opt/gd-relay tree is the one /opt/gd-relay shape
+    the gcp payload may carry (the fetched archive unpacks into it, see
+    tests/test_gcp_kit_delivery.py), so the absence this pin holds is the
+    listener's own artifacts, not the path: no listener script, no unit,
+    no unit installation, no listener start.
+    """
     text = _read_code(_CLOUD_INIT)
-    for absent in ("amazon-ssm-agent", "awscli", "unzip", "snap install", "gd-relay"):
+    for absent in (
+        "amazon-ssm-agent",
+        "awscli",
+        "unzip",
+        "snap install",
+        "gd-relay-listener",
+        "gd-relay.service",
+        "/etc/systemd/system/gd-relay",
+        "systemctl start gd-relay",
+        "systemctl enable gd-relay",
+    ):
         assert absent not in text, (
             f"the gcp cloud-config carries {absent!r}; the gcp transport is "
             "google's IAP front end and pulls its material through Secret "
@@ -397,36 +414,33 @@ def test_cloud_init_has_no_aws_surface_and_no_relay_unit() -> None:
         )
 
 
-def test_the_compute_module_ships_no_kit_walk_or_relay_listener() -> None:
-    """The azure twin's gd_kit walk has no gcp counterpart, and the pin says why.
+def test_the_compute_module_carries_the_kit_walk_and_no_listener() -> None:
+    """The azure twin's kit delivery has a gcp counterpart, and the pin says why.
 
-    The azure compute module walks `packages/gd-kit/src` above the module
-    directory to feed its relay listener's bootstrap, and carries the
-    precondition that fails the plan when that walk matches nothing
-    (`tests/test_azure_kit_walk.py`). The gcp compute module shares none of
-    that shape: its transport is google's IAP front end, there is no relay
-    listener to boot, nothing writes `/opt/gd-relay`, and so there is no kit
-    delivery for a walk to feed -- which is why this pin pins the absence
-    rather than a copy of the azure fix. If a kit walk or a listener ever
-    appears here, this suite fails until the walk and its empty-walk guard
-    arrive with it, so the silence azure's first round suffered cannot
-    appear on gcp either.
+    The scope fence keeps azure and gcp structurally parallel, and both get
+    the delivery in this change: the gcp compute module carries the same
+    corrected kit walk feeding a content-addressed archive, the same
+    empty-walk guard, and a boot payload that fetches, verifies and unpacks
+    it (the delivery's full pins live in `tests/test_gcp_kit_delivery.py`).
+    What gcp still does not ship is the listener itself: its transport is
+    google's IAP front end, there is no relay listener to boot, and the
+    delivery here is the kit archive alone, so the azure twin's listener and
+    unit files must never appear beside this main.tf.
     """
     text = _read_code(_COMPUTE_MAIN)
-    assert "fileset(" not in text, (
-        "the gcp compute module declares a fileset walk; a kit walk here "
-        "would need the azure twin's plan-time guard beside it"
+    assert "relay_kit_files" in text, (
+        "the gcp compute module carries no kit map for the archive to "
+        "iterate: the delivery's walk must arrive exactly as the azure "
+        "twin's does, with its empty-walk guard beside it"
     )
-    assert "relay_kit_b64" not in text, (
-        "the gcp compute module carries the azure twin's kit map"
-    )
-    assert "/opt/gd-relay" not in text, (
-        "the gcp compute module provisions the azure twin's relay directory"
+    assert 'fileset(local.relay_kit_src, "**/*.py")' in text, (
+        "the gcp kit walk must resolve through the declared base path"
     )
     shipped = {path.name for path in _COMPUTE_DIR.iterdir()}
     listener_files = sorted(name for name in shipped if name.startswith("gd-relay"))
     assert not listener_files, (
-        f"the gcp compute module ships azure-twin relay files: {listener_files}"
+        f"the gcp compute module ships azure-twin relay listener files: "
+        f"{listener_files}"
     )
 
 
@@ -802,13 +816,22 @@ def test_the_other_roots_stay_untouched_by_the_gcp_root() -> None:
 
 
 def test_no_state_bucket_resource_exists_anywhere() -> None:
-    """The state bucket is state_store_gcp's ensure, never a terraform resource."""
+    """The state bucket is state_store_gcp's ensure, never a terraform resource.
+
+    The platform module's kit bucket is the one storage bucket the
+    composition may manage (the kit delivery's, dying with the deployment);
+    a bucket anywhere else would race state_store_gcp's ensure or stand in
+    for it.
+    """
     for tf_file in sorted(_GCP.rglob("*.tf")):
         text = _read_code(tf_file)
-        assert "google_storage_bucket" not in text, (
-            f"{tf_file} declares a storage bucket; the state bucket is "
-            "provisioned by state_store_gcp, and a resource here would race "
-            "its ensure"
+        bucket_resources = re.findall(r'resource "google_storage_bucket" "(\w+)"', text)
+        unexpected = [name for name in bucket_resources if name != "kit"]
+        assert not unexpected, (
+            f"{tf_file} declares storage bucket resource(s) {unexpected}; the "
+            "state bucket is provisioned by state_store_gcp, and a resource "
+            "here would race its ensure, and the kit delivery's bucket is "
+            "the platform module's `kit` resource alone"
         )
 
 

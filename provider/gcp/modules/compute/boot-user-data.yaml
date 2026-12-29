@@ -9,11 +9,14 @@
 # guest agent runs at EVERY boot -- and that script's contract is its own
 # file's header, not this one's. Nothing here fetches a secret: at first
 # boot the publication may not have happened yet, and provisioning must not
-# depend on it. Every value that varies by deployment -- the daemon user,
+# depend on it. (The kit archive the gate below fetches is neither a secret
+# nor a publication: the same apply that creates the instance uploads it,
+# and the fetch fails the boot loudly rather than ever standing in for one.)
+# Every value that varies by deployment -- the daemon user,
 # its data-root, the TLS listener's address and port, the docker package
-# repository's base URL and channel, and the deterministic by-id name of
-# the attached data disk -- arrives here as a Terraform variable
-# interpolated at render time.
+# repository's base URL and channel, the deterministic by-id name of
+# the attached data disk, and the kit archive's URL and checksum --
+# arrives here as a Terraform variable interpolated at render time.
 #
 # Paths rooted at /etc/apparmor.d, /etc/systemd/system and /home/<user>
 # below are OS-level and package conventions Docker, apparmor and systemd
@@ -30,13 +33,14 @@
 # readiness-marker path this template alone writes and the startup script
 # alone waits on.
 #
-# This template reaches two outbound destinations, both over the instance's
-# Cloud NAT egress path (the instance has no external address, and nothing
+# This template reaches three outbound destinations, all over the
+# instance's Cloud NAT egress path (the instance has no external address, and nothing
 # on the internet can reach it except the IAP range on the one admitted
 # port): the Ubuntu package archives, pulled by the package_update/packages
-# cloud-config keys before runcmd executes; and var.docker_repo_base_url
+# cloud-config keys before runcmd executes; var.docker_repo_base_url
 # (download.docker.com by default), for the apt signing key and the
-# docker-ce/containerd packages.
+# docker-ce/containerd packages; and the kit archive's bucket, fetched by
+# the gate below over the instance service account's token.
 #
 # Deliberately absent: no `usermod -aG docker`, and no AWS surface of any
 # kind, and no relay listener (the azure transport's listener unit -- the
@@ -292,11 +296,74 @@ runcmd:
     set -e
     DAEMON_UID=$(id -u ${daemon_user})
     runuser -u ${daemon_user} -- env HOME=/home/${daemon_user} XDG_RUNTIME_DIR=/run/user/$DAEMON_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$DAEMON_UID/bus systemctl --user enable docker.service
+  # The kit gate: fetch, verify, unpack, or fail the boot naming what and
+  # where. The archive rides no boot data; the token reaches curl through
+  # stdin, never argv; every miss exits under the set -e above, so the
+  # marker below is never written and the startup script's waits never see
+  # a ready engine. The unpack target is the same canonical /opt/gd-relay
+  # tree the azure twin's VM carries, so the kit sits in repository shape
+  # under the same walk-up bootstrap contract on both engines. No fallback
+  # kit, no retry.
+  - |
+    set -e
+    KIT_URL="${kit_archive_url}"
+    KIT_SHA="${kit_archive_sha256}"
+    KIT_TMP=/tmp/gd-kit.tar.gz
+    if ! KIT_DOC="$(curl -sf -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token")"; then
+      echo "FATAL: no token document from the metadata server - the instance service account is absent or refused" | tee /dev/console
+      exit 1
+    fi
+    KIT_TOKEN="$(printf '%s' "$KIT_DOC" | sed -n 's/.*"access_token": *"\([^"]*\)".*/\1/p')"
+    if [ -z "$KIT_TOKEN" ]; then
+      echo "FATAL: the token document carried no access_token - the instance service account refused the storage audience" | tee /dev/console
+      exit 1
+    fi
+    # The binding google applied before this instance booted lags the data
+    # plane the same way azure's RBAC does, so the fetch waits a bounded,
+    # tunable budget, announces every refusal, and still fails the boot at
+    # the end of it. The budget is declared data.
+    KIT_BUDGET="${kit_fetch_timeout}"
+    KIT_INTERVAL=10
+    KIT_WAITED=0
+    KIT_CODE=""
+    while :; do
+      KIT_CODE="$(curl -s -o "$KIT_TMP" -w '%%{http_code}' -H @- "$KIT_URL" <<KIT_AUTH
+    Authorization: Bearer $KIT_TOKEN
+    KIT_AUTH
+    )"
+      if [ "$KIT_CODE" = "200" ]; then
+        break
+      fi
+      if [ "$KIT_WAITED" -ge "$KIT_BUDGET" ]; then
+        echo "FATAL: the kit archive $KIT_URL could not be fetched within the $KIT_BUDGET-second bounded wait (last HTTP status $KIT_CODE) - the object is missing, or the service account's objectViewer grant on its bucket is missing or has not propagated; there is no fallback kit" | tee /dev/console
+        exit 1
+      fi
+      echo "general-dev: kit archive fetch answered HTTP $KIT_CODE; the grant may still be propagating, retrying within the bounded wait"
+      sleep "$KIT_INTERVAL"
+      KIT_WAITED=$((KIT_WAITED + KIT_INTERVAL))
+    done
+    echo "general-dev: kit archive fetched from $KIT_URL"
+    echo "$KIT_SHA  $KIT_TMP" | sha256sum -c --status || {
+      echo "FATAL: the kit archive $KIT_URL failed its checksum: expected $KIT_SHA, got $(sha256sum "$KIT_TMP" | awk '{print $1}'); there is no fallback kit" | tee /dev/console
+      exit 1
+    }
+    echo "general-dev: kit archive verified (sha256 $KIT_SHA)"
+    tar -xzf "$KIT_TMP" -C /opt/gd-relay --no-same-owner || {
+      echo "FATAL: the verified kit archive $KIT_URL did not unpack into /opt/gd-relay" | tee /dev/console
+      exit 1
+    }
+    rm -f "$KIT_TMP"
+    test -d /opt/gd-relay/packages/gd-kit/src/gd_kit || {
+      echo "FATAL: the kit archive unpacked without packages/gd-kit/src/gd_kit under /opt/gd-relay" | tee /dev/console
+      exit 1
+    }
+    echo "general-dev: kit unpacked into /opt/gd-relay/packages/gd-kit/src/gd_kit"
   # Written last, and only here: this is the sole place in the script
   # where every step above -- rootless docker installed, the rootful
   # daemon disabled and verified gone, sshd disabled, linger/AppArmor/
-  # cgroup delegation applied, the data disk formatted and mounted, and
-  # docker.service enabled -- has already succeeded under `set -e`. The
+  # cgroup delegation applied, the data disk formatted and mounted,
+  # docker.service enabled, and the kit archive fetched, verified and
+  # unpacked -- has already succeeded under `set -e`. The
   # startup script waits on exactly this path before it fetches or applies
   # anything, and a consumer polling it must never see it before the
   # module's actual work is done.

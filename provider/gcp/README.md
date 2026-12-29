@@ -115,14 +115,17 @@ Plan-time validation messages:
 
 ### create_platform
 
-Default `true`. Stops creating: the service account and the five per-instance
-secrets with their secretAccessor bindings (`module.platform`'s `count` becomes
+Default `true`. Stops creating: the service account, the five per-instance
+secrets with their secretAccessor bindings, and the kit archive's bucket with
+its objectViewer binding (`module.platform`'s `count` becomes
 `0`).
 
-- When `false`, `var.sa_email` is required and is passed straight to the compute
-  submodule as the account the instance assumes.
-- When `true` (the default), `var.sa_email` must be left unset, and the unit
-  creates the account and the secrets itself.
+- When `false`, `var.sa_email` and `var.kit_bucket_name` are required and are
+  passed straight to the compute submodule as the account the instance assumes
+  and the bucket the kit archive uploads into.
+- When `true` (the default), `var.sa_email` and `var.kit_bucket_name` must be
+  left unset, and the unit creates the account, the secrets and the bucket
+  itself.
 
 - The secret vehicles are created here, never their contents: the values are
   written exclusively by the laptop-side publication flows (`make cert-publish`
@@ -131,8 +134,9 @@ secrets with their secretAccessor bindings (`module.platform`'s `count` becomes
   tolerates.
 - The account is scoped by the per-secret bindings alone -- it carries no
   project-wide IAM role -- so a reused account must already carry
-  `roles/secretmanager.secretAccessor` on whatever secrets it should read; this
-  composition grants nothing outside the unit it creates.
+  `roles/secretmanager.secretAccessor` on whatever secrets it should read, and
+  `roles/storage.objectViewer` on the kit bucket it should read the archive
+  from; this composition grants nothing outside the unit it creates.
 - The instance boots only after the bindings exist (`module.compute` depends on
   `module.platform`): the first boot's startup script fetches the TLS material
   through exactly those bindings.
@@ -145,6 +149,12 @@ Plan-time validation messages:
   deployment creates its own service account, and also supplying var.sa_email
   would leave it ambiguous which account is in use. Set var.create_platform to
   false to reuse var.sa_email instead.`
+- `var.kit_bucket_name is required when var.create_platform is false: supply
+  the name of the existing bucket the kit archive uploads into.`
+- `var.kit_bucket_name must be left unset when var.create_platform is true:
+  this deployment creates its own kit bucket, and also supplying
+  var.kit_bucket_name would leave it ambiguous which bucket is in use. Set
+  var.create_platform to false to reuse var.kit_bucket_name instead.`
 
 ### create_data_volume
 
@@ -184,8 +194,9 @@ empty secret vehicles, and the publication flows fill them.
 
 ## Inputs
 
-Four inputs default to `null` (unset) rather than declaring no default at all:
-`vpc_cidr`, `subnet_cidr`, `subnet_id` and `sa_email`. Each of those becomes
+Five inputs default to `null` (unset) rather than declaring no default at all:
+`vpc_cidr`, `subnet_cidr`, `subnet_id`, `sa_email` and `kit_bucket_name`. Each
+of those becomes
 required only under the condition named in its entry below.
 
 Eight inputs declare no default and are always required regardless of any
@@ -240,6 +251,21 @@ toggle: `region`, `instance_name`, `vm_size`, `root_volume_size_gb`,
   - Default: `null`
   - Effect: Email of an existing service account this deployment reuses, passed
     to the compute submodule.
+- `kit_bucket_name`
+  - Type: `string`
+  - Required: required when `create_platform = false`; must be unset when `true`
+  - Default: `null`
+  - Effect: Name of an existing bucket the kit archive uploads into and the
+    reused account reads through its objectViewer grant on that bucket.
+- `kit_fetch_timeout_seconds`
+  - Type: `number`
+  - Required: optional
+  - Default: `300`
+  - Effect: Seconds the boot's kit-fetch gate waits, retrying at fixed
+    intervals, for the bucket's objectViewer binding to reach the storage
+    data plane before refusing for good; google's IAM bindings propagate
+    some time after their creation, and a fresh deployment's first boot
+    lands inside that window.
 - `instance_name`
   - Type: `string`
   - Required: always required

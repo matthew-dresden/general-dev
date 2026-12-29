@@ -48,6 +48,7 @@ from deep_json import (
     refusal,
 )
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
 from refusal_support import name_too_long, raised_error, refused_link
 
@@ -98,7 +99,7 @@ def _init_repo_with_origin(root: Path, slug: str) -> None:
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",

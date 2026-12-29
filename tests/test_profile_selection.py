@@ -340,7 +340,7 @@ def test_status_and_list_containers_need_no_profile_and_list_by_label(
         argv for argv in _ps_calls(kit) if "-aq" in argv and PROJECT_LABEL not in argv
     ] == [], "status selects by the one pinned project label, whatever folder this is"
     for argv in _ps_calls(kit):
-        assert not any(token.startswith(PROFILE_LABEL_PREFIX) for token in argv), (
+        assert not any(word.startswith(PROFILE_LABEL_PREFIX) for word in argv), (
             "with no profile named, the listing is not narrowed to one"
         )
     assert re.search(r"Profile\s+alpha", _plain(status.stdout)), status.stdout
@@ -584,7 +584,7 @@ def test_a_build_gives_the_container_the_labels_selection_finds_it_by(
 
     (up,) = [call.argv for call in kit.devcontainer.calls() if call.argv[:1] == ("up",)]
     labels = [
-        up[position + 1] for position, token in enumerate(up) if token == "--id-label"
+        up[position + 1] for position, word in enumerate(up) if word == "--id-label"
     ]
     assert PROJECT_LABEL.removeprefix("label=") in labels
     assert f"{PROFILE_LABEL_PREFIX.removeprefix('label=')}{PROFILE}" in labels
@@ -862,4 +862,4 @@ def test_all_selects_by_the_project_label_alone(tmp_path: Path, target: str) -> 
     assert queries, "the fleet form looks the project's containers up"
     for argv in queries:
         assert argv[argv.index("--filter") + 1] == PROJECT_LABEL
-        assert not any(token.startswith(PROFILE_LABEL_PREFIX) for token in argv)
+        assert not any(word.startswith(PROFILE_LABEL_PREFIX) for word in argv)

@@ -32,6 +32,7 @@ import pytest
 from conftest import _function_body, _postcreate_text
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from markdown_blocks import blocks
 
 # The variable and the default bounding every process this suite starts.
@@ -85,7 +86,7 @@ def _tracked_text_files_outside_tests() -> list[Path]:
     text."""
     done = subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(_root()),
             "ls-files",

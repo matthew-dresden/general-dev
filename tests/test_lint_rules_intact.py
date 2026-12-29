@@ -61,6 +61,7 @@ from typing import Any
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from gitfixtures import hermetic_git_env, tracked_files
 from markdown_blocks import collapse
 from test_lint_security import _SKIPS as BANDIT_APPROVED_SKIPS
@@ -80,7 +81,7 @@ def _timeout() -> float:
 
 def _git(root: Path, *args: str) -> str:
     done = subprocess.run(
-        ["git", "-C", str(root), *args],
+        [resolve_executable("git"), "-C", str(root), *args],
         capture_output=True,
         text=True,
         check=False,
@@ -574,7 +575,7 @@ def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
     """The tracked files `make -n <target>` would hand `tool`, the words after its
     name."""
     done = subprocess.run(
-        ["make", "-n", "-s", target],
+        [resolve_executable("make"), "-n", "-s", target],
         cwd=_ROOT,
         capture_output=True,
         text=True,
@@ -829,7 +830,7 @@ def _make(
     checkout: Path, target: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["make", target],
+        [resolve_executable("make"), target],
         cwd=checkout,
         capture_output=True,
         text=True,

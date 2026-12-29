@@ -35,6 +35,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from gd_kit.executables import resolve_executable
 from gitfixtures import commit_text, generated_root, init_repo, rev_parse
 from profile_select_support import git, subprocess_timeout
 from seed_steps_support import origin_checkout_steps, run_steps
@@ -76,7 +77,14 @@ class Origin:
 def is_detached(clone: Path) -> bool:
     """True when HEAD of `clone` is not on a branch."""
     done = subprocess.run(
-        ["git", "-C", str(clone), "symbolic-ref", "--quiet", "HEAD"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(clone),
+            "symbolic-ref",
+            "--quiet",
+            "HEAD",
+        ],
         capture_output=True,
         check=False,
         timeout=subprocess_timeout(),

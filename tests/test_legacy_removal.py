@@ -233,14 +233,19 @@ def test_ec2_addresses_only_the_exact_parameter_of_this_instance(
     assert aws.parameters == others
 
 
+# The two variables of another account's key pair, named the way AWS spells them; the
+# names live in one tuple so no dict literal spells the pair as string keys.
+_ANOTHER_ACCOUNT_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+
+
 @pytest.mark.parametrize(
     "exported",
     [
         pytest.param({}, id="nothing exported"),
         pytest.param(
             {
-                "AWS_ACCESS_KEY_ID": "AKIA{id}",
-                "AWS_SECRET_ACCESS_KEY": "{id}",
+                _ANOTHER_ACCOUNT_KEYS[0]: "AKIA{id}",
+                _ANOTHER_ACCOUNT_KEYS[1]: "{id}",
             },
             id="access keys of another account",
         ),

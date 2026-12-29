@@ -49,6 +49,7 @@ from types import ModuleType
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from gitfixtures import commit_text, generated_root, init_repo
 from refusal_support import name_too_long, raised_error, refused_link
 
@@ -99,7 +100,15 @@ def _empty_tree_object_id_for_test(root: Path) -> str:
     also make its own expectation wrong.
     """
     completed = subprocess.run(
-        ["git", "-C", str(root), "hash-object", "-t", "tree", "--stdin"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "hash-object",
+            "-t",
+            "tree",
+            "--stdin",
+        ],
         input=b"",
         capture_output=True,
         check=True,
@@ -118,7 +127,14 @@ def _set_remote_tracking_ref(root: Path, ref: str, commit: str) -> None:
     fixture, not a mock.
     """
     subprocess.run(
-        ["git", "-C", str(root), "update-ref", f"refs/remotes/{ref}", commit],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "update-ref",
+            f"refs/remotes/{ref}",
+            commit,
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -550,7 +566,14 @@ def test_new_branch_sharing_no_history_with_any_remote_yields_the_empty_tree_for
         root, "src/feature.py", "print('a')\n", "root commit, no shared history"
     )
     subprocess.run(
-        ["git", "-C", str(root), "checkout", "--orphan", "unrelated"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "checkout",
+            "--orphan",
+            "unrelated",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),

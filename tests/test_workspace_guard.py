@@ -44,6 +44,7 @@ from command_wait_support import deadline_seconds, stand_in_lifetime_seconds
 from devcontainer_config import hostcreds
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
 from profile_push_support import module, sentinel
 from profile_select_support import completed, git
@@ -100,7 +101,7 @@ def bare_origin(tmp_path: Path) -> Path:
     does."""
     origin = tmp_path / f"origin-{uuid.uuid4().hex}.git"
     subprocess.run(
-        ["git", "init", "--bare", str(origin)],
+        [resolve_executable("git"), "init", "--bare", str(origin)],
         check=True,
         capture_output=True,
         timeout=_timeout(),
@@ -116,7 +117,7 @@ def bare_origin(tmp_path: Path) -> Path:
 def clone_of(origin: Path, destination: Path) -> Path:
     """`destination`, a clone of `origin` that can commit."""
     subprocess.run(
-        ["git", "clone", str(origin), str(destination)],
+        [resolve_executable("git"), "clone", str(origin), str(destination)],
         check=True,
         capture_output=True,
         timeout=_timeout(),
@@ -740,7 +741,7 @@ def _bare_store(world: Seeded, tmp_path: Path) -> Path:
     store = world.workspace / "repos" / "store.git"
     store.parent.mkdir(parents=True)
     subprocess.run(
-        ["git", "init", "--bare", str(store)],
+        [resolve_executable("git"), "init", "--bare", str(store)],
         check=True,
         capture_output=True,
         timeout=_timeout(),
@@ -794,7 +795,7 @@ def _bare_only_workspace(tmp_path: Path) -> tuple[Path, Path]:
     store = workspace / "repos" / "store.git"
     store.parent.mkdir(parents=True)
     subprocess.run(
-        ["git", "init", "--bare", str(store)],
+        [resolve_executable("git"), "init", "--bare", str(store)],
         check=True,
         capture_output=True,
         timeout=_timeout(),
@@ -894,7 +895,10 @@ def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(
 def run_git(*arguments: str) -> None:
     """`git <arguments>` in no repository in particular, which must succeed."""
     subprocess.run(
-        ["git", *arguments], check=True, capture_output=True, timeout=_timeout()
+        [resolve_executable("git"), *arguments],
+        check=True,
+        capture_output=True,
+        timeout=_timeout(),
     )
 
 
@@ -1865,7 +1869,7 @@ def an_index_that_hides_the_edit(world: Seeded, tmp_path: Path) -> str:
         ("update-index", "--assume-unchanged", "README.md"),
     ):
         subprocess.run(
-            ["git", "-C", str(world.clone), *arguments],
+            [resolve_executable("git"), "-C", str(world.clone), *arguments],
             check=True,
             capture_output=True,
             env=environment,
@@ -2307,7 +2311,7 @@ def many_tags_on_one_commit(root: Path, count: int, scratch: Path) -> list[str]:
     )
     with instructions.open(encoding="utf-8") as handle:
         subprocess.run(
-            ["git", "-C", str(root), "update-ref", "--stdin"],
+            [resolve_executable("git"), "-C", str(root), "update-ref", "--stdin"],
             stdin=handle,
             check=True,
             capture_output=True,

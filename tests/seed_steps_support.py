@@ -16,6 +16,7 @@ from pathlib import Path
 
 from conftest import _function_body
 from docker_stub import command_timeout
+from gd_kit.executables import resolve_executable
 
 _CONTAINER_SH = (
     Path(__file__).resolve().parents[1]
@@ -42,7 +43,17 @@ def origin_checkout_steps(
         f'rdc_origin_checkout_steps() {{\n{body}\n}}\nrdc_origin_checkout_steps "$@"\n'
     )
     done = subprocess.run(
-        ["bash", "-c", script, "bash", ref, url, workspace, kind, commit],
+        [
+            resolve_executable("bash"),
+            "-c",
+            script,
+            "bash",
+            ref,
+            url,
+            workspace,
+            kind,
+            commit,
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -60,7 +71,7 @@ def run_steps(steps: Sequence[str], home: Path) -> subprocess.CompletedProcess[s
     so what the steps do is what they do on a machine that has nothing but git.
     """
     return subprocess.run(
-        ["sh", "-c", "set -e\n" + "\n".join(steps)],
+        [resolve_executable("sh"), "-c", "set -e\n" + "\n".join(steps)],
         cwd=home,
         capture_output=True,
         text=True,

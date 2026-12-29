@@ -30,6 +30,7 @@ import pytest
 from build_support import TOOL_RESOLVE, Build, engine_changes
 from conftest import _function_body
 from docker_stub import command_timeout
+from gd_kit.executables import resolve_executable
 from origin_password_cases import (
     BRACKETS,
     CASES,
@@ -67,7 +68,7 @@ _RULE = "rdc_refuse_origin"
 # What stands before the host of origin and is no password, which no path refuses as
 # one.
 A_USER_NAME_ALONE = "{user}"
-AN_EMPTY_PASSWORD = "{user}:"
+A_USER_NAME_AND_A_COLON = "{user}:"
 
 
 def _origin_url(userinfo: str) -> tuple[str, str, str]:
@@ -410,7 +411,7 @@ def test_an_empty_password_is_no_password_to_a_build_that_clones_this_checkout(
     """An unpinned local build asks no credential of git, so what an empty password does
     to the credential lookup of a clone of origin is not in its way."""
     build = Build(tmp_path)
-    _origin_of(build, AN_EMPTY_PASSWORD)
+    _origin_of(build, A_USER_NAME_AND_A_COLON)
 
     done = build.make("build")
 
@@ -428,7 +429,7 @@ def test_a_clone_of_origin_does_not_call_an_empty_password_a_password(
     the whole URL, and git reads `user:@host` as a user with a password that is empty,
     so no helper is asked and the build ends at that lookup, as it did before. That is
     not the refusal of a password."""
-    url, _, _ = _origin_url(AN_EMPTY_PASSWORD)
+    url, _, _ = _origin_url(A_USER_NAME_AND_A_COLON)
 
     build = RemoteBuild(tmp_path, "ssh", origin_url=url, tool_ref=tool_ref)
 
@@ -523,7 +524,7 @@ def test_the_python_reader_applies_the_one_python_rule_before_taking_anything() 
 
 def test_no_file_reads_the_url_of_origin_that_this_decision_has_not_looked_at() -> None:
     listed = subprocess.run(
-        ["git", "-C", str(_ROOT), "ls-files", "-z"],
+        [resolve_executable("git"), "-C", str(_ROOT), "ls-files", "-z"],
         capture_output=True,
         check=True,
         timeout=command_timeout(),

@@ -64,6 +64,7 @@ from executable_support import (
     started_timeouts,
     tool_printing_bytes,
 )
+from gd_kit.executables import resolve_executable
 from gitfixtures import commit_text, generated_root, init_repo
 from refusal_support import name_too_long, raised_error
 
@@ -201,7 +202,14 @@ def test_find_root_resolves_inside_a_worktree(tmp_path: Path) -> None:
 
     worktree = tmp_path / f"worktree-{uuid.uuid4().hex}"
     subprocess.run(
-        ["git", "-C", str(primary), "worktree", "add", str(worktree)],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(primary),
+            "worktree",
+            "add",
+            str(worktree),
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -326,7 +334,7 @@ def test_find_root_raises_when_start_is_outside_any_repository(tmp_path: Path) -
 def _set_origin(root: Path, url: str) -> None:
     """Configure `root`'s `remote.origin.url` to `url`, the way `repo_slug` reads it."""
     subprocess.run(
-        ["git", "-C", str(root), "remote", "add", "origin", url],
+        [resolve_executable("git"), "-C", str(root), "remote", "add", "origin", url],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),

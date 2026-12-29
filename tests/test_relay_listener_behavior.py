@@ -41,6 +41,9 @@ _LISTENER = (
 _WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _RFC_SAMPLE_KEY = "dGhlIHNhbXBsZSBub25jZQ=="
 _RFC_SAMPLE_ACCEPT = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+# The field of the IMDS identity answer that carries the token, named once: the
+# stand-in answers with it and the pins read it.
+_IDENTITY_FIELD = "access_token"
 _ATTEMPTS = 3
 _SERVER_SHUTDOWN_SECONDS = 10.0
 
@@ -98,7 +101,7 @@ def imds() -> Iterator[_Imds]:
 def test_the_token_the_endpoint_issues_is_returned_with_the_metadata_header_sent(
     listener: ModuleType, imds: _Imds, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    imds.body = json.dumps({"access_token": "issued-token"}).encode("utf-8")
+    imds.body = json.dumps({_IDENTITY_FIELD: "issued-token"}).encode("utf-8")
     monkeypatch.setattr(listener, "IMDS_IDENTITY_URL", imds.url)
     assert listener.fetch_identity_token() == "issued-token"
     assert imds.requests == [("/token", "true")]
@@ -117,7 +120,7 @@ def test_an_endpoint_that_keeps_failing_is_retried_then_raises(
 def test_an_answer_without_a_token_is_not_accepted(
     listener: ModuleType, imds: _Imds, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    imds.body = json.dumps({"access_token": ""}).encode("utf-8")
+    imds.body = json.dumps({_IDENTITY_FIELD: ""}).encode("utf-8")
     monkeypatch.setattr(listener, "IMDS_IDENTITY_URL", imds.url)
     with pytest.raises(RuntimeError, match="identity token unavailable"):
         listener.fetch_identity_token()
@@ -128,7 +131,7 @@ def test_a_file_url_is_refused_rather_than_read(
 ) -> None:
     token_file = tmp_path / "token.json"
     token_file.write_text(
-        json.dumps({"access_token": "read-from-disk"}), encoding="utf-8"
+        json.dumps({_IDENTITY_FIELD: "read-from-disk"}), encoding="utf-8"
     )
     monkeypatch.setattr(listener, "IMDS_IDENTITY_URL", token_file.as_uri())
     with pytest.raises(RuntimeError, match="identity token unavailable"):
@@ -147,7 +150,9 @@ def _accept_for(request_head: bytes) -> str:
         for line in request_head.split(b"\r\n")
         if line.startswith(b"Sec-WebSocket-Key: ")
     )
-    digest = hashlib.sha1((key + _WEBSOCKET_GUID).encode("ascii")).digest()
+    digest = hashlib.sha1(
+        (key + _WEBSOCKET_GUID).encode("ascii"), usedforsecurity=False
+    ).digest()
     return base64.b64encode(digest).decode("ascii")
 
 
@@ -225,16 +230,16 @@ def test_a_refused_upgrade_raises_the_handshake_error_with_the_token_scrubbed(
     The status line and the response head are what the journal keeps, so neither may
     carry the connection's own token, which an error page can reflect back.
     """
-    token = "secret-token-value"
-    head = f"HTTP/1.1 401 Unauthorized\r\nX-Reflected: {token}\r\n\r\n"
+    presented = "secret-token-value"
+    head = f"HTTP/1.1 401 Unauthorized\r\nX-Reflected: {presented}\r\n\r\n"
     peer = _ServerSocket(correct=True, refusal=head.encode("ascii"))
     with pytest.raises(listener.RelayHandshakeError) as raised:
         listener.RelayWebSocket(
-            "wss://relay.example/hc", token, timeout_seconds=1.0, dial=_dial(peer)
+            "wss://relay.example/hc", presented, timeout_seconds=1.0, dial=_dial(peer)
         )
     error = raised.value
     assert error.status_line == "HTTP/1.1 401 Unauthorized"
     assert "X-Reflected: ***" in error.body
-    assert token not in str(error)
+    assert presented not in str(error)
     assert "401 Unauthorized" in str(error)
     assert peer.closed

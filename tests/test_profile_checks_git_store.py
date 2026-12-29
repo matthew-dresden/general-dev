@@ -22,6 +22,7 @@ those would, and runs the check's own script through real `sh`:
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -33,7 +34,7 @@ ITEM = "git store work-user"
 HOST = "github.com"
 USERNAME = "work-user"
 SOCKET_VARIABLE = "REMOTE_CONTAINERS_IPC"
-SOCKET = "/tmp/vscode-remote-containers-ipc.sock"
+SOCKET = str(Path(tempfile.gettempdir()) / "vscode-remote-containers-ipc.sock")
 STORE_FILE = ".stand-in-git-store"
 EMPTY_STORE_FILE = ".stand-in-git-store-with-no-password"
 NOT_ANSWERED = "is not answered by the container's git store"

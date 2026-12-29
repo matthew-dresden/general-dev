@@ -38,7 +38,7 @@ VERIFY = "profile-verify"
 DIFF = "profile-diff"
 
 SETTINGS = "/etc/claude-code/managed-settings.json"
-TOKEN_FRAGMENT = ".hostcreds/EXAMPLE_API_TOKEN.env"
+HOSTCREDS_FRAGMENT = ".hostcreds/EXAMPLE_API_TOKEN.env"
 GITCONFIG = ".gitconfig"
 
 # One line of a diff: a mark, a section, and a name. A name may hold what a path holds.
@@ -108,7 +108,7 @@ def test_a_push_writes_what_the_profile_declares_and_prints_names_only(
         "claude managed settings",
     ):
         assert f"wrote {item}" in reported, reported
-    assert world.values["keychain-token"] in world.container.read(TOKEN_FRAGMENT)
+    assert world.values["keychain-token"] in world.container.read(HOSTCREDS_FRAGMENT)
     assert world.values["git-work-user"] in world.container.read(".git-credentials")
     _no_value_anywhere(world, out, err)
 
@@ -170,7 +170,7 @@ def test_a_value_reaches_the_container_on_the_standard_input_of_its_one_write(
     _pushed(world, profile_on_disk(tmp_path), monkeypatch, capsys)
 
     for key, path in (
-        ("keychain-token", TOKEN_FRAGMENT),
+        ("keychain-token", HOSTCREDS_FRAGMENT),
         ("keychain-zai", ".hostcreds/ZAI_API_KEY.env"),
         ("git-personal-user", ".git-credentials"),
         ("git-work-user", ".git-credentials"),
@@ -298,7 +298,7 @@ def test_verify_names_each_failed_item_and_never_a_value(
     world = machines(tmp_path)
     profile = profile_on_disk(tmp_path)
     _pushed(world, profile, monkeypatch, capsys)
-    world.container.path(TOKEN_FRAGMENT).chmod(0o644)
+    world.container.path(HOSTCREDS_FRAGMENT).chmod(0o644)
     world.container.path(".aws/config").unlink()
     leftover = sentinel("leftover")
     world.container.write(
@@ -341,7 +341,7 @@ def test_verify_says_a_push_fixes_what_a_push_writes_and_a_rebuild_what_it_does_
     world = machines(tmp_path)
     profile = profile_on_disk(tmp_path)
     _pushed(world, profile, monkeypatch, capsys)
-    world.container.path(TOKEN_FRAGMENT).chmod(0o644)
+    world.container.path(HOSTCREDS_FRAGMENT).chmod(0o644)
 
     code, _, err = run_profile_command(
         monkeypatch, capsys, world.wire, VERIFY, profile_file=profile

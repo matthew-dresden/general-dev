@@ -44,8 +44,8 @@ than declared twice; see that module's docstring for why.
 
 from __future__ import annotations
 
-import random
 import re
+import secrets
 import uuid
 from pathlib import Path
 
@@ -74,9 +74,9 @@ def _synthetic_region() -> str:
     See the module docstring for why this, `_FIXED_REGION`'s source, is
     generated rather than a literal such as `"us-east-1"`.
     """
-    partition = random.choice(_REGION_PARTITIONS)
-    direction = random.choice(_REGION_DIRECTIONS)
-    digit = random.randint(1, 9)
+    partition = secrets.choice(_REGION_PARTITIONS)
+    direction = secrets.choice(_REGION_DIRECTIONS)
+    digit = secrets.randbelow(9) + 1
     return f"{partition}-{direction}-{digit}"
 
 

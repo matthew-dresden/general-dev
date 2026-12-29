@@ -108,7 +108,9 @@ def test_the_shell_shows_scheme_host_port_and_path_of_every_url_of_the_table(
     user, secret = made_for_the_run()
     url = case.url(user, secret)
 
-    stdout, stderr = text(run_function(tmp_path, "rdc_url_shown", url, shell=shell))
+    stdout, stderr = text(
+        run_function(tmp_path, "rdc_url_shown", url, login_shell=shell)
+    )
 
     assert stderr == ""
     assert stdout == shown(url)
@@ -174,7 +176,7 @@ def test_a_remote_build_prints_origin_without_a_token_and_clones_with_the_query(
 ) -> None:
     tokened = _tokened()
 
-    build = RemoteBuild(tmp_path, "ssh", origin_url=tokened.url, shell=shell)
+    build = RemoteBuild(tmp_path, "ssh", origin_url=tokened.url, login_shell=shell)
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
     _no_token(build.done.stdout + build.done.stderr, tokened)
@@ -252,7 +254,7 @@ def test_a_failed_clone_prints_the_line_git_says_without_a_token(
         "ssh",
         origin_url=tokened.url,
         real_clone=True,
-        shell=shell,
+        login_shell=shell,
         CONTAINER_WORKSPACES_ROOT=str(tmp_path / "workspaces"),
     )
 
@@ -312,7 +314,7 @@ def test_what_git_printed_is_said_with_the_address_as_a_message_shows_it(
         _GIVEN,
         _SHOWN,
         str(output),
-        shell=shell,
+        login_shell=shell,
     )
 
     assert text(done) == (said, "")

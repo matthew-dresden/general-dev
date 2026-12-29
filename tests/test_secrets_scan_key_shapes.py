@@ -39,7 +39,7 @@ _SHAPES = {
     "openrouter-key": "OpenRouter API key",
 }
 
-_GITHUB_TOKEN = "github-token"
+_GITHUB_DETECTOR = "github-token"
 _GITHUB_PREFIXES = ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_")
 # The length of what follows a prefix, below which a string is not a token, and the
 # length GitHub gives a token of the five classic kinds.
@@ -215,7 +215,7 @@ def test_the_other_detectors_still_find_what_they_found() -> None:
 
 
 def test_the_detector_declares_the_six_prefixes_github_documents() -> None:
-    declared = _prefixes(_GITHUB_TOKEN)
+    declared = _prefixes(_GITHUB_DETECTOR)
 
     assert sorted(declared) == sorted(_GITHUB_PREFIXES)
     assert len(set(declared)) == len(declared)
@@ -231,7 +231,7 @@ def test_a_github_token_is_reported_by_kind_and_line_and_never_as_itself(
 
     findings = scan.scan_lines(lines, scan.select_detectors())
 
-    assert [(f.detector_id, f.line_number) for f in findings] == [(_GITHUB_TOKEN, 3)]
+    assert [(f.detector_id, f.line_number) for f in findings] == [(_GITHUB_DETECTOR, 3)]
     (finding,) = findings
     assert finding.description == "GitHub token"
     rendered = scan.render_finding(finding)
@@ -253,7 +253,7 @@ def test_every_prefix_needs_the_same_least_body_to_be_a_token(
     scan = _scan()
     line = f"{prefix}{_body(length)}" if length else prefix
 
-    found = scan.scan_lines([(1, line)], scan.select_detectors([_GITHUB_TOKEN]))
+    found = scan.scan_lines([(1, line)], scan.select_detectors([_GITHUB_DETECTOR]))
 
     assert bool(found) is (length >= _LEAST_BODY), line
 
@@ -263,7 +263,7 @@ def test_a_body_stops_at_the_first_character_that_a_token_does_not_hold(
     prefix: str,
 ) -> None:
     scan = _scan()
-    detectors = scan.select_detectors([_GITHUB_TOKEN])
+    detectors = scan.select_detectors([_GITHUB_DETECTOR])
     # Each half is one short of the least body, so the hyphen leaves two strings that
     # are too short and the underscore leaves one string that is long enough.
     short = _body(_LEAST_BODY - 1)
@@ -281,7 +281,7 @@ def test_a_token_that_is_followed_by_a_letter_of_a_word_is_not_a_finding(
     start of a longer word and no token, and the same token before a character that is
     not part of a word is."""
     scan = _scan()
-    detectors = scan.select_detectors([_GITHUB_TOKEN])
+    detectors = scan.select_detectors([_GITHUB_DETECTOR])
     token = a_github_token(prefix)
     letter = chr(0xE9)
 
@@ -315,7 +315,7 @@ def test_a_token_whose_body_holds_dots_and_hyphens_is_found_by_its_first_part() 
 
     findings = scan.scan_lines([(1, f"token = {token}")], scan.select_detectors())
 
-    assert [(f.detector_id, f.line_number) for f in findings] == [(_GITHUB_TOKEN, 1)]
+    assert [(f.detector_id, f.line_number) for f in findings] == [(_GITHUB_DETECTOR, 1)]
     rendered = scan.render_finding(findings[0])
     assert first[len("ghs_") :] not in rendered
     assert token.rsplit(".", 1)[1] not in rendered
@@ -324,7 +324,7 @@ def test_a_token_whose_body_holds_dots_and_hyphens_is_found_by_its_first_part() 
 @pytest.mark.parametrize("prefix", _GITHUB_PREFIXES)
 def test_a_github_prefix_that_ends_a_longer_word_is_not_a_finding(prefix: str) -> None:
     scan = _scan()
-    detectors = scan.select_detectors([_GITHUB_TOKEN])
+    detectors = scan.select_detectors([_GITHUB_DETECTOR])
     body = _body(_CLASSIC_BODY)
 
     for before in _WORD_CHARACTERS:
@@ -347,7 +347,7 @@ def test_every_declared_prefix_is_written_once_in_the_module(prefix: str) -> Non
     ]
 
     assert len(declarations) == 1
-    assert prefix in _prefixes(_GITHUB_TOKEN)
+    assert prefix in _prefixes(_GITHUB_DETECTOR)
 
 
 def test_the_module_says_which_prefixes_the_github_detector_knows() -> None:

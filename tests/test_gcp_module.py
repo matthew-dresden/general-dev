@@ -37,6 +37,7 @@ import pytest
 from conftest import _repo_root
 from devcontainer_config import certs, state_store_gcp
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from markdown_blocks import records, strip_code
 
 # The variable and the default bounding the `terraform` command this suite runs.
@@ -120,7 +121,7 @@ def test_terraform_fmt_is_clean() -> None:
             "brew install terraform (macOS) or see hashicorp's install guide."
         )
     result = subprocess.run(
-        ["terraform", "fmt", "-check", "-recursive", str(_GCP)],
+        [resolve_executable("terraform"), "fmt", "-check", "-recursive", str(_GCP)],
         capture_output=True,
         text=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),

@@ -93,6 +93,7 @@ from build_support import command_status
 from conftest import _function_body, _makefile_text, _synthetic_instance_id
 from devcontainer_config.hostprobe import read_positive_seconds
 from docker_stub import STUB_CONTEXT, StubKit, run
+from gd_kit.executables import resolve_executable
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -298,7 +299,7 @@ def test_the_makefile_exports_engine_when_set() -> None:
 def test_help_advertises_the_engine_option() -> None:
     """The live help output carries the OPTIONS row, including the both-orders usage."""
     result = subprocess.run(
-        ["make", "help"],
+        [resolve_executable("make"), "help"],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
@@ -497,7 +498,7 @@ def _run_connect_start_against_fake_engine(
     env["PATH"] = os.pathsep.join(folders)
     env.update(extra_env)
     result = subprocess.run(
-        ["make", target, *arguments],
+        [resolve_executable("make"), target, *arguments],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
@@ -526,8 +527,13 @@ def _run_lib_snippet(
     )
     env = dict(os.environ)
     env["PATH"] = f"{path_prepend}:{env.get('PATH', '')}"
+    # bash is looked up on the child's own PATH, the way the child's exec would, so a
+    # stand-in first on it is the bash that runs; nothing found is a failure.
+    bash = shutil.which("bash", path=env["PATH"])
+    if bash is None:
+        raise FileNotFoundError(f"bash was not found on {env['PATH']}")
     return subprocess.run(
-        ["bash", "-c", script],
+        [bash, "-c", script],
         capture_output=True,
         text=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -797,7 +803,7 @@ def _run_make(
         env.pop(inherited, None)
     env.update(extra_env)
     return subprocess.run(
-        ["make", target],
+        [resolve_executable("make"), target],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
@@ -901,7 +907,7 @@ def test_remote_passes_the_instance_through_to_connect_start() -> None:
         f"the sub-make must carry INSTANCE; stderr={result.stderr[:400]!r}"
     )
     from_env = subprocess.run(
-        ["make", "remote"],
+        [resolve_executable("make"), "remote"],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
@@ -1760,7 +1766,7 @@ def _run_make_with_stand_ins(
     env["PATH"] = os.pathsep.join([str(kit.bin_dir), env.get("PATH", "")])
     env.update(extra_env or {})
     return subprocess.run(
-        ["make", target],
+        [resolve_executable("make"), target],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,

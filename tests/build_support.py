@@ -33,6 +33,7 @@ from pathlib import Path
 
 from conftest import _synthetic_instance_id
 from docker_stub import Call, StubKit, command_timeout, run
+from gd_kit.executables import resolve_executable
 from gd_kit.profile.bundles import CORE
 from gitfixtures import generated_root, init_repo, rev_parse
 from profile_select_support import (
@@ -339,13 +340,20 @@ def checkout(tmp_path: Path, shell_env: str = "") -> Path:
             shutil.copy2(source, target)
     init_repo(root)
     subprocess.run(
-        ["git", "-C", str(root), "add", "--all"],
+        [resolve_executable("git"), "-C", str(root), "add", "--all"],
         check=True,
         capture_output=True,
         timeout=command_timeout(),
     )
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", "the build's files"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "commit",
+            "-m",
+            "the build's files",
+        ],
         check=True,
         capture_output=True,
         timeout=command_timeout(),

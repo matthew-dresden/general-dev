@@ -33,6 +33,7 @@ import pytest
 from conftest import _function_body
 from devcontainer_config import answers, certs, render, repo
 from docker_stub import command_timeout
+from gd_kit.executables import resolve_executable
 from superseded_terms import hits_in
 
 _ROOT = repo.find_root(Path(__file__).resolve().parent)
@@ -88,7 +89,7 @@ def _configure_git_shared_settings(tmp_path: Path) -> dict[str, str]:
     config = tmp_path / "gitconfig"
     config.write_text(match.group(1) + "\n", encoding="utf-8")
     done = subprocess.run(
-        ["git", "config", "--file", str(config), "--list"],
+        [resolve_executable("git"), "config", "--file", str(config), "--list"],
         capture_output=True,
         text=True,
         check=True,

@@ -123,7 +123,7 @@ class Refusal(enum.Enum):
     name it."""
 
     NONE = ""
-    PASSWORD = "holds a password"
+    CREDENTIAL = "holds a password"
     UNUSABLE = (
         "is not usable: it holds white space, a control character or a character that "
         "is not printable ASCII"
@@ -134,9 +134,9 @@ class Refusal(enum.Enum):
     BRACKETS = "is not usable: it has no scheme and an '@' between '[' and ']'"
 
 
-ACCEPTED, PASSWORD, UNUSABLE, PORT, OPTION, LOGIN, BRACKETS = (
+ACCEPTED, CREDENTIAL, UNUSABLE, PORT, OPTION, LOGIN, BRACKETS = (
     Refusal.NONE,
-    Refusal.PASSWORD,
+    Refusal.CREDENTIAL,
     Refusal.UNUSABLE,
     Refusal.PORT,
     Refusal.OPTION,
@@ -145,7 +145,7 @@ ACCEPTED, PASSWORD, UNUSABLE, PORT, OPTION, LOGIN, BRACKETS = (
 )
 
 # The problem of the password refusal, which the paths of a build assert on their own.
-PROBLEM = PASSWORD.value
+PROBLEM = CREDENTIAL.value
 
 # The whole message of the resolver for each refusal, which is what `tool-resolve`
 # prints on standard error.
@@ -185,7 +185,7 @@ BRACKETS_REFUSAL = (
     f"scheme and no password:  {FIX}"
 )
 MESSAGES: dict[Refusal, str] = {
-    PASSWORD: PASSWORD_REFUSAL,
+    CREDENTIAL: PASSWORD_REFUSAL,
     UNUSABLE: UNUSABLE_REFUSAL,
     PORT: PORT_REFUSAL,
     OPTION: OPTION_REFUSAL,
@@ -210,12 +210,12 @@ CASES: tuple[Case, ...] = (
     Case(
         "a user name and a password",
         "https://{user}:{secret}@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "a password and no user name",
         "https://:{secret}@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case("a user name alone", "https://{user}@github.com/owner/repo.git", ACCEPTED),
     Case(
@@ -233,22 +233,22 @@ CASES: tuple[Case, ...] = (
     Case(
         "a password that holds an at sign",
         "https://{user}:pa@{secret}@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "a password that holds a colon",
         "https://{user}:a:{secret}@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "a password that ends in a colon",
         "https://{user}:{secret}:@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "several at signs in the user-info",
         "https://{user}@x:{secret}@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "a percent-encoded colon in the user name",
@@ -258,7 +258,7 @@ CASES: tuple[Case, ...] = (
     Case(
         "a percent-encoded colon and a password",
         "https://{user}%3Ax:{secret}@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "a percent-encoded at sign in a user name",
@@ -279,7 +279,7 @@ CASES: tuple[Case, ...] = (
     Case(
         "an ipv6 host and a password",
         "https://{user}:{secret}@[::1]:8443/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "an at sign in the path", "https://github.com/owner/repo@{secret}.git", ACCEPTED
@@ -300,17 +300,19 @@ CASES: tuple[Case, ...] = (
         ACCEPTED,
     ),
     Case(
-        "an http url", "http://{user}:{secret}@github.com:8080/owner/repo.git", PASSWORD
+        "an http url",
+        "http://{user}:{secret}@github.com:8080/owner/repo.git",
+        CREDENTIAL,
     ),
     Case(
         "an uppercase scheme",
         "HTTPS://{user}:{secret}@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "an ssh url with a password",
         "ssh://git:{secret}@github.com/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "an ssh url with a user name", "ssh://git@github.com/owner/repo.git", ACCEPTED
@@ -318,7 +320,7 @@ CASES: tuple[Case, ...] = (
     Case(
         "a file url with a password",
         "file://{user}:{secret}@localhost/srv/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case("a git url", "git://github.com/owner/repo.git", ACCEPTED),
     Case("an scp-like address", "git@github.com:owner/repo.git", ACCEPTED),
@@ -525,19 +527,23 @@ CASES: tuple[Case, ...] = (
         "https://github.com/owner/repo.git#{user}:{secret}@evil.example.invalid",
         ACCEPTED,
     ),
-    Case("a password and a query", "https://{user}:{secret}@github.com?t=1", PASSWORD),
     Case(
-        "a password and a fragment", "https://{user}:{secret}@github.com#frag", PASSWORD
+        "a password and a query", "https://{user}:{secret}@github.com?t=1", CREDENTIAL
+    ),
+    Case(
+        "a password and a fragment",
+        "https://{user}:{secret}@github.com#frag",
+        CREDENTIAL,
     ),
     Case(
         "a password and a query that holds an at sign",
         "https://{user}:{secret}@github.com?t=a@evil.example.invalid",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "a password and a fragment that holds an at sign",
         "https://{user}:{secret}@github.com#a@evil.example.invalid",
-        PASSWORD,
+        CREDENTIAL,
     ),
     # A token can be written in the query string or the fragment of a URL as well as in
     # its user-info, so a message shows an address as its scheme, its host and port, and
@@ -571,7 +577,7 @@ CASES: tuple[Case, ...] = (
     Case(
         "a password and a token in the query",
         "https://{user}:{secret}@github.com/owner/repo.git?token={secret}",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case(
         "a port that is not a number and a token in the query",
@@ -741,7 +747,7 @@ CASES: tuple[Case, ...] = (
     Case(
         "a password and a port that is not a number",
         "https://{user}:{secret}@github.com:abc/owner/repo.git",
-        PASSWORD,
+        CREDENTIAL,
     ),
     Case("an empty port", "https://github.com:/owner/repo.git", ACCEPTED),
     Case(

@@ -174,18 +174,20 @@ def _world(
     root: Path,
     provider: str,
     *,
-    shell: str = "bash",
+    login_shell: str = "bash",
     block: bool = True,
     noise: Sequence[str] = (),
     after: Sequence[str] = (),
     environment: dict[str, str] | None = None,
 ) -> World:
     """`provider`'s profile, pushed into a container whose startup files are those of
-    `shell`, with the startup block unless `block` is False, and the shell of `after`
-    run once the block has exported what it exports."""
+    `login_shell`, with the startup block unless `block` is False, and the shell of
+    `after` run once the block has exported what it exports."""
     key = sentinel("provider-key")
     mac, values = a_mac(with_any_service=key)
-    container = a_container(root, values, login_shell=shell, environment=environment)
+    container = a_container(
+        root, values, login_shell=login_shell, environment=environment
+    )
     install_startup(container, block=block, noise=noise, after=after)
     profile = a_profile_using(provider)
     push_profile(profile, container, mac, templates_dir=SHIPPED_TEMPLATES)
@@ -220,7 +222,7 @@ def _secret_fragment(provider: str) -> str:
 def test_a_key_the_login_shell_exports_passes(
     tmp_path: Path, provider: str, shell: str
 ) -> None:
-    world = _world(tmp_path, provider, shell=shell)
+    world = _world(tmp_path, provider, login_shell=shell)
 
     report = _verify(world)
 
@@ -236,7 +238,7 @@ def test_a_key_no_login_shell_exports_is_a_finding_naming_the_variable_and_provi
 ) -> None:
     """The fragment is in the container and the startup block that sources it is not,
     which is a container whose postCreate never ran."""
-    world = _world(tmp_path, provider, shell=shell, block=False)
+    world = _world(tmp_path, provider, login_shell=shell, block=False)
     assert world.container.path(_secret_fragment(provider)).is_file()
 
     report = _verify(world)
@@ -254,7 +256,7 @@ def test_a_key_that_is_exported_empty_is_a_finding(
 ) -> None:
     """A file that is not empty and exports nothing is what a `printenv` would print a
     blank line for."""
-    world = _world(tmp_path, provider, shell=shell)
+    world = _world(tmp_path, provider, login_shell=shell)
     world.container.write(
         _secret_fragment(provider), f"export {_variable(provider)}=''\n"
     )
@@ -316,7 +318,7 @@ def test_the_login_shell_the_check_starts_is_an_interactive_one(
     that was not interactive would never reach the block, so the check starts it as
     `userEnvProbe: loginInteractiveShell` does."""
     variable = _variable("zai")
-    world = _world(tmp_path, "zai", shell="bash")
+    world = _world(tmp_path, "zai", login_shell="bash")
     bash = shutil.which("bash")
     assert bash is not None
     not_interactive = world.container([bash, "-lc", f'[ -n "${{{variable}:-}}" ]'])
@@ -344,7 +346,7 @@ def test_what_a_login_shell_prints_is_not_read_as_the_key_being_set(
     """A message of the day or a notice from a profile script comes out of the shell
     before the probe's own answer, and the name of the variable and the word `set` in
     it say nothing."""
-    world = _world(tmp_path, "zai", shell=shell, block=False, noise=NOISE)
+    world = _world(tmp_path, "zai", login_shell=shell, block=False, noise=NOISE)
 
     report = _verify(world)
 
@@ -355,7 +357,7 @@ def test_what_a_login_shell_prints_is_not_read_as_the_key_being_set(
 def test_a_key_the_login_shell_exports_passes_whatever_the_login_prints(
     tmp_path: Path, shell: str
 ) -> None:
-    world = _world(tmp_path, "zai", shell=shell, noise=NOISE)
+    world = _world(tmp_path, "zai", login_shell=shell, noise=NOISE)
 
     assert _outcome(_verify(world), _key_item("ZAI_API_KEY")) is None
 
@@ -496,7 +498,7 @@ def test_a_key_that_a_startup_script_prints_itself_reaches_no_finding(
     world = _world(
         tmp_path,
         "zai",
-        shell=shell,
+        login_shell=shell,
         after=['echo "$ZAI_API_KEY"', 'echo "$ZAI_API_KEY" >&2', ending],
     )
     caplog.set_level(logging.DEBUG)
@@ -659,7 +661,7 @@ def test_no_value_reaches_a_line_a_log_a_command_line_or_a_tools_answer(
     shell: str,
     exported: bool,
 ) -> None:
-    world = _world(tmp_path, "zai", shell=shell, block=exported)
+    world = _world(tmp_path, "zai", login_shell=shell, block=exported)
     caplog.set_level(logging.DEBUG)
     before = len(world.container.calls)
 
@@ -2543,14 +2545,15 @@ def _wired(
     root: Path,
     edits: tuple[tuple[tuple[str, ...], object], ...],
     *,
-    shell: str,
+    login_shell: str,
     block: bool = True,
 ) -> tuple[Wire, Path, str]:
-    """A container with the startup files of `shell` and a Mac behind one wire, and the
-    profile on disk, `demo`, that the commands are given; the key is the third item."""
+    """A container with the startup files of `login_shell` and a Mac behind one wire,
+    and the profile on disk, `demo`, that the commands are given; the key is the third
+    item."""
     key = sentinel("provider-key")
     mac, values = a_mac(keychain_project="general-dev", with_any_service=key)
-    container = a_container(root / "container", values, login_shell=shell)
+    container = a_container(root / "container", values, login_shell=login_shell)
     install_startup(container, block=block)
     return Wire(container, mac), profile_on_disk(root, *edits, name=NAME), key
 
@@ -2572,7 +2575,7 @@ def test_the_command_prints_a_pass_for_a_key_the_login_shell_exports(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    wire, profile, _ = _wired(tmp_path, ZAI, shell="bash")
+    wire, profile, _ = _wired(tmp_path, ZAI, login_shell="bash")
     run_profile_command(monkeypatch, capsys, wire, PUSH, profile_file=profile)
 
     code, out, err = run_profile_command(
@@ -2589,7 +2592,7 @@ def test_the_command_says_a_rebuild_applies_a_key_that_is_not_exported(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    wire, profile, key = _wired(tmp_path, ZAI, shell="zsh", block=False)
+    wire, profile, key = _wired(tmp_path, ZAI, login_shell="zsh", block=False)
     run_profile_command(monkeypatch, capsys, wire, PUSH, profile_file=profile)
 
     code, out, err = run_profile_command(
@@ -2614,7 +2617,7 @@ def test_the_command_says_a_push_replaces_an_expired_session(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    wire, profile, _ = _wired(tmp_path, BEDROCK, shell="bash")
+    wire, profile, _ = _wired(tmp_path, BEDROCK, login_shell="bash")
     run_profile_command(monkeypatch, capsys, wire, PUSH, profile_file=profile)
     parsed = profile_module().load_profile(profile)
     wire.container.write(FRAGMENT, _fragment(parsed, _iso(_now() - 3600)))
@@ -2640,7 +2643,7 @@ def test_the_command_prints_a_pass_for_a_session_that_has_not_expired(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    wire, profile, _ = _wired(tmp_path, BEDROCK, shell="bash")
+    wire, profile, _ = _wired(tmp_path, BEDROCK, login_shell="bash")
     run_profile_command(monkeypatch, capsys, wire, PUSH, profile_file=profile)
 
     code, out, err = run_profile_command(

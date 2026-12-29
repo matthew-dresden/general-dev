@@ -722,6 +722,13 @@ class FakeContainer:
     ) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)
         translated = [self._translate(part) for part in command]
+        environment = self._environment()
+        # sh is looked up on the container's own PATH (the one the child runs under),
+        # the way the child's exec would, so a stand-in first on it is the sh that
+        # runs; nothing found is a failure, not a fall-back.
+        sh = shutil.which("sh", path=environment["PATH"])
+        if sh is None:
+            raise FileNotFoundError(f"sh was not found on {environment['PATH']}")
         # The text is the command's standard input as a file, not through a pipe this
         # process writes, for the reason `tests/test_profile_build.py::_seeded_clone`
         # gives.
@@ -729,11 +736,11 @@ class FakeContainer:
             given.write(("" if stdin is None else stdin).encode("utf-8"))
             given.seek(0)
             done = subprocess.run(
-                ["sh", "-c", f'umask {self.umask}; exec "$0" "$@"', *translated],
+                [sh, "-c", f'umask {self.umask}; exec "$0" "$@"', *translated],
                 stdin=given,
                 capture_output=True,
                 text=True,
-                env=self._environment(),
+                env=environment,
                 cwd=self.root,
                 check=False,
                 timeout=read_positive_seconds(
@@ -793,18 +800,20 @@ def a_mac(
     keychain_project: str = PROJECT,
     with_any_service: str | None = None,
     accounts: Sequence[str] = (),
-    token_prefix: str | None = None,
+    github_prefix: str | None = None,
 ) -> tuple[FakeMac, Mapping[str, str]]:
     """A Mac that answers for the fixture profile, and the sentinels it answers with.
 
     `accounts` names GitHub accounts beyond the fixture's two, each answered for by git
     and by `gh` under the keys `git-<account>` and `gh-<account>`. The answers of git
-    and of `gh` are sentinels, or tokens of the kind `token_prefix` names when that is
+    and of `gh` are sentinels, or tokens of the kind `github_prefix` names when that is
     given, which is what a push copies into a container.
     """
 
     def account_value(label: str) -> str:
-        return sentinel(label) if token_prefix is None else a_github_token(token_prefix)
+        return (
+            sentinel(label) if github_prefix is None else a_github_token(github_prefix)
+        )
 
     values = {
         "git-personal-user": account_value("git-personal"),

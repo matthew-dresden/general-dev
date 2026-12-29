@@ -30,6 +30,7 @@ from pathlib import Path
 
 from conftest import _function_body
 from docker_stub import command_timeout
+from gd_kit.executables import resolve_executable
 
 _ROOT = Path(__file__).resolve().parents[1]
 CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
@@ -80,7 +81,7 @@ LOCALES: dict[str, str | None] = {
 def installed_locales() -> set[str]:
     """The names `locale -a` lists, as this machine spells them."""
     done = subprocess.run(
-        ["locale", "-a"],
+        [resolve_executable("locale"), "-a"],
         capture_output=True,
         text=True,
         check=False,
@@ -125,12 +126,12 @@ def run_call(
     tmp_path: Path,
     call: str,
     *arguments: str,
-    shell: str | None = None,
+    login_shell: str | None = None,
     locale: str | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """`call`, which is shell text that reads `$1` and the arguments after it, run with
-    the functions of the rule defined, under `shell` (the first bash on PATH when none
-    is named) and `locale` (no locale setting when none is named).
+    the functions of the rule defined, under `login_shell` (the first bash on PATH when
+    none is named) and `locale` (no locale setting when none is named).
 
     The child's standard input is none, and its environment holds PATH, HOME and the
     locale and nothing else. The output is bytes, so a character that no locale decodes
@@ -142,7 +143,7 @@ def run_call(
         environment["LC_ALL"] = locale
     return subprocess.run(
         [
-            shell or shutil.which("bash") or "bash",
+            login_shell or resolve_executable("bash"),
             str(function_script(tmp_path, call)),
             *arguments,
         ],
@@ -159,11 +160,13 @@ def run_function(
     name: str,
     argument: str,
     *,
-    shell: str | None = None,
+    login_shell: str | None = None,
     locale: str | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """`name` of `container.sh` run alone over `argument`."""
-    return run_call(tmp_path, f'{name} "$1"', argument, shell=shell, locale=locale)
+    return run_call(
+        tmp_path, f'{name} "$1"', argument, login_shell=login_shell, locale=locale
+    )
 
 
 def text(done: subprocess.CompletedProcess[bytes]) -> tuple[str, str]:

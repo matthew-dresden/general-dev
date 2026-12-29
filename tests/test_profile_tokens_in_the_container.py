@@ -79,7 +79,7 @@ VERIFY = "profile-verify"
 DIFF = "profile-diff"
 
 # The name the token check gives its script, which is how a case finds its command.
-TOKEN_SCRIPT_NAME = "token-check"
+CHECK_SCRIPT_NAME = "token-check"
 
 
 def _problem(prefix: str) -> str:
@@ -136,7 +136,7 @@ def _pushed_once(
     """A container the fixture profile was pushed into: the credentials of the two
     accounts it declares, and `hosts.yml` signed in as both."""
     profile = profile_of()
-    mac, values = a_mac(token_prefix="gho_")
+    mac, values = a_mac(github_prefix="gho_")
     container = a_container(tmp_path_factory.mktemp("container"), values)
     push_profile(profile, container, mac)
     return profile, container
@@ -167,7 +167,7 @@ def test_a_container_that_was_just_pushed_with_tokens_of_every_kind_passes(
     """The tokens a push copies are token-shaped, so what passes here is what a real
     push leaves."""
     profile = profile_of()
-    mac, values = a_mac(token_prefix=prefix)
+    mac, values = a_mac(github_prefix=prefix)
     container = a_container(tmp_path, values)
     push_profile(profile, container, mac)
     for name in (CREDENTIALS, HOSTS):
@@ -685,7 +685,7 @@ def _with_tool_standing_in(
     """A container that runs the token check with the command `tool` replaced by the
     script `text`, and every other command, the collector's own `awk` among them, as
     `inner` does."""
-    return ToolStandingIn(inner, TOKEN_SCRIPT_NAME, tool, text)
+    return ToolStandingIn(inner, CHECK_SCRIPT_NAME, tool, text)
 
 
 @pytest.mark.parametrize("status", [1, 2])
@@ -1062,7 +1062,7 @@ def test_the_check_puts_no_value_on_its_command_line_or_in_its_answer(
     ran = [
         call
         for call in container.calls[before:]
-        if call.argv[3:4] == (TOKEN_SCRIPT_NAME,)
+        if call.argv[3:4] == (CHECK_SCRIPT_NAME,)
     ]
     assert len(ran) == len(ITEMS)
     assert "ghs_\n" in [call.stdout for call in ran], "the check did not see the token"
@@ -1352,7 +1352,7 @@ def test_a_container_that_lacks_a_tool_of_the_check_says_which_it_needs(
         if name != tool:
             (folder / name).symlink_to(found)
 
-    report = verify_profile(profile, ToolsOnPath(container, TOKEN_SCRIPT_NAME, folder))
+    report = verify_profile(profile, ToolsOnPath(container, CHECK_SCRIPT_NAME, folder))
 
     assert [_outcome(report, item) for item in ITEMS] == [NO_TOOL] * len(ITEMS)
 

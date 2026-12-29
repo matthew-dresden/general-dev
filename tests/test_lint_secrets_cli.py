@@ -41,6 +41,7 @@ from typing import cast
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import (
     credential_line,
     generated_root,
@@ -269,7 +270,7 @@ def _stage_gitlink(root: Path, relative: str) -> None:
     fake_commit_sha = (uuid.uuid4().hex + uuid.uuid4().hex)[:40]
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "update-index",

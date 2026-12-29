@@ -64,7 +64,7 @@ from executable_support import (
     started_commands,
     tool_printing_bytes,
 )
-from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 from refusal_support import (
     NEEDS_A_PERMISSION_REFUSAL,
     NO_LIST,
@@ -110,7 +110,14 @@ def _certs_module_path() -> Path:
 def _openssl_text(pem_path: Path) -> str:
     """`openssl x509 -noout -text` over a real generated certificate file."""
     result = subprocess.run(
-        ["openssl", "x509", "-noout", "-text", "-in", str(pem_path)],
+        [
+            resolve_executable("openssl"),
+            "x509",
+            "-noout",
+            "-text",
+            "-in",
+            str(pem_path),
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -136,7 +143,15 @@ def _openssl_text_from_pem(pem_text: str, tmp_path: Path, name: str) -> str:
 def _lifetime_days(pem_path: Path) -> int:
     """`notAfter - notBefore`, in whole days, for a real generated certificate."""
     result = subprocess.run(
-        ["openssl", "x509", "-noout", "-startdate", "-enddate", "-in", str(pem_path)],
+        [
+            resolve_executable("openssl"),
+            "x509",
+            "-noout",
+            "-startdate",
+            "-enddate",
+            "-in",
+            str(pem_path),
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -158,7 +173,14 @@ def _serial(cert_path: Path) -> str:
     """A real generated certificate's serial number, via `openssl x509 -noout
     -serial`."""
     result = subprocess.run(
-        ["openssl", "x509", "-noout", "-serial", "-in", str(cert_path)],
+        [
+            resolve_executable("openssl"),
+            "x509",
+            "-noout",
+            "-serial",
+            "-in",
+            str(cert_path),
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -171,7 +193,13 @@ def _verifies_against_ca(cert_path: Path, ca_cert_path: Path) -> bool:
     """Whether `cert_path` verifies against `ca_cert_path`, via `openssl verify
     -CAfile`."""
     result = subprocess.run(
-        ["openssl", "verify", "-CAfile", str(ca_cert_path), str(cert_path)],
+        [
+            resolve_executable("openssl"),
+            "verify",
+            "-CAfile",
+            str(ca_cert_path),
+            str(cert_path),
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -777,7 +805,7 @@ def test_main_create_ca_twice_via_cli_reports_error(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "unsafe_instance",
-    ["", "../../shared/secrets", "/tmp/escaped-instance", "with/slash", ".."],
+    ["", "../../shared/secrets", "/etc/escaped-instance", "with/slash", ".."],
 )
 def test_certpaths_rejects_unsafe_instance_names(
     tmp_path: Path, unsafe_instance: str
@@ -809,7 +837,7 @@ def test_certpaths_rejects_an_over_length_instance_name_matching_instances_bound
 
 @pytest.mark.parametrize(
     "unsafe_instance",
-    ["", "../../shared/secrets", "/tmp/escaped-instance"],
+    ["", "../../shared/secrets", "/etc/escaped-instance"],
 )
 def test_publication_set_rejects_unsafe_instance_names(unsafe_instance: str) -> None:
     certs = _import_certs()
@@ -1351,7 +1379,7 @@ def test_not_after_matches_an_independent_openssl_parse(
     certs = issued_material.certs
     result = subprocess.run(
         [
-            "openssl",
+            resolve_executable("openssl"),
             "x509",
             "-noout",
             "-enddate",
@@ -2115,7 +2143,7 @@ def test_publish_publishes_the_server_certificate_and_the_ca_that_signed_it(
 
     def _public_key(*args: str) -> str:
         return subprocess.run(
-            ["openssl", *args],
+            [resolve_executable("openssl"), *args],
             capture_output=True,
             text=True,
             check=True,
@@ -2864,14 +2892,21 @@ def test_publish_to_key_vault_publishes_the_server_pair_that_verifies(
     ca_path.write_text(stored[certs.AZURE_CA_NAME], encoding="utf-8")
     assert _verifies_against_ca(cert_path, ca_path)
     public_key = subprocess.run(
-        ["openssl", "x509", "-in", str(cert_path), "-pubkey", "-noout"],
+        [
+            resolve_executable("openssl"),
+            "x509",
+            "-in",
+            str(cert_path),
+            "-pubkey",
+            "-noout",
+        ],
         capture_output=True,
         text=True,
         check=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     key_public = subprocess.run(
-        ["openssl", "pkey", "-in", str(key_path), "-pubout"],
+        [resolve_executable("openssl"), "pkey", "-in", str(key_path), "-pubout"],
         capture_output=True,
         text=True,
         check=True,
@@ -3381,14 +3416,21 @@ def test_publish_to_secret_manager_publishes_the_server_pair_that_verifies(
     ca_path.write_text(stored[f"{prefix}-{certs.GCP_CA_ID}"], encoding="utf-8")
     assert _verifies_against_ca(cert_path, ca_path)
     public_key = subprocess.run(
-        ["openssl", "x509", "-in", str(cert_path), "-pubkey", "-noout"],
+        [
+            resolve_executable("openssl"),
+            "x509",
+            "-in",
+            str(cert_path),
+            "-pubkey",
+            "-noout",
+        ],
         capture_output=True,
         text=True,
         check=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     ).stdout
     key_public = subprocess.run(
-        ["openssl", "pkey", "-in", str(key_path), "-pubout"],
+        [resolve_executable("openssl"), "pkey", "-in", str(key_path), "-pubout"],
         capture_output=True,
         text=True,
         check=True,

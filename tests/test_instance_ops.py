@@ -229,7 +229,7 @@ def _git_root(tmp_path: Path) -> Path:
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",
@@ -243,7 +243,13 @@ def _git_root(tmp_path: Path) -> Path:
     )
     real_repo_root = _import_repo().find_root(Path(__file__).resolve().parent)
     committed_gitignore = subprocess.run(
-        ["git", "-C", str(real_repo_root), "show", "HEAD:.gitignore"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(real_repo_root),
+            "show",
+            "HEAD:.gitignore",
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -683,7 +689,7 @@ def test_scaffold_directory_is_ignored_by_git(
     assert lock_result.ignored
 
     status = subprocess.run(
-        ["git", "status", "--porcelain"],
+        [resolve_executable("git"), "status", "--porcelain"],
         cwd=root,
         capture_output=True,
         text=True,
@@ -698,7 +704,13 @@ def test_scaffold_directory_is_ignored_by_git(
     lines.remove(f"{directory}/")
     (root / ".gitignore").write_text("\n".join(lines) + "\n", encoding="utf-8")
     promoted = subprocess.run(
-        ["git", "check-ignore", "--no-index", "-v", f"{directory}/terragrunt.hcl"],
+        [
+            resolve_executable("git"),
+            "check-ignore",
+            "--no-index",
+            "-v",
+            f"{directory}/terragrunt.hcl",
+        ],
         cwd=root,
         capture_output=True,
         text=True,
@@ -864,7 +876,13 @@ def _git_root_gitignore_text() -> str:
     repo = _import_repo()
     real_repo_root = repo.find_root(Path(__file__).resolve().parent)
     return subprocess.run(
-        ["git", "-C", str(real_repo_root), "show", "HEAD:.gitignore"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(real_repo_root),
+            "show",
+            "HEAD:.gitignore",
+        ],
         check=True,
         capture_output=True,
         text=True,

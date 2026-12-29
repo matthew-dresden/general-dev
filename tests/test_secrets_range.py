@@ -40,6 +40,7 @@ from typing import Any
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import (
     commit_bytes,
     commit_text,
@@ -102,13 +103,28 @@ def test_root_commit_is_scanned_against_the_empty_tree(tmp_path: Path) -> None:
     main_root_commit = rev_parse(root, "HEAD")
 
     subprocess.run(
-        ["git", "-C", str(root), "checkout", "--orphan", "unrelated"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "checkout",
+            "--orphan",
+            "unrelated",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
-        ["git", "-C", str(root), "commit", "--allow-empty", "-m", "unrelated base"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "commit",
+            "--allow-empty",
+            "-m",
+            "unrelated base",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -511,13 +527,20 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(
     commit_text(root, "src/config.py", line, "add credential")
     adding_commit = rev_parse(root, "HEAD")
     subprocess.run(
-        ["git", "-C", str(root), "rm", "-q", "src/config.py"],
+        [resolve_executable("git"), "-C", str(root), "rm", "-q", "src/config.py"],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", "delete credential file"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "commit",
+            "-m",
+            "delete credential file",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -559,13 +582,27 @@ def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(
     commit_text(root, "src/old_config.py", line, "add credential at old path")
     adding_commit = rev_parse(root, "HEAD")
     subprocess.run(
-        ["git", "-C", str(root), "mv", "src/old_config.py", "src/new_config.py"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "mv",
+            "src/old_config.py",
+            "src/new_config.py",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", "rename credential file"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "commit",
+            "-m",
+            "rename credential file",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -610,13 +647,20 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_
         "add binary credential",
     )
     subprocess.run(
-        ["git", "-C", str(root), "rm", "-q", "blob.bin"],
+        [resolve_executable("git"), "-C", str(root), "rm", "-q", "blob.bin"],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", "delete binary credential file"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "commit",
+            "-m",
+            "delete binary credential file",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),

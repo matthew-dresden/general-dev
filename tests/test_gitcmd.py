@@ -28,7 +28,7 @@ from executable_support import (
     only_on_path,
     started_commands,
 )
-from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 from gd_kit.gitcmd import empty_tree_object_id, repository_root, run_git
 from gitfixtures import generated_root, init_repo
 
@@ -208,7 +208,7 @@ def test_run_git_feeds_input_bytes_to_the_command(tmp_path: Path) -> None:
         error_type=_CallerError,
     )
     independent = subprocess.run(
-        ["git", "-C", str(root), "hash-object", "--stdin"],
+        [resolve_executable("git"), "-C", str(root), "hash-object", "--stdin"],
         input=b"",
         capture_output=True,
         check=True,
@@ -283,7 +283,15 @@ def test_empty_tree_object_id_matches_an_independently_invoked_git_hash_object(
 
     independent = (
         subprocess.run(
-            ["git", "-C", str(root), "hash-object", "-t", "tree", "--stdin"],
+            [
+                resolve_executable("git"),
+                "-C",
+                str(root),
+                "hash-object",
+                "-t",
+                "tree",
+                "--stdin",
+            ],
             input=b"",
             capture_output=True,
             check=True,

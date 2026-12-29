@@ -30,6 +30,7 @@ from pathlib import Path
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from gitfixtures import (
     commit_text,
     generated_repository,
@@ -56,7 +57,7 @@ def _timeout() -> float:
 
 def _git(root: Path, *args: str) -> None:
     subprocess.run(
-        ["git", "-C", str(root), *args],
+        [resolve_executable("git"), "-C", str(root), *args],
         check=True,
         capture_output=True,
         timeout=_timeout(),
@@ -84,7 +85,7 @@ def _what_git_says(root: Path, *args: str) -> str:
     command's message with this and never with a phrase of its own.
     """
     done = subprocess.run(
-        ["git", "-C", str(root), *args],
+        [resolve_executable("git"), "-C", str(root), *args],
         capture_output=True,
         check=False,
         timeout=_timeout(),

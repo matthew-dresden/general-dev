@@ -695,13 +695,24 @@ def test_no_engine_runs_a_store_check() -> None:
         "list instead of spelling them (the list is "
         "tests/data/superseded-references.txt)"
     )
-    for store_word in ("gcloud", "describe-parameters", "keyvault", "ssm "):
+    for store_word in ("describe-parameters", "keyvault", "put-parameter"):
         assert store_word not in text, (
             f"no store call of any kind remains ({store_word!r} found)"
         )
     assert "${RD_DIR}/push-secrets.sh" not in text, (
         "the build runs no delivery: the payload it seeds is the container's "
         "copy, and no store publish exists to refresh"
+    )
+    # The one gcloud word and the ssm words left are the transports' own, not
+    # a store's: the IAP remedy a gcp engine's connect path names, and the EC2
+    # engine's port forward lines. Pinning them keeps the removal above
+    # honest: a store read reinstated for any kind adds a store's own gcloud
+    # or ssm line the transport does not own.
+    assert text.count("gcloud auth login") == 1, (
+        "the one gcloud line is the connect path's IAP remedy, not a store call"
+    )
+    assert "opening the ssm port forward" in text, (
+        "the EC2 transport's forward lines stay"
     )
 
 

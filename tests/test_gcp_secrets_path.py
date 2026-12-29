@@ -338,9 +338,13 @@ def test_the_docs_state_one_path_and_no_store_kind() -> None:
         "the TLS trio and the checksum are four"
     )
     gcp_requirements = _doc("docs/gcp-requirements.md")
-    assert "five" not in gcp_requirements.split("## ")[2], (
+    assert "Five secret vehicles" not in gcp_requirements, (
         "docs/gcp-requirements.md still counts five secret vehicles in its "
         "platform section: the TLS trio and the checksum are four"
+    )
+    assert "The five secrets exist" not in gcp_requirements, (
+        "docs/gcp-requirements.md still verifies five secrets: the TLS trio "
+        "and the checksum are four, and no shell-env vehicle exists"
     )
     readme = _doc(".devcontainer/remote-docker/README.md")
     assert "Secret Manager instead" not in readme and "store copy" not in readme, (

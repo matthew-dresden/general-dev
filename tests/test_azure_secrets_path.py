@@ -454,13 +454,19 @@ def test_no_build_step_carries_an_azure_staleness_probe() -> None:
         "staleness probe and the azure read it served are on that list (the "
         "list is tests/data/superseded-references.txt)"
     )
-    azure_store_words = ("keyvault", "az keyvault", "az login", "rd_require_cmd az")
+    azure_store_words = ("keyvault", "az keyvault", "rd_require_cmd az")
     for azure_store_word in azure_store_words:
         assert azure_store_word not in text, (
             f"no arm of any build step reaches a Key Vault "
             f"({azure_store_word!r} found): the azure arm is removed with its "
             "store"
         )
+    # The one az word left is the connect path's relay remedy, not a store
+    # probe; pinning it keeps the removal above honest: a store probe
+    # reinstated for any kind adds an az line the transport does not own.
+    assert text.count("az login") == 1, (
+        "the one az line is the connect path's relay remedy, not a store probe"
+    )
 
 
 # ---------------------------------------------------------------------------

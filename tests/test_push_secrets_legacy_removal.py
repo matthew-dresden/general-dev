@@ -236,3 +236,14 @@ def test_a_build_of_any_kind_reaches_no_publish() -> None:
         "the build runs no delivery: the payload it seeds is the container's "
         "copy, and no store publish exists to refresh"
     )
+
+
+def test_a_kind_no_arm_names_is_refused_at_the_tail(tmp_path: Path) -> None:
+    """A resolved kind that is neither ssh nor a seeded kind is refused, never
+    fallen off in silence: the delivery and the refusal name every kind there
+    is, so the tail stops a hand-set value that stands in for a resolution."""
+    run = _run_push_secrets(tmp_path, "weird")
+
+    assert run.result.returncode != 0, run.result.stdout[-600:]
+    assert "no channel" in run.result.stderr, run.result.stderr
+    assert run.calls == [], f"a kind no arm names runs nothing: {run.calls}"

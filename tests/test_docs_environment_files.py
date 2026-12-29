@@ -335,10 +335,19 @@ def test_no_store_publish_remains_to_refresh() -> None:
         "`shell.env` when it is newer than a stored copy: no kind holds a store "
         "copy, so there is nothing to compare and nothing to publish."
     )
-    assert "bootstrap" not in text, (
+    # No line pairs a postCreate bootstrap with the configuration file: the
+    # section's other bootstrap lines are the state store's, whose ensure
+    # predates and outlives this unit. The pairing runs on the raw lines,
+    # since the collapsed text has none.
+    paired = [
+        line
+        for line in _secrets_section_text().splitlines()
+        if "bootstrap" in line and "shell.env" in line
+    ]
+    assert not paired, (
         f"{_DOC_RELATIVE_PATH} still says publishing `shell.env` lets a "
         "container bootstrap itself from a store: every container reads the "
-        "seeded copy."
+        f"seeded copy. {paired!r}"
     )
 
 

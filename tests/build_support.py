@@ -634,12 +634,12 @@ def resolver_block(kind: str, certs_dir: Path) -> str:
     kind-shaped.
 
     The certificate directory holds the EC2 instance id the instance is linked to, which
-    a run against an EC2 engine requires before it makes any docker call. An azure
-    engine has no EC2 id behind it, so its block answers with an empty certificate
+    a run against an EC2 engine requires before it makes any docker call. An azure or
+    gcp engine has no EC2 id behind it, so its block answers with an empty certificate
     directory.
     """
     certs_dir.mkdir()
-    if kind != "azure":
+    if kind not in ("azure", "gcp"):
         (certs_dir / "instance-id").write_text(
             _synthetic_instance_id(17) + "\n", encoding="utf-8"
         )
@@ -647,8 +647,8 @@ def resolver_block(kind: str, certs_dir: Path) -> str:
         f"INSTANCE=an-instance\nDOCKER_CONTEXT={REMOTE_CONTEXT}\n"
         f"CERTS_DIR={certs_dir}\n"
     )
-    if kind == "azure":
-        return f"{common}KIND=azure\n"
+    if kind in ("azure", "gcp"):
+        return f"{common}KIND={kind}\n"
     if kind == "ssh":
         return (
             f"{common}KIND=ssh\nENGINE_HOST=engine.example.invalid\nENGINE_PORT=22\n"
@@ -728,7 +728,6 @@ def remote_environment(
         CLAUDE_VOLUME=CLAUDE_VOLUME,
         VSCODE_SERVER_VOLUME=f"vscode-server-{PROJECT}-{PROFILE}",
         VSCODE_EXTENSIONS_VOLUME=f"vscode-extensions-cache-{PROJECT}-{PROFILE}",
-        SKIP_SECRETS_CHECK="1",
         **{"TOOL_REF": "", **settings, **env},
     )
     resolver = resolver_bin(tmp_path, resolver_block(kind, tmp_path / "certs"))

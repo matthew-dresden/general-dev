@@ -928,19 +928,28 @@ def test_the_compute_module_depends_on_the_platform_unit() -> None:
 
 
 def test_the_platform_unit_carries_the_two_tier_secret_model() -> None:
-    """Five secrets from one list, the accessor role, no project-wide grant."""
+    """Four secrets from one list, the accessor role, no project-wide grant.
+
+    The three TLS material secrets and the checksum beside them are the
+    vehicles the platform unit creates; the configuration-payload vehicle that
+    rode beside them is gone with the store entry it held, which no release of
+    this shape publishes or reads.
+    """
     text = _read_code(_PLATFORM_MAIN)
     for leaf in (
         certs.GCP_SERVER_KEY_ID,
         certs.GCP_SERVER_CERT_ID,
         certs.GCP_CA_ID,
         certs.GCP_CHECKSUM_ID,
-        certs.GCP_SHELL_ENV_ID,
     ):
         assert f'"{leaf}",' in text, (
             f"the platform unit's secret list is missing the {leaf!r} leaf "
             "under its certs.py constant name"
         )
+    assert "shell-env" not in text, (
+        "the configuration payload has no vehicle: a gcp container reads the "
+        "copy its build seeds"
+    )
     assert "for_each = toset(local.secret_leaves)" in text
     assert '"roles/secretmanager.secretAccessor"' in text, (
         "the binding must be the accessor role and nothing wider"

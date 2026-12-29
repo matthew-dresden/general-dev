@@ -424,7 +424,7 @@ def _azure_store(vault: str) -> tuple[str, set[str]]:
     included."""
     legacy = _name_of(_AZURE, vault)
     others = {
-        "shell-env",
+        certs.GCP_SHELL_ENV_ID,
         *certs.AZURE_PUBLISHABLE.values(),
         f"{legacy}-old",
         f"old-{legacy}",
@@ -647,6 +647,7 @@ def _gcp_store(prefix: str) -> tuple[str, set[str]]:
     legacy = _name_of(_GCP, prefix)
     others = {
         *certs.gcp_instance_secret_ids(prefix),
+        certs.gcp_secret_id(prefix, certs.GCP_SHELL_ENV_ID),
         f"{legacy}-old",
         f"x{legacy}",
         legacy[:-1],

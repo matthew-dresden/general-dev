@@ -1,31 +1,28 @@
-"""Every store write this repository makes from a shell passes its value on a
-private file, not in argv, and no shell script writes to a retired store at all.
+"""No store write of any kind is made from a shell, and no shell write carries its
+value in argv.
 
 A process's arguments are readable by other processes on the same machine for
 as long as the call runs, and are echoed back verbatim by this repository's own
 failure translator (`rd_run` hands `"$@"` to `rd_aws_failed`). A value passed as
 `--value <secret>` is therefore exposed twice: once in the process table, and
-again in any error message. The Python client's own docstrings state the
-invariant that closes both -- the value travels on the child's stdin or in a
-`--file`/`--data-file` document -- and `tests/test_certs.py` pins it for that
-client.
+again in any error message.
 
-The shell entry point writes one store: `push-secrets.sh`'s gcp branch writes
-the payload to Secret Manager. This module pins the argv invariant for that
-call, and pins that no shell script writes a Parameter Store parameter or a
-Key Vault secret at all: the one writer left for each of those stores is
-`devcontainer_config.certs`' client, whose invariants `tests/test_certs.py`
-holds (the shell publishes that rode beside it are gone with the shell.env
-stores they served). It is a source scan rather than an execution test on
+The shell scripts write no store at all now: `push-secrets.sh`'s one delivery is
+the docker channel into an SSH container, where the value rides the exec's
+standard input (pinned by `tests/test_push_secrets_selection.py` and the
+behavioral runs beside it). The one writer of every store this repository keeps
+is `devcontainer_config.certs`' client, whose invariants `tests/test_certs.py`
+holds, and the shell publishes that rode beside it are gone with the shell.env
+stores they served. These scans are source scans rather than execution tests on
 purpose: the property is "no such call exists", which a test that runs one call
 cannot establish, and which must hold without a cloud account or a network to
 check it.
 
-The scan reads the scripts as text, so it cannot see a value assembled at run
+The scans read the scripts as text, so they cannot see a value assembled at run
 time through a variable holding `--value`. That construction would be a
-deliberate evasion rather than the ordinary mistake this guards against, and
-the scan-honesty test keeps the Secret Manager scan honest by requiring it to
-have found a real call of the kind that remains to inspect.
+deliberate evasion rather than the ordinary mistake these scans guard against;
+a shell script that writes any store at all fails the scan here, whatever it
+passes and however it passes it.
 """
 
 from __future__ import annotations
@@ -43,137 +40,54 @@ def _shell_scripts() -> list[Path]:
     return sorted(_RD_DIR.glob("*.sh"))
 
 
-_INVOCATION = re.compile(r"\bssm\s+put-parameter\b")
-
-# The azure twin, retired: the shell publish of `shell.env` to Key Vault is
-# gone with the azure store it served, so a Key Vault secret write in a shell
-# script would bypass the certs client that owns every write now.
-_KEYVAULT_INVOCATION = re.compile(r"\bkeyvault\s+secret\s+set\b")
-
-# The gcp twin: push-secrets.sh's gcp branch writes the same two payload
-# files to Secret Manager, and the same argv invariant applies -- the value
-# rides a `--data-file` on a private temporary file, never a `--data`
-# argument.
-_SECRET_MANAGER_INVOCATION = re.compile(r"\bsecrets\s+(create|versions\s+add)\b")
+# Each store CLI's write subcommand pair, anchored on the pair rather than the bare
+# word, which also occurs in a helper's name, a document's filename or a tool's own
+# `describe`/`list` reads. A write in a shell script is retired for every store this
+# repository keeps: the certs client owns every write, and no shell script is one.
+_INVOCATIONS = {
+    "aws ssm put-parameter": re.compile(r"\bssm\s+put-parameter\b"),
+    "az keyvault secret set": re.compile(r"\bkeyvault\s+secret\s+set\b"),
+    "gcloud secrets create": re.compile(r"\bsecrets\s+create\b"),
+    "gcloud secrets versions add": re.compile(r"\bsecrets\s+versions\s+add\b"),
+}
 
 
-def _invocations(text: str, pattern: re.Pattern[str]) -> list[str]:
-    """Each matching call in `text`, flattened across continuations.
-
-    Anchored on the subcommand pair rather than the bare string, which also
-    occurs in a helper's name and in the document's own filename; matching
-    those would report a call where there is none and, worse, would let a
-    real call hide among them.
-    """
-    joined = re.sub(r"\\\n\s*", " ", text)
-    return [line.strip() for line in joined.splitlines() if pattern.search(line)]
-
-
-def _put_parameter_invocations(text: str) -> list[str]:
-    """Each `aws ssm put-parameter` call in `text`, flattened across continuations."""
-    return _invocations(text, _INVOCATION)
-
-
-def _keyvault_set_invocations(text: str) -> list[str]:
-    """Each `az keyvault secret set` call in `text`, flattened across continuations."""
-    return _invocations(text, _KEYVAULT_INVOCATION)
-
-
-def _all_scripts() -> list[Path]:
-    return sorted(_RD_DIR.glob("*.sh"))
-
-
-def test_shell_scripts_exist_so_this_module_cannot_pass_vacuously() -> None:
+def _shell_scripts_exist() -> list[Path]:
     scripts = _shell_scripts()
     assert len(scripts) >= 3, (
         f"expected the remote-docker entry scripts, found {[p.name for p in scripts]}; "
         "the glob may have drifted and every assertion below would scan nothing"
     )
+    return scripts
 
 
-def test_no_shell_script_writes_a_parameter() -> None:
-    """The one parameter writer left is the certs client.
+def test_the_scan_holds_the_write_calls_it_claims_to_refuse() -> None:
+    """Each anchored pattern finds its call in a text shaped like the call, so a
+    pattern that stopped matching would not silently stop refusing."""
+    for label, pattern in _INVOCATIONS.items():
+        assert pattern.search(f"{label} --name=x"), (
+            f"the {label} pattern matches nothing, so the scan below refuses nothing"
+        )
 
-    The shell publish of `shell.env` was the only shell-level parameter writer,
-    and it is gone with the EC2 store it served; a parameter write that
-    reappears in a shell script would bypass the client whose argv invariants
-    `tests/test_certs.py` holds, so this scan refuses one the way the other
-    scans here refuse an argument-carried value.
-    """
+
+@pytest.mark.parametrize(
+    ("label", "pattern"),
+    sorted(_INVOCATIONS.items()),
+    ids=list(_INVOCATIONS),
+)
+def test_no_shell_script_writes_a_store(label: str, pattern: re.Pattern[str]) -> None:
     found = [
         (path.name, call)
-        for path in _shell_scripts()
-        for call in _put_parameter_invocations(path.read_text(encoding="utf-8"))
+        for path in _shell_scripts_exist()
+        for call in _invocations(path.read_text(encoding="utf-8"), pattern)
     ]
     assert not found, (
-        f"a shell script writes a Parameter Store parameter, beside the certs "
-        f"client that owns every write: {found}"
+        f"a shell script makes a {label} call, beside the certs client that owns "
+        f"every store write this repository keeps: {found}"
     )
 
 
-def test_no_shell_script_writes_a_keyvault_secret() -> None:
-    """The one Key Vault writer left is the certs client.
-
-    The shell publish of `shell.env` was the only shell-level Key Vault writer,
-    and it is gone with the azure store it served; a Key Vault write that
-    reappears in a shell script would bypass the client whose argv invariants
-    `tests/test_certs.py` holds, so this scan refuses one the way the other
-    scans here refuse an argument-carried value.
-    """
-    found = [
-        (path.name, call)
-        for path in _shell_scripts()
-        for call in _keyvault_set_invocations(path.read_text(encoding="utf-8"))
-    ]
-    assert not found, (
-        f"a shell script writes a Key Vault secret, beside the certs client "
-        f"that owns every write: {found}"
-    )
-
-
-def _secret_manager_invocations(text: str) -> list[str]:
-    """Each `gcloud secrets create` / `gcloud secrets versions add` call in
-    `text`, flattened across continuations."""
-    return _invocations(text, _SECRET_MANAGER_INVOCATION)
-
-
-def test_the_scan_finds_the_secret_manager_calls_it_claims_to_check() -> None:
-    """A repository that stopped writing Secret Manager secrets would make
-    the assertions below vacuous."""
-    found = [
-        (path.name, call)
-        for path in _all_scripts()
-        for call in _secret_manager_invocations(path.read_text(encoding="utf-8"))
-    ]
-    assert found, (
-        "no gcloud secrets create or versions add call found in any shell "
-        "script; the scan checks nothing"
-    )
-
-
-@pytest.mark.parametrize("script", _all_scripts(), ids=lambda path: path.name)
-def test_no_shell_script_passes_a_secret_manager_value_in_argv(script: Path) -> None:
-    """The Secret Manager twin of the put-parameter invariant: the value rides
-    `--data-file`, never a `--data` argument."""
-    offenders = [
-        call
-        for call in _secret_manager_invocations(script.read_text(encoding="utf-8"))
-        if re.search(r"--data(?!-file)", call)
-    ]
-    assert not offenders, (
-        f"{script.name} passes a secret value as an argument, exposing it in the "
-        f"process table and in any error this repository reports: {offenders}\n"
-        "Write it to a private file and pass --data-file=<path> instead, the way "
-        "devcontainer_config.certs.SecretManagerClient.write_secret does."
-    )
-
-
-def test_the_secret_manager_calls_use_the_data_file_form() -> None:
-    """Absence of `--data` is not enough: the calls must use the form that
-    replaced it."""
-    for script in _all_scripts():
-        for call in _secret_manager_invocations(script.read_text(encoding="utf-8")):
-            assert "--data-file=" in call, (
-                f"{script.name} writes a Secret Manager secret without --data-file: "
-                f"{call}"
-            )
+def _invocations(text: str, pattern: re.Pattern[str]) -> list[str]:
+    """Each matching call in `text`, flattened across continuations."""
+    joined = re.sub(r"\\\n\s*", " ", text)
+    return [line.strip() for line in joined.splitlines() if pattern.search(line)]

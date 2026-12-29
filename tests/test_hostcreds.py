@@ -1448,3 +1448,44 @@ def test_the_export_name_keeps_only_variable_safe_characters() -> None:
 
     assert name.startswith(hostcreds.AWS_EXPORT_NAME_PREFIX)
     assert re.fullmatch(r"AWS_EXPORT_[A-Z0-9_]+", name), name
+
+
+def test_an_expiration_that_is_not_a_string_is_refused_at_resolution() -> None:
+    """The last json boundary of the resolver: an `Expiration` field that
+    parsed as JSON but holds a number is not a timestamp, so the resolution
+    fails naming the field instead of carrying a value `render_env_fragment`
+    would refuse later, half way through a push.
+    """
+    hostcreds = _import_hostcreds()
+    spec = hostcreds.CredentialSpec(
+        name="AWS_TYPED_EXPIRY",
+        source=hostcreds.SOURCE_AWS_EXPORT,
+        labels={"profile": "sandbox"},
+    )
+    runner = _FakeRunner()
+    document = {"AccessKeyId": "AKI", "SecretAccessKey": "SK", "Expiration": 42}
+    runner.queue(_ok(json.dumps(document) + "\n"))
+
+    with pytest.raises(
+        hostcreds.ResolutionError, match=r"'Expiration' field is not a string"
+    ):
+        hostcreds.resolve_aws_export(spec, runner)
+
+
+def test_a_stored_document_that_is_not_an_object_is_refused_at_render() -> None:
+    """The render-side twin of the resolver's object boundary: a store value
+    that is valid JSON but a list, not an object, ends the render naming the
+    refresh command, never rendering `export AWS_ACCESS_KEY_ID=` of nothing.
+    """
+    hostcreds = _import_hostcreds()
+    spec = hostcreds.CredentialSpec(
+        name="AWS_LIST_STORE",
+        source=hostcreds.SOURCE_AWS_EXPORT,
+        labels={"profile": "sandbox"},
+    )
+    credential = hostcreds.ResolvedCredential(
+        spec=spec, value='["a list"]', expires_at=None
+    )
+
+    with pytest.raises(hostcreds.HostCredsError, match="not the JSON object"):
+        hostcreds.render_env_fragment(credential, "a-profile")

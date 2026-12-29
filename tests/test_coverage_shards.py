@@ -511,6 +511,41 @@ def test_a_damaged_database_is_reported_by_its_own_words(tmp_path: Path) -> None
     )
 
 
+def test_a_database_sqlite_answers_with_damage_is_named_its_own_way(
+    tmp_path: Path,
+) -> None:
+    """A shard file sqlite opens but whose `quick_check` reports damage in
+    rows instead of refusing is the branch between the two: the database is
+    connected, the check answers, and the answer is not `ok`. The freelist
+    headers name a page the file does not hold, which no read of the `file`
+    table ever touches, so the words are exactly the check's own and the
+    combine names the file unreadable by them.
+    """
+    import struct
+
+    from gd_kit.coverage_shards import _unreadable
+
+    answered = tmp_path / "answered"
+    with closing(sqlite3.connect(str(answered))) as connection:
+        connection.execute("CREATE TABLE file (a)")
+        connection.execute("INSERT INTO file VALUES (1)")
+    raw = bytearray(answered.read_bytes())
+    raw[32:36] = struct.pack(">I", 99)
+    raw[36:40] = struct.pack(">I", 1)
+    answered.write_bytes(raw)
+
+    assert _unreadable(answered) == "the database is damaged"
+
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "shard-1-of-1").write_bytes(answered.read_bytes())
+    with pytest.raises(
+        CoverageShardError,
+        match="unreadable: shard-1-of-1: the database is damaged",
+    ):
+        coverage_shards.check_data_files(data, "shard-{index}-of-{count}", 1)
+
+
 def test_a_command_failure_is_printed_and_exits_two(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

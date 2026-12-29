@@ -771,3 +771,52 @@ def test_parse_added_lines_rejects_a_binary_marker_matching_neither_form(
 
     assert "ERROR:" in str(exc_info.value)
     assert "deadbeef" in str(exc_info.value)
+
+
+def test_diff_new_file_path_rejects_a_quoted_header_that_names_no_b_path() -> None:
+    """AC-TEST-005: a C-quoted header whose unescaped path carries no `b/`
+    prefix fails naming it.
+
+    Git quotes a header path only for a byte the plain form cannot hold,
+    and then the quoted content always begins `b/`, so the prefix test's
+    false branch is unreachable through any real diff and is proven
+    directly here instead: the quoted form is read, the unescape succeeds,
+    and the path still cannot be trusted, so the scan refuses.
+    """
+    secrets_scan = import_secrets_scan()
+    line = '+++ "not-b/path.py"'
+
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="could not interpret"
+    ) as exc_info:
+        secrets_scan._diff_new_file_path(line, commit="deadbeef")
+
+    assert "ERROR:" in str(exc_info.value)
+    assert "deadbeef" in str(exc_info.value)
+    assert line in str(exc_info.value)
+
+
+def test_parse_added_lines_rejects_an_added_line_before_any_header(
+    tmp_path: Path,
+) -> None:
+    """AC-TEST-005: an added line reached with no file path and no hunk
+    position fails naming the line.
+
+    `git diff-tree -p -U0` never prints a `+` line outside a file section
+    whose `+++ b/<path>` and `@@` headers have been read, so this guard is
+    unreachable through any real diff and is proven directly here instead:
+    the section header names a file, but the hunk header that would set the
+    position is missing, and the parser refuses rather than guessing where
+    the line sits.
+    """
+    secrets_scan = import_secrets_scan()
+    diff_text = "diff --git a/s.txt b/s.txt\n+a value\n"
+
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="before resolving both"
+    ) as exc_info:
+        secrets_scan._parse_added_lines(diff_text, commit="deadbeef", root=tmp_path)
+
+    assert "ERROR:" in str(exc_info.value)
+    assert "deadbeef" in str(exc_info.value)
+    assert "+a value" in str(exc_info.value)

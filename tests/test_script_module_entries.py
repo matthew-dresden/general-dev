@@ -35,6 +35,50 @@ _USAGE_CASES = (
     ("state_store_gcp", "usage:"),
 )
 
+# The kit's own entries, reached as `python3 -m gd_kit.<module>`.
+_KIT_USAGE_CASES = (
+    ("conventional", "usage:"),
+    ("coverage_shards", "usage:"),
+    ("github_settings", "usage:"),
+)
+
+
+@pytest.mark.parametrize(("module", "fragment"), _KIT_USAGE_CASES)
+def test_a_kit_module_s_bare_invocation_answers_its_usage(
+    module: str,
+    fragment: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "argv", [f"gd_kit.{module}"])
+    with pytest.raises(SystemExit) as raised:
+        spec = importlib.util.find_spec(f"gd_kit.{module}")
+        assert spec is not None and spec.origin
+        runpy.run_path(spec.origin, run_name="__main__")
+
+    assert raised.value.code == 2, (
+        f"`python3 -m gd_kit.{module}` with no arguments exited "
+        f"{raised.value.code}; a bare invocation is a usage error and must exit 2"
+    )
+    assert fragment in capsys.readouterr().err
+
+
+# (module, a fragment its bare invocation prints to stderr). The transports,
+# certs and forwards answer through argparse's usage; the hand-rolled
+# argument readers print their own usage line in the same convention.
+_USAGE_CASES = (
+    ("helpline", "TARGET SCOPE DESCRIPTION"),
+    ("transport", "usage:"),
+    ("transport_ssh", "usage:"),
+    ("transport_azure", "usage:"),
+    ("transport_gcp", "usage:"),
+    ("certs", "usage:"),
+    ("forwards", "usage:"),
+    ("state_bucket", "usage:"),
+    ("state_store", "usage:"),
+    ("state_store_gcp", "usage:"),
+)
+
 
 def _run_as_script(module: str) -> None:
     """Execute the module's file the way `python3 -m devcontainer_config.<module>`

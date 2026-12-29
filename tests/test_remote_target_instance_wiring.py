@@ -36,6 +36,8 @@ from pathlib import Path
 
 from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
+from superseded_terms import hits_in
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _MAKEFILE = _REPO_ROOT / "Makefile"
@@ -126,7 +128,7 @@ def test_the_makefile_never_resolves_at_parse_time() -> None:
 def test_make_help_does_not_resolve_an_instance() -> None:
     """Observable proof of the parse-time rule: help works with nothing configured."""
     result = subprocess.run(
-        ["make", "help"],
+        [resolve_executable("make"), "help"],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
@@ -157,7 +159,7 @@ def test_the_resolver_is_the_only_policy_holder() -> None:
         text = path.read_text(encoding="utf-8")
         assert not re.search(r'"/devcontainer/\$\{PROJECT_NAME\}"', text), (
             f"{path.name} still derives a Parameter Store prefix from PROJECT_NAME "
-            "instead of consuming the resolved PARAMETER_PREFIX; that is the split "
+            "instead of consuming a resolved address; that is the split "
             "this replaced"
         )
 
@@ -379,30 +381,24 @@ def test_the_fatal_resolver_still_names_both_remedies() -> None:
     assert "DEFAULT_REMOTE_INSTANCE=<name>" in fatal
 
 
-def test_the_resolved_parameter_prefix_reaches_the_container() -> None:
-    """The container must be told the prefix, not left to derive one of its own.
+def test_no_container_is_told_a_parameter_store_prefix() -> None:
+    """The container must never be left deriving a store address of its own.
 
-    `.devcontainer/postcreate-wrapper.sh` defaults `DEVCONTAINER_SSM_PREFIX` to
-    `/devcontainer/$(basename "$(pwd)")` -- the workspace folder name. That is a
-    second, independent derivation of the address the resolver already owns, and
-    when the two disagree the container bootstraps from a different environment's
-    secrets. Observed against a real instance: with the instance named `sandbox`,
-    the container read `/devcontainer/general-dev/shell.env`, an unrelated
-    environment that happens to share the project's folder name.
-
-    Forwarding it through the generated override is what makes the container's
-    prefix the resolved one rather than a guess. The build hands the override
-    command the resolved prefix for an EC2 engine, guarded because the dispatch
-    prelude leaves `DEVCONTAINER_SSM_PREFIX` unset for an ssh engine, where no
-    Parameter Store prefix exists; the command sets it on the container's
-    environment (`tests/test_override_config.py` runs it for every kind).
+    `.devcontainer/postcreate-wrapper.sh` once defaulted the Parameter Store
+    prefix to `/devcontainer/$(basename "$(pwd)")` -- the workspace folder name
+    -- a second, independent derivation of the address the resolver owns, and
+    when the two disagreed the container bootstrapped from a different
+    environment's secrets. That derivation, the resolved prefix the build
+    handed the override command, and the command's container environment entry
+    are all gone with the store read they addressed: a container of a kind that
+    seeds reads the copy its build put in the volume, and the two store kinds
+    are told their own addressing (`DEVCONTAINER_VAULT_NAME`, the gcp pair)
+    through the same override command.
     """
     body = _function_body(
         "rdc_write_override_config", text=_CONTAINER_SH.read_text(encoding="utf-8")
     )
-    ec2_arm = body[body.index("ec2)") : body.index("azure)")]
-    assert '"DEVCONTAINER_SSM_PREFIX=${DEVCONTAINER_SSM_PREFIX:-}"' in ec2_arm, (
-        "the override command must be given the resolved prefix, guarded because the "
-        "prelude leaves it unset for an ssh engine"
+    assert hits_in(body) == [], (
+        "no Parameter Store prefix is handed to the override command for any kind "
+        "(the list is tests/data/superseded-references.txt)"
     )
-    assert "ssh)" not in body, "an ssh engine is given no prefix: the command clears it"

@@ -183,7 +183,7 @@ def test_a_helper_that_never_answers_ends_the_check_before_anything_is_made(
             tmp_path,
             kind,
             credential_helper=helper,
-            shell=shell,
+            login_shell=shell,
             CREDENTIAL_HELPER_TIMEOUT=SHORT_TIMEOUT,
         )
 
@@ -206,7 +206,7 @@ def test_a_helper_that_ignores_term_does_not_hold_the_build(
             tmp_path,
             "ssh",
             credential_helper=helper,
-            shell=shell,
+            login_shell=shell,
             CREDENTIAL_HELPER_TIMEOUT=SHORT_TIMEOUT,
         )
 
@@ -279,7 +279,7 @@ def test_a_helper_that_answers_the_check_and_not_the_clone_ends_the_seed(
             tmp_path,
             "ssh",
             credential_helper=helper,
-            shell=shell,
+            login_shell=shell,
             CREDENTIAL_HELPER_TIMEOUT=SHORT_TIMEOUT,
         )
 
@@ -342,7 +342,7 @@ def test_a_wait_that_is_not_whole_seconds_is_refused_by_name_before_anything_is_
         tmp_path,
         "ssh",
         credential_helper=helper,
-        shell=shell,
+        login_shell=shell,
         CREDENTIAL_HELPER_TIMEOUT=value,
     )
 
@@ -386,7 +386,7 @@ def test_a_wait_that_is_whole_seconds_is_used(
         tmp_path,
         "ssh",
         credential_helper=helper,
-        shell=shell,
+        login_shell=shell,
         CREDENTIAL_HELPER_TIMEOUT=_whole_seconds(multiple),
     )
 
@@ -404,7 +404,7 @@ def test_a_wait_of_the_most_digits_the_rule_allows_is_used(
         tmp_path,
         "ssh",
         credential_helper=helper,
-        shell=shell,
+        login_shell=shell,
         CREDENTIAL_HELPER_TIMEOUT=MOST_DIGITS,
     )
 
@@ -417,7 +417,7 @@ def test_a_helper_that_answers_in_time_is_used_with_the_bound_in_place(
     tmp_path: Path, shell: str
 ) -> None:
     build = RemoteBuild(
-        tmp_path, "ssh", shell=shell, CREDENTIAL_HELPER_TIMEOUT=_whole_seconds()
+        tmp_path, "ssh", login_shell=shell, CREDENTIAL_HELPER_TIMEOUT=_whole_seconds()
     )
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
@@ -438,7 +438,7 @@ def test_a_helper_that_exits_with_a_failure_is_still_the_answer_nothing_is_store
         tmp_path,
         "ssh",
         credential_helper=str(helper),
-        shell=shell,
+        login_shell=shell,
         CREDENTIAL_HELPER_TIMEOUT="30",
     )
 
@@ -465,7 +465,7 @@ NOT_ANSWERED = (125, 126, 127, 129, 137, 143)
 def test_a_git_that_answers_gives_its_user_then_its_secret_and_is_told_not_to_prompt(
     tmp_path: Path, shell: str
 ) -> None:
-    asked = ask(tmp_path, 0, seconds="30", shell=shell)
+    asked = ask(tmp_path, 0, seconds="30", login_shell=shell)
 
     assert asked.done.returncode == 0, asked.done.stderr
     assert asked.done.stdout.splitlines() == [
@@ -483,7 +483,7 @@ def test_a_git_that_answers_gives_its_user_then_its_secret_and_is_told_not_to_pr
 def test_a_git_that_exits_with_a_failure_holds_nothing_and_does_not_end_the_script(
     tmp_path: Path, status: int, shell: str
 ) -> None:
-    asked = ask(tmp_path, status, seconds="30", shell=shell)
+    asked = ask(tmp_path, status, seconds="30", login_shell=shell)
 
     assert asked.done.returncode == 0, asked.done.stderr
     assert "direct call returned" in asked.done.stdout, "an empty answer is no failure"
@@ -494,7 +494,7 @@ def test_a_git_that_exits_with_a_failure_holds_nothing_and_does_not_end_the_scri
 def test_a_call_that_ran_out_of_time_is_refused_naming_the_host_and_never_the_url(
     tmp_path: Path, shell: str
 ) -> None:
-    asked = ask(tmp_path, 124, seconds="30", shell=shell)
+    asked = ask(tmp_path, 124, seconds="30", login_shell=shell)
 
     assert asked.done.returncode == 1, asked.done.stdout
     assert "direct call returned" not in asked.done.stdout, "the script was ended"
@@ -509,7 +509,7 @@ def test_a_call_that_ran_out_of_time_is_refused_naming_the_host_and_never_the_ur
 def test_a_call_ended_by_a_signal_or_by_timeout_failing_is_not_read_as_nothing(
     tmp_path: Path, status: int, shell: str
 ) -> None:
-    asked = ask(tmp_path, status, seconds="30", shell=shell)
+    asked = ask(tmp_path, status, seconds="30", login_shell=shell)
 
     assert asked.done.returncode == 1, asked.done.stdout
     assert "direct call returned" not in asked.done.stdout
@@ -613,7 +613,9 @@ def test_a_machine_with_neither_timeout_nor_gtimeout_is_refused_for_the_credenti
 ) -> None:
     path = _stand_in_path(tmp_path, "sed", "tr")
 
-    asked = ask(tmp_path, 0, seconds="30", shell=shell, path=str(path), stand_in=False)
+    asked = ask(
+        tmp_path, 0, seconds="30", login_shell=shell, path=str(path), stand_in=False
+    )
 
     assert asked.done.returncode == 1, asked.done.stdout
     stderr = asked.done.stderr

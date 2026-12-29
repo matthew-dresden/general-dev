@@ -44,7 +44,7 @@ from executable_support import (
     only_on_path,
     started_commands,
 )
-from gd_kit.executables import ExecutableNotFoundError
+from gd_kit.executables import ExecutableNotFoundError, resolve_executable
 from gitfixtures import generated_root, init_repo, run_cli
 
 # The variable and the default bounding every process this suite starts.
@@ -110,7 +110,7 @@ def _repo_root(tmp_path: Path) -> Path:
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",

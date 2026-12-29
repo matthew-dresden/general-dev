@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -196,8 +197,14 @@ def _gate_script(bundle: str) -> str:
 
 
 def _run_gate(script: str, value: str) -> subprocess.CompletedProcess[str]:
+    # The gate's PATH is the restricted one the child runs under, so bash is looked up
+    # there, the way the child's own exec would; nothing found is a failure, not a
+    # fall-back.
+    bash = shutil.which("bash", path="/usr/bin:/bin")
+    if bash is None:
+        raise FileNotFoundError("bash was not found on /usr/bin:/bin")
     return subprocess.run(
-        ["bash", "-c", script],
+        [bash, "-c", script],
         env={"PATH": "/usr/bin:/bin", "GD_BUNDLES": value},
         capture_output=True,
         text=True,

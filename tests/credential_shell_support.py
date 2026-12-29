@@ -101,12 +101,12 @@ def ask(
     status: int,
     *,
     seconds: str | None,
-    shell: str,
+    login_shell: str,
     path: str | None = None,
     stand_in: bool = True,
 ) -> Asked:
     """`rdc_git_credentials` over `URL`, with `CREDENTIAL_HELPER_TIMEOUT` set to
-    `seconds` (unset when None), under `shell`.
+    `seconds` (unset when None), under `login_shell`.
 
     A stand-in `git` first on PATH exits with `status`, and answers with `CREDENTIAL`
     when that is 0. `path` is the whole PATH when a case names one, and `stand_in` false
@@ -145,7 +145,7 @@ def ask(
     if seconds is not None:
         environment["CREDENTIAL_HELPER_TIMEOUT"] = seconds
     done = subprocess.run(
-        [shell, str(script)],
+        [login_shell, str(script)],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

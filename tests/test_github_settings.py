@@ -1378,10 +1378,12 @@ def test_a_response_that_lacks_a_declared_setting_is_a_difference_naming_it(
 
 # What a write needs the live settings to look like, and the words that say which write
 # it was: the three writes `apply` sends, the repository `PATCH` and the ruleset `PUT`
-# and `POST`.
+# and `POST`. The words of the ruleset write are held once, here, and the f-strings
+# below are built from them.
+_UPDATE_RULESET = "update ruleset "
 _WRITE_KINDS = [
     pytest.param("PATCH", "update repository settings", id="repository-patch"),
-    pytest.param("PUT", f"update ruleset {BRANCH_RULESET}", id="ruleset-put"),
+    pytest.param("PUT", f"{_UPDATE_RULESET}{BRANCH_RULESET}", id="ruleset-put"),
     pytest.param("POST", f"create ruleset {BRANCH_RULESET}", id="ruleset-post"),
 ]
 _THE_WRITE = {
@@ -1585,7 +1587,7 @@ def test_a_second_apply_to_the_same_backup_path_is_refused_and_keeps_the_first_b
             "PATCH", True, "update repository settings", id="repository-settings"
         ),
         pytest.param(
-            "PUT", True, f"update ruleset {BRANCH_RULESET}", id="ruleset-update"
+            "PUT", True, f"{_UPDATE_RULESET}{BRANCH_RULESET}", id="ruleset-update"
         ),
         pytest.param(
             "POST", False, f"create ruleset {BRANCH_RULESET}", id="ruleset-create"

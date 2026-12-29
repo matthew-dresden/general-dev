@@ -696,35 +696,32 @@ none of them needs more than these steps.
 - Two private files that an earlier release's `make init` made besides the two
   this release makes: one listed the AWS profiles and one the host
   credentials. A profile holds both now ([profiles.md](profiles.md)), and
-  nothing reads them, so they can be deleted.
-- A container that an earlier release built, which belongs to no profile. No
-  target removes it, so it goes first, with docker.
-  - The `docker` commands here act on the active docker context. A container
-    that an earlier release built on a remote engine is on that engine, which
-    the local one does not find, so point docker at it first with
-    `make remote INSTANCE=<name>`, naming the instance that `make profile-list`
-    shows under ENGINE for a container it lists, or the instance you built it
-    on otherwise, and back with `make local` afterwards.
-  - A checkout cloned into the default folder `general-dev` has a container
-    with the project label `general-dev`, so it is found: `make status` shows
-    it as `Profile  none, built before profiles`, and `make profile-list` as
-    `unknown profile`. `make clean ALL=1 CONFIRM=destroy` would remove it, and
-    the container of every profile with it.
-  - A checkout cloned into a folder with another name has a container with
-    the project label of that name, so no target lists it. Find it with
-    `docker ps -a --filter label=devcontainer.project`.
-  - Look in its workspace volume for work that exists nowhere else, then remove
-    the container with `docker rm -f <container>`, and then its volumes with
-    `docker volume rm <volume>`.
-- A volume named `general-dev-<branch>` that an earlier release made. A
-  profile of the same name has the workspace volume `general-dev-<name>`, so
-  its build refuses while the old one exists. Docker does not remove a volume
-  that a container mounts, stopped or not, so the container above is removed
-  first, and then `docker volume rm <volume>` removes the volume. So does the
-  `make clean PROFILE=<name> ALLOW_UNPUSHED=1` that the refusal names, once no
-  container holds it ([a volume with no
-  container](devcontainer.md#a-volume-with-no-container) says why
-  `ALLOW_UNPUSHED=1` is needed).
+  nothing reads them. `make lint` names each one it finds in the checkout and
+  says to delete it, and fails the lint until it is gone.
+- A container that an earlier release built, which belongs to no profile, and
+  a volume named `general-dev-<branch>` that such a container's checkout was
+  cloned into. `make list-leftovers` lists both, on the engine it addresses,
+  with the command that removes each, and changes nothing;
+  `make list-leftovers ALL=1` sweeps every engine. `make status` shows a
+  container of this checkout as `Profile  none, built before profiles`, and
+  `make profile-list` as `unknown profile`.
+  - The removal is `make clean-leftovers ALL=1 CONFIRM=destroy`, which takes
+    the containers this project built before profiles, and the branch-keyed
+    volumes nothing mounts, on every engine, behind the same unpushed-work
+    guard every teardown of this repository runs. A volume nothing mounts is
+    work the guard has
+    looked at through no container, so it also needs
+    `ALLOW_UNPUSHED=1`; the refusal names the exact command
+    (`make clean-leftovers CONFIRM=destroy ALLOW_UNPUSHED=1`).
+  - A container of another project's name is listed, never removed: beside it
+    the inventory prints the `docker --context <context> rm -f <container>`
+    command that removes it, on the engine it was found on. Look in its
+    workspace volume for work that exists nowhere else first. Docker does not
+    remove a volume that a container mounts, stopped or not, so the container
+    is removed first, and then its volumes with
+    `docker volume rm <volume>` ([a volume with no
+    container](devcontainer.md#a-volume-with-no-container) says why
+    `ALLOW_UNPUSHED=1` is needed).
 - Keychain items stored under the old service. The default service is
   `devcontainer/general-dev/<NAME>`, with the project name this repository
   pins where an earlier release put the name of the folder it was cloned into,
@@ -737,18 +734,20 @@ none of them needs more than these steps.
   those releases wrote it to the store of an EC2, Azure or Google Cloud engine
   as a Parameter Store parameter, a Key Vault secret or a Secret Manager
   secret, beside `shell.env`. Nothing reads it. The `make push-secrets` of this
-  release removes that one entry, by its exact name, once it has published
+  release removes that one entry, by its exact name, from the stores it still
+  publishes to (Key Vault and Secret Manager), once it has published
   `shell.env`, and prints one line that says `removed` or, when the entry is
   not there, `absent`, so a second run is safe. `make instance-deploy` runs it
-  too. An SSH engine has no store, and none of this runs for it.
+  too. An SSH engine has no store, and none of this runs for it; an EC2
+  instance's store is no longer written at all, and the entry an existing EC2
+  instance still holds is the work of issue #84, which owns the leftovers in
+  existing instances.
   - A build or a rebuild that publishes `shell.env` removes nothing, so a store
     that refuses the removal cannot fail it. `SECRETS_PUBLISH_ONLY=1 make
     push-secrets` publishes and removes nothing in the same way, for an operator
     who may not delete the entry; any other value than 0 or 1 stops the run.
   - It needs the permission to delete that one entry (and, in a Key Vault, to
-    list the secrets by name). On EC2 it deletes as the AWS profile
-    `REMOTE_AWS_PROFILE` names, the one the publish uses, whatever access keys
-    the shell exports. A store that answers with a failure, such as a
+    list the secrets by name). A store that answers with a failure, such as a
     denied permission, stops the run with the cause and exits non-zero after the
     publish has succeeded, and is never reported as `absent`. Fix the cause and
     run `make push-secrets INSTANCE=<name>` again.
@@ -999,9 +998,9 @@ The lifecycle is five targets:
 - Retire: `make engine-remove INSTANCE=<name> CONFIRM=remove`, refused while a
   project container still exists on the engine
 
-- Configuration reaches such an engine's container through the volume, not
-  Parameter Store: the build seeds the same transformed payload the EC2 path
-  publishes straight into the freshly cloned workspace (fresh on every rebuild).
+- Configuration reaches such an engine's container through the volume, not a
+  store: the build seeds the transformed payload straight into the freshly
+  cloned workspace (fresh on every rebuild), the same way an EC2 build seeds it.
 - `make push-secrets` refreshes `shell.env` in the running container over
   stdin, so a config change needs no rebuild.
 - Both channels and their guarantees are in [devcontainer.md](devcontainer.md)'s

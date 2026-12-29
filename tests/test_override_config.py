@@ -65,14 +65,13 @@ PROFILE = "demo"
 REF = "profiles/demo/v1.2.3"
 
 # The values an engine's patch is made from, named as the container's own environment
-# names them.
-SSM_PREFIX = "/devcontainer/general-dev"
+# names them. An EC2 engine takes no value: its container is seeded the payload, and
+# no Parameter Store prefix reaches any container.
 VAULT_NAME = "vault-for-an-instance"
 GCP_PROJECT = "project-for-an-instance"
 SECRETS_PREFIX = "prefix-for-an-instance"
 
 ENGINE_VALUES = {
-    "DEVCONTAINER_SSM_PREFIX": SSM_PREFIX,
     "DEVCONTAINER_VAULT_NAME": VAULT_NAME,
     "DEVCONTAINER_GCP_PROJECT": GCP_PROJECT,
     "DEVCONTAINER_SECRETS_PREFIX": SECRETS_PREFIX,
@@ -435,13 +434,14 @@ def test_a_mount_whose_target_is_not_text_is_refused(tmp_path: Path) -> None:
 # 8: the cloud engines keep the patch they always had
 # ---------------------------------------------------------------------------
 
-# What each kind adds to the container's environment, besides what every build adds. An
-# engine that is not a cloud one adds nothing, an ssh engine adds the prefix empty, as
-# it always did.
+# What each kind adds to the container's environment, besides what every build adds.
+# An engine whose container reads the seeded copy (local, ssh, ec2) adds nothing: no
+# Parameter Store prefix reaches any container. The two kinds whose container still
+# bootstraps from their store are told their own addressing.
 ENGINE_PATCHES = {
     "local": {},
-    "ec2": {"DEVCONTAINER_SSM_PREFIX": SSM_PREFIX},
-    "ssh": {"DEVCONTAINER_SSM_PREFIX": ""},
+    "ec2": {},
+    "ssh": {},
     "azure": {
         "DEVCONTAINER_ENGINE_KIND": "azure",
         "DEVCONTAINER_VAULT_NAME": VAULT_NAME,
@@ -612,7 +612,6 @@ def test_the_container_user_keeps_the_images_uid_on_every_engine(
 @pytest.mark.parametrize(
     ("kind", "missing"),
     [
-        ("ec2", "DEVCONTAINER_SSM_PREFIX"),
         ("azure", "DEVCONTAINER_VAULT_NAME"),
         ("gcp", "DEVCONTAINER_GCP_PROJECT"),
         ("gcp", "DEVCONTAINER_SECRETS_PREFIX"),
@@ -1001,41 +1000,26 @@ def test_the_container_is_told_its_bundles_and_its_tool_ref(
     assert environment["KEPT"] == "from the base", "the rest of the environment is kept"
 
 
-@pytest.mark.parametrize("bundles", [["terraform"], [], ["azure", "k8s", "node"]])
-def test_an_ec2_engine_whose_profile_leaves_out_aws_is_refused(
-    tmp_path: Path, bundles: list[str]
-) -> None:
-    stderr = refused(
-        tmp_path,
-        bundles=bundles,
-        kind="ec2",
-        DEVCONTAINER_SSM_PREFIX=SSM_PREFIX,
-    )
-
-    assert "ec2" in stderr and "aws" in stderr, stderr
-    assert '"bundles"' in stderr, (
-        f"the message names the profile key to change: {stderr!r}"
-    )
-
-
-@pytest.mark.parametrize("bundles", [None, ["aws"], ["aws", "terraform"]])
-def test_an_ec2_engine_whose_profile_installs_aws_is_built(
+@pytest.mark.parametrize("bundles", [None, [], ["terraform"], ["aws", "terraform"]])
+def test_an_ec2_engine_built_whatever_the_profile_installs(
     tmp_path: Path, bundles: list[str] | None
 ) -> None:
-    override = override_of(tmp_path, kind="ec2", bundles=bundles, values=ENGINE_VALUES)
+    """The aws bundle was forced on an EC2 profile so the container's postCreate
+    could read its store with the AWS CLI; the container reads the seeded file now,
+    so no bundle is forced and the profile's own list is the whole decision."""
+    override = override_of(tmp_path, kind="ec2", bundles=bundles)
 
-    assert set(bundle_features("aws")) <= set(features_of(override))
-
-
-@pytest.mark.parametrize("kind", ["local", "ssh", "azure", "gcp"])
-def test_an_engine_that_is_not_ec2_is_built_whether_or_not_the_profile_installs_aws(
-    tmp_path: Path, kind: str
-) -> None:
-    override = override_of(
-        tmp_path, kind=kind, bundles=["terraform"], values=ENGINE_VALUES
-    )
-
-    assert not set(bundle_features("aws")) & set(features_of(override))
+    listed = DEFAULT_BUNDLES if bundles is None else bundles
+    expected = [
+        *core_features(),
+        *(
+            feature
+            for name in BUNDLES
+            if name in listed
+            for feature in bundle_features(name)
+        ),
+    ]
+    assert list(features_of(override)) == expected
 
 
 def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(

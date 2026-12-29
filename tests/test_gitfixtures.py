@@ -41,6 +41,7 @@ import gitfixtures
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from gitfixtures import (
     commit_text,
     generated_repository,
@@ -140,13 +141,13 @@ def _commit_in_a_fresh_repository(parent: Path, env: Mapping[str, str]) -> int:
         )
     (root / "seed.txt").write_text("seed\n", encoding="utf-8")
     subprocess.run(
-        ["git", "-C", str(root), "add", "seed.txt"],
+        [resolve_executable("git"), "-C", str(root), "add", "seed.txt"],
         check=True,
         env=dict(env),
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     done = subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", "seed"],
+        [resolve_executable("git"), "-C", str(root), "commit", "-m", "seed"],
         capture_output=True,
         env=dict(env),
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -200,7 +201,13 @@ def _fill_with_no_helper(parent: Path, env: Mapping[str, str]) -> int:
     )
     with question.open(encoding="utf-8") as stdin:
         done = subprocess.run(
-            ["git", "-c", "credential.helper=", "credential", "fill"],
+            [
+                resolve_executable("git"),
+                "-c",
+                "credential.helper=",
+                "credential",
+                "fill",
+            ],
             stdin=stdin,
             capture_output=True,
             text=True,
@@ -293,7 +300,7 @@ def test_a_variable_git_reports_as_local_to_a_repository_is_dropped(name: str) -
 
 def _local_env_variables_reported_by_git() -> list[str]:
     return subprocess.run(
-        ["git", "rev-parse", "--local-env-vars"],
+        [resolve_executable("git"), "rev-parse", "--local-env-vars"],
         capture_output=True,
         text=True,
         check=True,
@@ -415,7 +422,7 @@ def test_a_fixture_commit_lands_in_the_fixture_repository(tmp_path: Path) -> Non
 
     assert rev_parse(root, "HEAD") == commit
     git_dir = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--absolute-git-dir"],
+        [resolve_executable("git"), "-C", str(root), "rev-parse", "--absolute-git-dir"],
         capture_output=True,
         text=True,
         check=True,
@@ -438,7 +445,13 @@ def test_a_generated_repository_is_a_fresh_repository_at_its_resolved_path(
     for root in (first, second):
         assert real.resolve() in root.parents
         top = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            [
+                resolve_executable("git"),
+                "-C",
+                str(root),
+                "rev-parse",
+                "--show-toplevel",
+            ],
             capture_output=True,
             text=True,
             check=True,
@@ -454,7 +467,7 @@ def _fingerprint(repository: Path) -> dict[str, object]:
 
     def git(*args: str) -> str:
         return subprocess.run(
-            ["git", "-C", str(repository), *args],
+            [resolve_executable("git"), "-C", str(repository), *args],
             capture_output=True,
             text=True,
             check=True,
@@ -486,7 +499,14 @@ def test_the_fingerprint_sees_a_change_to_the_repository_config(tmp_path: Path) 
     assert _fingerprint(root) == before
 
     subprocess.run(
-        ["git", "-C", str(root), "config", "commit.gpgsign", "true"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "config",
+            "commit.gpgsign",
+            "true",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),

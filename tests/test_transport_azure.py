@@ -58,8 +58,8 @@ _CONTEXT = context_name(_NAME)
 _OTHER_CONTEXT = context_name("other")
 _NAMESPACE = "gd-azrelay.servicebus.windows.net"
 _HYBRID_CONNECTION = "gd-azrelay"
-_TOKEN = "test-token-value"
-_OTHER_TOKEN = "fresh-token-value"
+_CREDENTIAL = "test-token-value"
+_OTHER_CREDENTIAL = "fresh-token-value"
 
 # An upper-bound safety guard for the tests that wait on real threads and
 # one real signal -- a bound on how long the test may take, never a
@@ -227,13 +227,17 @@ def test_relay_endpoint_never_carries_sb_hc_id_or_a_query_token() -> None:
         )
         assert "sb-hc-id" not in url
         assert "sb-hc-token" not in url
-        assert _TOKEN not in url
+        assert _CREDENTIAL not in url
 
 
 def test_handshake_request_carries_the_token_header_and_never_an_sb_hc_id() -> None:
     transport_azure = _import_transport_azure()
     with_token = transport_azure.build_handshake_request(
-        _NAMESPACE, 443, "/$hc/gd-azrelay?sb-hc-action=connect", "client-key", _TOKEN
+        _NAMESPACE,
+        443,
+        "/$hc/gd-azrelay?sb-hc-action=connect",
+        "client-key",
+        _CREDENTIAL,
     )
     assert with_token == (
         f"GET /$hc/gd-azrelay?sb-hc-action=connect HTTP/1.1\r\n"
@@ -242,7 +246,7 @@ def test_handshake_request_carries_the_token_header_and_never_an_sb_hc_id() -> N
         "Connection: Upgrade\r\n"
         "Sec-WebSocket-Key: client-key\r\n"
         "Sec-WebSocket-Version: 13\r\n"
-        f"ServiceBusAuthorization: {_TOKEN}\r\n"
+        f"ServiceBusAuthorization: {_CREDENTIAL}\r\n"
         "\r\n"
     )
     assert "sb-hc-id" not in with_token
@@ -333,7 +337,7 @@ def test_handshake_error_401_names_az_login_and_the_refresh_remedy() -> None:
     assert error.status == 401
     assert "az login" in str(error)
     assert f"make connect-refresh INSTANCE={_NAME}" in str(error)
-    assert _TOKEN not in str(error)
+    assert _CREDENTIAL not in str(error)
 
 
 def test_handshake_error_404_no_listener_names_the_connect_refresh_remedy() -> None:
@@ -368,13 +372,13 @@ def test_handshake_error_other_statuses_stay_generic_and_redacted() -> None:
     # The redaction happens where the raw answer is read (the WebSocket
     # passes the body through `_redact` before raising); the test drives
     # that exact call site so the chain is the production one.
-    body = transport_azure._redact(f"malformed token {_TOKEN}", [_TOKEN])
+    body = transport_azure._redact(f"malformed token {_CREDENTIAL}", [_CREDENTIAL])
     error = transport_azure.RelayHandshakeError(status=500, body=body, instance=_NAME)
     message = str(error)
     assert "500" in message
     assert "az login" not in message
     assert "The relay listener is not running" not in message
-    assert _TOKEN not in message, "a handshake failure must never echo the token"
+    assert _CREDENTIAL not in message, "a handshake failure must never echo the token"
 
 
 # ---------------------------------------------------------------------------
@@ -409,10 +413,10 @@ def test_parse_token_expiry_accepts_epoch_and_local_string_shapes() -> None:
 
 def test_parse_token_payload_returns_the_pair_and_refuses_gaps() -> None:
     transport_azure = _import_transport_azure()
-    token, expiry = transport_azure.parse_token_payload(
+    presented, expiry = transport_azure.parse_token_payload(
         '{"accessToken": "abc", "expiresOn": 1893456000, "subscription": "s"}'
     )
-    assert token == "abc"
+    assert presented == "abc"
     assert expiry == 1893456000.0
     for bad_stdout in ('{"expiresOn": 1}', '{"accessToken": ""}', "not json", "[]"):
         with pytest.raises(transport_azure.RelayConfigError):
@@ -948,7 +952,8 @@ class _TestRelayServer:
                 hashlib.sha1(
                     (client_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode(
                         "ascii"
-                    )
+                    ),
+                    usedforsecurity=False,
                 ).digest()
             ).decode("ascii")
             conn.sendall(
@@ -1044,7 +1049,7 @@ def _plain_dial(host: str, port: int, timeout_seconds: float) -> socket.socket:
 
 
 def _loopback_sender_opener(
-    transport_azure: ModuleType, relay_port: int, token: str = _TOKEN
+    transport_azure: ModuleType, relay_port: int, token: str = _CREDENTIAL
 ) -> Callable[[], object]:
     """A sender opener against the loopback test server, for the bridge tests."""
 
@@ -1071,7 +1076,7 @@ def test_relay_websocket_echoes_binary_and_answers_pings_over_loopback() -> None
     try:
         websocket = transport_azure.RelayWebSocket(
             f"wss://127.0.0.1:{port}/$hc/x?sb-hc-action=connect",
-            _TOKEN,
+            _CREDENTIAL,
             timeout_seconds=_HANG_GUARD_SECONDS,
             dial=_plain_dial,
         )
@@ -1086,7 +1091,7 @@ def test_relay_websocket_echoes_binary_and_answers_pings_over_loopback() -> None
         assert payload == b"after-ping"
         heads = server.handshake_heads
         assert len(heads) == 1
-        assert f"ServiceBusAuthorization: {_TOKEN}" in heads[0]
+        assert f"ServiceBusAuthorization: {_CREDENTIAL}" in heads[0]
         websocket.send_close()
         assert websocket.recv_message() is None, (
             "a peer close reads as None, not an error"
@@ -1463,7 +1468,8 @@ class _ScriptedRelayPeer:
                 hashlib.sha1(
                     (client_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode(
                         "ascii"
-                    )
+                    ),
+                    usedforsecurity=False,
                 ).digest()
             ).decode("ascii")
             conn.sendall(

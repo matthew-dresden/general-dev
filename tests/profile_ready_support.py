@@ -157,7 +157,7 @@ sys.exit("stand-in: no answer for " + COMMAND)
 # What the fixture profile declares, which a readiness check asks this machine for: two
 # keychain secrets (one with the default service and no account, one with both labels),
 # two GitHub accounts, and one exported AWS session.
-TOKEN = "EXAMPLE_API_TOKEN"
+API_KEY = "EXAMPLE_API_TOKEN"
 ZAI = "ZAI_API_KEY"
 ZAI_SERVICE = "example-service"
 ZAI_ACCOUNT = "personal-user"

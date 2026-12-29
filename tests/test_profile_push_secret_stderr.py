@@ -63,7 +63,7 @@ LATER_LINE = "a line after the first, which is never quoted"
 
 # What the push is asked to take away, so its plan holds a step of every kind.
 GONE_ACCOUNT = "gone-user"
-GONE_SECRET = "GONE_SECRET"
+GONE_KEY = "GONE_KEY"
 GONE_AWS = "gone-aws"
 
 # A `gh` that fails the way a tool that echoes what it was given does: it says its
@@ -300,7 +300,7 @@ def _prepared(tmp_path: Path) -> _Prepared:
     observed = replace(
         empty,
         gh_accounts=empty.gh_accounts | {GONE_ACCOUNT},
-        secrets=empty.secrets | {GONE_SECRET},
+        secrets=empty.secrets | {GONE_KEY},
         aws_export=empty.aws_export | {GONE_AWS},
         files=empty.files | {account_identity_path(GONE_ACCOUNT)},
     )

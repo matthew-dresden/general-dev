@@ -4,9 +4,9 @@ set -euo pipefail
 # shellcheck source=.devcontainer/remote-docker/lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # The one remote transform of the configuration payload, shared with
-# push-secrets.sh's Parameter Store publish: sourcing it here is what lets
-# the SSH engine's volume seed apply the exact rules the EC2 path publishes,
-# rather than a second copy of them.
+# push-secrets.sh's store publishes: sourcing it here is what lets the volume
+# seed of every kind whose container reads it apply the exact rules those
+# stores publish, rather than a second copy of them.
 # shellcheck source=.devcontainer/remote-docker/config-payload.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
 
@@ -24,7 +24,6 @@ rd_set_project_name
 : "${CONTAINER_UID_GID:=1000:1000}"
 : "${CLONE_IMAGE:=mcr.microsoft.com/devcontainers/base:ubuntu}"
 : "${DEVCONTAINER_CLI:=devcontainer}"
-: "${DEVCONTAINER_SSM_PREFIX:=/devcontainer/${PROJECT_NAME}}"
 : "${CONTAINER_WORKSPACES_ROOT:=/workspaces}"
 # Where a seed container sees what it is to read, so a build can never change it: the checkout the
 # local engine clones the workspace from, mounted read-only.
@@ -835,11 +834,14 @@ rdc_build_prereqs() {
 
   # What the build seeds, and what it clones with, is read here and not once the first volume
   # exists: a build that finds either missing after it made a volume has a volume to clean up, and
-  # a rebuild that finds it after the removal has nothing to build from (decision D21). The
-  # engines whose container bootstraps shell.env from a store are given none.
-  if [ "$(rdc_backend)" != "remote" ] || [ "$(rd_engine_kind)" = "ssh" ]; then
-    rdc_require_shell_env
-  fi
+  # a rebuild that finds it after the removal has nothing to build from (decision D21). Every
+  # engine's build seeds shell.env, so every engine's build requires it; the two kinds whose
+  # container still bootstraps from their store at postCreate (azure and gcp, until their kinds'
+  # seed units land) are the exception.
+  case "$(rdc_backend):$(rd_engine_kind)" in
+    remote:azure | remote:gcp) ;;
+    *) rdc_require_shell_env ;;
+  esac
   if [ "$clones_origin" -eq 1 ]; then
     rdc_origin_credentials "$origin" > /dev/null
   fi
@@ -862,17 +864,22 @@ rdc_require_shell_env() {
 }
 
 rdc_ensure_secrets_current() {
-  [ "${SKIP_SECRETS_CHECK:-0}" != "1" ] || { rd_log "SKIP_SECRETS_CHECK=1, leaving Parameter Store untouched"; return 0; }
   rd_require_remote_config
-  # An SSH engine has no Parameter Store behind it, so there is nothing to
-  # compare against and nothing to publish: the build below seeds the
-  # transformed payload straight into the workspace volume (rdc_seed_volume),
-  # fresh on every rebuild, which is the freshness guarantee this function
-  # exists to give the EC2 path a different way.
-  if [ "$(rd_engine_kind)" = "ssh" ]; then
-    rd_log "SSH engine: config seeds into the workspace volume at build time (fresh on every rebuild), no Parameter Store check"
-    return 0
-  fi
+  # An SSH engine has no store behind it, and an EC2 engine's container is
+  # seeded the transformed payload at build time like an SSH one's (fresh on
+  # every rebuild), so for both there is nothing to compare against and
+  # nothing to publish: the build seeds the payload straight into the
+  # workspace volume (rdc_seed_volume), which is the freshness guarantee this
+  # function exists to give the store kinds a different way. Only azure and
+  # gcp still hold a store copy of shell.env for their containers' postCreate
+  # bootstrap to read, until their kinds' seed units land.
+  case "$(rd_engine_kind)" in
+    ssh | ec2)
+      rd_log "config seeds into the workspace volume at build time (fresh on every rebuild), no store check"
+      return 0
+      ;;
+  esac
+  [ "${SKIP_SECRETS_CHECK:-0}" != "1" ] || { rd_log "SKIP_SECRETS_CHECK=1, leaving the store copy of shell.env untouched"; return 0; }
 
   local local_env published store_label vault prefix project
   local_env="${REPO_ROOT}/shell.env"
@@ -885,14 +892,15 @@ rdc_ensure_secrets_current() {
     "" \
     "What each value does: docs/environment-files.md"
 
-  # The published timestamp answers the same question for all three kinds
+  # The published timestamp answers the same question for both kinds
   # -- "when was this project's shell.env last published?" -- from its own
-  # store: Key Vault carries it on the secret's attributes.updated,
-  # Parameter Store on the parameter's LastModifiedDate, and Secret Manager
-  # on the secret's createTime. Everything after the store-specific read
-  # (the epoch comparison, the stale-and-missing verdict, the re-publish)
-  # is shared, so the three kinds can never disagree about what "current"
-  # means.
+  # store: Key Vault carries it on the secret's attributes.updated, and
+  # Secret Manager on the secret's createTime. Everything after the
+  # store-specific read (the epoch comparison, the stale-and-missing verdict,
+  # the re-publish) is shared, so the two kinds can never disagree about what
+  # "current" means. The kinds that reach this read are exactly azure and
+  # gcp: the seeded kinds returned above, so the else is gcp's and not a
+  # guess.
   if [ "$(rd_engine_kind)" = "azure" ]; then
     rd_require_cmd az "Install: brew install azure-cli"
     store_label="Key Vault"
@@ -907,7 +915,7 @@ rdc_ensure_secrets_current() {
       || rd_fail "The shell-env secret in Key Vault '${vault}' could not be read" \
         "If az reported an authentication failure, sign in and retry:" \
         "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
-  elif [ "$(rd_engine_kind)" = "gcp" ]; then
+  else
     rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
     store_label="Secret Manager"
     prefix="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
@@ -925,13 +933,6 @@ rdc_ensure_secrets_current() {
       || rd_fail "The ${prefix}-shell-env secret in project '${project}' could not be read" \
         "If gcloud reported an authentication failure, sign in and retry:" \
         "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
-  else
-    rd_require_cmd aws "Install: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
-    store_label="Parameter Store"
-    published="$(rd_aws ssm describe-parameters \
-      --profile "$REMOTE_AWS_PROFILE" --region "$REMOTE_AWS_REGION" \
-      --parameter-filters "Key=Name,Values=${DEVCONTAINER_SSM_PREFIX}/shell.env" \
-      --query 'Parameters[0].LastModifiedDate' --output text)"
   fi
 
   if [ -n "$published" ] && [ "$published" != "None" ] \
@@ -948,7 +949,7 @@ PY
 
   rd_log "shell.env is newer than ${store_label} (or was never published), publishing"
   SECRETS_PUBLISH_ONLY=1 "${RD_DIR}/push-secrets.sh" \
-    || rd_die "failed to publish secrets to Parameter Store"
+    || rd_die "failed to publish secrets to the engine's store"
 }
 
 # The scheme of a URL, with the '://' that follows it, or a failure when the text is not a URL with a
@@ -1363,14 +1364,18 @@ rdc_seed_config_payload() {
 
 # What the container is told besides its checkout. shell.env is not tracked, so a clone does not
 # carry it. The local engine is given the file as it is: the transform is the remote flavor of it.
-# An SSH engine is given the transformed payload. The other remote engines are given nothing, for
-# the reason above.
+# A remote engine whose container reads the seeded volume is given the transformed payload, one
+# call for every such kind. The azure and gcp containers still bootstrap from their store at
+# postCreate, so they are given nothing until their kinds' seed units land.
 rdc_seed_environment() {
   local volume="$1"
   if [ "$(rdc_backend)" != "remote" ]; then
     rdc_seed_shell_env "$volume" "$SHELL_ENV_SOURCE"
-  elif [ "$(rd_engine_kind)" = "ssh" ]; then
-    rdc_seed_config_payload "$volume"
+  else
+    case "$(rd_engine_kind)" in
+      azure | gcp) ;;
+      *) rdc_seed_config_payload "$volume" ;;
+    esac
   fi
 }
 
@@ -1694,7 +1699,6 @@ rdc_write_override_config() {
     "CONTAINER_WORKSPACES_ROOT=${CONTAINER_WORKSPACES_ROOT}"
   )
   case "$kind" in
-    ec2) settings+=("DEVCONTAINER_SSM_PREFIX=${DEVCONTAINER_SSM_PREFIX:-}") ;;
     azure) settings+=("DEVCONTAINER_VAULT_NAME=${DEVCONTAINER_VAULT_NAME:-}") ;;
     gcp)
       settings+=(
@@ -2541,6 +2545,218 @@ rdc_clean() {
   rdc_for_each_selected rdc_clean_one "$persist"
 }
 
+# The names of the profiles the profiles repository holds, resolved once per run, and the
+# suffix that names a profile's Claude state volume. The leftover volume rule reads both:
+# a volume a live profile's name selects is that profile's, and no target of this
+# repository may name it a leftover. An empty list is an answer, not a failure: a
+# profiles repository that holds no profiles yet makes every prefix-matching unmounted
+# volume a leftover, which is then the truth. A refusal is the selection's own message,
+# passed on with its status.
+rdc_profile_names() {
+  if [ -n "${RDC_PROFILE_NAMES+x}" ]; then
+    return 0
+  fi
+  rd_require_cmd python3 "Install python3 (it asks the selection for the profile names)."
+  RDC_PROFILE_NAMES="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli profile-names)" || exit $?
+}
+
+rdc_claude_volume_suffix() {
+  if [ -n "${RDC_CLAUDE_VOLUME_SUFFIX+x}" ]; then
+    return 0
+  fi
+  rd_require_cmd python3 "Install python3 (it reads the volume-naming constant the profile holds)."
+  RDC_CLAUDE_VOLUME_SUFFIX="$(PYTHONPATH="$RD_PYTHONPATH" python3 -c 'from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX; print(CLAUDE_VOLUME_SUFFIX)')" || exit $?
+}
+
+# docker's field separator in the leftover listing, and the template that carries it: one
+# tab-separated line per container, five fields. Tab, not a space, because a space inside a
+# container name (legal, discouraged) would otherwise split a field, the same rule
+# devcontainer_config.containers states for its own template. A label a container does not
+# carry prints as an empty field, so the fields around it keep their places.
+RDC_FIELD_SEPARATOR=$'\t'
+RDC_LEFTOVER_PS_FORMAT="{{.ID}}${RDC_FIELD_SEPARATOR}{{.Names}}${RDC_FIELD_SEPARATOR}{{.State}}${RDC_FIELD_SEPARATOR}{{.Label \"devcontainer.project\"}}${RDC_FIELD_SEPARATOR}{{.Label \"devcontainer.profile\"}}"
+
+# Whether `name` is the name of a profile the profiles repository holds.
+rdc_is_a_profile_name() {
+  local candidate="$1" held
+  while IFS= read -r held; do
+    if [ "$held" = "$candidate" ]; then
+      return 0
+    fi
+  done <<< "$RDC_PROFILE_NAMES"
+  return 1
+}
+
+# Every container on this engine that the profile targets select by nothing, one
+# kind${RDC_FIELD_SEPARATOR}id${RDC_FIELD_SEPARATOR}name${RDC_FIELD_SEPARATOR}state${RDC_FIELD_SEPARATOR}project line each: `pre-profile` for a
+# container carrying this project's label and no profile label (the removal may take it,
+# behind its gates), `another-project` for one whose label names another project (listed,
+# never removed: label evidence cannot prove it is this project's). A container of a
+# profile is neither, and is in no line. The query reads every container that carries the
+# project label, whatever its value, which no other query of this script does. A line the
+# template does not shape is an error naming it, never a skipped container.
+rdc_leftover_containers() {
+  local listed id name state project profile kind
+  listed="$(rd_docker ps -a --filter "label=devcontainer.project" --format "$RDC_LEFTOVER_PS_FORMAT")" || exit $?
+  while IFS="$RDC_FIELD_SEPARATOR" read -r id name state project profile; do
+    if [ -z "$id" ]; then
+      continue
+    fi
+    if [ -z "$name" ] || [ -z "$state" ] || [ -z "$project" ] \
+      || [ "${profile#*"${RDC_FIELD_SEPARATOR}"}" != "$profile" ]; then
+      rd_die "docker ps reported a line the leftover template does not shape: id '${id}', name '${name}', state '${state}', project '${project}', profile '${profile}'"
+    fi
+    if [ "$project" = "$PROJECT_NAME" ]; then
+      if [ -n "$profile" ]; then
+        continue
+      fi
+      kind="pre-profile"
+    else
+      kind="another-project"
+    fi
+    printf '%s\n' "${kind}${RDC_FIELD_SEPARATOR}${id}${RDC_FIELD_SEPARATOR}${name}${RDC_FIELD_SEPARATOR}${state}${RDC_FIELD_SEPARATOR}${project}"
+  done <<< "$listed"
+}
+
+# Every branch-keyed workspace volume this engine holds that no container mounts and no
+# profile's name selects: a volume named for this project with a suffix that is neither a
+# profile's name nor a profile's name with the Claude state suffix. The mounted ones are
+# left to the teardown of the container that mounts them, which the container row of the
+# inventory names, so no volume is named twice. The shared volumes and the VS Code server
+# and extension volumes carry other names, so no list of them is needed here.
+rdc_leftover_volumes() {
+  local listed name suffix without_suffix mounters
+  rdc_profile_names
+  rdc_claude_volume_suffix
+  listed="$(rd_docker volume ls --format '{{.Name}}')" || exit $?
+  while IFS= read -r name; do
+    if [ -z "$name" ]; then
+      continue
+    fi
+    case "$name" in
+      "${PROJECT_NAME}-"*) ;;
+      *) continue ;;
+    esac
+    suffix="${name#"${PROJECT_NAME}-"}"
+    if [ -z "$suffix" ]; then
+      continue
+    fi
+    if rdc_is_a_profile_name "$suffix"; then
+      continue
+    fi
+    without_suffix="${suffix%"${RDC_CLAUDE_VOLUME_SUFFIX}"}"
+    if [ "$without_suffix" != "$suffix" ] && rdc_is_a_profile_name "$without_suffix"; then
+      continue
+    fi
+    mounters="$(rd_docker ps -aq --filter "volume=${name}")" || exit $?
+    if [ -n "$mounters" ]; then
+      continue
+    fi
+    printf '%s\n' "$name"
+  done <<< "$listed"
+}
+
+# The read-only half of the leftovers: what this engine holds that no target selects,
+# each with the command that removes it. A container of this project before profiles is
+# removed by this repository's gated target; a container of another project name only by
+# the docker command its row carries, which names the context, so it works whatever
+# docker is pointed at.
+rdc_list_leftovers() {
+  local context containers volumes kind id name state project
+  rdc_profile_names
+  rdc_claude_volume_suffix
+  context="$(docker context show 2> /dev/null || printf 'unknown')"
+  containers="$(rdc_leftover_containers)" || exit $?
+  volumes="$(rdc_leftover_volumes)" || exit $?
+  if [ -z "$containers" ] && [ -z "$volumes" ]; then
+    rd_ok "none on context '${context}': no container before profiles, none of another project, and no branch-keyed volume"
+    return 0
+  fi
+  printf "Leftovers on context '%s':\n" "$context"
+  while IFS="$RDC_FIELD_SEPARATOR" read -r kind id name state project; do
+    if [ -z "$id" ]; then
+      continue
+    fi
+    if [ "$kind" = "pre-profile" ]; then
+      printf 'container %s [%s] carries project %s and no profile label\n' "$name" "$state" "$project"
+      printf '  remove it and what it mounts: %smake clean-leftovers CONFIRM=destroy%s\n' "$RD_BOLD" "$RD_RESET"
+    else
+      printf 'container %s [%s] carries project %s, which is not the name this project pins\n' "$name" "$state" "$project"
+      printf '  remove it yourself: %sdocker --context %s rm -f %s%s\n' "$RD_BOLD" "$context" "$name" "$RD_RESET"
+    fi
+  done <<< "$containers"
+  while IFS= read -r name; do
+    if [ -z "$name" ]; then
+      continue
+    fi
+    printf 'volume %s is a workspace volume named for a branch, and no container mounts it\n' "$name"
+    printf '  remove it: %smake clean-leftovers CONFIRM=destroy ALLOW_UNPUSHED=1%s\n' "$RD_BOLD" "$RD_RESET"
+  done <<< "$volumes"
+}
+
+# The gated half: remove what the inventory names for this project, and nothing else.
+# The confirmation comes first, because the target acts on whatever it finds, so unlike
+# the clean of one named profile it is never unconfirmed. Every other check comes before
+# the first removal: the profile names (a refusal there is the selection's own, and
+# nothing has been touched), the collections, and, before any container is torn down, the
+# refusal for a branch-keyed volume nothing mounts, which is work the unpushed-work guard
+# has looked at through no container, since it has none to run in. That is the same
+# semantic an orphaned workspace volume has always had, and ALLOW_UNPUSHED=1 is the same
+# override. Each container goes through the guarded teardown a profile's container goes
+# through (rdc_clean_one), the guard included. A container of another project name is
+# logged as left as it is, and no command of this run addresses it.
+rdc_clean_leftovers() {
+  local containers volumes kind id name state project fleet=""
+  # The command a refusal states is the exact one the reader must run, so the fleet
+  # form names ALL=1 and the single-engine form does not.
+  if [ "${RDC_ALL:-0}" = "1" ]; then
+    fleet=" ALL=1"
+  fi
+  if [ "${CONFIRM:-}" != "destroy" ]; then
+    rd_fail "Removing what profiles left behind needs CONFIRM=destroy" \
+      "The target acts on every container of this project that carries no profile label, and" \
+      "on every branch-keyed volume, so the exact command that confirms it is stated here." \
+      "" \
+      "Run it:  ${RD_BOLD}make clean-leftovers${fleet} CONFIRM=destroy${RD_RESET}"
+  fi
+  rdc_profile_names
+  rdc_claude_volume_suffix
+  containers="$(rdc_leftover_containers)" || exit $?
+  volumes="$(rdc_leftover_volumes)" || exit $?
+  if [ -z "$containers" ] && [ -z "$volumes" ]; then
+    rd_ok "none to remove: no container before profiles, none of another project, and no branch-keyed volume"
+    return 0
+  fi
+  if [ -n "$volumes" ] && [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
+    rd_fail "Nothing has looked at what these branch-keyed volumes hold" \
+      "The unpushed-work guard runs inside a container, and no container mounts a volume" \
+      "named here, so the guard has nowhere to run. Each holds the clone of a checkout at" \
+      "a branch, which may exist nowhere else, so it is not removed unasked." \
+      "" \
+      "$(rd_quote "$volumes")" \
+      "" \
+      "Remove them with the containers:  ${RD_BOLD}make clean-leftovers${fleet} CONFIRM=destroy ALLOW_UNPUSHED=1${RD_RESET}"
+  fi
+  while IFS="$RDC_FIELD_SEPARATOR" read -r kind id name state project; do
+    if [ -z "$id" ]; then
+      continue
+    fi
+    if [ "$kind" = "pre-profile" ]; then
+      rdc_clean_one remove "$id"
+    else
+      rd_log "container ${name} carries project ${project}, which is not the name this project pins, so it is left as it is"
+    fi
+  done <<< "$containers"
+  while IFS= read -r name; do
+    if [ -z "$name" ]; then
+      continue
+    fi
+    rd_log "removing branch-keyed volume ${name}, ALLOW_UNPUSHED=1 skipped the unpushed-work guard"
+    rd_docker volume rm "$name" > /dev/null
+  done <<< "$volumes"
+  rd_ok "removed what profiles left behind on this engine"
+}
+
 # Everything the build that follows needs is checked before the first thing is removed: the tools,
 # the files, the credential and the configuration (decision D21). The teardown refuses on its own
 # account too (the unpushed-work guard, an orphaned workspace volume), and does so before it removes.
@@ -2595,24 +2811,18 @@ if command -v docker > /dev/null 2>&1; then
   # an export that would have re-aimed every plain docker call at the
   # resolved instance's engine even when the active context named another.
   if rd_resolve_instance_quiet; then
-    if [ "$(rd_engine_kind)" = "ssh" ]; then
-      # An ssh engine has no Parameter Store behind it, so its resolved block
-      # carries no PARAMETER_PREFIX and the assignment below would
-      # dereference an unset variable under set -u, ending every command
-      # before its dispatch (`make status ENGINE=<ssh engine>` died exactly
-      # there). Clear the variable entirely, the way the resolver clears
-      # REMOTE_INSTANCE_ID for an unlinked instance: no EC2 value may
-      # survive, from this run or a leaked one, for an ssh engine.
-      unset DEVCONTAINER_SSM_PREFIX
-    elif [ "$(rd_engine_kind)" = "azure" ]; then
-      # An azure engine has no Parameter Store behind it either: clear any
-      # EC2 value the same way, then set the azure pair the build override
-      # and the container's postCreate bootstrap read. The vault comes from
-      # the engine address record the deploy wrote, through the same
-      # `secrets-vault` reader push-secrets.sh resolves it with, so a
-      # missing or key-less record fails here -- before any command runs --
-      # naming that deploy.
-      unset DEVCONTAINER_SSM_PREFIX
+    # The two kinds whose container still bootstraps shell.env from their
+    # store at postCreate are the only ones this prelude assigns anything
+    # for: their build override and their container read the pair (azure)
+    # and the trio (gcp) below, and each value comes from the engine
+    # address record the deploy wrote, through the one reader
+    # push-secrets.sh resolves the same key with, so a missing or key-less
+    # record fails here -- before any command runs -- naming that deploy.
+    # An EC2 engine's container is seeded the transformed payload at build
+    # time like an SSH one's, and an ssh engine has no store, so neither
+    # kind needs store addressing, and no Parameter Store prefix exists in
+    # this script for any kind.
+    if [ "$(rd_engine_kind)" = "azure" ]; then
       DEVCONTAINER_ENGINE_KIND=azure
       export DEVCONTAINER_ENGINE_KIND
       DEVCONTAINER_VAULT_NAME="$(PYTHONPATH="$RD_PYTHONPATH" \
@@ -2623,15 +2833,6 @@ if command -v docker > /dev/null 2>&1; then
           "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
       export DEVCONTAINER_VAULT_NAME
     elif [ "$(rd_engine_kind)" = "gcp" ]; then
-      # A gcp engine has no Parameter Store behind it either: clear any EC2
-      # value the same way, then set the gcp trio the build override and
-      # the container's postCreate bootstrap read -- the engine kind, the
-      # project the secrets live in, and the prefix they are named under.
-      # Both values come from the engine address record the deploy wrote,
-      # through the same `gcp-project-id`/`gcp-secrets-prefix` readers
-      # push-secrets.sh resolves them with, so a missing or key-less
-      # record fails here -- before any command runs -- naming that deploy.
-      unset DEVCONTAINER_SSM_PREFIX
       DEVCONTAINER_ENGINE_KIND=gcp
       export DEVCONTAINER_ENGINE_KIND
       DEVCONTAINER_GCP_PROJECT="$(PYTHONPATH="$RD_PYTHONPATH" \
@@ -2648,9 +2849,6 @@ if command -v docker > /dev/null 2>&1; then
           "" \
           "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
       export DEVCONTAINER_SECRETS_PREFIX
-    else
-      DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX%/}"
-      export DEVCONTAINER_SSM_PREFIX
     fi
   fi
 
@@ -2689,6 +2887,8 @@ case "$RDC_COMMAND" in
   verify) rdc_require_docker && rdc_verify_container ;;
   profile-diff) rdc_require_docker && rdc_profile_diff ;;
   clean) rdc_require_docker && rdc_clean remove clean ;;
+  list-leftovers) rdc_require_docker && rdc_list_leftovers ;;
+  clean-leftovers) rdc_require_docker && rdc_clean_leftovers ;;
   rebuild) rdc_require_docker && rdc_rebuild ;;
-  *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|reopen|vscode-server|check|build|push-creds|verify|profile-diff|clean|rebuild>" ;;
+  *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|reopen|vscode-server|check|build|push-creds|verify|profile-diff|clean|list-leftovers|clean-leftovers|rebuild>" ;;
 esac

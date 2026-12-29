@@ -3,9 +3,10 @@
 # tests/test_superseded_references.py scans every tracked file, and every tracked path,
 # for each entry below, and fails on any occurrence outside this file and that test. The
 # tests that assert a removal read the entries through tests/superseded_terms.py, so a
-# term is written here and nowhere else. The one exception is the registry of the store
-# entries an earlier release published, devcontainer_config/legacy.py, which may also
-# spell the terms aws-profile-map-file and profile-map-secret, and no other file may.
+# term is written here and nowhere else. The one exception is the registry of what an
+# earlier release published to each engine store and kept in a checkout,
+# devcontainer_config/legacy.py, which may also spell the terms aws-profile-map-file,
+# profile-map-secret and hostcreds-map-file, and no other file may.
 #
 # A line is one entry of three kinds, its fields separated by one tab. A line that is
 # empty or starts with a hash is skipped.
@@ -180,3 +181,28 @@ identifier	IMDS_TOKEN_URL
 # (docs/profiles.md, setup).
 identifier	project-setup.local.sh
 identifier	local_setup
+
+# The EC2 shell.env store path: the Parameter Store read the container's postCreate
+# made through the instance role, the publish `make push-secrets` made to the same
+# entry, and the addressing both sides of it carried (the container environment's
+# prefix and the resolver's prefix row). The EC2 engine's container is seeded the
+# transformed shell.env at build time like an SSH engine's, so a build on it is one
+# path with every other kind that seeds; the azure and gcp kinds keep their own stores
+# until their kinds' units retire them, so nothing here names a Key Vault or a Secret
+# Manager word. The certificates feature keeps its Parameter Store writer and reader
+# under the same instance prefix, so the words it uses (put-parameter,
+# describe-parameters, rd_check_aws_auth) carry no entry here.
+identifier	DEVCONTAINER_SSM_PREFIX
+identifier	DEVCONTAINER_IMDS_ENDPOINT
+identifier	DEVCONTAINER_IMDS_TOKEN_TTL_SECONDS
+identifier	PARAMETER_PREFIX
+identifier	imds_token
+identifier	imds_get
+identifier	fetch_parameter
+identifier	rd_put_parameter
+identifier	SSM_PREFIX_VARIABLE
+identifier	AWS_BUNDLE
+identifier	_require_aws_for_ec2
+pattern	ec2-shell-env-describe-filter	Key=Name,Values=	--parameter-filters "Key=Name,Values=/devcontainer/an-instance/shell.env"	--parameter-filters Key=Path,Option=Recursive,Values=/devcontainer/an-instance
+identifier	SharedParameterRead
+pattern	ec2-shared-parameter-prefix	parameter/devcontainer/shared	Resource = "arn:...parameter/devcontainer/shared/*"	Resource = "arn:...parameter/devcontainer/${var.instance_name}/*"

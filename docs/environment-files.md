@@ -89,17 +89,16 @@ flowchart TD
       (gitignored, on the laptop)`"]
   hc["profile secrets\n(profiles repository, names credentials only)"]
   kc["macOS keychain /\ngit credential helper /\naws SSO session"]
-  ps["SSM Parameter Store\n/devcontainer/<project>/..."]
   ctr["container"]
 
   ex -- "fill or interview + render" --> se
   hc -- "make creds-init PROFILE=<name>\nstores what it names" --> kc
   kc -- "make push-creds PROFILE=<name>\nresolves and delivers\nover stdin" --> ctr
-  se -- "make push-secrets publishes\n(credential-free)" --> ps
-  ps -- "postCreate fetches via\ninstance role (remote builds)" --> ctr
+  se -- "every build seeds the payload\n(azure and gcp also publish it)" --> ctr
 ```
 
-Credentials never ride the Parameter Store path: it carries only the
+Credentials never ride the configuration path: the seeded payload, like the
+store copies the azure and gcp kinds still hold, carries only the
 credential-free `shell.env`. See [Host credentials
 (hostcreds)](#host-credentials-hostcreds) below for the credential half.
 
@@ -308,8 +307,10 @@ resolved commit into a cache folder that the build then reads.
 `shell.env` carries identity and configuration (developer name, git
 provider, proxy settings) and carries no credential.
 
-- It is published to Parameter Store by `make push-secrets` so a remote
-  container can bootstrap itself.
+- A build seeds it, transformed, into the container's workspace volume, fresh
+  on every rebuild. On the azure and gcp kinds, whose container still
+  bootstraps from their store when the seeded file is absent, `make push-secrets`
+  publishes the same payload to that store.
 - Every credential is a secret of the profile and is resolved from the
   developer's own machine, never stored in `shell.env`.
 
@@ -935,7 +936,10 @@ single module that turns an instance name into every artifact spec Section 9's
 addressing table names (the Terragrunt directory, the state key, the docker
 context, the Parameter Store prefix, the certificate directory, the recorded EC2
 instance id, and the recorded forwarded port) and the single module that decides
-which instance a command means.
+which instance a command means. The prefix names the store paths the certs
+feature publishes, the destroy cleanup deletes and the legacy-entry removal
+addresses; the resolver block of an instance no longer prints it, since its
+shell consumers are gone with the shell.env store.
 
 - `resolve-instance` is its entry point
   (`PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src python3
@@ -993,23 +997,24 @@ to set: nothing under `ENGINE_`, and no `KIND`, is ever read back from the
 environment.
 
 - For an EC2 instance the block carries `INSTANCE`, `TERRAGRUNT_DIR`,
-  `STATE_KEY`, `DOCKER_CONTEXT`, `PARAMETER_PREFIX` and `CERTS_DIR`.
-- For an SSH engine the Terragrunt, state-key and Parameter Store entries do not
+  `STATE_KEY`, `DOCKER_CONTEXT` and `CERTS_DIR`: no Parameter Store prefix,
+  because no shell consumer of one remains (the shell.env store it addressed
+  is retired; the TLS material the certs feature publishes composes its own
+  paths from the same root).
+- For an SSH engine the Terragrunt and state-key entries do not
   exist, and the block instead carries `KIND=ssh` plus the manifest's validated
   values as `ENGINE_HOST`, `ENGINE_PORT`, `ENGINE_USER` and
   `ENGINE_DOCKER_ADDR`, and the composed `ENGINE_ENDPOINT`.
-- For an azure engine the state-key and Parameter Store entries do not exist
-  either (its deployment state lives behind the shared azure layer and its relay
-  carries no SSM material, so those two derivations name nothing the kind
-  addresses), and the block is `INSTANCE`, `KIND=azure`, `TERRAGRUNT_DIR`,
+- For an azure engine the state-key entry does not exist
+  (its deployment state lives behind the shared azure layer), and the block is
+  `INSTANCE`, `KIND=azure`, `TERRAGRUNT_DIR`,
   `DOCKER_CONTEXT` and `CERTS_DIR`: the Terragrunt, context and certificate
-  entries the EC2 block carries, without the two that name nothing this kind
+  entries the EC2 block carries, without the one that names nothing this kind
   addresses.
 - A gcp engine prints the identical five-key shape with `KIND=gcp`: its
-  deployment state lives behind the gcs backend and its tunnel carries no SSM
-  material for the same reasons, and the gcp specifics (instance name, zone,
-  project, region, secrets prefix, state bucket) live in the engine address
-  record below rather than in the resolver block.
+  deployment state lives behind the gcs backend, and the gcp specifics
+  (instance name, zone, project, region, secrets prefix, state bucket) live in
+  the engine address record below rather than in the resolver block.
 - The `ENGINE_` prefix is what lets the shell layer's export loop consume every
   line generically, and `KIND` is what `lib.sh`'s `rd_engine_kind` reads to tell
   the kinds apart downstream (`connect-start`'s dispatch, the kind refusals, the
@@ -1109,13 +1114,13 @@ the project id, the region, the secrets prefix and the state bucket.
 
 ### How shell.env and the git credential travel
 
-- `shell.env` is published to Parameter Store by `make push-secrets` so remote
-  containers can bootstrap themselves. The local engine writes the file into the
-  container's workspace volume instead
-  ([Creating the container](devcontainer.md#creating-the-container)).
-- `build` and `rebuild` on a remote engine publish `shell.env` themselves when it
-  is newer than the stored copy, so editing it is enough, no separate step to
-  remember.
+- Every build seeds `shell.env`, transformed, into the container's workspace
+  volume ([Creating the container](devcontainer.md#creating-the-container)),
+  so editing it is enough on the local, SSH and EC2 engines, no separate step
+  to remember.
+- On the azure and gcp kinds, `build` and `rebuild` also publish `shell.env`
+  to the kind's store themselves when it is newer than the stored copy, so the
+  container's postCreate bootstrap finds the current file.
 - The container's **git credential** does not come from `shell.env`. It is
   copied from the credential helper already working on your machine by
   `make push-creds PROFILE=<name>`, which a build runs as its last step: one

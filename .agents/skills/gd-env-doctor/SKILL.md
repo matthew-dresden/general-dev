@@ -251,25 +251,15 @@ by side:
     since the setup skills always call `render.write_all` with
     `overwrite=False`, so it refuses and names every existing path rather than
     replacing one already on disk), then re-run `gd-env-doctor`.
-- The Parameter Store copy of `shell.env` agrees with the local one
-  - Source: `NOT RUN`. Nothing today fetches
-    `/devcontainer/<instance>/shell.env` back from Parameter Store for
-    comparison; `push-secrets.sh` (`make push-secrets`) publishes it and the
-    shell-side `fetch_parameter` bootstrap (Section 3.5) reads it once at
-    container creation, but neither compares the two. This finding names a
-    future work unit as the owner of that comparison.
-  - Remedy: Once the comparison itself is implemented: `make push-secrets`
-    (`push-secrets.sh`) already republishes the local `shell.env` to
-    Parameter Store, so a finding here is resolved the
-    same way, then re-run `gd-env-doctor`.
 - The Key Vault copy of the configuration secrets agrees with the local files
   (azure engines)
   - Source: `NOT RUN`. Nothing today reads `shell-env` back
     out of an azure engine's vault for comparison; the publish writes it and
     the container-create bootstrap fetches it once through the VM's managed
     identity, but neither compares the two against the local file. This finding
-    names a future work unit as the owner of that comparison, the azure twin of
-    the Parameter Store finding above.
+    names a future work unit as the owner of that comparison. An EC2 engine has
+    no such finding: its container reads the copy its build seeds, and no
+    Parameter Store copy of `shell.env` exists to compare against.
   - Remedy: Once the comparison itself is implemented: the publish behind
     `make push-secrets` (azure: the vault secret) already rewrites the copy,
     so a finding here is resolved the same way, then re-run `gd-env-doctor`.
@@ -406,8 +396,6 @@ CONTAINER STATE
 DRIFT
   every .example variable is present in the rendered file
       NOT RUN  (verify: not implemented yet)
-  Parameter Store copy of shell.env agrees with the local one
-      NOT RUN  (comparison: not implemented yet)
   Key Vault copy of the configuration secrets agrees with local
       NOT RUN  (comparison: not implemented yet)
   Secret Manager copy of the configuration secrets agrees with local

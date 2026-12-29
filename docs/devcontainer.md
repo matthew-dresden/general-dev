@@ -36,6 +36,12 @@ a container on this machine's engine or on a remote instance's.
   `make status` and `make list-containers` list every profile's container, and
   `make profile-list` adds the profiles that have none, naming the volumes of
   each beside its state.
+- A container built before profiles carries no profile label, and a workspace
+  volume named for a branch is selected by nothing, so neither is a target's
+  selection: `make list-leftovers` lists both, each with the command that
+  removes it, and `make clean-leftovers CONFIRM=destroy` removes the ones of
+  this project behind the guard and the confirmation
+  ([Upgrading from before profiles](environment-setup.md#upgrading-from-before-profiles)).
 - The workspace volume holds a clone of this checkout, or of origin at the ref
   of a profile that pins a `tool_ref` ([A pinned `tool_ref`](#a-pinned-tool_ref)),
   and is the only copy of whatever in it is not pushed, so the targets that
@@ -51,7 +57,10 @@ a container on this machine's engine or on a remote instance's.
   is untouched. `status`, `start`, `stop`, `restart`, `check` and `clean` also
   take `ALL=1` in place of `PROFILE`, which acts on every container of this
   project on every engine, one engine after the other, and `clean` then needs
-  `CONFIRM=destroy`.
+  `CONFIRM=destroy`. `list-leftovers` and `clean-leftovers` name no profile at
+  all: the first reports what no profile target selects, the second removes it
+  behind the guard and the confirmation, and `ALL=1` takes both across every
+  engine.
 
 ## Definition
 
@@ -1043,9 +1052,10 @@ that runs on the Mac, or by organization policy.
 
 `postCreateCommand` → `postcreate-wrapper.sh` → `.devcontainer.postcreate.sh`:
 
-1. **Wrapper: secrets.** If `shell.env` is missing, bootstrap from SSM Parameter
-   Store (see below); otherwise source the local file. It configures the apt
-   proxy when `HTTP_PROXY` is set, and fails fast on any missing input.
+1. **Wrapper: secrets.** The build seeded `shell.env` into the workspace volume;
+   the wrapper sources the local file, and the azure and gcp kinds bootstrap
+   from their store when the seeded file is absent (see below). It configures
+   the apt proxy when `HTTP_PROXY` is set, and fails fast on any missing input.
 2. **Postcreate: configuration.** Installs nothing; everything installable is a
    feature.
 
@@ -1472,8 +1482,8 @@ duplicated between the two `.git/hooks/*` files. The command behind it is in
 - **pre-commit** execs `make hooks-run`, which is `make lint`: private files
   untracked, no nested repos, JSON parses, shellcheck over every tracked shell
   script, ruff over the Python (lint rules and formatting), mypy in strict
-  mode over every tracked Python file, bandit over the tracked Python outside
-  the tests, actionlint over the workflows, markdown, US English spelling, no
+  mode over every tracked Python file, bandit over every tracked Python file,
+  actionlint over the workflows, markdown, US English spelling, no
   em or en dash in any tracked file, and a secrets scan of whatever is
   currently staged.
 - **pre-push** execs `make hooks-run-push`, which runs `lint`, then scans every
@@ -1502,8 +1512,10 @@ Every linter runs with its rules intact.
 
 - No rule is disabled and no severity floor narrows a tool. Each tool is handed
   every tracked file it covers, and mypy runs over every tracked Python file.
-  The one exception is bandit, which skips `tests/` ([issue
-  #66](https://github.com/matthew-dresden/general-dev/issues/66)). A finding is
+  The one rule that does not run everywhere is pytest's assertion, B101: the
+  `assert_used` plugin's own skips configuration scopes it to the tests tree,
+  the operator's decision on [issue
+  #66](https://github.com/matthew-dresden/general-dev/issues/66). A finding is
   fixed in the code or the document and never hidden.
 - The only skips are bandit's two, both the launcher's own: `gd_kit.launch` is
   the one module that starts a process, and the skips cover its import and its
@@ -1674,8 +1686,8 @@ PROFILE=<name>` followed by it. It runs, in this order:
      file an earlier release made, is read by nothing, so delete it. A change
      made on purpose is committed. `ALLOW_UNSAVED=1` builds with the files as
      they are.
-   - `shell.env` must be readable, on the local engine and on an SSH engine,
-     which seed it. The EC2, azure and gcp engines bootstrap it from their store.
+   - `shell.env` must be readable, on every engine that seeds it: the local, SSH
+     and EC2 engines. The azure and gcp engines bootstrap it from their store.
    - A remote engine also needs an `origin` remote and this machine's credential
      for it.
    - A profile that sets a `tool_ref` is built from that ref and not from this
@@ -1692,9 +1704,10 @@ PROFILE=<name>` followed by it. It runs, in this order:
    of the profile's `tool_ref`. That output echoes `devcontainer.json`, so the
    command refuses it with one error, and no stack trace, when it nests past
    [the limit on nesting](profiles.md#schema-reference).
-4. On an EC2, azure or gcp engine, `shell.env` is published to the engine's store
+4. On an azure or gcp engine, `shell.env` is published to the engine's store
    when this machine's copy is newer than the published one, so the container
-   bootstraps from the file as it is now. An SSH engine has no store.
+   bootstraps from the file as it is now. The SSH and EC2 engines have no store:
+   their container reads the copy the build seeds.
 5. The volume `general-dev-<name>-claude`, which holds Claude's state. It is
    created with the label `devcontainer.persist=claude` when it does not exist,
    handed to `vscode` on every build, and kept when it does exist. It is made
@@ -1736,14 +1749,15 @@ PROFILE=<name>` followed by it. It runs, in this order:
      longer exists.
    - `shell.env` is not tracked, so a clone does not carry it. The local and SSH
      engines write the file into the volume as it is, over the seed container's
-     standard input, so no value is on a command line. An SSH engine is given the
-     transformed `shell.env` its store would hold, since it has none.
+     standard input, so no value is on a command line. An SSH or EC2 engine is
+     given the transformed `shell.env` the store kinds publish, since neither
+     holds a store.
    - Nothing else untracked comes with the clone, so a container sees no
      untracked file of this checkout.
    - A remote engine cannot read this checkout, so it clones **origin**, with
      this machine's git credential on the seed container's standard input. The
-     EC2, azure and gcp engines bootstrap `shell.env` from their store at
-     postCreate.
+     azure and gcp engines bootstrap `shell.env` from their store at
+     postCreate; the EC2 engine's container reads the copy its build seeds.
    - Every build that clones origin asks this machine's git credential helper
      for the credential of origin with its checks, before it makes or removes
      anything, so that a credential that is missing is refused here and not on
@@ -1825,11 +1839,11 @@ What the override holds:
   target to the last of them and says nothing, so the override refuses a
   duplicate instead of relying on the order
   ([Definition](#definition) says what each volume holds).
-- `containerEnv` carries what the engine's kind adds: for an EC2 engine
-  `DEVCONTAINER_SSM_PREFIX`, for azure `DEVCONTAINER_ENGINE_KIND` and
-  `DEVCONTAINER_VAULT_NAME`, for gcp `DEVCONTAINER_ENGINE_KIND`,
-  `DEVCONTAINER_GCP_PROJECT` and `DEVCONTAINER_SECRETS_PREFIX`, and for an SSH
-  engine an empty `DEVCONTAINER_SSM_PREFIX`. The local engine adds nothing.
+- `containerEnv` carries what the engine's kind adds: for azure
+  `DEVCONTAINER_ENGINE_KIND` and `DEVCONTAINER_VAULT_NAME`, and for gcp
+  `DEVCONTAINER_ENGINE_KIND`, `DEVCONTAINER_GCP_PROJECT` and
+  `DEVCONTAINER_SECRETS_PREFIX`. The local, SSH and EC2 engines add nothing:
+  no store prefix reaches any container.
 - `features` is the core of the base configuration, whose Python feature
   installs the pipx tools of the profile's bundles, and the features of each of
   those [`bundles`](profiles.md#bundles). `customizations` is the base's, with
@@ -1853,9 +1867,7 @@ What the override holds:
   Dockerfile next to the temp file.
 
 The project name is pinned to `general-dev` on every engine and cannot be
-changed from the environment. A checkout whose folder is not called
-`general-dev` therefore reads `/devcontainer/general-dev` as its Parameter Store
-prefix on an EC2 engine, whatever the folder is called.
+changed from the environment.
 
 The config is read from this machine while the checkout comes from commits, so
 the build refuses to run when `.devcontainer` has uncommitted changes, otherwise
@@ -2464,9 +2476,10 @@ Google IAP TCP tunnel in place of the tunnel machinery the other kinds own.
 Two halves, deliberately separate.
 
 - Configuration, meaning `shell.env`, is per-developer setup with no credential
-  in it, published to Parameter Store so a remote container's fresh volume can
-  bootstrap itself.
-- Credentials never touch Parameter Store at all: each one is resolved on the
+  in it. A build seeds it into the container's fresh workspace volume; the two
+  kinds that still hold a store copy (azure and gcp) have their copy published
+  so their container can bootstrap itself from the store.
+- Credentials never touch any store at all: each one is resolved on the
   developer's machine, from a source only that machine holds, and pushed over
   the docker context of the engine the profile names straight into the
   container.
@@ -2479,7 +2492,7 @@ flowchart LR
     gitcred["git credential helper"]
     sso["aws SSO session\n(aws configure export-credentials)"]
   end
-  ps["SSM Parameter Store\n(shell.env,\nno credentials)"]
+  store["the azure or gcp store\n(shell.env copy,\nno credentials)"]
   subgraph container["container"]
     frag["~/.hostcreds/*.env\n(one fragment per credential)"]
     startup["shell startup block\nexports each named variable"]
@@ -2493,7 +2506,7 @@ flowchart LR
       pipe over docker stdin
       (never on a command line)`" --> frag
   frag --> startup
-  ps -- "postCreate fetch\n(remote builds, instance role)" --> container
+  store -- "postCreate fetch\n(azure and gcp)" --> container
 ```
 
 The configuration half:
@@ -2504,39 +2517,31 @@ make init
     ▼
 shell.env (local, gitignored)
     │
-    │  push-secrets.sh
+    │  the build seeds the transformed payload
     ▼
-SSM Parameter Store
-/devcontainer/<project>/…
-    │
-    │  postCreate (remote): fetch
-    ▼
-shell.env in the container volume
+shell.env in the workspace volume
+    (azure and gcp: push-secrets.sh publishes the
+     same payload to the kind's store, and postCreate
+     fetches it when the seeded file is absent)
 ```
 
 - Local mode: the file exists on disk (created by `make init`), and the build
-  writes it into the workspace volume as it is, over standard input; the SSM
-  path is never attempted.
-- Remote mode: a build on an EC2 engine clones origin into the volume, which
-  carries no gitignored file, so the container fetches the file from
-  Parameter Store. The azure, gcp and SSH engines, below, differ in where the
-  file comes from.
-  - The wrapper detects EC2 instance credentials via IMDSv2 (instance launched
-    with hop-limit 2 so containers can reach them) and fetches
-    `${DEVCONTAINER_SSM_PREFIX:-/devcontainer/<workspace-basename>}/shell.env`
-    (SecureString), written with 0600 / default perms.
-  - Any failure is fatal with a message naming the remedy.
-- SSH-engine mode: an instance declared by `remote-instances/<name>/engine.json`
-  has no Parameter Store behind it, so the container path never touches AWS.
-  - The build seeds the same transformed payload straight into the workspace
-    volume (`container.sh`, right after the clone), so the wrapper finds
-    `shell.env` on disk and skips the Parameter Store bootstrap entirely; the
-    payload is fresh on every rebuild.
-  - `make push-secrets` against such an instance refreshes `shell.env` in the
-    running container over stdin, so a config change needs no rebuild.
-  - Both channels render through one shared transform
-    (`.devcontainer/remote-docker/config-payload.sh`), so the EC2 publish and
-    the SSH seed are byte-identical flavors.
+  writes it into the workspace volume as it is, over standard input.
+- Remote mode: a build clones origin into the volume, which carries no
+  gitignored file, so the build seeds the transformed payload straight after
+  the clone, fresh on every rebuild. The azure and gcp kinds also keep a store
+  copy their container's postCreate reads when the seeded file is absent.
+- Seeded-engine mode (local, SSH and EC2): the wrapper finds `shell.env` on
+  disk and sources it; no store is consulted, and a container of one of these
+  kinds that somehow has no file is failed with the rebuild remedy, never sent
+  to a store.
+  - `make push-secrets` against an SSH instance refreshes `shell.env` in the
+    running container over stdin, so a config change needs no rebuild; on an
+    EC2 instance the same command refuses, naming the rebuild that reseeds the
+    container.
+  - Every channel renders through one shared transform
+    (`.devcontainer/remote-docker/config-payload.sh`), so the seed and the two
+    store publishes are byte-identical flavors.
 - Azure-engine mode: the instance's configuration file lives in its own Key
   Vault as a secret, and the container fetches it with the VM's user-assigned
   managed identity, with no stored credential anywhere.
@@ -2564,8 +2569,8 @@ shell.env in the container volume
     publishes; a build on a gcp engine with no project or prefix resolved is
     refused before anything runs.
 - The pushed `shell.env` is the local one transformed for remote: proxy disabled
-  and removed (no laptop tinyproxy on EC2), `BASH_ENV` pointed at the remote
-  workspace path, stale PATH prepends dropped.
+  and removed (no laptop tinyproxy on a remote engine), `BASH_ENV` pointed at the
+  remote workspace path, stale PATH prepends dropped.
 - The instance role can only **read** `/devcontainer/*` parameters; writes
   happen from the laptop with SSO credentials.
 
@@ -2635,8 +2640,9 @@ ordered setup sequence, with a verification step after each stage, is
 - `shell.env` + `devcontainer-environment-variables.json` come from `make init`
   (or the `gd-env-setup-local` interview, whose `render` step writes the same
   files from your answers).
-  - After changing either, re-run `make push-secrets` so the remote copies
-    match.
+  - After changing either, re-run `make push-secrets` on an azure or gcp
+    instance so the store copy matches (an SSH instance takes a running-copy
+    refresh; an EC2 build seeds the file fresh, so it needs no push at all).
 - The two secret-file entries in `.gitignore` are committed here; any new
   private file joins them the same way.
 

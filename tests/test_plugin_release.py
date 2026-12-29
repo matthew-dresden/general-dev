@@ -39,6 +39,7 @@ from devcontainer_config.plugin_release import (
     publish,
     read_name,
 )
+from gd_kit.executables import resolve_executable
 from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError, subprocess_runner
 from gitfixtures import commit_text, generated_root, init_repo
 from release_fakes import FakeRunner, completed
@@ -302,7 +303,7 @@ class _RealGitFakeGh:
 
 def _git(*args: str) -> str:
     done = subprocess.run(
-        ["git", *args],
+        [resolve_executable("git"), *args],
         capture_output=True,
         text=True,
         check=True,

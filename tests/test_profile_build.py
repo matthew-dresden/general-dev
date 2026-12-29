@@ -44,6 +44,7 @@ from build_support import (
 )
 from conftest import _function_body
 from docker_stub import Call, StubKit, command_timeout
+from gd_kit.executables import resolve_executable
 from gitfixtures import commit_text, hermetic_git_env
 from profile_select_support import git
 
@@ -500,7 +501,7 @@ def test_the_pinned_project_name_replaces_the_environments_and_reaches_every_chi
     )
 
     done = subprocess.run(
-        ["bash", "-c", script],
+        [resolve_executable("bash"), "-c", script],
         capture_output=True,
         text=True,
         env={**without_project_name(hermetic_git_env(os.environ)), **given},
@@ -569,9 +570,14 @@ def _seeded_clone(
         path = f"{path_first}{os.pathsep}{path}"
     script = tmp_path / "seed.sh"
     script.write_text(seed.stdin, encoding="utf-8")
+    # sh is looked up on the seed's own PATH (the one the seed run is given), the way
+    # the child's exec would; nothing found is a failure, not a fall-back.
+    sh = shutil.which("sh", path=path)
+    if sh is None:
+        raise FileNotFoundError(f"sh was not found on {path}")
     with script.open("rb") as script_on_stdin:
         ran = subprocess.run(
-            ["sh", "-s"],
+            [sh, "-s"],
             stdin=script_on_stdin,
             capture_output=True,
             text=True,
@@ -635,7 +641,14 @@ def _upstream_of(root: Path, branch: str) -> str | None:
     """The upstream `branch` of the repository at `root` tracks, or `None` when it
     tracks none."""
     done = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--abbrev-ref", f"{branch}@{{upstream}}"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "rev-parse",
+            "--abbrev-ref",
+            f"{branch}@{{upstream}}",
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -1042,7 +1055,14 @@ def test_a_checkout_on_a_detached_head_is_seeded_and_the_clone_is_detached_there
 
     assert head_of(cloned) == detached_commit
     on_a_branch = subprocess.run(
-        ["git", "-C", str(cloned), "symbolic-ref", "--quiet", "HEAD"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(cloned),
+            "symbolic-ref",
+            "--quiet",
+            "HEAD",
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -1073,7 +1093,7 @@ def _as_actions_checkout_leaves_it(
     branch = git(build.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
     origin = tmp_path / "origin.git"
     subprocess.run(
-        ["git", "init", "-q", "--bare", str(origin)],
+        [resolve_executable("git"), "init", "-q", "--bare", str(origin)],
         check=True,
         capture_output=True,
         timeout=command_timeout(),
@@ -1082,7 +1102,7 @@ def _as_actions_checkout_leaves_it(
     git(build.root, "push", "-q", str(origin), "HEAD:refs/pull/1/merge")
     runner = tmp_path / "runner"
     subprocess.run(
-        ["git", "init", "-q", str(runner)],
+        [resolve_executable("git"), "init", "-q", str(runner)],
         check=True,
         capture_output=True,
         timeout=command_timeout(),
@@ -1326,7 +1346,7 @@ def test_a_build_run_without_its_selection_fails_naming_make_build(
 
     done = subprocess.run(
         [
-            "bash",
+            resolve_executable("bash"),
             str(root / ".devcontainer" / "remote-docker" / "container.sh"),
             "build",
         ],

@@ -55,8 +55,10 @@ from deep_json import (
     result_of,
 )
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
 from refusal_support import raised_error, refused_link
+from superseded_terms import hits_in
 
 # The variable and the default bounding every process this suite starts.
 _TIMEOUT_ENV_VAR = "ENGINES_TEST_TIMEOUT_SECONDS"
@@ -159,7 +161,7 @@ def _git_root(tmp_path: Path) -> Path:
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",
@@ -173,7 +175,13 @@ def _git_root(tmp_path: Path) -> Path:
     )
     real_repo_root = _import_repo().find_root(Path(__file__).resolve().parent)
     committed_gitignore = subprocess.run(
-        ["git", "-C", str(real_repo_root), "show", "HEAD:.gitignore"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(real_repo_root),
+            "show",
+            "HEAD:.gitignore",
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -665,10 +673,16 @@ def test_engine_endpoint_uses_the_default_port_when_the_manifest_omits_one(
 # ---------------------------------------------------------------------------
 
 
-def test_resolve_instance_ec2_block_is_exactly_the_six_pinned_lines(
+def test_resolve_instance_ec2_block_is_exactly_the_five_pinned_lines(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The EC2 block is byte-for-byte today's six lines, in order, unchanged."""
+    """The EC2 block is byte-for-byte today's five lines, in order, unchanged.
+
+    The Parameter Store prefix row is gone: the readers it addressed (the
+    shell.env publish and the container environment entry) are gone with the
+    EC2 shell.env store, and the certificates material keeps its own paths,
+    composed from the same root without the block's row.
+    """
     instances = _import_instances()
     root = _git_root(tmp_path)
     name = _instance_name()
@@ -684,7 +698,6 @@ def test_resolve_instance_ec2_block_is_exactly_the_six_pinned_lines(
         f"TERRAGRUNT_DIR={instances.terragrunt_dir(root, name)}",
         f"STATE_KEY={instances.state_key(name)}",
         f"DOCKER_CONTEXT={instances.docker_context(root, name)}",
-        f"PARAMETER_PREFIX={instances.parameter_prefix(name)}",
         f"CERTS_DIR={instances.certs_dir(name)}",
     ]
 
@@ -729,7 +742,10 @@ def test_resolve_instance_ssh_block_is_the_nine_engine_lines_without_ec2_rows(
     ]
     assert "TERRAGRUNT_DIR" not in out
     assert "STATE_KEY" not in out
-    assert "PARAMETER_PREFIX" not in out
+    assert hits_in(out) == [], (
+        "an ssh block names no interface the profile build superseded (the list is "
+        "tests/data/superseded-references.txt)"
+    )
 
 
 def test_resolve_instance_reports_a_manifest_nested_too_deeply_and_exits_one(
@@ -782,7 +798,10 @@ def test_resolve_instance_azure_block_is_the_five_lines_without_ec2_rows(
         f"CERTS_DIR={instances.certs_dir(name)}",
     ]
     assert "STATE_KEY" not in out
-    assert "PARAMETER_PREFIX" not in out
+    assert hits_in(out) == [], (
+        "an azure block names no interface the profile build superseded (the list "
+        "is tests/data/superseded-references.txt)"
+    )
     assert "REMOTE_DOCKER_CONTEXT" not in out
 
 

@@ -41,6 +41,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from gd_kit.executables import resolve_executable
 
 # The environment variables that carry git configuration into a process. A guarded
 # Claude Code session injects its commit guard through them: a global config file, and
@@ -176,7 +177,7 @@ def tracked_files(root: Path, *pathspec: str, timeout: float) -> list[str]:
     it.
     """
     done = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-z", "--", *pathspec],
+        [resolve_executable("git"), "-C", str(root), "ls-files", "-z", "--", *pathspec],
         capture_output=True,
         text=True,
         check=False,
@@ -223,25 +224,46 @@ def generated_root(tmp_path: Path) -> Path:
 def init_repo(root: Path) -> None:
     """A minimal, disposable git repository at root, ready to stage content."""
     subprocess.run(
-        ["git", "init", str(root)],
+        [resolve_executable("git"), "init", str(root)],
         check=True,
         capture_output=True,
         timeout=_timeout_seconds(),
     )
     subprocess.run(
-        ["git", "-C", str(root), "config", "user.email", "devbench-test@example.com"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "config",
+            "user.email",
+            "devbench-test@example.com",
+        ],
         check=True,
         capture_output=True,
         timeout=_timeout_seconds(),
     )
     subprocess.run(
-        ["git", "-C", str(root), "config", "user.name", "devbench-test"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "config",
+            "user.name",
+            "devbench-test",
+        ],
         check=True,
         capture_output=True,
         timeout=_timeout_seconds(),
     )
     subprocess.run(
-        ["git", "-C", str(root), "config", "commit.gpgsign", "false"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "config",
+            "commit.gpgsign",
+            "false",
+        ],
         check=True,
         capture_output=True,
         timeout=_timeout_seconds(),
@@ -266,7 +288,7 @@ def stage_text(root: Path, relative: str, content: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     subprocess.run(
-        ["git", "-C", str(root), "add", relative],
+        [resolve_executable("git"), "-C", str(root), "add", relative],
         check=True,
         capture_output=True,
         timeout=_timeout_seconds(),
@@ -281,7 +303,7 @@ def stage_bytes(root: Path, relative: str, content: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     subprocess.run(
-        ["git", "-C", str(root), "add", relative],
+        [resolve_executable("git"), "-C", str(root), "add", relative],
         check=True,
         capture_output=True,
         timeout=_timeout_seconds(),
@@ -293,7 +315,7 @@ def commit_text(root: Path, relative: str, content: str, message: str) -> str:
     """Write `content` to `relative`, stage it and commit it; the new commit's SHA."""
     stage_text(root, relative, content)
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", message],
+        [resolve_executable("git"), "-C", str(root), "commit", "-m", message],
         check=True,
         capture_output=True,
         timeout=_timeout_seconds(),
@@ -306,7 +328,7 @@ def commit_bytes(root: Path, relative: str, content: bytes, message: str) -> str
     SHA."""
     stage_bytes(root, relative, content)
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", message],
+        [resolve_executable("git"), "-C", str(root), "commit", "-m", message],
         check=True,
         capture_output=True,
         timeout=_timeout_seconds(),
@@ -317,7 +339,7 @@ def commit_bytes(root: Path, relative: str, content: bytes, message: str) -> str
 def rev_parse(root: Path, ref: str) -> str:
     """Resolve `ref` to its full commit SHA inside the repository at `root`."""
     result = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", ref],
+        [resolve_executable("git"), "-C", str(root), "rev-parse", ref],
         check=True,
         capture_output=True,
         text=True,

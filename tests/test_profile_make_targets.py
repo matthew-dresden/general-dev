@@ -41,8 +41,8 @@ from docker_stub import StubKit, run
 from gitfixtures import import_cli
 from profile_ready_support import (
     ACCOUNTS,
+    API_KEY,
     AWS_PROFILE,
-    TOKEN,
     ZAI,
     ZAI_ACCOUNT,
     ZAI_SERVICE,
@@ -74,7 +74,7 @@ PROFILE = "demo"
 
 # What the fixture profile declares is in `profile_ready_support`; the service of its
 # first secret is named for the project.
-TOKEN_SERVICE = f"devcontainer/{PINNED_PROJECT_NAME}/{TOKEN}"
+TOKEN_SERVICE = f"devcontainer/{PINNED_PROJECT_NAME}/{API_KEY}"
 
 # The make targets this unit adds, and the section of `make help` they belong to.
 NEW_TARGETS = ("profile-init", "profile-validate", "profile-list")
@@ -235,7 +235,7 @@ def test_profile_validate_lists_every_missing_keychain_item_with_its_fix_and_exi
 
     assert command_status(done) == 1
     missing = _missing(done)
-    assert list(missing) == [f"secret {TOKEN}", f"secret {ZAI}"], (
+    assert list(missing) == [f"secret {API_KEY}", f"secret {ZAI}"], (
         "every missing item, in order"
     )
     for line in missing.values():
@@ -339,10 +339,10 @@ def test_profile_validate_does_not_approve_an_item_whose_password_is_empty(
 
     assert command_status(done) == 1
     missing = _missing(done)
-    assert list(missing) == [f"secret {TOKEN}"], "the empty item, and nothing else"
-    assert f"make creds-init PROFILE={PROFILE}" in missing[f"secret {TOKEN}"]
-    assert "empty password" in missing[f"secret {TOKEN}"]
-    assert f"READY secret {TOKEN}" not in done.stdout.splitlines()
+    assert list(missing) == [f"secret {API_KEY}"], "the empty item, and nothing else"
+    assert f"make creds-init PROFILE={PROFILE}" in missing[f"secret {API_KEY}"]
+    assert "empty password" in missing[f"secret {API_KEY}"]
+    assert f"READY secret {API_KEY}" not in done.stdout.splitlines()
     assert "approved" not in done.stdout
     for value in planted:
         assert value not in done.stdout + done.stderr + stubs.argv_text()

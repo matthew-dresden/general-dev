@@ -33,6 +33,7 @@ import pytest
 from conftest import _function_body
 from devcontainer_config import answers, certs, render, repo
 from docker_stub import command_timeout
+from gd_kit.executables import resolve_executable
 from superseded_terms import hits_in
 
 _ROOT = repo.find_root(Path(__file__).resolve().parent)
@@ -88,7 +89,7 @@ def _configure_git_shared_settings(tmp_path: Path) -> dict[str, str]:
     config = tmp_path / "gitconfig"
     config.write_text(match.group(1) + "\n", encoding="utf-8")
     done = subprocess.run(
-        ["git", "config", "--file", str(config), "--list"],
+        [resolve_executable("git"), "config", "--file", str(config), "--list"],
         capture_output=True,
         text=True,
         check=True,
@@ -235,21 +236,21 @@ def test_render_all_writes_two_files_and_neither_carries_an_identity_or_aws_vari
 # ---------------------------------------------------------------------------
 
 
-def test_the_shell_env_is_still_published_and_fetched_on_every_engine() -> None:
+def test_the_shell_env_reaches_every_engine_through_its_one_channel() -> None:
     push = _text(_REMOTE_DOCKER / "push-secrets.sh")
     wrapper = _text(_DEVCONTAINER / "postcreate-wrapper.sh")
 
     assert "--name shell-env" in push, "azure publishes shell-env to the Key Vault"
     assert '"${prefix}-shell-env"' in push, "gcp publishes shell-env to Secret Manager"
-    assert '"${SSM_PREFIX}/shell.env"' in push, (
-        "ec2 publishes shell.env to Parameter Store"
-    )
     assert "> '${workspace}/shell.env'" in push, (
         "an ssh engine's containers receive shell.env"
     )
     assert 'fetch_key_vault_secret "${token}" "shell-env"' in wrapper
     assert '"${DEVCONTAINER_SECRETS_PREFIX}-shell-env"' in wrapper
-    assert 'fetch_parameter "${region}" "shell.env"' in wrapper
+    assert "Parameter Store" not in wrapper, (
+        "no bootstrap fetches shell.env from Parameter Store: an EC2 container "
+        "reads the copy its build seeded, like an ssh one"
+    )
 
 
 # ---------------------------------------------------------------------------

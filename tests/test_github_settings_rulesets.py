@@ -788,6 +788,11 @@ def test_apply_exits_zero_when_a_read_after_its_writes_is_stale(
     assert _verify(capsys, tmp_path, live, declaration) == _Result(0, [MATCH], "")
 
 
+# The words of the write report for a failed write, held once: what the tool prints
+# before the write it attempted.
+_ATTEMPTED_UNKNOWN = "attempted, outcome unknown: update ruleset "
+
+
 def test_a_failed_tag_ruleset_write_is_named_beside_the_branch_write_already_made(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
@@ -802,6 +807,6 @@ def test_a_failed_tag_ruleset_write_is_named_beside_the_branch_write_already_mad
     lines = result.err.splitlines()
     assert result.code == 2
     assert f"writes already made: updated ruleset {BRANCH_RULESET}" in lines
-    assert f"attempted, outcome unknown: update ruleset {TAG_RULESET}" in lines
+    assert f"{_ATTEMPTED_UNKNOWN}{TAG_RULESET}" in lines
     assert str(backup) in result.err
     assert live.repository["allow_auto_merge"] is False

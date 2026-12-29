@@ -48,8 +48,10 @@ from deep_json import (
     refusal,
 )
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
 from refusal_support import name_too_long, raised_error, refused_link
+from superseded_terms import hits_in
 
 # The variable and the default bounding every process this suite starts.
 _TIMEOUT_ENV_VAR = "INSTANCES_TEST_TIMEOUT_SECONDS"
@@ -98,7 +100,7 @@ def _init_repo_with_origin(root: Path, slug: str) -> None:
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",
@@ -947,7 +949,12 @@ def test_resolve_instance_cli_prints_the_address_block_on_stdout(
     assert "TERRAGRUNT_DIR=" in out
     assert "STATE_KEY=sandbox/terraform.tfstate" in out
     assert "DOCKER_CONTEXT=acme-devcontainer-sandbox" in out
-    assert "PARAMETER_PREFIX=/devcontainer/sandbox/" in out
+    assert hits_in(out) == [], (
+        "the EC2 block names no interface the profile build superseded: no "
+        "Parameter Store prefix row is printed, the readers it addressed are gone "
+        "with the EC2 shell.env store (the list is "
+        "tests/data/superseded-references.txt)"
+    )
     assert "CERTS_DIR=" in out
     assert str(instances.certs_dir("sandbox")) in out
 

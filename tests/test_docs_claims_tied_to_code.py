@@ -365,22 +365,21 @@ def test_the_upgrade_section_quotes_what_the_code_prints_for_an_old_container() 
     assert f"`{profile_select.UNKNOWN_PROFILE}`" in section
 
 
-def test_the_upgrade_section_says_which_engine_its_docker_commands_reach() -> None:
-    """`docker` acts on the engine docker is pointed at, and a container an earlier
-    release built on a remote engine is on that engine, where the local one answers "No
-    such container"."""
+def test_the_upgrade_section_says_which_engine_the_targets_reach() -> None:
+    """`make list-leftovers` addresses one engine, the one the active docker context
+    names, so the sweep that reaches every other engine is ALL=1, and the section says
+    so where it first says what the inventory finds."""
     section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
 
-    assert "the active docker context" in section
-    assert "`make remote INSTANCE=<name>`" in section
-    assert "`make local`" in section
-    # The container of a checkout in another folder is listed by no target, so the
-    # instance to name is the one it was built on, and the sentence says where the other
-    # source applies.
-    assert "shows under ENGINE for a container it lists" in section
-    assert "or the instance you built it on otherwise" in section
+    assert "`make list-leftovers`" in section
+    assert "`make list-leftovers ALL=1` sweeps every engine" in section
+    assert "`make clean-leftovers ALL=1 CONFIRM=destroy`" in section
+    # A container of another project name is never removed by the target, so the row
+    # carries the command that removes it, aimed at the engine the inventory found it
+    # on, and the sentence says so.
+    assert "`docker --context <context> rm -f <container>`" in section
     # The sentence is stated once, where the first of the docker commands is.
-    assert section.index("the active docker context") < section.index("`docker ps -a")
+    assert section.index("sweeps every engine") < section.index("docker --context")
 
 
 def test_the_documents_say_a_push_removes_a_credential_line_for_another_host() -> None:
@@ -401,7 +400,7 @@ def test_the_documents_say_a_push_removes_a_credential_line_for_another_host() -
 def test_the_upgrade_section_removes_the_old_container_before_its_volume() -> None:
     section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
 
-    container = section.index("`docker rm -f <container>`")
+    container = section.index("rm -f <container>")
     volume = section.index("`docker volume rm <volume>`")
 
     assert container < volume, (

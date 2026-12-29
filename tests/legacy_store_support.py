@@ -57,7 +57,7 @@ AWS_ACCOUNT_VARIABLES = (
     "AWS_PROFILE",
     "AWS_DEFAULT_PROFILE",
 )
-AZ_SECRET_NOT_FOUND = (
+AZ_ENTRY_NOT_FOUND = (
     "(SecretNotFound) A secret with (name/id) {name} was not found in this key vault. "
     "If you recently deleted this secret you may be able to recover it using the "
     "correct recovery command."
@@ -256,7 +256,7 @@ class FakeAz(_RecordingCli):
         if self.delete_failing_with is not None:
             return _err(self.delete_failing_with)
         if name not in self.active:
-            return _err(AZ_SECRET_NOT_FOUND.format(name=name))
+            return _err(AZ_ENTRY_NOT_FOUND.format(name=name))
         if not self.keeps_listing_after_delete:
             self.active.remove(name)
             self.deleted[name] = self.purge_date

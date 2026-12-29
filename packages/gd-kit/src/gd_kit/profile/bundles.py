@@ -65,7 +65,7 @@ BUNDLE_COMMANDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
 # does, and each with the command the step puts on the path, which `BUNDLE_COMMANDS`
 # holds too. The Dockerfile does that step only when its bundle is selected.
 DOCKERFILE_STEPS: Mapping[str, str] = MappingProxyType(
-    {"aws": "session-manager-plugin", "gcp": "gcloud"}
+    {"aws": "session-manager-plugin", "gcp": "gcloud", "google-workspace": "gws"}
 )
 
 # The names of the container environment variables that record how a container was

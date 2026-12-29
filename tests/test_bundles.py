@@ -75,15 +75,6 @@ _NODE_FEATURES: dict[str, object] = {
     "ghcr.io/devcontainers-extra/features/typescript:latest": {"version": "latest"},
 }
 
-# The gws CLI has no feature of its own, so it is installed from the GitHub release of
-# its repository by the generic `gh-release` feature. Verified by a real arm64 build.
-_GWS_OPTIONS: dict[str, object] = {
-    "repo": "googleworkspace/cli",
-    "binaryNames": "gws",
-    "version": "latest",
-    "assetRegex": "unknown-linux-gnu\\.tar\\.gz$",
-}
-
 _RUFF = "charliermarsh.ruff"
 _ESLINT_ON_SAVE: dict[str, object] = {
     "editor.codeActionsOnSave": {"source.fixAll.eslint": "explicit"}
@@ -97,7 +88,7 @@ _FEATURES: dict[str, set[str]] = {
     "aws": {"aws-cli"},
     "azure": {"azure-cli"},
     "gcp": set(),
-    "google-workspace": {"gh-release"},
+    "google-workspace": set(),
     "k8s": {"kubectl-helm-minikube"},
     "node": {"typescript", "npm-package"},
     "python": set(),
@@ -308,20 +299,23 @@ def test_each_bundle_holds_what_the_grouping_of_the_container_gives_it(
 
 
 def test_bundle_holding_nothing_in_its_file_is_one_a_dockerfile_step_installs() -> None:
-    """The `gcp` bundle is the Google Cloud CLI, which the Dockerfile installs and no
-    feature does, so its file is empty, and an empty file is right for a bundle that has
-    such a step and for no other."""
+    """The `gcp` bundle is the Google Cloud CLI and the `google-workspace` bundle is
+    the `gws` CLI, which the Dockerfile installs and no feature does, so their
+    files are empty, and an empty file is right for a bundle that has such a step
+    and for no other."""
     empty = [name for name in BUNDLES if not _document_of(name)]
 
-    assert empty == ["gcp"]
+    assert empty == ["gcp", "google-workspace"]
     assert set(empty) <= set(DOCKERFILE_STEPS)
 
 
-def test_gws_cli_is_installed_from_its_github_release_by_gh_release_feature() -> None:
-    ((feature_id, options),) = read_features(_bundle_file("google-workspace")).items()
-
-    assert _untagged(feature_id) == f"{_EXTRA_REGISTRY}gh-release"
-    assert options == _GWS_OPTIONS
+def test_the_gws_bundle_holds_nothing_its_dockerfile_step_does_not_install() -> None:
+    """The `gws` CLI is the `google-workspace` bundle's Dockerfile step
+    (`tests/test_gws_checksum_step.py` is its suite), so the bundle file that
+    named the `gh-release` feature holds nothing now: a feature id is written in
+    one file, and this one is no longer written anywhere."""
+    assert read_features(_bundle_file("google-workspace")) == {}
+    assert DOCKERFILE_STEPS["google-workspace"] == "gws"
 
 
 def test_the_python_bundle_installs_each_tool_by_name_and_never_by_version() -> None:

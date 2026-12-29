@@ -137,6 +137,13 @@ file and ref, the engine kind, the config folder, the workspaces root and the va
 patch for an engine kind is made from), and prints the override JSON on standard output;
 it prints nothing to stdout and exits 1 on any refusal.
 
+`lock-subset` is what a build gives the CLI to honor the committed feature
+lockfile: a thin handler over `devcontainer_config.feature_lockfile` that
+writes, to the file `--out` names, the subset of the committed lock at
+`--union` that the override configuration at `--override` resolves, in the
+committed file's own order. A feature the committed lock does not hold is a
+refusal naming the feature, and nothing is written.
+
 `workspace-guard` runs the unpushed-work guard in a running container. It is a thin
 handler over `devcontainer_config.workspace_guard`: it sends, on the standard
 input of `docker exec -i -u <user> <container> python3 -I - <workspace>`, a
@@ -189,6 +196,7 @@ from gd_kit.secrets_scan import SecretScanError
 from devcontainer_config import (
     ci_signin,
     containers,
+    feature_lockfile,
     forwards,
     hostcreds,
     instance_ops,
@@ -314,6 +322,19 @@ _PROFILE_OVERRIDE_DESCRIPTION = (
 )
 
 _PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
+
+_LOCK_SUBSET_DESCRIPTION = (
+    "Writes the subset of the committed feature lockfile that one build resolves, to "
+    "the file --out names: the feature ids the override configuration at --override "
+    "resolves, filtered out of the committed lock at --union in the committed file's "
+    "own order, which is the order the CLI sorts the lock it computes into, so the "
+    "file a build hands the CLI beside its configuration and the lock the CLI computes "
+    "match entry for entry under --frozen-lockfile. A feature the committed lock does "
+    "not hold is refused naming the feature, and nothing is written: a build installs "
+    "only what the lock records, and the record is brought back in step with the "
+    "configuration files the way docs/devcontainer.md, The feature lockfile, "
+    "describes. Exits 0 when the subset was written and 1 on any refusal."
+)
 
 _WORKSPACE_GUARD_DESCRIPTION = (
     "Runs the unpushed-work guard inside a running container, as the user "
@@ -682,6 +703,31 @@ def _build_parser() -> argparse.ArgumentParser:
         "settings", nargs="*", metavar="KEY=VALUE", help=_PROFILE_OVERRIDE_SETTINGS_HELP
     )
     profile_override_parser.set_defaults(handler=_run_profile_override)
+
+    lock_subset_parser = subparsers.add_parser(
+        "lock-subset",
+        help="Write the subset of the feature lockfile one build resolves.",
+        description=_LOCK_SUBSET_DESCRIPTION,
+    )
+    lock_subset_parser.add_argument(
+        "--union",
+        required=True,
+        metavar="PATH",
+        help="The committed feature lockfile the subset is filtered out of.",
+    )
+    lock_subset_parser.add_argument(
+        "--override",
+        required=True,
+        metavar="PATH",
+        help="The override configuration whose features the build resolves.",
+    )
+    lock_subset_parser.add_argument(
+        "--out",
+        required=True,
+        metavar="PATH",
+        help="The file the subset lock is written to.",
+    )
+    lock_subset_parser.set_defaults(handler=_run_lock_subset)
 
     workspace_guard_parser = subparsers.add_parser(
         "workspace-guard",
@@ -1489,6 +1535,18 @@ def _run_profile_override(args: argparse.Namespace) -> int:
     `override_config.override_from`'s.
     """
     print(override_config.override_from(args.settings, sys.stdin.read()), end="")
+    return 0
+
+
+def _run_lock_subset(args: argparse.Namespace) -> int:
+    """Write the subset of the committed feature lockfile that the override
+    configuration resolves, beside the file `--out` names.
+
+    The decisions are `feature_lockfile.materialize`'s; a feature the lock does
+    not hold ends the command with its own refusal naming the feature, and
+    nothing is written.
+    """
+    feature_lockfile.materialize(Path(args.union), Path(args.override), Path(args.out))
     return 0
 
 
@@ -2528,7 +2586,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     `SecretScanError`, `repo.RepoError`, `GitHooksError`, `instances.InstancesError`,
     `instance_ops.InstanceOpsError`, `hostcreds.HostCredsError`,
     `profile_select.ProfileSelectError`, `override_config.OverrideConfigError`,
-    `tool_ref.ToolRefError`, `profile_init.ProfileInitError`,
+    `tool_ref.ToolRefError`, `feature_lockfile.LockfileError`,
+    `profile_init.ProfileInitError`,
     `profile_ready.ReadinessError`, `profile_push.PushError`,
     `profile_state.CollectError`, `ci_signin.SignInError` or
     `gd_kit.profile.ProfileError` on a real failure instead of exiting itself, and this
@@ -2551,6 +2610,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         profile_ready.ReadinessError,
         override_config.OverrideConfigError,
         tool_ref.ToolRefError,
+        feature_lockfile.LockfileError,
         ProfileError,
         transport_azure.RelayTransportError,
         transport_gcp.GCPTransportError,

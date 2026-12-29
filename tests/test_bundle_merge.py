@@ -10,10 +10,11 @@ and says what the container holds:
 - the pipx tools are the sorted union of the `pipx` lists, and they are installed by the
   core's Python feature, whose `toolsToInstall` is that union and whose `installTools`
   is `"true"` when the union is not empty and `"false"` when it is;
-- the extensions are the core's list and then each bundle's, each once. An entry that
-  starts with `-` excludes an extension, and it is dropped when the core or any selected
-  bundle lists that extension positively, so a bundle can claim an extension the core
-  excludes by default;
+- the extensions are the core's list and then each bundle's, then the profile's own,
+  each once. An entry that starts with `-` excludes an extension, and it is dropped
+  when the core, a selected bundle or the profile lists that extension positively, so
+  a bundle can claim an extension the core excludes by default and the profile is the
+  last word;
 - the settings are merged key by key. A key two sources set to different values is
   refused naming both sources and the key, and equal values collapse.
 
@@ -377,7 +378,11 @@ def test_an_id_loses_its_tag_or_digest_and_not_the_port_of_its_registry(
 
 
 def _extensions(
-    tmp_path: Path, core: Sequence[str], order: Sequence[str], **lists: Sequence[str]
+    tmp_path: Path,
+    core: Sequence[str],
+    order: Sequence[str],
+    profile: Sequence[str] = (),
+    **lists: Sequence[str],
 ) -> list[str]:
     documents = {
         name: _vscode(extensions=entries) for name, entries in lists.items() if entries
@@ -385,7 +390,7 @@ def _extensions(
     bundles = _bundles(
         tmp_path, order, **{name: documents.get(name, {}) for name in lists}
     )
-    result = _merge().merged_extensions(core, bundles)
+    result = _merge().merged_extensions(core, bundles, profile)
     assert isinstance(result, list)
     return [str(entry) for entry in result]
 
@@ -457,6 +462,40 @@ def test_an_exclusion_a_bundle_makes_yields_to_the_core_listing_the_extension(
     )
 
     assert result == ["tools.core", "tools.other"]
+
+
+def test_the_profile_entries_come_after_the_bundles_and_add_their_own(
+    tmp_path: Path,
+) -> None:
+    result = _extensions(
+        tmp_path,
+        ["core.one"],
+        ["aws"],
+        profile=["profile.one", "profile.two"],
+        aws=["first.a"],
+    )
+
+    assert result == ["core.one", "first.a", "profile.one", "profile.two"]
+
+
+def test_an_exclusion_yields_to_the_profile_listing_the_extension(
+    tmp_path: Path,
+) -> None:
+    """The profile is the last word: it asks for the id and gets it, whatever a `-`
+    entry of the core or of a bundle said."""
+    result = _extensions(
+        tmp_path, ["-ms.one", "core.one"], ["gcp"], profile=["ms.one"], gcp=[]
+    )
+
+    assert result == ["core.one", "ms.one"]
+
+
+def test_an_id_the_profile_lists_at_another_case_keeps_the_first_spelling(
+    tmp_path: Path,
+) -> None:
+    result = _extensions(tmp_path, ["One.Two"], ["gcp"], profile=["one.two"], gcp=[])
+
+    assert result == ["One.Two"]
 
 
 def test_an_exclusion_yields_to_a_listing_in_another_bundle_wherever_it_comes(

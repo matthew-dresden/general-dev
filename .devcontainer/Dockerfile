@@ -110,3 +110,43 @@ command -v gcloud > /dev/null 2>&1 \
   || { echo "ERROR: google-cloud-sdk installed but gcloud is not on PATH" >&2; exit 1; }
 rm -rf "${staging}" /var/lib/apt/lists/*
 INSTALL_GOOGLE_CLOUD_SDK
+
+# Install the Google Workspace CLI (gws) from its GitHub release at build time, so
+# `gws` ships inside the immutable image for work on Google Workspace. No registry
+# feature checks what it installs (the gh-release feature this step replaces checked
+# nothing), so this RUN step follows the sanctioned session-manager-plugin pattern
+# above with the weaker check its release makes possible (decision D52: integrity,
+# not authenticity): the archive is fetched over TLS from the release's own download
+# address together with the `.sha256` file beside it, and `sha256sum -c` on the
+# published file decides before anything is installed, so an archive that no longer
+# matches its release's own checksum fails the build. A release that replaces the
+# archive and its checksum file together passes, which is the limit a checksum of
+# the release's own making has.
+RUN <<'INSTALL_GWS'
+#!/usr/bin/env bash
+set -euo pipefail
+case ",${GD_BUNDLES}," in *,google-workspace,*) ;; *) echo "skipped: the google-workspace bundle is not selected"; exit 0 ;; esac
+arch="$(dpkg --print-architecture)"
+case "$arch" in
+  amd64) machine="x86_64" ;;
+  arm64) machine="aarch64" ;;
+  *)
+    echo "ERROR: gws has no release asset for dpkg architecture '$arch'" >&2
+    exit 1
+    ;;
+esac
+asset="google-workspace-cli-${machine}-unknown-linux-gnu.tar.gz"
+asset_url="https://github.com/googleworkspace/cli/releases/latest/download/${asset}"
+workdir="$(mktemp -d)"
+curl --fail --show-error --silent --location --tlsv1.2 --output "${workdir}/${asset}" "$asset_url"
+curl --fail --show-error --silent --location --tlsv1.2 --output "${workdir}/${asset}.sha256" "${asset_url}.sha256"
+(
+  cd "$workdir"
+  sha256sum -c "${asset}.sha256"
+)
+tar -xzf "${workdir}/${asset}" -C "$workdir"
+install -m 0755 "${workdir}/gws" /usr/local/bin/gws
+command -v gws > /dev/null 2>&1 \
+  || { echo "ERROR: gws was unpacked but is not on PATH" >&2; exit 1; }
+rm -rf "$workdir"
+INSTALL_GWS

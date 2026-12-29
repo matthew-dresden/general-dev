@@ -15,7 +15,6 @@
   },
   "tools_from_options": {
     "ghcr.io/devcontainers-extra/features/apt-packages": "packages",
-    "ghcr.io/devcontainers-extra/features/gh-release": "binaryNames",
     "ghcr.io/devcontainers-extra/features/npm-package": "package"
   },
   "extensions": {

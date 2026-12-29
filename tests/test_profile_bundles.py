@@ -69,7 +69,11 @@ _COMMANDS = {
 
 # The bundles whose tools a step of the Dockerfile installs, by the command the step
 # puts on the path.
-_DOCKERFILE_STEPS = {"aws": "session-manager-plugin", "gcp": "gcloud"}
+_DOCKERFILE_STEPS = {
+    "aws": "session-manager-plugin",
+    "gcp": "gcloud",
+    "google-workspace": "gws",
+}
 
 # The oldest release this tool builds a container from: the first one whose
 # `.devcontainer` has a `bundles` folder. The one place a test spells it.
@@ -617,7 +621,8 @@ def test_the_unknown_key_problem_lists_the_optional_keys_last(tmp_path: Path) ->
 
     assert problems == (
         "profile: unknown key 'surprise'; the keys are schema, engine, github, "
-        "secrets, aws, claude, bundles, tool_ref, setup",
+        "secrets, aws, claude, bundles, tool_ref, setup, extensions, "
+        "postAttachCommand",
     )
 
 

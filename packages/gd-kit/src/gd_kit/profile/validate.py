@@ -6,8 +6,8 @@ a person fixes the whole file in one pass. The rules are those of schema version
 
 - every field is required, and none has a default, except that `aws.output` may be left
   out while there are no AWS profiles, `claude.bedrock` belongs to the Bedrock provider
-  alone, `tool_ref` and `setup` may be left out, and a profile without `bundles` gets
-  `gd_kit.profile.bundles.DEFAULT_BUNDLES`;
+  alone, `tool_ref`, `setup`, `extensions` and `postAttachCommand` may be left out, and
+  a profile without `bundles` gets `gd_kit.profile.bundles.DEFAULT_BUNDLES`;
 - a key the schema does not know is a problem wherever it sits, and so is a key written
   twice;
 - every value has the kind and format its field names (`gd_kit.profile.fields`), and a
@@ -18,8 +18,9 @@ a person fixes the whole file in one pass. The rules are those of schema version
 - a field that depends on another is checked against it: the default account and each
   organization's account are among the accounts, a provider that reads a key needs its
   secret in `secrets`, and Bedrock needs an AWS profile the Mac exports. `bundles`,
-  `tool_ref` and `setup` depend on no other field, and `tool_ref` and `setup` are
-  checked for their shape alone, since the rest needs origin or the file system.
+  `tool_ref`, `setup`, `extensions` and `postAttachCommand` depend on no other field,
+  and `tool_ref`, `setup`, `extensions` and `postAttachCommand` are checked for their
+  shape alone, since the rest needs origin or the file system.
 
 A problem names where it was found as a path into the document
 (`github.accounts['a'].email`) and says what is wrong. A section that is the wrong kind
@@ -74,9 +75,15 @@ from gd_kit.profile.secret_entry import (
 from gd_kit.semver import name_problem as grammar_problem
 
 TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude")
-# All three are additive, so schema 1 holds them without a new number: a profile
+# All five are additive, so schema 1 holds them without a new number: a profile
 # without them is what it was before they existed.
-OPTIONAL_TOP_LEVEL_KEYS = ("bundles", "tool_ref", "setup")
+OPTIONAL_TOP_LEVEL_KEYS = (
+    "bundles",
+    "tool_ref",
+    "setup",
+    "extensions",
+    "postAttachCommand",
+)
 
 _ROOT = ""
 _ROOT_LABEL = "profile"
@@ -755,6 +762,53 @@ def _setup(reader: _Reader, value: object) -> str | None:
     return reader.formatted(value, "setup", fields.setup_path_problem)
 
 
+def _extensions(reader: _Reader, value: object) -> tuple[str, ...] | None:
+    """The extension ids `value` lists, each once however its case is written, or None
+    when it has a problem.
+
+    Every entry that is wrong is reported at its own place in the list, and an entry
+    that duplicates one before it is reported with the id it duplicates and where that
+    one sits, since the file says two things the editor cannot do.
+    """
+    where = "extensions"
+    if not isinstance(value, list):
+        reader.add(where, "must be a list of extension ids")
+        return None
+    before = len(reader.problems)
+    ids: list[str] = []
+    seen: dict[str, tuple[int, str]] = {}
+    for position, entry in enumerate(value):
+        text = reader.formatted(
+            entry, _index(where, position), fields.extension_id_problem
+        )
+        if text is None:
+            continue
+        folded = text.casefold()
+        earlier = seen.get(folded)
+        if earlier is None:
+            seen[folded] = (position, text)
+            ids.append(text)
+        elif earlier[1] == text:
+            reader.add(
+                _index(where, position),
+                f"{quoted(text)} is listed more than once; it was first listed as "
+                f"{_index(where, earlier[0])}",
+            )
+        else:
+            reader.add(
+                _index(where, position),
+                f"{quoted(earlier[1])} and {quoted(text)} differ only by case, and "
+                "the editor treats them as one extension",
+            )
+    return tuple(ids) if len(reader.problems) == before else None
+
+
+def _post_attach_command(reader: _Reader, value: object) -> str | None:
+    """`value` when it is the one command the editor runs at attach; one line of
+    printable text is all that is checked."""
+    return reader.formatted(value, "postAttachCommand", fields.single_line_problem)
+
+
 # ---------------------------------------------------------------------------
 # the whole document
 # ---------------------------------------------------------------------------
@@ -808,6 +862,14 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
     )
     tool_ref = _tool_ref(reader, found["tool_ref"]) if "tool_ref" in found else None
     setup = _setup(reader, found["setup"]) if "setup" in found else None
+    extensions = (
+        _extensions(reader, found["extensions"]) if "extensions" in found else ()
+    )
+    command = (
+        _post_attach_command(reader, found["postAttachCommand"])
+        if "postAttachCommand" in found
+        else None
+    )
     if (
         reader.problems
         or engine is None
@@ -816,6 +878,7 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         or aws is None
         or claude is None
         or bundles is None
+        or extensions is None
     ):
         raise ProfileError(reader.problems, source)
     return Profile(
@@ -829,6 +892,8 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         bundles=bundles,
         tool_ref=tool_ref,
         setup=setup,
+        extensions=extensions,
+        post_attach_command=command,
     )
 
 

@@ -15,18 +15,6 @@
     "--label",
     "devcontainer.project=general-dev"
   ],
-  "mounts": [
-    {
-      "type": "volume",
-      "source": "vscode-server-general-dev",
-      "target": "/home/vscode/.vscode-server/bin"
-    },
-    {
-      "type": "volume",
-      "source": "vscode-extensions-cache-general-dev",
-      "target": "/home/vscode/.vscode-server/extensionsCache"
-    }
-  ],
   "features": {
     "ghcr.io/devcontainers/features/python:latest": {
       "version": "3.13",

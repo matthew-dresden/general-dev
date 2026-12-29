@@ -15,8 +15,11 @@ What these cases pin, one target at a time:
   checkout's copy.
 - `reopen` opens the window with `attached-container+`, by the container's name and the
   engine's context, on every engine.
-- `rebuild` removes the workspace volume and keeps a volume labeled
-  `devcontainer.persist`; `clean` removes both and says that it does.
+- `rebuild` removes the workspace volume and keeps every volume labeled
+  `devcontainer.persist`, the Claude state volume and the profile's two VS Code
+  volumes; `clean` removes all three of those and says that it does, and keeps the
+  unlabeled pair under `.vscode-server` that a container built before per-profile
+  volumes mounts, because other profiles' containers may still mount it.
 - A teardown whose image the engine no longer holds says so and finishes, and any
   other refusal to remove an image stops it.
 - The prune of VS Code server builds leaves them alone while another container mounts
@@ -74,8 +77,14 @@ WORKSPACE = f"/workspaces/{PROJECT}"
 # What an engine says when it cannot be reached, which a call it fails is refused for.
 DAEMON_DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n"
 CLAUDE_STATE = "/home/vscode/.claude-state"
-SERVER_VOLUME = "vscode-server-general-dev"
 SERVER_DIR = "/home/vscode/.vscode-server/bin"
+EXTENSIONS_DIR = "/home/vscode/.vscode-server/extensionsCache"
+# The profile's own VS Code volumes (issue #108), and the shared pair a container
+# built before per-profile volumes mounts.
+VSCODE_SERVER_VOLUME = f"vscode-server-{PROJECT}-{PROFILE}"
+VSCODE_EXTENSIONS_VOLUME = f"vscode-extensions-cache-{PROJECT}-{PROFILE}"
+RELEASE_SERVER_VOLUME = "vscode-server-general-dev"
+RELEASE_EXTENSIONS_VOLUME = "vscode-extensions-cache-general-dev"
 
 PROJECT_FILTER = f"label=devcontainer.project={PROJECT}"
 PROFILE_FILTER = f"label=devcontainer.profile={PROFILE}"
@@ -148,9 +157,8 @@ def a_container(
     mounts = (
         f"{WORKSPACE_VOLUME} /workspaces\n"
         f"{claude_mount}"
-        f"{SERVER_VOLUME} {SERVER_DIR}\n"
-        "vscode-extensions-cache-general-dev "
-        "/home/vscode/.vscode-server/extensionsCache\n"
+        f"{VSCODE_SERVER_VOLUME} {SERVER_DIR}\n"
+        f"{VSCODE_EXTENSIONS_VOLUME} {EXTENSIONS_DIR}\n"
     )
     docker.answer("inspect", CONTAINER, MOUNTS_FORMAT, stdout=mounts)
     docker.answer(
@@ -159,6 +167,22 @@ def a_container(
     docker.answer("volume", "inspect", CLAUDE_VOLUME)
     docker.answer(
         "volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="claude\n"
+    )
+    for volume in (VSCODE_SERVER_VOLUME, VSCODE_EXTENSIONS_VOLUME):
+        docker.answer("volume", "inspect", volume, until=("volume", "rm", volume))
+    docker.answer(
+        "volume",
+        "inspect",
+        PERSIST_LABEL_FORMAT,
+        VSCODE_SERVER_VOLUME,
+        stdout="vscode-server\n",
+    )
+    docker.answer(
+        "volume",
+        "inspect",
+        PERSIST_LABEL_FORMAT,
+        VSCODE_EXTENSIONS_VOLUME,
+        stdout="vscode-extensions-cache\n",
     )
     status, stdout, stderr = guard
     docker.answer("exec", "python3", stdout=stdout, stderr=stderr, returncode=status)
@@ -199,18 +223,22 @@ def orphan_volumes(
     *,
     workspace: str | None = "",
     claude: str | None = "claude",
+    server: str | None = None,
+    extensions: str | None = None,
 ) -> None:
     """Answer as an engine does that holds the volumes of `profile` and no container of
     it.
 
-    `workspace` and `claude` are the `devcontainer.persist` label each volume carries
-    (an empty one is no label), or `None` for a volume the engine does not hold. A
-    volume is there until it is removed (`volume rm`).
+    `workspace`, `claude`, `server` and `extensions` are the `devcontainer.persist`
+    label each volume carries (an empty one is no label), or `None` for a volume the
+    engine does not hold. A volume is there until it is removed (`volume rm`).
     """
     docker = build.kit.docker
     held = (
         (f"{PROJECT}-{profile}", workspace),
         (f"{PROJECT}-{profile}-claude", claude),
+        (f"vscode-server-{PROJECT}-{profile}", server),
+        (f"vscode-extensions-cache-{PROJECT}-{profile}", extensions),
     )
     for volume, label in held:
         if label is None:
@@ -491,7 +519,7 @@ def test_rebuild_removes_the_workspace_volume_and_keeps_persist_volumes(
 
     assert done.returncode == 0, done.stderr[-600:]
     assert removals(build, "volume") == [WORKSPACE_VOLUME], (
-        "the volume labeled as state that outlives the container is not removed"
+        "every volume labeled as state that outlives the container is not removed"
     )
     lines = stages(build)
     gone = next(
@@ -505,6 +533,13 @@ def test_rebuild_removes_the_workspace_volume_and_keeps_persist_volumes(
         line for line in lines if "volume create" in line and "-claude" in line
     ] == [], "and the build that follows finds the volume it kept"
     assert f"keeping volume {CLAUDE_VOLUME}" in done.stdout
+    for volume in (VSCODE_SERVER_VOLUME, VSCODE_EXTENSIONS_VOLUME):
+        assert f"keeping volume {volume}" in done.stdout, (
+            f"the build keeps {volume}, which holds this profile's editor state"
+        )
+        assert not any(
+            line.startswith("volume create") and line.endswith(volume) for line in lines
+        )
 
 
 def test_a_volume_without_the_label_is_removed_by_a_rebuild(tmp_path: Path) -> None:
@@ -545,12 +580,60 @@ def test_rebuild_with_allow_unpushed_and_no_container_removes_the_orphaned_volum
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path)
-    orphan_volumes(build)
+    orphan_volumes(build, server="vscode-server", extensions="vscode-extensions-cache")
 
     done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert done.returncode == 0, done.stderr[-600:]
-    assert removals(build, "volume") == [WORKSPACE_VOLUME]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME], (
+        "a rebuild keeps every volume that holds the profile's state, however it was "
+        "left"
+    )
+
+
+def test_a_clean_with_no_container_removes_the_orphaned_vscode_volumes_too(
+    tmp_path: Path,
+) -> None:
+    """A profile whose container is gone still leaves its two VS Code volumes beside
+    the workspace and Claude ones, and they hold the server builds and the cached
+    packages, which are fetched again and nothing that exists nowhere else, so the
+    clean takes them unasked with the Claude state volume and the inventory says so:
+    nothing of the profile is left on the engine."""
+    build = Build(tmp_path)
+    orphan_volumes(build, server="vscode-server", extensions="vscode-extensions-cache")
+
+    done = build.make("clean", ALLOW_UNPUSHED="1")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [
+        WORKSPACE_VOLUME,
+        CLAUDE_VOLUME,
+        VSCODE_SERVER_VOLUME,
+        VSCODE_EXTENSIONS_VOLUME,
+    ]
+    inventory = next(
+        line
+        for line in done.stdout.splitlines()
+        if "removed the orphaned volumes" in line
+    )
+    for volume in (VSCODE_SERVER_VOLUME, VSCODE_EXTENSIONS_VOLUME):
+        assert volume in inventory, f"the inventory names {volume}"
+
+
+def test_a_clean_refuses_an_orphaned_vscode_volume_that_says_otherwise(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build, server="workspace")
+
+    done = build.make("clean", ALLOW_UNPUSHED="1")
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert VSCODE_SERVER_VOLUME in done.stderr and "devcontainer.persist" in done.stderr
+    assert removals(build, "volume") == [], (
+        "every check comes before the first removal, so the volume that says "
+        "otherwise leaves the others as they were"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -864,14 +947,58 @@ def test_clean_removes_both_and_lists_the_persist_volume_in_its_inventory(
     done = build.make("clean")
 
     assert done.returncode == 0, done.stderr[-600:]
-    assert removals(build, "volume") == [WORKSPACE_VOLUME, CLAUDE_VOLUME]
+    assert removals(build, "volume") == [
+        WORKSPACE_VOLUME,
+        CLAUDE_VOLUME,
+        VSCODE_SERVER_VOLUME,
+        VSCODE_EXTENSIONS_VOLUME,
+    ], "a clean removes the workspace, the Claude state and the profile's own two "
+    "VS Code volumes, and leaves nothing of the profile behind"
     listed = [line for line in done.stdout.splitlines() if CLAUDE_VOLUME in line]
     assert any("devcontainer.persist" in line for line in listed), (
         "the volume that holds state outliving the container is named for what it holds"
     )
-    assert SERVER_VOLUME not in removals(build, "volume"), (
-        "the shared server volumes stay"
+    inventory = next(line for line in done.stdout.splitlines() if "torn down" in line)
+    for volume in (VSCODE_SERVER_VOLUME, VSCODE_EXTENSIONS_VOLUME):
+        assert volume in inventory, (
+            f"the inventory names {volume}: {done.stdout[-400:]!r}"
+        )
+
+
+def test_a_clean_of_a_container_built_before_per_profile_volumes_keeps_the_shared_pair(
+    tmp_path: Path,
+) -> None:
+    """A container built by an earlier release mounts the two volumes every profile on
+    the engine shared. They carry no `devcontainer.persist` label and are not this
+    profile's to take: another profile's container may still mount them, so a clean
+    leaves them, names them among what it kept, and the document that says what a
+    clean removes says so."""
+    build = Build(tmp_path)
+    a_container(build)
+    mounts = (
+        f"{WORKSPACE_VOLUME} /workspaces\n"
+        f"{CLAUDE_VOLUME} {CLAUDE_STATE}\n"
+        f"{RELEASE_SERVER_VOLUME} {SERVER_DIR}\n"
+        f"{RELEASE_EXTENSIONS_VOLUME} {EXTENSIONS_DIR}\n"
     )
+    build.kit.docker.answer("inspect", CONTAINER, MOUNTS_FORMAT, stdout=mounts)
+    # The shared pair carries no persist label, which the teardown reads to decide.
+    for volume in (RELEASE_SERVER_VOLUME, RELEASE_EXTENSIONS_VOLUME):
+        build.kit.docker.answer(
+            "volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout="\n"
+        )
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME, CLAUDE_VOLUME]
+    for volume in (RELEASE_SERVER_VOLUME, RELEASE_EXTENSIONS_VOLUME):
+        assert volume not in removals(build, "volume"), (
+            f"{volume} is the engine's shared pair, not this profile's to remove"
+        )
+        assert f"keeping volume {volume}" in done.stdout, (
+            f"the run says what became of {volume}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1376,7 +1503,7 @@ def serving(build: Build, *others: str) -> None:
     )
     docker.answer("exec", "pgrep", returncode=1)
     holders = "".join(f"{name}\n" for name in (CONTAINER_NAME, *others))
-    docker.answer("ps", "-a", f"volume={SERVER_VOLUME}", stdout=holders)
+    docker.answer("ps", "-a", f"volume={VSCODE_SERVER_VOLUME}", stdout=holders)
 
 
 def pruned(build: Build) -> list[str]:
@@ -1408,7 +1535,7 @@ def test_prune_skips_while_another_container_mounts_the_volume(tmp_path: Path) -
     holders = [
         at
         for at, line in enumerate(lines)
-        if line.startswith("ps ") and f"volume={SERVER_VOLUME}" in line
+        if line.startswith("ps ") and f"volume={VSCODE_SERVER_VOLUME}" in line
     ]
     assert len(holders) == 1, "docker is asked once which containers mount the volume"
     assert mount < holders[0], (

@@ -16,10 +16,12 @@ Every target that acts on a container acts on the one the `PROFILE` variable
 names, and the profile names the engine it runs on, so the same command reaches
 a container on this machine's engine or on a remote instance's.
 
-- The container, its workspace volume and its Claude state volume are named for
-  the profile: `general-dev-<name>`, `general-dev-<name>` and
-  `general-dev-<name>-claude`. The project name `general-dev` is pinned, so
-  every machine names them the same.
+- The container, its workspace volume, its Claude state volume and its two VS Code
+  volumes are named for the profile: `general-dev-<name>` (the container and the
+  workspace volume), `general-dev-<name>-claude`,
+  `vscode-server-general-dev-<name>` and
+  `vscode-extensions-cache-general-dev-<name>`. The project name `general-dev` is
+  pinned, so every machine names them the same.
 - The image a build makes is named for the profile and the ref of its folder:
   `general-dev-<name>:<ref as a tag>`, the ref with each `/` folded to a `.` because
   a docker tag holds no slash. The build passes the name to the CLI in the override
@@ -32,7 +34,8 @@ a container on this machine's engine or on a remote instance's.
 - Containers of different profiles run side by side on one engine, each with
   volumes of its own and each attached to by a VS Code window of its own.
   `make status` and `make list-containers` list every profile's container, and
-  `make profile-list` adds the profiles that have none.
+  `make profile-list` adds the profiles that have none, naming the volumes of
+  each beside its state.
 - A container built before profiles carries no profile label, and a workspace
   volume named for a branch is selected by nothing, so neither is a target's
   selection: `make list-leftovers` lists both, each with the command that
@@ -362,15 +365,22 @@ a container on this machine's engine or on a remote instance's.
     figures.
   - postCreate verifies the link by running it as the container user, so a
     broken one fails the build instead of every attach.
-- `mounts` puts a volume, `vscode-server-general-dev`, over
-  `/home/vscode/.vscode-server/bin`.
+- The definition holds no `mounts` of its own: the override puts
+  `vscode-server-general-dev-<name>`, labeled
+  `devcontainer.persist=vscode-server`, over `/home/vscode/.vscode-server/bin`,
+  and `vscode-extensions-cache-general-dev-<name>`, labeled
+  `devcontainer.persist=vscode-extensions-cache`, over
+  `/home/vscode/.vscode-server/extensionsCache`
+  ([Creating the container](#creating-the-container) says how the build makes
+  them, and [one container for each profile](#one-container-for-each-profile)
+  names all four of a profile's volumes).
   - VS Code installs its headless server there by piping ~200 MiB from the
     laptop into the container, which crosses the SSM tunnel on the remote
     engine: 252s at 836 kB/s in a measured build.
   - The volume outlives the container, so a rebuild finds `bin/<vscode-build>`
     already present, and the extension's check (`test -d`) skips the transfer
     entirely.
-  - It is one volume for every profile on an engine, and only `bin/<build>` is
+  - One volume is this profile's alone, and only `bin/<build>` is
     on it: the port and token files that would collide between containers are
     under `data/`, which each container keeps to itself.
   - `configure_vscode_server_dir` in postCreate aborts the build if that path is
@@ -385,9 +395,9 @@ a container on this machine's engine or on a remote instance's.
     to the remote user's home and `${containerEnv:HOME}` is empty in this image;
     postCreate composes the same path from `/etc/passwd` instead, which is what
     makes the mismatch detectable.
-  - `make clean PROFILE=<name>` keeps it, identified by its mount point rather
-    than its name, so a teardown does not throw away a cache that costs a fetch
-    to rebuild, and the other profiles on the engine still use it.
+  - A rebuild keeps it, and `make clean PROFILE=<name>` removes it with the
+    Claude state volume ([a volume with no
+    container](#a-volume-with-no-container) says what a clean removes).
 - `postAttachCommand` also runs `vscode-settings-sync.py`, ahead of the resmon
   hook and sequentially so the two never write the settings file at once.
   - VS Code writes `data/Machine/settings.json` from
@@ -409,8 +419,9 @@ a container on this machine's engine or on a remote instance's.
     when both succeeded, and its own failure fails the hook visibly. A profile
     that declares none runs what the definition has always run.
     ([postAttachCommand](profiles.md#postattachcommand) is the profile's side.)
-- `extensionsCache` is on a second volume, `vscode-extensions-cache-general-dev`,
-  shared by every profile on an engine like the first.
+- `extensionsCache` is on a second volume,
+  `vscode-extensions-cache-general-dev-<name>`, this profile's own like the
+  first.
   - Without it VS Code copies the extension packages it has cached on the laptop
     into each new container over the docker connection, 23.4s in and 11.2s
     tarring them back in a measured build, both across the tunnel on the remote
@@ -450,12 +461,14 @@ a container on this machine's engine or on a remote instance's.
     and none leave.
   - A build a process in the container is running is kept, since that is the
     server the current window is talking to, and every removal is reported.
-  - The volume is shared by every profile on the engine, so a build a process in
-    this container does not run may be the one another container's window is
-    using. The prune reads the volume's name from this container's own mount at
-    the server directory, asks docker which other containers mount it, and
-    skips while there is one, naming it in the log. A container with no named
-    volume at that directory is not pruned either.
+  - The volume at the server directory is this profile's own, so a build no
+    process in this container runs is this profile's to prune. The prune reads
+    the volume's name from this container's own mount at the server directory,
+    asks docker which other containers mount it, and skips while there is one,
+    naming it in the log: the ask answers none for a per-profile volume, and
+    protects the unlabeled shared pair a container built before per-profile
+    volumes mounted while a container of another profile still mounts it. A
+    container with no named volume at that directory is not pruned either.
   - The window itself opens on every engine as an attached container, named by
     the container and the docker context, never as a dev container built from
     the local folder.
@@ -1341,6 +1354,19 @@ it refuses a profile that has a container.
 - The Claude state volume holds Claude's login and its history, and no work
   that exists nowhere else, so a clean removes it without asking and says what
   it holds. A rebuild leaves it.
+- The two VS Code volumes of the profile, `vscode-server-general-dev-<name>` and
+  `vscode-extensions-cache-general-dev-<name>`, hold the server builds and the
+  cached extension packages, which are fetched again, so a clean removes them
+  without asking with the Claude state volume and lists them in its inventory,
+  and a rebuild leaves them: each carries a `devcontainer.persist` label naming
+  what it holds. Left behind with no container, they are removed the way the
+  orphaned Claude state volume is, and one whose label says it belongs to
+  something else is refused like any other.
+- A volume the container mounts under `.vscode-server` that carries no
+  `devcontainer.persist` label is the shared pair a container built before
+  per-profile volumes mounted, and a container of another profile may still
+  mount it, so a clean and a rebuild keep it and name it among the volumes they
+  kept. `docker volume rm` removes it once no container mounts it.
 - A volume whose `devcontainer.persist` label is not the one expected is never
   removed for the profile, and no override changes that. A workspace volume
   carries none and the Claude state volume carries `claude`; a volume that says
@@ -1686,7 +1712,10 @@ PROFILE=<name>` followed by it. It runs, in this order:
    created with the label `devcontainer.persist=claude` when it does not exist,
    handed to `vscode` on every build, and kept when it does exist. It is made
    before the workspace volume, so a failure to prepare it leaves nothing that
-   the retry is refused for.
+   the retry is refused for. The profile's two VS Code volumes are made the same
+   way beside it, each with the label naming what it holds, and they need no
+   chown: the image owns the directories they mount, and docker fills an empty
+   volume from it when the container is created.
 6. The seed of the workspace volume `general-dev-<name>`, from the cached base
    image, then handed to the container's uid. The volume this build made is
    removed when the run ends before a container exists for the profile, whether
@@ -1804,10 +1833,12 @@ What the override holds:
   the profile declared; a profile that declares neither carries neither, and a
   rebuild after a field was removed stamps none. Both reach the container when
   it is created, so a change to either is a rebuild, like a bundle.
-  The VS Code server and extension volumes are the shared pair of the base
-  configuration, `vscode-server-general-dev` and
-  `vscode-extensions-cache-general-dev`, one pair for every profile on an
-  engine.
+  The `mounts` are the base's with any mount at the two VS Code targets
+  replaced, then the Claude volume and the profile's own two VS Code volumes,
+  one mount per target: the Dev Containers CLI resolves two mounts of one
+  target to the last of them and says nothing, so the override refuses a
+  duplicate instead of relying on the order
+  ([Definition](#definition) says what each volume holds).
 - `containerEnv` carries what the engine's kind adds: for azure
   `DEVCONTAINER_ENGINE_KIND` and `DEVCONTAINER_VAULT_NAME`, and for gcp
   `DEVCONTAINER_ENGINE_KIND`, `DEVCONTAINER_GCP_PROJECT` and

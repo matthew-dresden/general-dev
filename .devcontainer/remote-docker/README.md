@@ -507,7 +507,7 @@ docker exec -u vscode <container> git -C /workspaces/general-dev push
 
 ### Identify what the project owns
 
-Each profile owns one container, the image it runs, and three volumes:
+Each profile owns one container, the image it runs, and five volumes:
 
 - container: `general-dev-<profile>`, carrying the labels
   `devcontainer.project=general-dev`, `devcontainer.profile=<profile>` and
@@ -518,6 +518,10 @@ Each profile owns one container, the image it runs, and three volumes:
 - workspace volume: `general-dev-<profile>`
 - Claude state volume: `general-dev-<profile>-claude`, labeled
   `devcontainer.persist=claude`
+- VS Code server volume: `vscode-server-general-dev-<profile>`, labeled
+  `devcontainer.persist=vscode-server`
+- VS Code extension cache volume: `vscode-extensions-cache-general-dev-<profile>`,
+  labeled `devcontainer.persist=vscode-extensions-cache`
 - docker-in-docker volume: `dind-var-lib-docker-<devcontainerId>`
 
 ```bash
@@ -550,7 +554,10 @@ to remove the image ends it with docker's reason.
 
 - `minikube-config` and `vscode` (the Dev Containers extension's engine-wide
   server cache) are excluded as shared (`SHARED_VOLUMES` overrides the list).
-- The VS Code server volume is excluded by its mount point.
+- A volume under the VS Code server directory that carries no
+  `devcontainer.persist` label is the shared pair containers built before
+  per-profile volumes mounted, and the teardown keeps it, since a container of
+  another profile may still mount it.
 - The base image `CLONE_IMAGE` names (`base:ubuntu` by default) and
   `vsc-volume-bootstrap` stay cached: they hold no project state and make the
   rebuild faster.
@@ -559,7 +566,10 @@ The equivalent by hand:
 
 ```bash
 docker rm -f <container>
-docker volume rm general-dev-<profile> general-dev-<profile>-claude dind-var-lib-docker-<devcontainerId>
+docker volume rm general-dev-<profile> general-dev-<profile>-claude \
+  vscode-server-general-dev-<profile> \
+  vscode-extensions-cache-general-dev-<profile> \
+  dind-var-lib-docker-<devcontainerId>
 docker rmi <image>
 docker ps -a && docker volume ls && docker images    # confirm the engine is clean
 ```

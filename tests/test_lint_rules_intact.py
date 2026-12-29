@@ -2,9 +2,10 @@
 
 The policy, stated once: no linter is turned off, loosened, given an ignore
 list or pointed away from a path. A finding is fixed in the code or the
-document that carries it. The only suppressions the owner approved are the
-three bandit skips, which `tests/test_lint_security.py` pins exactly and ties to
-their issues; this module takes that list from there instead of repeating it.
+document that carries it. The only suppressions the owner approved are the two
+bandit skips and the one rule the `assert_used` plugin scopes to the tests tree,
+which `tests/test_lint_security.py` pins exactly and ties to their issues; this
+module takes that list from there instead of repeating it.
 
 What the tests here pin, in four layers.
 
@@ -234,7 +235,7 @@ _APPROVED_TOOL_KEYS: dict[str, Any] = {
     },
     "ruff": {"target-version": {}, "lint": {"select": {}}},
     "mypy": {"python_version": {}, "strict": {}},
-    "bandit": {"skips": {}},
+    "bandit": {"skips": {}, "assert_used": {"skips": {}}},
 }
 
 
@@ -260,7 +261,7 @@ def test_pyproject_tool_tables_carry_only_approved_keys() -> None:
     assert _unapproved(_pyproject()["tool"], _APPROVED_TOOL_KEYS, "tool") == []
 
 
-def test_the_bandit_allowlist_is_the_three_approved_skips() -> None:
+def test_the_bandit_allowlist_is_the_approved_skips() -> None:
     assert sorted(_pyproject()["tool"]["bandit"]["skips"]) == sorted(
         BANDIT_APPROVED_SKIPS
     )

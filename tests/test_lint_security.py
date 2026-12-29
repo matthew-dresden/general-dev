@@ -3,8 +3,9 @@ skipped.
 
 `lint-security` joins the lint composition, so the pre-commit hook, `make validate` and
 the CI `lint` job run it. bandit comes from the locked `dev` dependency group and reads
-`[tool.bandit]` from `pyproject.toml`. It scans the tracked Python files outside
-`tests/`, at every severity: the config sets no severity floor and no excluded path.
+`[tool.bandit]` from `pyproject.toml`. It scans every tracked Python file, at every
+severity: the config sets no severity floor and no excluded path, and scopes one
+rule, the pytest assertion, to the tests tree.
 
 Two rules are skipped, B404 and B603, and after the hook, the postAttach script, the
 workspace guard and the relay listener moved their starts to `gd_kit.launch`, the only
@@ -22,11 +23,11 @@ for what it asks of bandit and for the guard against an empty file list, and the
 bandit over throwaway files for what the config does.
 
 The last tests run the real bandit over `tests/` itself, with the same repository
-config, and hold the tree to every rule but B101: an `assert` is how pytest works, and
-whether the tests tree joins the scan set while B101 stays live is the decision issue
-#66 escalates, so the inclusion is not pinned here. Every other rule the scan raises
-on test code was fixed in the code of the tests (measured 2026-12-29: 203 findings,
-B607, B604, B105, B106, B108, B608, B324 and B311), and a reintroduced one fails here.
+config, and hold the tree to nothing: the scan set names every tracked Python file,
+and the config scopes the pytest assertion to this tree, the operator's decision on
+issue #66. Every rule the scan raised on test code beyond the assertion was fixed in
+the code of the tests (measured 2026-12-29: 203 findings, B607, B604, B105, B106,
+B108, B324 and B311), and a reintroduced one fails here.
 """
 
 from __future__ import annotations
@@ -98,7 +99,8 @@ def test_the_recipe_scans_the_listed_files_with_the_repository_config() -> None:
 
 
 # ---------------------------------------------------------------------------
-# The config: exactly the approved skips, nothing that lowers the bar
+# The config: exactly the approved skips and the one scoped rule, nothing that
+# lowers the bar
 # ---------------------------------------------------------------------------
 
 
@@ -106,10 +108,11 @@ def test_the_skipped_rules_are_exactly_the_launchers_own_two() -> None:
     assert sorted(_bandit_config()["skips"]) == sorted(_SKIPS)
 
 
-def test_the_config_sets_nothing_but_the_skips() -> None:
-    """No severity floor, no confidence floor, no excluded path, no per-test
-    override."""
-    assert set(_bandit_config()) == {"skips"}
+def test_the_config_names_nothing_but_the_skips_and_the_scoped_rule() -> None:
+    """No severity floor, no confidence floor, no excluded path. The one per-plugin
+    config is the approved scope of the pytest assertion to the tests tree, and a
+    plugin config beyond it fails here the way a third skip does."""
+    assert set(_bandit_config()) == {"skips", "assert_used"}
 
 
 @pytest.mark.parametrize(("rule", "issue"), sorted(_SKIPS.items()))
@@ -207,9 +210,7 @@ def test_bandit_without_skips_reports_only_the_launchers_own_findings(
 # ---------------------------------------------------------------------------
 
 
-def test_the_recipe_hands_bandit_the_tracked_python_outside_tests(
-    tmp_path: Path,
-) -> None:
+def test_the_recipe_hands_bandit_the_tracked_python(tmp_path: Path) -> None:
     run = _Run(tmp_path, "lint-security", "SECURITY_LINT", fail_on="never")
     assert run.done.returncode == 0, run.done.stderr
     (call,) = run.calls
@@ -220,7 +221,7 @@ def test_the_recipe_hands_bandit_the_tracked_python_outside_tests(
     assert ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py" in files
     assert "packages/gd-kit/src/gd_kit/secrets_scan.py" in files
     assert "packages/gd-kit/src/gd_kit/github_settings.py" in files
-    assert not [name for name in files if name.startswith("tests/")]
+    assert "tests/test_lint_security.py" in files
     assert all(name.endswith(".py") for name in files)
 
 
@@ -319,16 +320,12 @@ def test_a_process_started_by_an_absolute_path_is_not_reported_as_a_bare_name(
 
 
 # ---------------------------------------------------------------------------
-# The tests tree, held to every rule but the one issue #66 escalates
+# The scan over the tracked Python under `tests/`, held to nothing
 # ---------------------------------------------------------------------------
 
 
-# B101 is the pytest assertion, the one finding the tests tree may carry while its
-# inclusion in the scan set waits on the operator's decision about the per-plugin
-# config. Every other rule is held to zero over the tracked tests, by the real bandit
-# with this repository's config.
-_ASSERTION_RULE = "B101"
-_RULES_THE_TESTS_HOLD = ("B105", "B106", "B108", "B311", "B324", "B604", "B607", "B608")
+# The fixes removed every finding but the pytest assertion, and the config scopes
+# that one rule to this tree, so the real bandit over these files reports nothing.
 
 
 def _tracked_tests() -> list[str]:
@@ -377,18 +374,7 @@ def test_bandit_reports_no_error_over_the_tests(
     assert _tests_findings["errors"] == []
 
 
-def test_bandit_over_the_tests_reports_only_the_assertion_rule(
+def test_bandit_over_the_tests_reports_nothing(
     _tests_findings: dict[str, Any],
 ) -> None:
-    found = sorted({finding["test_id"] for finding in _tests_findings["results"]})
-    assert found == [_ASSERTION_RULE]
-
-
-@pytest.mark.parametrize("rule", _RULES_THE_TESTS_HOLD)
-def test_bandit_over_the_tests_reports_no(
-    rule: str, _tests_findings: dict[str, Any]
-) -> None:
-    raised = [
-        finding for finding in _tests_findings["results"] if finding["test_id"] == rule
-    ]
-    assert raised == []
+    assert _tests_findings["results"] == []

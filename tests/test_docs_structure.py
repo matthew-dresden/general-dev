@@ -19,8 +19,8 @@ structure that is gone. This module reads every tracked Markdown file for:
   `make` somewhere;
 - three pins that came out of review: the shape of the `gd-env-doctor` sample
   report, the labels of the mermaid diagrams, and what the lint section of
-  `docs/devcontainer.md` says about the one scope that is narrower than
-  "every tracked file" (bandit skips `tests/`).
+  `docs/devcontainer.md` says about the one rule scoped narrower than
+  "every tracked file" (the `assert_used` plugin, for the tests tree).
 
 The scanner is tested on its own first, so a pass is not the scanner finding
 nothing.
@@ -530,9 +530,7 @@ def test_the_owner_still_states_the_default_markdown_rules() -> None:
     assert "a line is at most 80 columns" in text
 
 
-def test_the_lint_section_names_the_one_scope_narrower_than_every_tracked_file() -> (
-    None
-):
+def test_the_lint_section_names_the_one_rule_scoped_to_the_tests_tree() -> None:
     text = _read("docs/devcontainer.md")
     section = collapse(
         text[
@@ -542,9 +540,17 @@ def test_the_lint_section_names_the_one_scope_narrower_than_every_tracked_file()
         ]
     )
     assert "bandit" in section and "tests/" in section, (
-        "the bandit exclusion is not named"
+        "the tests tree's scope is not named"
     )
-    assert "#66" in section, "the bandit exclusion of tests/ is not tied to its issue"
+    assert "assert_used" in section, (
+        "the one rule scoped to the tests tree is not named"
+    )
+    assert "#66" in section, (
+        "the rule scoped to the tests tree is not tied to its issue"
+    )
+    assert "skips `tests/`" not in section, (
+        "the section still says bandit skips the tests"
+    )
     assert "mypy runs over every tracked Python file" in section, (
         "the section does not say what mypy covers"
     )

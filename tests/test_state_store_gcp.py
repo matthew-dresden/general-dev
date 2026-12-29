@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import uuid
@@ -39,6 +40,7 @@ import pytest
 from devcontainer_config import instances, state_store, state_store_gcp
 from devcontainer_config.state_store_gcp import StateStoreGCPError
 from executable_support import MISSING_TOOL_ERRORS
+from gitfixtures import generated_root, init_repo
 from missing_tool_support import MissingOn
 from refusal_support import raised_error, refused_link
 
@@ -127,6 +129,18 @@ def _root_with_root_hcl(tmp_path: Path) -> Path:
     instances_dir.mkdir()
     (instances_dir / "root-gcp.hcl").write_text(ROOT_HCL, encoding="utf-8")
     return tmp_path
+
+
+def _git_root_with_root_hcl(tmp_path: Path) -> Path:
+    """The same shape inside a real checkout: the `list` and `delete-all`
+    commands find their root from the working directory, the way a recipe
+    runs them."""
+    root = generated_root(tmp_path)
+    init_repo(root)
+    instances_dir = root / "remote-instances"
+    instances_dir.mkdir()
+    (instances_dir / "root-gcp.hcl").write_text(ROOT_HCL, encoding="utf-8")
+    return root
 
 
 def _seed_gcp_instance(root: Path, name: str, tmp_path: Path, project: str) -> None:
@@ -878,4 +892,203 @@ def test_the_sidecar_filename_is_the_azure_root_s_own(tmp_path: Path) -> None:
         state_store_gcp.sidecar_path(root, instance)
         == state_store.sidecar_path(root, instance)
         == root / "remote-instances" / instance / ".state-store.json"
+    )
+
+
+# ---------------------------------------------------------------------------
+# the last refusals of the composition, the side-car, the fleet walk and the
+# command
+# ---------------------------------------------------------------------------
+
+
+def test_compose_refuses_a_composed_name_that_breaks_the_law(tmp_path: Path) -> None:
+    """The template is the operator's declaration: one that composes a name
+    outside GCS's law is refused naming the law and where to fix it, never
+    composed into a bucket nothing can create."""
+    broken = (
+        "locals {\n"
+        '  state_store_suffix = "A!"\n'
+        '  state_bucket_template = "${local.state_store_suffix}"\n'
+        "}\n"
+    )
+
+    with pytest.raises(StateStoreGCPError, match="breaks GCS's law") as excinfo:
+        state_store_gcp.compose_from_root_hcl(broken, "inst-x", ZONE, _project_id())
+
+    assert "remote-instances/root-gcp.hcl" in str(excinfo.value)
+
+
+def test_the_pattern_refuses_a_template_component_nothing_supplies(
+    tmp_path: Path,
+) -> None:
+    broken = (
+        "locals {\n"
+        f'  state_store_suffix = "{SUFFIX}"\n'
+        '  state_bucket_template = "gdstate-${local.nope}"\n'
+        "}\n"
+    )
+    instances_dir = tmp_path / "remote-instances"
+    instances_dir.mkdir()
+    (instances_dir / "root-gcp.hcl").write_text(broken, encoding="utf-8")
+
+    with pytest.raises(StateStoreGCPError, match="references local.nope"):
+        state_store_gcp.bucket_name_pattern(tmp_path)
+
+
+def test_a_side_car_without_an_instance_directory_is_refused(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+
+    with pytest.raises(StateStoreGCPError, match="no instance directory at"):
+        state_store_gcp._write_sidecar(root, "never-scaffolded", bucket="gs://x")
+
+
+def test_a_failed_side_car_write_leaves_no_temporary_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    directory = root / "remote-instances" / instance
+    directory.mkdir(parents=True)
+
+    def failing_replace(source: object, destination: object) -> None:
+        raise OSError("the write was refused")
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+
+    with pytest.raises(OSError, match="the write was refused"):
+        state_store_gcp._write_sidecar(root, instance, bucket="gs://x")
+
+    assert list(directory.iterdir()) == [], "the temporary file did not survive"
+
+
+def test_a_side_car_whose_temporary_is_already_gone_still_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cleanup removes what the failed write left; when the temporary is
+    already gone the removal's own absence is not an error, and the write's
+    cause is the one that surfaces."""
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    directory = root / "remote-instances" / instance
+    directory.mkdir(parents=True)
+
+    def failing_replace(source: object, destination: object) -> None:
+        raise OSError("the write was refused")
+
+    def gone(source: object) -> None:
+        raise FileNotFoundError(f"already gone: {source}")
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+    monkeypatch.setattr(os, "unlink", gone)
+
+    with pytest.raises(OSError, match="the write was refused"):
+        state_store_gcp._write_sidecar(root, instance, bucket="gs://x")
+
+
+def test_the_fleet_walk_refuses_an_instance_it_cannot_read_a_kind_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An instance directory whose manifest cannot be read is a refusal, not
+    a kind the walk skips: both the listing and the delete-all stop naming
+    the instance, because a fleet answer that quietly skips one would under
+    -count what is really there."""
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _root_with_root_hcl(tmp_path)
+    broken = _instance_name()
+    directory = root / "remote-instances" / broken
+    directory.mkdir(parents=True)
+    (directory / "engine.json").write_text("{not json", encoding="utf-8")
+
+    with pytest.raises(StateStoreGCPError, match=broken):
+        state_store_gcp.list_buckets(root, _QueueRunner())
+
+    with pytest.raises(StateStoreGCPError, match=broken):
+        state_store_gcp.delete_matching_buckets(root, _QueueRunner())
+
+
+def test_a_purge_that_fails_for_another_reason_is_reported(tmp_path: Path) -> None:
+    project = _project_id()
+    runner = _QueueRunner()
+    runner.queue(_ok("name: x\n"))  # the bucket probe
+    runner.queue(_err("ERROR: the purge was refused by the bucket lock"))
+
+    with pytest.raises(StateStoreGCPError, match="purging the objects of bucket"):
+        state_store_gcp.delete_bucket(
+            _expected_name("inst-x", project), project, runner
+        )
+
+
+def test_main_list_prints_every_bucket_and_its_mark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _git_root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    project = _project_id()
+    _seed_gcp_instance(root, instance, tmp_path, project)
+    ours = _expected_name(instance, project)
+    orphan = _expected_name("inst-gone", project)
+    runner = _QueueRunner()
+    runner.queue(_ok(f"gs://{ours}\ngs://{orphan}\n"))
+    monkeypatch.setattr(state_store_gcp, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store_gcp.main(["list"]) == 0
+    printed = capsys.readouterr().out
+    assert f"{ours}" in printed and "configured" in printed
+    assert f"{orphan}" in printed and "orphaned" in printed
+
+
+def test_main_list_with_no_buckets_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _git_root_with_root_hcl(tmp_path)
+    runner = _QueueRunner()
+    runner.queue(_ok(""))
+    monkeypatch.setattr(state_store_gcp, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store_gcp.main(["list"]) == 0
+    assert "No state buckets match this fleet's naming template." in (
+        capsys.readouterr().out
+    )
+
+
+def test_main_delete_all_prints_each_deletion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _git_root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    project = _project_id()
+    _seed_gcp_instance(root, instance, tmp_path, project)
+    ours = _expected_name(instance, project)
+    runner = _QueueRunner()
+    runner.queue(_ok(f"gs://{ours}\n"))  # the listing
+    runner.queue(_ok("name: x\n"))  # the bucket probe
+    runner.queue(_ok())  # the object purge
+    runner.queue(_ok())  # the bucket delete
+    monkeypatch.setattr(state_store_gcp, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store_gcp.main(["delete-all"]) == 0
+    printed = capsys.readouterr().out
+    assert "deleted" in printed
+    assert ours in printed
+
+
+def test_main_delete_all_with_no_buckets_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _git_root_with_root_hcl(tmp_path)
+    runner = _QueueRunner()
+    runner.queue(_ok(""))
+    monkeypatch.setattr(state_store_gcp, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store_gcp.main(["delete-all"]) == 0
+    assert "No state buckets matched this fleet's template." in (
+        capsys.readouterr().out
     )

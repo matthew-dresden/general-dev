@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 from build_support import (
+    CHECKOUT,
     PROJECT,
     REPO_CONFIG_DIR,
     WORKSPACES_ROOT,
@@ -391,3 +392,356 @@ def test_the_limit_on_a_configuration_is_the_limit_on_any_file(
     else:
         configuration = override_config.configuration_of(printed)
         assert list(configuration) == ["customizations"]
+
+
+# ---------------------------------------------------------------------------
+# the arguments, the dump, and every refusal around them
+# ---------------------------------------------------------------------------
+
+
+def _settings_arguments(
+    profile_file: Path = Path("profiles/demo/profile.json"),
+    **extra: str,
+) -> list[str]:
+    """The `KEY=VALUE` arguments of a good run, over the config folder this
+    repository ships, with the values a case overrides."""
+    given = {
+        "PROFILE_FILE": str(profile_file),
+        "PROFILE_REF": REF,
+        "ENGINE_KIND": "local",
+        "CONFIG_DIR": str(REPO_CONFIG_DIR),
+        "CONTAINER_WORKSPACES_ROOT": WORKSPACES_ROOT,
+        **extra,
+    }
+    return [f"{key}={value}" for key, value in given.items()]
+
+
+def test_parse_settings_returns_the_settings_the_arguments_give() -> None:
+    arguments = _settings_arguments(
+        ENGINE_KIND="azure",
+        DEVCONTAINER_VAULT_NAME="the-vault",
+        PROFILE_FILE="profiles/other/profile.json",
+    )
+
+    settings = override_config.parse_settings(arguments)
+
+    assert settings.profile_file == Path("profiles/other/profile.json")
+    assert settings.profile_ref == REF
+    assert settings.config_dir == str(REPO_CONFIG_DIR)
+    assert settings.workspaces_root == WORKSPACES_ROOT
+    assert settings.engine == override_config.EngineEnvironment(
+        kind="azure", values={override_config.VAULT_NAME_VARIABLE: "the-vault"}
+    )
+
+
+def test_parse_settings_refuses_a_setting_it_does_not_know() -> None:
+    error = raised_error(
+        lambda: override_config.parse_settings(["MOON=is-not-one"]),
+        override_config.OverrideConfigError,
+    )
+
+    assert "MOON is not a setting" in str(error)
+
+
+def test_parse_settings_refuses_a_setting_given_twice() -> None:
+    arguments = _settings_arguments() + [f"PROFILE_REF={REF}"]
+
+    error = raised_error(
+        lambda: override_config.parse_settings(arguments),
+        override_config.OverrideConfigError,
+    )
+
+    assert "PROFILE_REF is given more than once" in str(error)
+
+
+def test_a_workspaces_root_the_override_cannot_mount_is_refused_part_by_part() -> None:
+    """A comma, a quote, a control character and a relative path each break the mount
+    option or the workspace folder the value is written into, and the refusal names
+    every one it finds."""
+    arguments = _settings_arguments(CONTAINER_WORKSPACES_ROOT='rel,ative"root\n')
+
+    error = raised_error(
+        lambda: override_config.parse_settings(arguments),
+        override_config.OverrideConfigError,
+    )
+
+    message = str(error)
+    assert "holds a comma" in message
+    assert "holds a quote" in message
+    assert "holds a control character" in message
+    assert "is not an absolute path" in message
+
+
+def test_configuration_of_refuses_text_that_is_not_the_dump() -> None:
+    error = raised_error(
+        lambda: override_config.configuration_of("not the dump at all"),
+        override_config.OverrideConfigError,
+    )
+
+    assert "standard input is not what" in str(error)
+    assert "`devcontainer read-configuration`" in str(error)
+
+
+@pytest.mark.parametrize(
+    "dump",
+    ("{}", '{"configuration": "a string, not an object"}'),
+    ids=["no configuration key", "configuration is not an object"],
+)
+def test_configuration_of_refuses_a_dump_with_no_configuration_object(
+    dump: str,
+) -> None:
+    error = raised_error(
+        lambda: override_config.configuration_of(dump),
+        override_config.OverrideConfigError,
+    )
+
+    assert "standard input is not what" in str(error), dump
+
+
+def test_an_engine_patch_refuses_a_kind_missing_its_value() -> None:
+    error = raised_error(
+        lambda: override_config.engine_patch(
+            override_config.EngineEnvironment(kind="azure", values={})
+        ),
+        override_config.OverrideConfigError,
+    )
+
+    message = str(error)
+    assert "an azure engine needs DEVCONTAINER_VAULT_NAME" in message
+    assert "make list-instances" in message
+
+
+def test_the_run_args_the_build_owns_are_dropped_in_both_spellings() -> None:
+    """A name or an owned label the base carries is replaced, whether it is written
+    `--name value` or `--name=value`; a label the build does not set is kept."""
+    override = override_for(
+        {
+            "runArgs": [
+                f"--name={CHECKOUT}-kept-name",
+                f"--label={containers.PROFILE_LABEL}=stale",
+                "--label",
+                "kept=yes",
+                "--label=kept-too=yes",
+                "-l",
+                "also-kept=yes",
+            ]
+        },
+        bundles=(),
+    )
+
+    run_args = override["runArgs"]
+    assert isinstance(run_args, list)
+    words = [str(word) for word in run_args]
+    assert CHECKOUT not in " ".join(words)
+    assert "stale" not in " ".join(words)
+    assert words[words.index("--name") + 1] == f"{PROJECT}-{PROFILE}"
+    assert words[words.index("--label") + 1] == "kept=yes"
+    assert "--label=kept-too=yes" in words
+    assert words[words.index("-l") + 1] == "also-kept=yes"
+
+
+def test_a_mount_s_target_is_read_from_the_shape_it_was_written_in() -> None:
+    string_mount = "source=/host/one,target=/in/container,type=bind"
+    object_mount = {"type": "volume", "source": "one", "target": "/in/volume"}
+
+    assert override_config._mount_target(string_mount) == "/in/container"
+    assert override_config._mount_target(object_mount) == "/in/volume"
+    assert override_config._mount_target("source=/host/one") is None
+    assert override_config._mount_target(5) is None
+
+
+def test_a_base_mount_at_an_owned_target_is_dropped_and_the_rest_are_kept() -> None:
+    owned = override_config._OWNED_MOUNT_TARGETS[0]
+    base = [
+        f"source=/host/old,target={owned},type=volume",
+        {"type": "volume", "source": "kept", "target": "/in/kept"},
+        "source=/host/bind,target=/in/bind,type=bind",
+    ]
+
+    override = override_for({"mounts": base}, bundles=())
+
+    mounts = override["mounts"]
+    assert isinstance(mounts, list)
+    targets = [
+        entry["target"]
+        for entry in mounts
+        if isinstance(entry, dict) and "target" in entry
+    ]
+    assert owned in targets, (
+        f"the profile's own volume still mounts at {owned}: {targets!r}"
+    )
+    base_at_owned = [
+        entry
+        for entry in mounts
+        if isinstance(entry, dict)
+        and entry.get("target") == owned
+        and entry.get("source") == "/host/old"
+    ]
+    assert base_at_owned == [], "the base's own mount at an owned target survived"
+    assert "/in/kept" in targets, "an object mount the build does not own was dropped"
+    string_mounts = [entry for entry in mounts if isinstance(entry, str)]
+    assert string_mounts == ["source=/host/bind,target=/in/bind,type=bind"], (
+        "a string mount the build does not own is carried through as it was: "
+        f"{string_mounts!r}"
+    )
+
+
+def test_a_mount_whose_target_cannot_be_read_is_refused() -> None:
+    error = raised_error(
+        lambda: override_for(
+            {"mounts": [{"type": "volume", "source": "one", "target": 5}]},
+            bundles=(),
+        ),
+        override_config.OverrideConfigError,
+    )
+
+    message = str(error)
+    assert "names a target that is not a string" in message
+    assert "5" in message
+
+
+def test_two_base_mounts_of_one_target_are_refused_naming_it() -> None:
+    base = [
+        "source=/host/one,target=/in/twice,type=bind",
+        "source=/host/two,target=/in/twice,type=bind",
+    ]
+
+    error = raised_error(
+        lambda: override_for({"mounts": base}, bundles=()),
+        override_config.OverrideConfigError,
+    )
+
+    assert "two mounts name the target /in/twice" in str(error)
+
+
+def test_a_base_mount_that_names_no_target_is_carried_through() -> None:
+    override = override_for({"mounts": ["source=/host/no-target"]}, bundles=())
+
+    mounts = override["mounts"]
+    assert isinstance(mounts, list)
+    assert "source=/host/no-target" in mounts
+
+
+def test_the_editor_labels_carry_the_extensions_and_the_command() -> None:
+    override = override_for(
+        extensions=("an.extension",),
+        post_attach_command="echo hello",
+        bundles=(),
+    )
+
+    run_args = override["runArgs"]
+    assert isinstance(run_args, list)
+    words = [str(word) for word in run_args]
+    assert f"{containers.PROFILE_EXTENSIONS_LABEL}=an.extension" in words
+    assert f"{containers.PROFILE_COMMAND_LABEL}=echo hello" in words
+    assert override[override_config.POST_ATTACH_COMMAND] == "echo hello"
+
+
+def test_a_declared_command_runs_after_the_base_s_own() -> None:
+    override = override_for(
+        {"postAttachCommand": "base-first"},
+        post_attach_command="echo hello",
+        bundles=(),
+    )
+
+    assert override[override_config.POST_ATTACH_COMMAND] == "base-first && echo hello"
+
+
+def test_a_base_post_attach_command_that_is_not_a_command_line_is_refused() -> None:
+    error = raised_error(
+        lambda: override_for(
+            {"postAttachCommand": ["one", "two"]},
+            post_attach_command="echo hello",
+            bundles=(),
+        ),
+        override_config.OverrideConfigError,
+    )
+
+    assert "`postAttachCommand` in the configuration is not one command line" in str(
+        error
+    )
+
+
+def test_a_base_extension_entry_that_is_not_text_is_refused() -> None:
+    error = raised_error(
+        lambda: override_for(
+            {"customizations": {"vscode": {"extensions": ["ok", 5]}}},
+            bundles=(),
+        ),
+        override_config.OverrideConfigError,
+    )
+
+    assert "holds an entry that is not a string" in str(error)
+
+
+def test_a_base_with_its_own_settings_and_no_extensions_keeps_its_settings() -> None:
+    override = override_for(
+        {"customizations": {"vscode": {"settings": {"kept": "yes"}}}},
+        bundles=(),
+        extensions=(),
+    )
+
+    customizations = override["customizations"]
+    assert isinstance(customizations, dict)
+    vscode = customizations["vscode"]
+    assert isinstance(vscode, dict)
+    assert vscode["settings"] == {"kept": "yes"}
+    assert "extensions" not in vscode, (
+        f"an empty extension list must not be written over the base's own: {vscode!r}"
+    )
+
+
+def test_a_base_and_bundles_and_extensions_with_no_customizations_add_none() -> None:
+    override = override_for(configuration={}, bundles=(), extensions=())
+
+    assert "customizations" not in override
+
+
+def test_a_dockerfile_step_a_bundle_claims_needs_a_dockerfile_that_can_be_read() -> (
+    None
+):
+    error = raised_error(
+        lambda: override_for(
+            {"build": {"dockerfile": "no-such-folder/Dockerfile", "context": ".."}},
+            bundles=(),
+        ),
+        override_config.OverrideConfigError,
+    )
+
+    assert "ERROR:" in str(error)
+
+
+def test_render_prints_the_override_as_json_ended_by_a_newline() -> None:
+    assert override_config.render({"a": 1}) == '{\n  "a": 1\n}\n'
+
+
+def test_override_from_builds_the_same_override_build_override_does(
+    tmp_path: Path,
+) -> None:
+    """The command entry is the pure builder behind it: one reads the profile and the
+    dump, the other takes them made, and they give one override."""
+    from gd_kit.profile import load_profile
+    from profile_support import fixture_document, write_profile
+
+    profile_file = write_profile(tmp_path / "profiles", fixture_document(), PROFILE)
+    stdin = json.dumps(base_configuration())
+    arguments = _settings_arguments(profile_file=profile_file)
+    profile = load_profile(profile_file)
+    assert profile.name == PROFILE
+
+    printed = override_config.override_from(arguments, stdin)
+
+    assert printed.endswith("\n")
+    made = override_config.build_override(
+        override_config.configuration_of(stdin),
+        profile=profile.name,
+        profile_ref=REF,
+        bundles=profile.bundles,
+        tool_ref=profile.tool_ref,
+        engine=override_config.EngineEnvironment(kind="local", values={}),
+        config_dir=str(REPO_CONFIG_DIR),
+        workspaces_root=WORKSPACES_ROOT,
+        extensions=profile.extensions,
+        post_attach_command=profile.post_attach_command,
+    )
+    assert json.loads(printed) == made

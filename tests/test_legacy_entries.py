@@ -47,12 +47,14 @@ def _scope_of(kind: str) -> str:
 
 def _names_the_current_publish_writes(kind: str) -> set[str]:
     """Every name the publish of `kind` writes today, composed by the code that writes
-    it."""
+    it. The EC2 and azure kinds write nothing beside the TLS material: their
+    containers are seeded the payload at build time, so their shell.env store
+    entries are retired."""
     if kind == instances.ENGINE_KIND_EC2:
         tls = certs.publication_set("scope-check")
         return {entry.parameter_path for entry in tls} | {f"{_EC2_PREFIX}shell.env"}
     if kind == instances.ENGINE_KIND_AZURE:
-        return {*certs.AZURE_PUBLISHABLE.values(), "shell-env"}
+        return set(certs.AZURE_PUBLISHABLE.values())
     return set(certs.gcp_instance_secret_ids(_GCP_PREFIX))
 
 

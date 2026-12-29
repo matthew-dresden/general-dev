@@ -1204,13 +1204,17 @@ def test_instance_init_gcp_cli_refuses_region_location_and_ami(
     assert not (root / "remote-instances" / name).exists()
 
 
-def test_secrets_vault_and_gcp_zone_print_one_line_from_the_record(
+def test_gcp_zone_prints_one_line_from_the_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`gcp-zone` prints the record's zone and nothing else, like secrets-vault.
+    """`gcp-zone` prints the record's zone and nothing else.
 
     A missing record fails naming the deploy that writes it, the same
-    refusal every other accessor on the record raises.
+    refusal every other accessor on the record raises. The record's vault
+    name, whose one shell print was removed with the store it addressed, has
+    no subcommand any more: the accessor of it is covered by the removed
+    command scan of `tests/test_manifest_removed.py`, and its TLS readers call
+    the instances accessor directly.
     """
     from devcontainer_config import instances as instances_module
 

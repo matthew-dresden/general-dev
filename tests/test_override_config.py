@@ -64,14 +64,12 @@ PROFILE = "demo"
 REF = "profiles/demo/v1.2.3"
 
 # The values an engine's patch is made from, named as the container's own environment
-# names them. An EC2 engine takes no value: its container is seeded the payload, and
-# no Parameter Store prefix reaches any container.
-VAULT_NAME = "vault-for-an-instance"
+# names them. An EC2 engine and an azure engine take no value: their containers are
+# seeded the payload, and no store address reaches any container of those kinds.
 GCP_PROJECT = "project-for-an-instance"
 SECRETS_PREFIX = "prefix-for-an-instance"
 
 ENGINE_VALUES = {
-    "DEVCONTAINER_VAULT_NAME": VAULT_NAME,
     "DEVCONTAINER_GCP_PROJECT": GCP_PROJECT,
     "DEVCONTAINER_SECRETS_PREFIX": SECRETS_PREFIX,
 }
@@ -355,17 +353,14 @@ def test_vscode_server_volumes_are_not_keyed_by_the_checkout_folder(
 # ---------------------------------------------------------------------------
 
 # What each kind adds to the container's environment, besides what every build adds.
-# An engine whose container reads the seeded copy (local, ssh, ec2) adds nothing: no
-# Parameter Store prefix reaches any container. The two kinds whose container still
-# bootstraps from their store are told their own addressing.
+# An engine whose container reads the seeded copy (local, ssh, ec2, azure) adds
+# nothing: no store address reaches any container of those kinds. The one kind whose
+# container still bootstraps from its store is told its own addressing.
 ENGINE_PATCHES = {
     "local": {},
     "ec2": {},
     "ssh": {},
-    "azure": {
-        "DEVCONTAINER_ENGINE_KIND": "azure",
-        "DEVCONTAINER_VAULT_NAME": VAULT_NAME,
-    },
+    "azure": {},
     "gcp": {
         "DEVCONTAINER_ENGINE_KIND": "gcp",
         "DEVCONTAINER_GCP_PROJECT": GCP_PROJECT,
@@ -532,7 +527,6 @@ def test_the_container_user_keeps_the_images_uid_on_every_engine(
 @pytest.mark.parametrize(
     ("kind", "missing"),
     [
-        ("azure", "DEVCONTAINER_VAULT_NAME"),
         ("gcp", "DEVCONTAINER_GCP_PROJECT"),
         ("gcp", "DEVCONTAINER_SECRETS_PREFIX"),
     ],

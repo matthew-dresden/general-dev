@@ -239,13 +239,21 @@ def test_the_shell_env_reaches_every_engine_through_its_one_channel() -> None:
     push = _text(_REMOTE_DOCKER / "push-secrets.sh")
     wrapper = _text(_DEVCONTAINER / "postcreate-wrapper.sh")
 
-    assert "--name shell-env" in push, "azure publishes shell-env to the Key Vault"
     assert '"${prefix}-shell-env"' in push, "gcp publishes shell-env to Secret Manager"
     assert "> '${workspace}/shell.env'" in push, (
         "an ssh engine's containers receive shell.env"
     )
-    assert 'fetch_key_vault_secret "${token}" "shell-env"' in wrapper
-    assert '"${DEVCONTAINER_SECRETS_PREFIX}-shell-env"' in wrapper
+    assert "keyvault" not in push, (
+        "no Key Vault publish remains: an azure container reads the copy its "
+        "build seeded, like an ssh or an EC2 one"
+    )
+    assert '"${DEVCONTAINER_SECRETS_PREFIX}-shell-env"' in wrapper, (
+        "the gcp container bootstraps its store copy"
+    )
+    assert "keyvault" not in wrapper and "vault.azure.net" not in wrapper, (
+        "no bootstrap fetches shell.env from a Key Vault: an azure container "
+        "reads the copy its build seeded"
+    )
     assert "Parameter Store" not in wrapper, (
         "no bootstrap fetches shell.env from Parameter Store: an EC2 container "
         "reads the copy its build seeded, like an ssh one"

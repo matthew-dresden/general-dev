@@ -18,18 +18,18 @@ aws sso login and never the SSM session.
 
 container.sh (static, the approach of `tests/test_container_fleet.py` and
 `tests/test_container_verify.py`: no docker in this file): the store
-freshness probe runs for the two kinds that still hold a store copy of
-shell.env (azure and gcp) and returns before any store probe for the two
-kinds whose container is seeded at build time (ssh and ec2); the volume
+freshness probe runs for the one kind that still holds a store copy of
+shell.env (gcp) and returns before any store probe for the three kinds
+whose container is seeded at build time (ssh, ec2 and azure); the volume
 seed writes the transformed shell.env over the seed container's stdin with
-a chown for both of those kinds, and carries no branch keyed on ec2
-anywhere in the build path, so an EC2 build runs the seed call an SSH build
-runs; the up-path refresh drives the forwards CLI in both branches -- the
-ssh flag form for ssh, the instance-id form for ssm -- with no aws sso
-login text in the ssh branch and no foreground `transport connect`
-anywhere; and the dispatch prelude assigns only the azure pair and the gcp
-trio their containers' postCreate bootstrap reads, with no Parameter Store
-prefix anywhere in the script.
+a chown for all three of those kinds, and carries no branch keyed on ec2
+or azure anywhere in the build path, so an EC2 build and an azure build
+run the seed call an SSH build runs; the up-path refresh drives the
+forwards CLI in both branches -- the ssh flag form for ssh, the
+instance-id form for ssm -- with no aws sso login text in the ssh branch
+and no foreground `transport connect` anywhere; and the dispatch prelude
+assigns only the gcp trio its container's postCreate bootstrap reads, with
+no Parameter Store prefix and no vault name anywhere in the script.
 
 config-payload.sh (behavioral): `write_shell_env_payload` applies the exact
 transform push-secrets.sh has always published -- HOST_PROXY forced off,
@@ -677,21 +677,21 @@ def test_engine_diagnosis_ec2_tail_names_the_instance_and_the_reopen_remedy() ->
 
 
 def test_ensure_secrets_current_probes_the_store_only_for_the_store_kinds() -> None:
-    """The store probe is an azure and gcp question; ssh and ec2 return before it.
+    """The store probe is a gcp question; ssh, ec2 and azure return before it.
 
-    An ssh engine has no store behind it, and an ec2 engine's container is
-    seeded the transformed payload at build time, fresh on every rebuild, so
-    neither kind has a store copy of shell.env to compare against or to
-    refresh: both return from the same branch, before any store probe, and
-    the EC2 Parameter Store arm is gone rather than joined by a fourth.
+    An ssh engine has no store behind it, and an ec2 or an azure engine's
+    container is seeded the transformed payload at build time, fresh on every
+    rebuild, so none of the three has a store copy of shell.env to compare
+    against or to refresh: all three return from the same branch, before any
+    store probe, and neither the EC2 Parameter Store arm nor the azure Key
+    Vault arm remains for a fourth to join.
     """
     body = _sh_function_body("rdc_ensure_secrets_current", _container_text())
     require_at = body.index("rd_require_remote_config")
     case_at = body.index('case "$(rd_engine_kind)" in')
-    seeded_at = body.index("ssh | ec2)")
-    azure_at = body.index('rd_engine_kind)" = "azure"')
+    seeded_at = body.index("ssh | ec2 | azure)")
     gcp_at = body.index("rd_require_cmd gcloud")
-    assert require_at < case_at < seeded_at < azure_at < gcp_at, (
+    assert require_at < case_at < seeded_at < gcp_at, (
         "the seeded kinds must return from one branch that sits between the "
         "remote requirements and the store arms"
     )
@@ -710,6 +710,11 @@ def test_ensure_secrets_current_probes_the_store_only_for_the_store_kinds() -> N
         "the EC2 Parameter Store probe is removed, so no arm of the case "
         "describes parameters: the store kinds probe their own stores alone"
     )
+    for store_word in ("keyvault", "vault", "az login", "rd_require_cmd az"):
+        assert store_word not in body, (
+            f"no arm of the case reaches a Key Vault ({store_word!r} found): the "
+            "azure arm is removed with its store"
+        )
     assert body.count("push-secrets.sh") == 1, (
         "the one publish call is the shared tail's, reached by the store kinds only"
     )
@@ -722,9 +727,10 @@ def test_seed_volume_writes_the_payload_for_every_kind_that_seeds() -> None:
     The clone is `rdc_seed_volume`'s (the checkout's, or origin's for a remote engine);
     what the container is told besides is `rdc_seed_environment`'s: the local engine's
     shell.env as it is, the transformed payload for every remote kind whose container
-    reads the seeded volume (ssh and ec2), and nothing for the two kinds that still
-    bootstrap from their store at postCreate (azure and gcp). The build path carries no
-    branch keyed on ec2: an EC2 build reaches the same seed call an SSH build reaches.
+    reads the seeded volume (ssh, ec2 and azure), and nothing for the one kind that
+    still bootstraps from its store at postCreate (gcp). The build path carries no
+    branch keyed on ec2 or azure: an EC2 build and an azure build reach the same seed
+    call an SSH build reaches.
     """
     container = _container_text()
     seed = _sh_function_body("rdc_seed_volume", container)
@@ -742,32 +748,36 @@ def test_seed_volume_writes_the_payload_for_every_kind_that_seeds() -> None:
     assert local_at < payload_at, (
         "the payload seed is the remote arm, one call shared by every seeded kind"
     )
-    assert "ec2" not in environment, (
-        "no branch of the seed path is keyed on ec2: an EC2 build takes the same "
-        "seed the ssh build takes, and the case keys on the kinds that still "
-        "bootstrap from a store instead"
-    )
-    for skipped in ("azure", "gcp"):
-        assert skipped in environment, (
-            f"the {skipped} kind is named as the exception that seeds nothing, "
-            "until its kind's unit seeds it too"
+    for seeded_kind in ("ec2", "azure"):
+        assert seeded_kind not in environment, (
+            f"no branch of the seed path is keyed on {seeded_kind}: a "
+            f"{seeded_kind} build takes the same seed the ssh build takes, and "
+            "the case keys on the kind that still bootstraps from a store instead"
         )
+    assert "gcp" in environment, (
+        "the gcp kind is named as the exception that seeds nothing, until its "
+        "kind's unit seeds it too"
+    )
 
     prereqs = _sh_function_body("rdc_build_prereqs", container)
-    assert "ec2" not in prereqs, (
-        "no branch of the build prerequisites is keyed on ec2: an EC2 build "
-        "requires shell.env like every kind that seeds it, and the case keys on "
-        "the kinds that still bootstrap from a store instead"
-    )
+    for seeded_kind in ("ec2", "azure"):
+        assert seeded_kind not in prereqs, (
+            f"no branch of the build prerequisites is keyed on {seeded_kind}: a "
+            f"{seeded_kind} build requires shell.env like every kind that seeds "
+            "it, and the case keys on the kind that still bootstraps from a "
+            "store instead"
+        )
     assert "rdc_require_shell_env" in prereqs, (
         "the build requires the file it seeds, whatever the engine"
     )
 
     write_override = _sh_function_body("rdc_write_override_config", container)
-    assert "ec2" not in write_override, (
-        "no case of the build override is keyed on ec2: the override carries no "
-        "store prefix for any kind"
-    )
+    for seeded_kind in ("ec2", "azure"):
+        assert seeded_kind not in write_override, (
+            f"no case of the build override is keyed on {seeded_kind}: the "
+            "override carries no store address for any kind whose container "
+            "reads the seeded copy"
+        )
 
     origin_clone = _sh_function_body("rdc_seed_clone_from_origin", container)
     assert "shell.env" not in origin_clone, (
@@ -982,21 +992,23 @@ def test_status_backend_line_is_kind_aware_and_never_reads_the_ec2_id_for_ssh() 
 
 
 def test_dispatch_prelude_assigns_only_the_store_kinds_addressing() -> None:
-    """The dispatch prelude carries no Parameter Store prefix and no ec2 arm.
+    """The dispatch prelude carries no Parameter Store prefix, no vault name and
+    no ec2 or azure arm.
 
     The prefix's readers were the EC2 publish and the container environment
-    entry, and both are gone with the store, so the prelude assigns only what
-    the azure and gcp containers' postCreate bootstrap reads: the azure pair
-    and the gcp trio, each from the engine address record the deploy wrote.
-    A `set -u` run of `make status ENGINE=<ssh engine>` dereferences no
-    prefix, because none is in the script.
+    entry, and the vault name's readers were the azure publish, the azure
+    staleness probe and the azure container environment entry; all are gone
+    with their stores, so the prelude assigns only what the gcp container's
+    postCreate bootstrap reads: the gcp trio, from the engine address record
+    the deploy wrote. A `set -u` run of `make status ENGINE=<ssh engine>`
+    dereferences no prefix, because none is in the script.
     """
     text = _container_text()
     assert hits_in(text) == [], (
         "container.sh names no interface the profile build superseded: no "
-        "Parameter Store prefix is read, cleared or exported anywhere in it, its "
-        "readers having been retired with the store (the list is "
-        "tests/data/superseded-references.txt)"
+        "Parameter Store prefix and no vault name is read, cleared or exported "
+        "anywhere in it, their readers having been retired with the stores (the "
+        "list is tests/data/superseded-references.txt)"
     )
     prelude_at = text.index("if rd_resolve_instance_quiet; then")
     # The inner fi is four-space indented, so the first `\n  fi\n` from the
@@ -1005,19 +1017,14 @@ def test_dispatch_prelude_assigns_only_the_store_kinds_addressing() -> None:
     # match itself to include that inner line.
     end_at = text.index("\n  fi\n", prelude_at) + len("\n  fi\n")
     prelude = text[prelude_at:end_at]
-    assert "ec2" not in prelude, (
-        "the prelude carries no arm keyed on ec2: the kind needs no store "
-        "addressing, because its container is seeded at build time"
-    )
-    azure_arm_at = prelude.index('[ "$(rd_engine_kind)" = "azure" ]')
+    for seeded_kind in ("ec2", "azure"):
+        assert seeded_kind not in prelude, (
+            f"the prelude carries no arm keyed on {seeded_kind}: the kind needs "
+            "no store addressing, because its container is seeded at build time"
+        )
     gcp_arm_at = prelude.index('[ "$(rd_engine_kind)" = "gcp" ]')
-    assert azure_arm_at < gcp_arm_at, (
-        "the azure pair and the gcp trio are assigned where their kinds are resolved"
-    )
-    assert "secrets-vault" in prelude, (
-        "the vault comes from the engine address record's one reader"
-    )
-    assert "gcp-secrets-prefix" in prelude and "gcp-project-id" in prelude, (
+    gcp_arm = prelude[gcp_arm_at:]
+    assert "gcp-secrets-prefix" in gcp_arm and "gcp-project-id" in gcp_arm, (
         "the gcp trio comes from the engine address record's one reader"
     )
 
@@ -1359,15 +1366,22 @@ def test_push_secrets_ssh_branch_never_touches_parameter_store() -> None:
         "the EC2 publish is removed, so no arm of this script puts a parameter"
     )
     resolve_at = text.index("rd_resolve_instance")
-    refusal_at = text.index("an EC2 engine has no store")
-    assert resolve_at < refusal_at < branch_at, (
-        "the EC2 refusal sits between the resolution and the branches that "
-        "deliver or publish"
+    case_at = text.index('case "$(rd_engine_kind)" in')
+    refusal_at = text.index("engine has no store to publish secrets to")
+    assert resolve_at < case_at < refusal_at < branch_at, (
+        "the seeded kinds' refusal sits between the resolution and the branches "
+        "that deliver or publish"
     )
-    for kind_branch in ('if [ "${KIND:-}" = "azure" ]', 'if [ "${KIND:-}" = "gcp" ]'):
-        assert branch_at < text.index(kind_branch), (
-            f"the {kind_branch.split(' = ')[1]} branch follows the ssh branch"
-        )
+    refusal_case = text[case_at : text.index(";;", case_at)]
+    assert "ec2 | azure)" in refusal_case, (
+        "one refusal serves both kinds whose container the build seeds"
+    )
+    assert branch_at < text.index('if [ "${KIND:-}" = "gcp" ]'), (
+        "the gcp branch follows the ssh branch"
+    )
+    assert 'if [ "${KIND:-}" = "azure" ]' not in text, (
+        "no azure branch remains: the kind is refused before the branches run"
+    )
     assert "rebuild" in text[refusal_at:branch_at], (
         "the refusal names the rebuild that reseeds the container"
     )

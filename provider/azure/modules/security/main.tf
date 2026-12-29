@@ -114,15 +114,14 @@ resource "azurerm_key_vault" "this" {
   # policies, and no keys -- the certificate material is pulled by the VM
   # over its managed identity) from any network that can reach the
   # endpoint, and what the vault holds makes that boundary material. One
-  # instance's vault carries its published TLS material AND its shell-env
-  # secrets -- every project credential the container's build and runtime
-  # consume -- so the boundary's entire weight rests on the role
-  # assignments this module declares: the VM identity's read-only Secrets
-  # User, and the operators' Officer grant. A principal holding neither
-  # role learns nothing from holding the vault's URI. The VM has no public
-  # IP, so its own pulls leave the subnet over azure's egress path.
-  # Network-wide private endpoints are a later hardening input away, not a
-  # default this composition pretends to have.
+  # instance's vault carries its published TLS material -- the daemon's
+  # private key, its certificate and the trust chain -- so the boundary's
+  # entire weight rests on the role assignments this module declares: the
+  # VM identity's read-only Secrets User, and the operators' Officer grant.
+  # A principal holding neither role learns nothing from holding the
+  # vault's URI. The VM has no public IP, so its own pulls leave the subnet
+  # over azure's egress path. Network-wide private endpoints are a later
+  # hardening input away, not a default this composition pretends to have.
   public_network_access_enabled = true
 
   tags = merge(var.tags, {

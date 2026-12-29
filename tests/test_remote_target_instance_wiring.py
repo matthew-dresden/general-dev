@@ -391,9 +391,8 @@ def test_no_container_is_told_a_parameter_store_prefix() -> None:
     environment's secrets. That derivation, the resolved prefix the build
     handed the override command, and the command's container environment entry
     are all gone with the store read they addressed: a container of a kind that
-    seeds reads the copy its build put in the volume, and the two store kinds
-    are told their own addressing (`DEVCONTAINER_VAULT_NAME`, the gcp pair)
-    through the same override command.
+    seeds reads the copy its build put in the volume, and the one store kind is
+    told its own addressing (the gcp pair) through the same override command.
     """
     body = _function_body(
         "rdc_write_override_config", text=_CONTAINER_SH.read_text(encoding="utf-8")

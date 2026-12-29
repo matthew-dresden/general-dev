@@ -307,10 +307,11 @@ resolved commit into a cache folder that the build then reads.
 `shell.env` carries identity and configuration (developer name, git
 provider, proxy settings) and carries no credential.
 
-- A build seeds it, transformed, into the container's workspace volume, fresh
-  on every rebuild. On the azure and gcp kinds, whose container still
-  bootstraps from their store when the seeded file is absent, `make push-secrets`
-  publishes the same payload to that store.
+- A build on every engine seeds it, transformed, into the container's workspace
+  volume, fresh on every rebuild. On the gcp kind, whose container still
+  bootstraps from its store when the seeded file is absent, `make push-secrets`
+  publishes the same payload to that store; an EC2 and an azure build need no
+  publish, because the seed is the copy their containers read.
 - Every credential is a secret of the profile and is resolved from the
   developer's own machine, never stored in `shell.env`.
 
@@ -1116,10 +1117,9 @@ the project id, the region, the secrets prefix and the state bucket.
 
 - Every build seeds `shell.env`, transformed, into the container's workspace
   volume ([Creating the container](devcontainer.md#creating-the-container)),
-  so editing it is enough on the local, SSH and EC2 engines, no separate step
-  to remember.
-- On the azure and gcp kinds, `build` and `rebuild` also publish `shell.env`
-  to the kind's store themselves when it is newer than the stored copy, so the
+  so editing it is enough on every engine, no separate step to remember.
+- On the gcp kind, `build` and `rebuild` also publish `shell.env`
+  to its store themselves when it is newer than the stored copy, so the
   container's postCreate bootstrap finds the current file.
 - The container's **git credential** does not come from `shell.env`. It is
   copied from the credential helper already working on your machine by

@@ -28,17 +28,21 @@ rd_load_config
 # another instance will read them; the resolver runs before any AWS call for
 # that reason.
 rd_resolve_instance
-# The kind whose container is seeded at build time is refused before the
+# The kinds whose container is seeded at build time are refused before the
 # remote requirements, since the settings they demand would serve a store
-# this kind does not have: an EC2 engine holds no copy of shell.env to
-# publish or to refresh, so there is nothing this script can do for it.
-if [ "$(rd_engine_kind)" = "ec2" ]; then
-  rd_fail "an EC2 engine has no store to publish secrets to" \
-    "Its container is seeded the transformed shell.env at build time, fresh on" \
-    "every rebuild, so there is nothing to publish and nothing to refresh here." \
-    "" \
-    "To refresh a container's copy:  ${RD_BOLD}make rebuild PROFILE=<name>${RD_RESET}"
-fi
+# they do not have: an EC2 engine holds no copy of shell.env to publish or
+# to refresh, and an azure engine's container reads the transformed copy its
+# build seeded into the workspace volume the same way, so there is nothing
+# this script can do for either.
+case "$(rd_engine_kind)" in
+  ec2 | azure)
+    rd_fail "a $(rd_engine_kind) engine has no store to publish secrets to" \
+      "Its container is seeded the transformed shell.env at build time, fresh on" \
+      "every rebuild, so there is nothing to publish and nothing to refresh here." \
+      "" \
+      "To refresh a container's copy:  ${RD_BOLD}make rebuild PROFILE=<name>${RD_RESET}"
+    ;;
+esac
 rd_require_remote_config
 
 REPO_ROOT="$(cd "${RD_DIR}/../.." && pwd)"
@@ -136,7 +140,7 @@ if [ "${KIND:-}" = "ssh" ]; then
   exit 0
 fi
 
-# The kinds below have a store, and each calls this once its publish has succeeded:
+# The kind below has a store, and calls this once its publish has succeeded:
 # earlier releases also published a profile map to that store, which nothing reads,
 # and this removes that one entry by its exact name. The command prints `removed`
 # or, on a run after the first, `absent`, so running push-secrets again is safe. It
@@ -153,48 +157,6 @@ rd_remove_legacy_store_entry() {
       "" \
       "Fix the cause it names, then run it again:  ${RD_BOLD}make push-secrets INSTANCE=${INSTANCE}${RD_RESET}"
 }
-
-# The azure engine's config channel is its own Key Vault, named in the
-# engine address record the deploy wrote: the transformed payload is
-# stored there as the secret
-# shell-env, and the container's postCreate fetches it through the VM's
-# managed identity. The value rides a --file pointing at the 0700
-# trap-cleaned directory the payload was rendered into, never an argument --
-# the same invariant devcontainer_config.certs' KeyVaultClient enforces for
-# every secret set it issues, applied at this script's level.
-rd_publish_config_payload_to_key_vault() {
-  local vault
-  rd_require_cmd az "Install: brew install azure-cli"
-  vault="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli secrets-vault "$INSTANCE")" \
-    || rd_fail "The Key Vault for instance '${INSTANCE}' could not be read" \
-      "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
-      "" \
-      "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-
-  # The value travels in a --file, never in argv: shell.env carries every
-  # credential this repository has, and an argument is visible in the
-  # process table to any other process on this machine for as long as the
-  # call runs. One directory, created at mode 0700 and removed by an EXIT
-  # trap, the same discipline every value-carrying directory of this
-  # script applies.
-  RD_PUT_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-put.XXXXXX")"
-  trap 'rm -rf "$RD_PUT_DIR"' EXIT
-  write_shell_env_payload "$RD_PUT_DIR"
-
-  rd_log "Publishing shell-env to Key Vault '${vault}'..."
-  az keyvault secret set --vault-name "$vault" --name shell-env \
-    --file "${RD_PUT_DIR}/shell.env" > /dev/null \
-    || rd_fail "Publishing shell-env to Key Vault '${vault}' failed" \
-      "If az reported an authentication failure, sign in and retry:" \
-      "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}make push-secrets${RD_RESET}"
-}
-
-if [ "${KIND:-}" = "azure" ]; then
-  rd_publish_config_payload_to_key_vault
-  rd_remove_legacy_store_entry
-  rd_ok "Secrets published to the Key Vault of instance '${INSTANCE}'. Remote workspaces of this project can now bootstrap."
-  exit 0
-fi
 
 # The gcp engine's config channel is Secret Manager in the project the
 # engine address record names: the transformed payload is stored there as

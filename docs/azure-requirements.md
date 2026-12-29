@@ -144,7 +144,7 @@ so they are provisioned together.
   - Exact requirement: The Entra object ids given are each granted exactly one
     role: Azure Relay Sender on the relay namespace (who may open the sender
     half of the hybrid connection), Key Vault Secrets Officer on the vault (who
-    may publish the instance's TLS material and configuration secrets)
+    may publish the instance's TLS material)
   - Requester supplies: `var.relay_sender_object_ids` and
     `var.keyvault_officer_object_ids`, each a list of Entra object ids, for
     example `["<entra-object-id>"]`
@@ -154,7 +154,7 @@ instance at all.
 
 - The sender role authorizes opening the relay half the docker API travels
   through.
-- The officer role authorizes writing the TLS material and configuration the
+- The officer role authorizes writing the TLS material the
   instance reads out of its vault.
 - Each list may be empty, which grants no human anything; a deployment whose
   operator lists are empty provisions fine and simply cannot be reached or
@@ -531,8 +531,8 @@ configuration item above did not take effect.
   - Command: On the host: `curl -s -H Metadata:true
     "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net"
     \| grep -c access_token`
-  - Expect: `1`: the identity answers, which is what the certificate fetch at
-    container-create depends on
+  - Expect: `1`: the identity answers, which is what the daemon material
+    install depends on
 - Identity token reaches the relay from the VM
   - Command: On the host: `curl -s -H Metadata:true
     "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Frelay.azure.net"

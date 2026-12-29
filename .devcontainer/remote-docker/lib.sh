@@ -86,8 +86,9 @@ rd_load_config() {
 # this instance's TLS material, which the resolver addresses by name) requires
 # only these: the instance id is no part of what it needs.
 # Neither has a default (config.env assigns none), and the profile is no
-# optional one: every aws call of the transport, the forwards and the publish
-# names it with --profile, so a missing one stops here with the variable's name
+# optional one: every aws call of the transport and the forwards names it with
+# --profile, and the certificates publish hands `AWS_PROFILE` its value, so a
+# missing one stops here with the variable's name
 # and what to set instead of reaching a command with a value nobody chose.
 rd_require_aws_config() {
   [ -n "${REMOTE_AWS_REGION:-}" ] || rd_die "REMOTE_AWS_REGION is required and has no default: set it in shell.env, or export REMOTE_AWS_REGION=<region>"

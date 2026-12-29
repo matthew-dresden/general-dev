@@ -347,7 +347,6 @@ def _fake_resolver_block(tmp_path: Path) -> str:
         f"TERRAGRUNT_DIR={tmp_path / 'tg'}\n"
         "STATE_KEY=fake/inst\n"
         f"DOCKER_CONTEXT={_RESOLVER_CONTEXT}\n"
-        "PARAMETER_PREFIX=/devcontainer/fake\n"
         f"CERTS_DIR={certs_dir}\n"
     )
 

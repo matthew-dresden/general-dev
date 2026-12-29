@@ -218,9 +218,9 @@ variable "egress_cidr_blocks" {
 variable "instance_name" {
   description = <<-EOT
     Name of the instance this deployment provisions (for example
-    "devcontainer-remote-prod"), keying the instance-scoped tier of the
-    two-tier secret model the security submodule's inline IAM policy scopes
-    read access to. Type string, defaults to null (unset). Required when
+    "devcontainer-remote-prod"), keying the Parameter Store prefix the
+    security submodule's inline IAM policy scopes read access to. Type
+    string, defaults to null (unset). Required when
     var.create_security_group or var.create_iam_role is true; ignored when
     both are false.
   EOT

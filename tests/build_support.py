@@ -125,10 +125,8 @@ PERSIST_LABEL_FORMAT = '{{index .Labels "devcontainer.persist"}}'
 # a suite about a build or a target answers with a stand-in `python3` and does not run.
 PROFILE_COMMANDS = ("profile-push", "profile-verify", "profile-diff", "creds-init")
 
-# The context a remote engine's docker answers to, and the Parameter Store prefix of an
-# EC2 one.
+# The context a remote engine's docker answers to.
 REMOTE_CONTEXT = "remote-engine-context"
-SSM_PREFIX = "/devcontainer/instance-prefix"
 
 # The container a build leaves, as the engine's stand-in names it once the build has
 # made it.
@@ -651,7 +649,7 @@ def resolver_block(kind: str, certs_dir: Path) -> str:
             "ENGINE_USER=dev\nENGINE_DOCKER_ADDR=/var/run/docker.sock\n"
             "ENGINE_ENDPOINT=ssh://dev@engine.example.invalid:22\n"
         )
-    return f"{common}PARAMETER_PREFIX={SSM_PREFIX}/\n"
+    return common
 
 
 def resolver_bin(tmp_path: Path, block: str) -> Path:

@@ -1,26 +1,31 @@
-"""Every parameter write in this repository passes its value on stdin, not in argv.
+"""Every store write this repository makes from a shell passes its value on a
+private file, not in argv.
 
 A process's arguments are readable by other processes on the same machine for
 as long as the call runs, and are echoed back verbatim by this repository's own
 failure translator (`rd_run` hands `"$@"` to `rd_aws_failed`). A value passed as
 `--value <secret>` is therefore exposed twice: once in the process table, and
 again in any error message. The Python client's own docstrings state the
-invariant that closes both -- the value travels inside a `--cli-input-json`
-document on the child's stdin -- and `tests/test_certs.py` pins it for that
+invariant that closes both -- the value travels on the child's stdin or in a
+`--file`/`--data-file` document -- and `tests/test_certs.py` pins it for that
 client.
 
-This module pins the same invariant for the shell entry points, which reach the
-store directly rather than through the client, and additionally pins that they
-do not reach for `file:///dev/stdin`, a form the aws CLI v2 cannot read at
-all. It is a source scan rather than an execution test on purpose: the
+The shell entry points write to two stores: `push-secrets.sh`'s azure branch
+writes the payload to Key Vault, and its gcp branch to Secret Manager. This
+module pins the argv invariant for those calls, and pins that no shell script
+writes a Parameter Store parameter at all: the one parameter writer left is
+`devcontainer_config.certs`' client, whose invariants `tests/test_certs.py`
+holds (the shell publish that rode beside it is gone with the shell.env store
+it served). It is a source scan rather than an execution test on purpose: the
 property is "no such call exists", which a test that runs one call cannot
-establish, and which must hold without an AWS account or a network to check it.
+establish, and which must hold without a cloud account or a network to check
+it.
 
 The scan reads the scripts as text, so it cannot see a value assembled at run
 time through a variable holding `--value`. That construction would be a
 deliberate evasion rather than the ordinary mistake this guards against, and
-`test_the_scan_finds_the_calls_it_claims_to_check` keeps the scan itself honest
-by requiring it to have found real `put-parameter` calls to inspect.
+the scan-honesty tests keep each scan itself honest by requiring it to have
+found real calls of the kinds that remain to inspect.
 """
 
 from __future__ import annotations
@@ -86,62 +91,24 @@ def test_shell_scripts_exist_so_this_module_cannot_pass_vacuously() -> None:
     )
 
 
-def test_the_scan_finds_the_calls_it_claims_to_check() -> None:
-    """A repository that stopped writing parameters would make the assertion below
-    vacuous."""
+def test_no_shell_script_writes_a_parameter() -> None:
+    """The one parameter writer left is the certs client.
+
+    The shell publish of `shell.env` was the only shell-level parameter writer,
+    and it is gone with the EC2 store it served; a parameter write that
+    reappears in a shell script would bypass the client whose argv invariants
+    `tests/test_certs.py` holds, so this scan refuses one the way the other
+    scans here refuse an argument-carried value.
+    """
     found = [
         (path.name, call)
         for path in _shell_scripts()
         for call in _put_parameter_invocations(path.read_text(encoding="utf-8"))
     ]
-    assert found, (
-        "no put-parameter call found in any shell script; the scan checks nothing"
+    assert not found, (
+        f"a shell script writes a Parameter Store parameter, beside the certs "
+        f"client that owns every write: {found}"
     )
-
-
-@pytest.mark.parametrize("script", _shell_scripts(), ids=lambda path: path.name)
-def test_no_shell_script_passes_a_parameter_value_in_argv(script: Path) -> None:
-    offenders = [
-        call
-        for call in _put_parameter_invocations(script.read_text(encoding="utf-8"))
-        if "--value" in call
-    ]
-    assert not offenders, (
-        f"{script.name} passes a parameter value as an argument, exposing it in the "
-        f"process table and in any error this repository reports: {offenders}\n"
-        "Pass it on stdin as a --cli-input-json document instead, the way "
-        "devcontainer_config.certs.write_parameter does."
-    )
-
-
-def test_the_document_form_is_actually_used_where_parameters_are_written() -> None:
-    """Absence of `--value` is not enough: the calls must use the form that replaced
-    it."""
-    for script in _shell_scripts():
-        for call in _put_parameter_invocations(script.read_text(encoding="utf-8")):
-            assert "--cli-input-json" in call, (
-                f"{script.name} writes a parameter without --cli-input-json: {call}"
-            )
-
-
-def test_no_shell_script_asks_the_aws_cli_to_read_the_document_from_stdin() -> None:
-    """`file:///dev/stdin` does not work, and fails in ways that read as something else.
-
-    The aws CLI v2 reports "Invalid JSON received" for a piped or redirected
-    document and blocks indefinitely on a FIFO, so a script using that form is
-    broken rather than merely unconventional -- and the hang, in particular,
-    looks like a network problem rather than a usage error.
-
-    Scoped to the invocations, not the file: a comment recording why the form
-    is unusable must be free to name it, exactly as it does today.
-    """
-    for script in _shell_scripts():
-        for call in _put_parameter_invocations(script.read_text(encoding="utf-8")):
-            assert "/dev/stdin" not in call, (
-                f"{script.name} passes the document on stdin, which the aws CLI v2 "
-                "cannot read; write it to a private file and pass file://<path>: "
-                f"{call}"
-            )
 
 
 def test_the_scan_finds_the_keyvault_calls_it_claims_to_check() -> None:

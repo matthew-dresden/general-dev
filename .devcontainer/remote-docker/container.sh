@@ -2459,9 +2459,9 @@ rdc_require_persist_label() {
     "If it is yours to remove:  ${RD_BOLD}docker volume rm ${volume}${RD_RESET}"
 }
 
-# What a profile left behind when its container is gone: its workspace volume, and the Claude state
-# volume for a clean. $1 is `keep` or `remove`, as in rdc_clean_one, and $2 is the make target that
-# asked, which a refusal names.
+# What a profile left behind when its container is gone: its workspace volume, and for a clean
+# the Claude state volume and the profile's two VS Code volumes with it. $1 is `keep` or `remove`,
+# as in rdc_clean_one, and $2 is the make target that asked, which a refusal names.
 #
 # The unpushed-work guard runs inside a container, so with none it cannot look at the workspace
 # volume, which holds the clone of the checkout and whatever was committed or changed in it. It is
@@ -2471,18 +2471,26 @@ rdc_require_persist_label() {
 # one of them for a rebuild too, which leaves the volume: the build that follows keeps it and refuses
 # one that lacks the label (rdc_ensure_claude_volume), and by then the workspace volume would be gone.
 rdc_remove_orphans() {
-  local persist="$1" target="$2" workspace_held=0 claude_held=0 removed=""
+  local persist="$1" target="$2" workspace_held=0 claude_held=0 server_held=0 extensions_held=0 removed=""
   if docker volume inspect "$WORKSPACE_VOLUME" > /dev/null 2>&1; then
     workspace_held=1
   fi
   if [ "$persist" = "remove" ] && docker volume inspect "$CLAUDE_VOLUME" > /dev/null 2>&1; then
     claude_held=1
   fi
+  if [ "$persist" = "remove" ] && docker volume inspect "$VSCODE_SERVER_VOLUME" > /dev/null 2>&1; then
+    server_held=1
+  fi
+  if [ "$persist" = "remove" ] && docker volume inspect "$VSCODE_EXTENSIONS_VOLUME" > /dev/null 2>&1; then
+    extensions_held=1
+  fi
 
   if [ "$workspace_held" -eq 1 ]; then
     rdc_require_persist_label "$WORKSPACE_VOLUME" workspace ""
   fi
   rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
+  rdc_require_persist_label "$VSCODE_SERVER_VOLUME" "VS Code server cache" "${VSCODE_SERVER_VOLUME_LABEL#*=}"
+  rdc_require_persist_label "$VSCODE_EXTENSIONS_VOLUME" "VS Code extension cache" "${VSCODE_EXTENSIONS_CACHE_VOLUME_LABEL#*=}"
   if [ "$workspace_held" -eq 1 ] && [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
     rd_fail "Profile '${PROFILE:-<none>}' has no container, and its workspace volume '${WORKSPACE_VOLUME}' is still there" \
       "The unpushed-work guard runs inside the container, and there is no container, so nothing has" \
@@ -2501,6 +2509,16 @@ rdc_remove_orphans() {
     rd_log "removing orphaned Claude state volume ${CLAUDE_VOLUME}, it holds Claude's login and its history"
     rd_docker volume rm "$CLAUDE_VOLUME" > /dev/null
     removed+=" ${CLAUDE_VOLUME}"
+  fi
+  if [ "$server_held" -eq 1 ]; then
+    rd_log "removing orphaned VS Code server volume ${VSCODE_SERVER_VOLUME}, the builds it holds are fetched again"
+    rd_docker volume rm "$VSCODE_SERVER_VOLUME" > /dev/null
+    removed+=" ${VSCODE_SERVER_VOLUME}"
+  fi
+  if [ "$extensions_held" -eq 1 ]; then
+    rd_log "removing orphaned VS Code extension cache volume ${VSCODE_EXTENSIONS_VOLUME}, the packages it holds are fetched again"
+    rd_docker volume rm "$VSCODE_EXTENSIONS_VOLUME" > /dev/null
+    removed+=" ${VSCODE_EXTENSIONS_VOLUME}"
   fi
   if [ -z "$removed" ]; then
     rd_ok "nothing left to remove"

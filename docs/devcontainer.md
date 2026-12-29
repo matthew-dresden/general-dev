@@ -34,8 +34,8 @@ a container on this machine's engine or on a remote instance's.
 - Containers of different profiles run side by side on one engine, each with
   volumes of its own and each attached to by a VS Code window of its own.
   `make status` and `make list-containers` list every profile's container, and
-  `make profile-list` adds the profiles that have none, naming the volumes of each
-  in its `VOLUMES` column.
+  `make profile-list` adds the profiles that have none, naming the volumes of
+  each beside its state.
 - The workspace volume holds a clone of this checkout, or of origin at the ref
   of a profile that pins a `tool_ref` ([A pinned `tool_ref`](#a-pinned-tool_ref)),
   and is the only copy of whatever in it is not pushed, so the targets that
@@ -1349,7 +1349,9 @@ it refuses a profile that has a container.
   cached extension packages, which are fetched again, so a clean removes them
   without asking with the Claude state volume and lists them in its inventory,
   and a rebuild leaves them: each carries a `devcontainer.persist` label naming
-  what it holds.
+  what it holds. Left behind with no container, they are removed the way the
+  orphaned Claude state volume is, and one whose label says it belongs to
+  something else is refused like any other.
 - A volume the container mounts under `.vscode-server` that carries no
   `devcontainer.persist` label is the shared pair a container built before
   per-profile volumes mounted, and a container of another profile may still

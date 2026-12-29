@@ -770,10 +770,12 @@ def test_no_document_names_a_bare_shared_volume() -> None:
         assert held == set(), f"{relative} still names the shared pair: {sorted(held)}"
 
 
-def test_the_profile_list_section_names_the_volumes_column() -> None:
+def test_the_profile_list_section_names_the_volumes_it_shows() -> None:
     listing = _section(_PROFILES, "Selecting a profile")
 
-    assert "VOLUMES" in listing, "the table's VOLUMES column is documented"
+    assert "four volumes" in listing, (
+        "the listing is documented as naming the volumes of each profile"
+    )
     assert "one-container-for-each-profile" in listing, (
-        "the column's names are stated once, where every profile's volumes are named"
+        "the names are stated once, where every profile's volumes are named"
     )

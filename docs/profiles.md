@@ -1491,6 +1491,11 @@ these keys, in this order, for the shell to read.
   profile on the local engine.
 - `CONTAINER_NAME` and `WORKSPACE_VOLUME`: `general-dev-<name>`.
 - `CLAUDE_VOLUME`: `general-dev-<name>-claude`.
+- `VSCODE_SERVER_VOLUME`: `vscode-server-general-dev-<name>`, and
+  `VSCODE_EXTENSIONS_VOLUME`: `vscode-extensions-cache-general-dev-<name>`, the
+  profile's own two VS Code volumes
+  ([one container for each profile](devcontainer.md#one-container-for-each-profile)
+  names what each holds).
 
 The command prints nothing to standard output and exits 1 when it refuses, and
 the message on standard error names the variable and says how to fix it. It
@@ -1544,9 +1549,9 @@ is the command behind it. It shows every profile with the state of its
 container, one line each, found on
 every engine by the label `devcontainer.project=general-dev`. A container says
 which profile built it in the label `devcontainer.profile`, and its ref in
-`devcontainer.profile.ref`. The `VOLUMES` column names the four volumes the
-profile's container mounts, whether a container is there or not, since those are
-the names a clean of the profile acts on;
+`devcontainer.profile.ref`. Each line also names the four volumes the profile's
+container mounts, whether a container is there or not, since those are the
+names a clean of the profile acts on;
 [one container for each profile](devcontainer.md#one-container-for-each-profile)
 names them. The state is the container's own, `absent` for a
 profile that has no container, and `unknown profile` for a container whose

@@ -62,7 +62,7 @@ BUILD                             every target blocks until the container is up 
   make clean              both    Destroy the container, its private volumes (Claude state included) and its image; the image is kept when a sibling uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)
 
 LIFECYCLE
-  make status             both    Backend, and every container this project owns with its profile, image and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other.
+  make status             both    Backend, and every container this project owns with its profile, image, ref and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other.
   make reopen             both    Open the container in VS Code, attached by its name and engine on every engine. PROFILE=<name>
   make exec               both    A shell inside the container, or one command line with CMD='<command>', which needs no terminal. CONTAINER_SHELL picks the shell. PROFILE=<name>
   make vscode-server      both    Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>

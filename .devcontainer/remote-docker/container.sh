@@ -408,16 +408,20 @@ rdc_status() {
     printf '\033[1mContainer\033[0m      none, create one with: %s\n\n' "$(rdc_make build)"
     return 0
   fi
-  local name state image volumes profile
+  local name state image volumes profile ref
   for id in $ids; do
     name="$(rdc_container_name "$id")"
     state="$(rdc_container_state "$id")"
     image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
     profile="$(rd_docker inspect "$id" --format '{{index .Config.Labels "devcontainer.profile"}}')"
+    ref="$(rd_docker inspect "$id" --format '{{index .Config.Labels "devcontainer.profile.ref"}}')"
     volumes="$(rdc_project_volumes "$id" | tr '\n' ' ')"
     printf '\n\033[1mContainer\033[0m      %s  [%s]\n' "$name" "$state"
     printf '\033[1mProfile\033[0m        %s\n' "${profile:-none, built before profiles}"
     printf '\033[1mImage\033[0m          %s\n' "$image"
+    # The ref the container was built at, which its image tag agrees with. A container
+    # built before profiles carries no ref label and prints no line for it.
+    [ -z "$ref" ] || printf '\033[1mRef\033[0m            %s\n' "$ref"
     printf '\033[1mVolumes\033[0m        %s\n' "$volumes"
   done
   printf '\n'
@@ -2241,10 +2245,12 @@ rdc_require_claude_volume_kept() {
 }
 
 # One container's teardown: guards, container, its private volumes, then the image, only when the
-# engine still holds it and no surviving container still uses it. Several containers of this project
-# share one image, so an unconditional rmi would either fail mid-teardown (docker refuses an image a
-# sibling still runs) or, once it succeeded, strand the sibling without its image; the ancestor probe
-# runs after this container's removal so the probe cannot count the container being torn down.
+# engine still holds it and no surviving container still uses it. Each profile's build tags its own
+# image (the name the override configuration gives it), so the container of another profile never
+# records this tag and this removal cannot take a tag it expects; the ancestor probe stays because a
+# container need not be this project's to run from the tag, and an unconditional rmi would either
+# fail mid-teardown (docker refuses an image a container still runs) or strand that container; the
+# probe runs after this container's removal so it cannot count the container being torn down.
 #
 # The name the container records can be one the engine does not have: the tag was removed, or moved
 # to another image, after the container was made. An image that is not there is the state the step
@@ -2260,7 +2266,7 @@ rdc_require_claude_volume_kept() {
 # $1 says what becomes of a volume labeled as state that outlives the container: `keep` leaves it
 # (a rebuild), `remove` takes it with the container (a clean). The run says which, volume by volume.
 rdc_clean_one() {
-  local persist="$1" id="$2" name image volumes image_held=1
+  local persist="$1" id="$2" name image ref volumes image_held=1
   if [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
     rdc_check_one "$id"
   else
@@ -2269,6 +2275,7 @@ rdc_clean_one() {
 
   name="$(rdc_container_name "$id")"
   image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
+  ref="$(rd_docker inspect "$id" --format '{{index .Config.Labels "devcontainer.profile.ref"}}')"
   volumes="$(rdc_project_volumes "$id")"
   if [ "$persist" = "keep" ]; then
     rdc_require_claude_volume_kept "$volumes"
@@ -2298,14 +2305,17 @@ rdc_clean_one() {
     removed+=" ${vol}"
   done
 
-  local image_note=""
+  local image_note="" ref_note=""
+  # The ref the container was built at, named beside its image wherever the run names
+  # the image. A container built before profiles carries no ref label and says none.
+  [ -z "$ref" ] || ref_note=" (ref ${ref})"
   if [ "$image_held" -eq 0 ]; then
-    rd_log "image ${image} is already gone, so there is none to remove"
+    rd_log "image ${image}${ref_note} is already gone, so there is none to remove"
     image_note=", the image was already gone"
   elif [ -n "$(rd_docker ps -aq --filter "ancestor=${image}")" ]; then
     image_note=", the image was kept (another container still uses it)"
   else
-    rd_log "removing image ${image}"
+    rd_log "removing image ${image}${ref_note}"
     rd_docker rmi "$image" > /dev/null
   fi
 

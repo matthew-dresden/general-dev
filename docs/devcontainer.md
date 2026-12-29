@@ -20,6 +20,15 @@ a container on this machine's engine or on a remote instance's.
   the profile: `general-dev-<name>`, `general-dev-<name>` and
   `general-dev-<name>-claude`. The project name `general-dev` is pinned, so
   every machine names them the same.
+- The image a build makes is named for the profile and the ref of its folder:
+  `general-dev-<name>:<ref as a tag>`, the ref with each `/` folded to a `.` because
+  a docker tag holds no slash. The build passes the name to the CLI in the override
+  configuration it builds from, so no folder enters the name: two clones of one
+  commit in differently named folders build the same tag, and two profiles never
+  share one, so a clean of one profile never removes the tag another container was
+  built from. The label `devcontainer.profile.ref` on the container stays where the
+  ref is read from, slashes included, and the tag agrees with it. `make status` and
+  `make clean PROFILE=<name>` show the ref beside the image.
 - Containers of different profiles run side by side on one engine, each with
   volumes of its own and each attached to by a VS Code window of its own.
   `make status` and `make list-containers` list every profile's container, and

@@ -507,8 +507,9 @@ Each profile owns one container, the image it runs, and three volumes:
 - container: `general-dev-<profile>`, carrying the labels
   `devcontainer.project=general-dev`, `devcontainer.profile=<profile>` and
   `devcontainer.profile.ref`
-- image: `vsc-<project>-<hash>-features`, which a clean keeps while another
-  container still uses it
+- image: `general-dev-<profile>:<the profile's ref as a tag>`, which a clean keeps
+  while another container still uses it ([how the image is
+  named](../../docs/devcontainer.md#one-container-for-each-profile))
 - workspace volume: `general-dev-<profile>`
 - Claude state volume: `general-dev-<profile>-claude`, labeled
   `devcontainer.persist=claude`

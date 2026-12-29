@@ -30,6 +30,7 @@ from typing import Any
 
 import pytest
 from build_support import (
+    BUILT_CONTAINER,
     PROJECT,
     REPO_CONFIG_DIR,
     WORKSPACES_ROOT,
@@ -182,6 +183,9 @@ def a_built_container(
         claude_volume,
         stdout="claude\n",
     )
+    # No container of any kind runs from the image, so a teardown that reads it after
+    # this container is gone removes the image instead of keeping it.
+    docker.answer("ps", "-aq", "--filter", f"ancestor={image}", stdout="")
     docker.answer("exec", "python3", stdout=CLEAN_REPORT)
 
 
@@ -321,14 +325,24 @@ def test_cleaning_one_profile_leaves_the_other_its_tag(tmp_path: Path) -> None:
         "two profiles never share a tag, so the clean of one cannot take the other's"
     )
 
-    # The engine holds both containers, each recording the tag its own build gave it.
-    a_built_container(build, image=demo_image, ref=demo_ref)
+    # The engine holds both containers, each recording the tag its own build gave it:
+    # the one the demo build made, and the one trial's ps queries answered with.
+    a_built_container(build, image=demo_image, ref=demo_ref, container=BUILT_CONTAINER)
     a_built_container(
         build,
         image=trial_image,
         ref=trial_ref,
         profile=OTHER,
         container=OTHER_CONTAINER,
+    )
+    # What the engine answers for every container of the project, stopped ones
+    # included: both are there, and each holds the image its answer above says.
+    build.kit.docker.answer(
+        "ps",
+        "--all",
+        "-q",
+        PROJECT_FILTER,
+        stdout=f"{BUILT_CONTAINER}\n{OTHER_CONTAINER}\n",
     )
 
     done = build.make("clean", profile=OTHER)

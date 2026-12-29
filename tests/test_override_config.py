@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -31,7 +31,8 @@ from build_support import (
     CLAUDE_STATE_DIR,
     PROJECT,
     REPO_CONFIG_DIR,
-    SERVER_VOLUMES,
+    VSCODE_EXTENSIONS_TARGET,
+    VSCODE_SERVER_TARGET,
     WORKSPACES_ROOT,
     a_checkout_config,
     base_configuration,
@@ -326,29 +327,108 @@ def test_claude_config_dir_matches_the_claude_volume_mount_target(
 
 
 # ---------------------------------------------------------------------------
-# 7: the VS Code server volumes
+# 7: the VS Code server volumes, one pair for each profile
 # ---------------------------------------------------------------------------
 
 
-def test_vscode_server_volumes_are_not_keyed_by_the_checkout_folder(
-    tmp_path: Path,
-) -> None:
+def mount_targets_of(override: Mapping[str, object]) -> list[str]:
+    """The target of every mount the override holds, in order, whatever shape the
+    entry is."""
+    targets = []
+    for entry in sequence(override["mounts"]):
+        if isinstance(entry, str):
+            fields = dict(
+                field.partition("=")[::2] for field in entry.split(",") if "=" in field
+            )
+            targets.append(str(fields["target"]))
+        else:
+            targets.append(str(mapping(entry)["target"]))
+    return targets
+
+
+def test_each_profile_mounts_its_own_vscode_volumes(tmp_path: Path) -> None:
     first = override_of(tmp_path / "first", profile="alpha")
     second = override_of(tmp_path / "second", profile="beta")
 
     for override, profile in ((first, "alpha"), (second, "beta")):
         mounted = volume_mounts_of(override)
-        for source, target in SERVER_VOLUMES:
-            assert mounted.get(source) == target, (
-                f"the server cache volume {source} is mounted at {target} on every "
-                "engine, "
-                f"for any profile: {mounted!r}"
-            )
-        for source in mounted:
-            if source.startswith(("vscode-server", "vscode-extensions")):
-                assert CHECKOUT not in source and profile not in source, (
-                    f"{source} is shared by every profile's container on the engine"
-                )
+        assert mounted == {
+            f"{PROJECT}-{profile}-claude": CLAUDE_STATE_DIR,
+            f"vscode-server-{PROJECT}-{profile}": VSCODE_SERVER_TARGET,
+            f"vscode-extensions-cache-{PROJECT}-{profile}": VSCODE_EXTENSIONS_TARGET,
+        }, (
+            f"the VS Code volumes of {profile} are its own, named for it, at the two "
+            f"targets the definition used to share: {mounted!r}"
+        )
+    assert mount_targets_of(first) == mount_targets_of(second), (
+        "the two profiles mount the same targets with different volumes"
+    )
+
+
+def test_a_vscode_volume_name_names_no_folder(tmp_path: Path) -> None:
+    override = override_of(
+        tmp_path, values={"CONFIG_DIR": str(a_checkout_config(tmp_path))}
+    )
+
+    assert CHECKOUT not in json.dumps(override["mounts"]), override["mounts"]
+
+
+@pytest.mark.parametrize(
+    ("entry_of", "name"),
+    [
+        pytest.param(
+            lambda target: {
+                "type": "volume",
+                "source": f"vscode-server-{PROJECT}",
+                "target": target,
+            },
+            f"vscode-server-{PROJECT}",
+            id="the object an old export resolved",
+        ),
+        pytest.param(
+            lambda target: (
+                f"source=vscode-server-{PROJECT},target={target},type=volume"
+            ),
+            f"vscode-server-{PROJECT}",
+            id="the string an old export resolved",
+        ),
+    ],
+)
+def test_a_base_mount_at_an_owned_target_is_replaced_and_no_target_is_mounted_twice(
+    tmp_path: Path, entry_of: Callable[[str], object], name: str
+) -> None:
+    """A profile that pins a `tool_ref` from before per-profile volumes reads an export
+    whose `devcontainer.json` still declares the shared pair. The override owns the two
+    targets, so the base's entry at one is replaced, not joined: no target is mounted
+    twice, which the CLI would settle by silence, keeping the last entry only."""
+    base = base_configuration(mounts=[entry_of(VSCODE_SERVER_TARGET)])
+
+    override = override_of(tmp_path, base=base)
+
+    mounted = volume_mounts_of(override)
+    assert name not in mounted, f"the base's shared volume is replaced: {mounted!r}"
+    assert mounted[f"vscode-server-{PROJECT}-{PROFILE}"] == VSCODE_SERVER_TARGET
+    targets = mount_targets_of(override)
+    assert len(targets) == len(set(targets)), (
+        f"a target is mounted twice, and the CLI keeps the last in silence: {targets!r}"
+    )
+
+
+def test_a_mount_whose_target_is_not_text_is_refused(tmp_path: Path) -> None:
+    """Whether an entry names an owned target cannot be decided when its target is not
+    text, and the CLI's own rule for what it cannot pair is silence, so the command
+    refuses instead of passing it on."""
+    base = base_configuration(
+        mounts=[{"type": "volume", "source": f"vscode-server-{PROJECT}", "target": 7}]
+    )
+    profile_file = a_profile(tmp_path)
+
+    done = run_override(json.dumps(base), settings_for(profile_file))
+
+    assert done.returncode != 0, done.stdout
+    assert "ERROR:" in done.stderr, done.stderr
+    assert "target" in done.stderr, done.stderr
+    assert "Traceback" not in done.stderr, done.stderr
 
 
 # ---------------------------------------------------------------------------

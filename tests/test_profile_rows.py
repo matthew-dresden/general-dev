@@ -91,6 +91,17 @@ def _json_rows(out: str) -> list[dict[str, object]]:
     return rows
 
 
+def _volumes_of(name: str) -> str:
+    """The four volumes the row names for the profile `name`, space separated: the
+    workspace and Claude volumes and the profile's own two VS Code volumes (issue
+    #108)."""
+    return (
+        f"general-dev-{name} general-dev-{name}-claude "
+        f"vscode-server-general-dev-{name} "
+        f"vscode-extensions-cache-general-dev-{name}"
+    )
+
+
 def test_rows_merge_every_profile_with_its_container_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -120,6 +131,7 @@ def test_rows_merge_every_profile_with_its_container_state(
             "engine": "local",
             "container": "general-dev-alpha",
             "ref": "profiles/alpha/v1.0.0",
+            "volumes": _volumes_of("alpha"),
         },
         {
             "profile": "beta",
@@ -127,6 +139,7 @@ def test_rows_merge_every_profile_with_its_container_state(
             "engine": None,
             "container": None,
             "ref": None,
+            "volumes": _volumes_of("beta"),
         },
         {
             "profile": "gone",
@@ -134,6 +147,7 @@ def test_rows_merge_every_profile_with_its_container_state(
             "engine": "local",
             "container": "general-dev-gone",
             "ref": COMMIT,
+            "volumes": None,
         },
     ]
     assert f"label=devcontainer.project={PINNED_PROJECT_NAME}" in " ".join(
@@ -158,6 +172,7 @@ def test_a_container_with_no_profile_label_is_an_unknown_profile(
         "engine": "local",
         "container": "general-dev-old",
         "ref": None,
+        "volumes": None,
     }
 
 
@@ -219,9 +234,23 @@ def test_the_table_lists_a_profile_with_no_container_as_absent(
 
     assert code == 0
     header, *rows, summary = out.splitlines()
-    assert header.split() == ["PROFILE", "STATE", "ENGINE", "CONTAINER", "REF"]
-    assert rows[0].split() == ["alpha", "running", "local", "general-dev-alpha", "ref"]
-    assert rows[1].split() == ["beta", "absent", "-", "-", "-"]
+    assert header.split() == [
+        "PROFILE",
+        "STATE",
+        "ENGINE",
+        "CONTAINER",
+        "REF",
+        "VOLUMES",
+    ]
+    assert _cells(rows[0]) == [
+        "alpha",
+        "running",
+        "local",
+        "general-dev-alpha",
+        "ref",
+        _volumes_of("alpha"),
+    ]
+    assert _cells(rows[1]) == ["beta", "absent", "-", "-", "-", _volumes_of("beta")]
     assert summary == "2 profile(s), 1 container(s) listed across 1 engine(s)"
 
 
@@ -298,7 +327,7 @@ _SHOWN_AS = {
 }
 
 _VALID = "ok"
-_NO_CONTAINER = {"engine": None, "container": None, "ref": None}
+_NO_CONTAINER = {"engine": None, "container": None, "ref": None, "volumes": None}
 
 
 def _profiles_holding(tmp_path: Path, *folders: str) -> Path:
@@ -328,7 +357,14 @@ def _refused_row(folder: str) -> dict[str, object]:
 
 
 def _valid_row() -> dict[str, object]:
-    return {"profile": _VALID, "state": "absent", **_NO_CONTAINER}
+    return {
+        "profile": _VALID,
+        "state": "absent",
+        "engine": None,
+        "container": None,
+        "ref": None,
+        "volumes": _volumes_of(_VALID),
+    }
 
 
 def _canonical(rows: list[dict[str, object]]) -> Counter[str]:
@@ -420,12 +456,19 @@ def test_the_table_shows_a_refused_folder_as_a_row_and_gives_the_reason_below_it
 
     assert (code, err) == (0, "")
     header, *lines = out.splitlines()
-    assert header.split() == ["PROFILE", "STATE", "ENGINE", "CONTAINER", "REF"]
+    assert header.split() == [
+        "PROFILE",
+        "STATE",
+        "ENGINE",
+        "CONTAINER",
+        "REF",
+        "VOLUMES",
+    ]
     rows, reasons, summary = lines[:3], lines[3:-1], lines[-1]
     assert [_cells(row) for row in rows] == [
-        ["Mixed", STATE_REFUSED, "-", "-", "-"],
-        [_VALID, "absent", "-", "-", "-"],
-        [f"work{CLAUDE_VOLUME_SUFFIX}", STATE_REFUSED, "-", "-", "-"],
+        ["Mixed", STATE_REFUSED, "-", "-", "-", "-"],
+        [_VALID, "absent", "-", "-", "-", _volumes_of(_VALID)],
+        [f"work{CLAUDE_VOLUME_SUFFIX}", STATE_REFUSED, "-", "-", "-", "-"],
     ]
     assert reasons == [
         f"profiles/{folder}: {problem}"

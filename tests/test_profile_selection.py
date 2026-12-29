@@ -80,6 +80,8 @@ DUMPED = (
     "CONTAINER_NAME",
     "WORKSPACE_VOLUME",
     "CLAUDE_VOLUME",
+    "VSCODE_SERVER_VOLUME",
+    "VSCODE_EXTENSIONS_VOLUME",
     "RDC_ALL",
     "NO_CACHE",
     "DEV",
@@ -383,6 +385,14 @@ def test_the_selection_reaches_container_sh_as_exported_keys(tmp_path: Path) -> 
     assert seen["CONTAINER_NAME"] == f"general-dev-{PROFILE}"
     assert seen["WORKSPACE_VOLUME"] == f"general-dev-{PROFILE}"
     assert seen["CLAUDE_VOLUME"] == f"general-dev-{PROFILE}-claude"
+    assert seen["VSCODE_SERVER_VOLUME"] == f"vscode-server-general-dev-{PROFILE}", (
+        "the script is told the profile's own VS Code volumes, as it is told the "
+        "others, and derives no name itself"
+    )
+    assert (
+        seen["VSCODE_EXTENSIONS_VOLUME"]
+        == f"vscode-extensions-cache-general-dev-{PROFILE}"
+    )
 
 
 @pytest.mark.parametrize(

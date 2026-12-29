@@ -1,7 +1,8 @@
 """`make build PROFILE=<name>` builds the same way on every engine.
 
 A build selects the profile, guards against a profile that is not saved, seeds the
-workspace volume `general-dev-<name>` and the `-claude` volume, generates an override
+workspace volume `general-dev-<name>`, the `-claude` volume and the profile's two
+VS Code volumes, generates an override
 configuration that carries the profile's names, labels and environment, and runs
 `devcontainer up` from it. These cases run the real `make` over a disposable checkout of
 this repository (`tests/build_support.py`), with stand-ins for `docker`, `devcontainer`
@@ -185,6 +186,111 @@ def test_an_existing_claude_volume_is_kept_not_recreated(tmp_path: Path) -> None
         "volume create" in line and WORKSPACE_VOLUME in line for line in lines
     ), "the build went on to make the workspace volume"
     assert build.up().argv[0] == "up", "and to create the container"
+
+
+# The profile's own VS Code volumes (issue #108), which a build makes the way it makes
+# the Claude state volume: labeled, before the container that mounts them exists, and
+# never taken from another owner of the name.
+SERVER_VOLUME = f"vscode-server-{PROJECT}-{PROFILE}"
+EXTENSIONS_VOLUME = f"vscode-extensions-cache-{PROJECT}-{PROFILE}"
+
+
+def test_the_vscode_volumes_are_created_with_their_labels_before_the_container_exists(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+
+    done = build.make("build")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    timeline = build.timeline()
+    server = _index(
+        timeline,
+        "docker",
+        "volume create --label devcontainer.persist=vscode-server ",
+        SERVER_VOLUME,
+    )
+    extensions = _index(
+        timeline,
+        "docker",
+        "volume create --label devcontainer.persist=vscode-extensions-cache ",
+        EXTENSIONS_VOLUME,
+    )
+    started = _index(timeline, "devcontainer", "up ")
+    assert server < started and extensions < started, (
+        "both volumes exist, labeled for what they hold, before the container that "
+        "mounts them is created"
+    )
+    assert [
+        call
+        for call in build.kit.docker.calls()
+        if _is_run(call)
+        and any(
+            word.startswith(f"{SERVER_VOLUME}:")
+            or word.startswith(f"{EXTENSIONS_VOLUME}:")
+            for word in call.argv
+        )
+    ] == [], (
+        "the image owns the directories they mount, so no seed container runs for "
+        "either one"
+    )
+
+
+def test_an_existing_vscode_volume_is_kept_not_recreated(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    for volume, label in (
+        (SERVER_VOLUME, "vscode-server"),
+        (EXTENSIONS_VOLUME, "vscode-extensions-cache"),
+    ):
+        build.kit.docker.answer("volume", "inspect", volume)
+        build.kit.docker.answer(
+            "volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout=f"{label}\n"
+        )
+
+    done = build.make("build")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    lines = [line for _, line in build.timeline()]
+    for volume in (SERVER_VOLUME, EXTENSIONS_VOLUME):
+        assert [
+            line for line in lines if "volume create" in line and line.endswith(volume)
+        ] == [], f"a volume that exists is kept with what it holds: {volume}"
+        assert f"keeping volume {volume}" in done.stdout, (
+            f"the run says {volume} was kept"
+        )
+    assert build.up().argv[0] == "up", "and the build went on to create the container"
+
+
+@pytest.mark.parametrize(
+    ("volume", "wanted"),
+    [
+        pytest.param(SERVER_VOLUME, "vscode-server", id="the server volume"),
+        pytest.param(
+            EXTENSIONS_VOLUME, "vscode-extensions-cache", id="the extensions volume"
+        ),
+    ],
+)
+def test_a_volume_with_a_vscode_volume_name_that_is_not_labeled_so_is_refused(
+    tmp_path: Path, volume: str, wanted: str
+) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer("volume", "inspect", volume)
+    build.kit.docker.answer(
+        "volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout="workspace\n"
+    )
+
+    done = build.make("build")
+
+    assert done.returncode != 0, (
+        "a volume not marked as this profile's editor state is not taken for it"
+    )
+    assert volume in done.stderr and "devcontainer.persist" in done.stderr, done.stderr
+    assert f"devcontainer.persist={wanted}" in done.stderr, (
+        "it says what the label has to be"
+    )
+    assert f"docker volume rm {volume}" in done.stderr, (
+        "and the command that removes it"
+    )
 
 
 @pytest.mark.parametrize(

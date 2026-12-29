@@ -17,13 +17,11 @@ variable "vpc_id" {
 variable "instance_name" {
   description = <<-EOT
     Name of the instance this security module is provisioned for (for
-    example "devcontainer-remote-prod"). Keys the instance-scoped tier of
-    the two-tier secret model in Section 5.3 of
-    repos/spec/devcontainer-platform.md, "/devcontainer/<instance>/*",
-    which the inline IAM policy below scopes read access to alongside the
-    shared "/devcontainer/shared/*" tier. Required, no default: no instance
-    name is a literal inside this module, and an instance's own secrets are
-    reachable only through its own name.
+    example "devcontainer-remote-prod"). Keys the Parameter Store prefix
+    "/devcontainer/<instance>/*", which the inline IAM policy below scopes
+    read access to: the instance's TLS material lives under it. Required,
+    no default: no instance name is a literal inside this module, and an
+    instance's own material is reachable only through its own name.
   EOT
   type        = string
 }

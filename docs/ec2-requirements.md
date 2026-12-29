@@ -89,9 +89,8 @@ instance.
 - Inline policy
   - Exact requirement: One inline policy on the role granting
     `ssm:GetParameter`, `ssm:GetParameters` and `ssm:GetParametersByPath`, and
-    nothing else, scoped to exactly two Parameter Store path prefixes and no
-    other resource: `/devcontainer/<instance-name>/*` and
-    `/devcontainer/shared/*`
+    nothing else, scoped to exactly one Parameter Store path prefix and no
+    other resource: `/devcontainer/<instance-name>/*`
   - Requester supplies: `var.instance_name` (the `<instance-name>` above), for
     example `EXAMPLE-devcontainer-remote`
 - Instance profile
@@ -99,10 +98,10 @@ instance.
     the instance
   - Requester supplies: fixed
 
-- The inline policy's two-prefix scoping is a control, not a convenience: an
-  instance compromised while it is running can read only its own and the shared
-  secret prefix, and can write no parameter at all.
-- Do not widen either `Resource` entry, and do not add a third.
+- The inline policy's single-prefix scoping is a control, not a convenience: an
+  instance compromised while it is running can read only the parameters under
+  its own prefix, and can write no parameter at all.
+- Do not widen the `Resource` entry, and do not add a second.
 
 **B. An existing security group and IAM role you already operate**, meeting
 every requirement in the list above.
@@ -253,7 +252,7 @@ on it, in order.
     architecture installs cleanly and fails only when first executed.
   - The instance needs a client for the `ssm:GetParameter` grant its role
     already carries on `/devcontainer/<instance>/*`: it reads its own TLS
-    material (Section 4) and its secrets from Parameter Store over IMDSv2 with
+    material (Section 4) from Parameter Store over IMDSv2 with
     it, and Ubuntu 24.04 publishes no `awscli` apt candidate.
 - Add the Docker apt repository's signing key and source list, from the base URL
   and release channel given (`var.docker_repo_base_url`, default

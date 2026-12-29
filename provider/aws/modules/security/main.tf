@@ -86,13 +86,14 @@ resource "aws_iam_role_policy" "parameter_store_read" {
   name = "${var.name_prefix}-parameter-store-read"
   role = aws_iam_role.this.id
 
-  # Two statements, one per tier of the two-tier secret model in Section 5.3:
-  # the instance's own prefix, keyed by var.instance_name, and the shared
-  # prefix every instance reads. Each Resource is the exact parameter-path
-  # prefix for its tier; the trailing "/*" matches everything under that one
-  # prefix and nothing outside it, which is what makes D12's two-tier
-  # scoping an IAM boundary rather than a convention. Neither statement uses
-  # "Resource": "*" or any prefix wider than these two.
+  # One statement: the instance's own prefix, keyed by var.instance_name,
+  # which holds its TLS material. The build seeds the container's shell.env,
+  # so no shared tier remains: the read grant the shared prefix carried went
+  # with it. The Resource is the exact parameter-path prefix; the trailing
+  # "/*" matches everything under that one prefix and nothing outside it,
+  # which is what makes the scoping an IAM boundary rather than a
+  # convention. The statement does not use "Resource": "*" or any prefix
+  # wider than this one.
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -105,16 +106,6 @@ resource "aws_iam_role_policy" "parameter_store_read" {
           "ssm:GetParametersByPath",
         ]
         Resource = "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/devcontainer/${var.instance_name}/*"
-      },
-      {
-        Sid    = "SharedParameterRead"
-        Effect = "Allow"
-        Action = [
-          "ssm:GetParameter",
-          "ssm:GetParameters",
-          "ssm:GetParametersByPath",
-        ]
-        Resource = "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/devcontainer/shared/*"
       },
     ]
   })

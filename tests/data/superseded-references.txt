@@ -203,3 +203,5 @@ identifier	SSM_PREFIX_VARIABLE
 identifier	AWS_BUNDLE
 identifier	_require_aws_for_ec2
 pattern	ec2-shell-env-describe-filter	Key=Name,Values=	--parameter-filters "Key=Name,Values=/devcontainer/an-instance/shell.env"	--parameter-filters Key=Path,Option=Recursive,Values=/devcontainer/an-instance
+identifier	SharedParameterRead
+pattern	ec2-shared-parameter-prefix	parameter/devcontainer/shared	Resource = "arn:...parameter/devcontainer/shared/*"	Resource = "arn:...parameter/devcontainer/${var.instance_name}/*"

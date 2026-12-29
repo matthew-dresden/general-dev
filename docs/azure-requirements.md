@@ -452,7 +452,10 @@ every step below on it, in order.
     Reader grant, checked against the archive's sha256, and unpacked at
     `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, in the same shape it has
     in the repository -- the listener imports it through a bootstrap that
-    walks up from its own location to `packages/gd-kit/src`. The fetch
+    walks up from its own location to `packages/gd-kit/src`. The gate
+    creates the relay directory itself before extracting, so the unpack's
+    target exists by the gate's construction, not by the side effect of
+    the listener files' parent creation above. The fetch
     waits a bounded, tunable budget for the grant to reach the storage
     data plane (`var.kit_fetch_timeout_seconds`, default 300: azure's role
     assignments propagate some time after their creation, and a fresh

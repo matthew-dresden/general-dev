@@ -322,9 +322,11 @@ The instance's metadata carries two payloads, and the split is the design:
   provisioning must not depend on it. (The kit archive the same payload
   fetches from the bucket in 2.2 is neither a secret nor a publication: the
   same apply that creates the instance uploads it, and the payload's fetch
-  gate verifies its sha256 and unpacks it at
-  `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, the canonical tree shape,
-  before the marker is written. The fetch waits a bounded, tunable budget
+  gate verifies its sha256, creates the relay directory it unpacks into,
+  and unpacks it at `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, the
+  canonical tree shape, before the marker is written; the gate never
+  extracts into a directory it did not create in the same arm. The fetch
+  waits a bounded, tunable budget
   for the bucket binding to reach the storage data plane
   (`var.kit_fetch_timeout_seconds`, default 300: google's IAM bindings
   propagate some time after their creation); a miss fails the boot loudly

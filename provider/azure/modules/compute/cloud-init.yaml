@@ -287,7 +287,11 @@ runcmd:
   # where. The archive rides no boot data (main.tf carries the measure);
   # the token reaches curl through stdin, never argv; every miss exits
   # under the set -e above, so the marker is never written and the unit
-  # below is never installed. No fallback kit, no retry.
+  # below is never installed. The gate creates the unpack target itself,
+  # immediately before the extraction: the directory exists by the gate's
+  # own construction, no longer by the side effect of the write_files
+  # entries that land beside it (the gcp twin has no such side effect and
+  # died at the tar on its first boot). No fallback kit, no retry.
   - |
     set -e
     KIT_URL="${kit_archive_url}"
@@ -336,6 +340,10 @@ runcmd:
       exit 1
     }
     echo "general-dev: kit archive verified (sha256 $KIT_SHA)"
+    install -d -m 0755 /opt/gd-relay || {
+      echo "FATAL: the relay directory /opt/gd-relay could not be created for the verified kit archive; there is no fallback kit" | tee /dev/console
+      exit 1
+    }
     tar -xzf "$KIT_TMP" -C /opt/gd-relay --no-same-owner || {
       echo "FATAL: the verified kit archive $KIT_URL did not unpack into /opt/gd-relay" | tee /dev/console
       exit 1

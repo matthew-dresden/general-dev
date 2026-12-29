@@ -377,12 +377,20 @@ def test_profile_list_shows_every_profile_and_its_state(tmp_path: Path) -> None:
 
     assert done.returncode == 0, done.stderr
     lines = done.stdout.splitlines()
-    assert re.match(r"^PROFILE\s+STATE\s+ENGINE\s+CONTAINER\s+REF\s*$", lines[0])
+    assert re.match(
+        r"^PROFILE\s+STATE\s+ENGINE\s+CONTAINER\s+REF\s+VOLUMES\s*$", lines[0]
+    )
     expected = [
-        r"alpha\s+running\s+local\s+general-dev-alpha\s+profiles/alpha/v1\.0\.0",
-        r"beta\s+absent\s+-\s+-\s+-",
-        r"gamma\s+absent\s+-\s+-\s+-",
-        r"-\s+unknown profile\s+local\s+general-dev-old\s+-",
+        r"alpha\s+running\s+local\s+general-dev-alpha\s+profiles/alpha/v1\.0\.0\s+"
+        r"general-dev-alpha general-dev-alpha-claude vscode-server-general-dev-alpha "
+        r"vscode-extensions-cache-general-dev-alpha",
+        r"beta\s+absent\s+-\s+-\s+-\s+"
+        r"general-dev-beta general-dev-beta-claude vscode-server-general-dev-beta "
+        r"vscode-extensions-cache-general-dev-beta",
+        r"gamma\s+absent\s+-\s+-\s+-\s+"
+        r"general-dev-gamma general-dev-gamma-claude vscode-server-general-dev-gamma "
+        r"vscode-extensions-cache-general-dev-gamma",
+        r"-\s+unknown profile\s+local\s+general-dev-old\s+-\s+-",
     ]
     for pattern in expected:
         assert [line for line in lines if re.match(rf"^{pattern}\s*$", line)], (

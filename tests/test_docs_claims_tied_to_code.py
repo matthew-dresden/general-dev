@@ -40,6 +40,7 @@ from devcontainer_config import (
     profile_ready,
     profile_select,
     profile_state,
+    repo,
     workspace_guard,
 )
 from devcontainer_config.repo import find_root
@@ -722,13 +723,16 @@ _SHARED_VOLUME_NAMES = frozenset(
 
 def test_the_naming_bullet_names_all_four_volumes_of_a_profile() -> None:
     """The document that says every container has volumes of its own names the four
-    the profile owns, the two VS Code ones with the workspace and Claude ones."""
+    the profile owns, the two VS Code ones with the workspace and Claude ones, and the
+    patterns it prints are the functions' own outputs with `<name>` in the profile's
+    place."""
     naming = _section(_DEVCONTAINER, "One container for each profile")
 
     for pattern in (
-        "general-dev-<name>-claude",
-        "vscode-server-general-dev-<name>",
-        "vscode-extensions-cache-general-dev-<name>",
+        repo.workspace_volume("<name>"),
+        repo.claude_volume("<name>"),
+        repo.vscode_server_volume("<name>"),
+        repo.vscode_extensions_volume("<name>"),
     ):
         assert pattern in naming, f"the naming bullet names {pattern}"
 

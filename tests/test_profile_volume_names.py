@@ -1,4 +1,4 @@
-"""No profile's docker volume is another profile's volume (decision D18).
+"""No profile's docker volume is another profile's volume (decision D18, issue #108).
 
 The workspace volume of profile `a` is `general-dev-a` and its Claude volume is
 `general-dev-a-claude`, so a profile named `a-claude` would have a workspace volume that
@@ -6,6 +6,13 @@ is the Claude volume of `a`: a login and its history would be a clone, and `make
 of one profile would remove the other's volume. The volume names stay as they are, and
 the one place a profile name is checked, `gd_kit.profile.validate.name_problems`,
 refuses a name that ends in `-claude`.
+
+The profile's two VS Code volumes (issue #108) are named for it after what they hold:
+`vscode-server-general-dev-<name>` and
+`vscode-extensions-cache-general-dev-<name>`. No name rule is needed for them: their
+families start with prefixes no other family's name can hold, and a name cannot end in
+two suffixes, so no workspace or Claude volume of any profile is a VS Code volume of
+another, whatever the name.
 
 The property is tested over every name a small alphabet generates, and then through each
 door a name enters by: the profile schema, `profile-resolve` and `profile-init`.
@@ -32,8 +39,10 @@ from profile_select_support import (
 from profile_support import fixture_document, mentioning, problems_of
 
 # The pieces a name is joined from. `claude` is one of them, so the names that end in
-# `-claude` and the names they would collide with are all generated.
-_SEGMENTS = ("a", "b", "claude", "a1", "x")
+# `-claude` and the names they would collide with are all generated, and the tails of
+# the two VS Code volume families are in, so a name that would make a workspace volume
+# read like a VS Code volume of another profile is generated too.
+_SEGMENTS = ("a", "b", "claude", "a1", "x", "vscode-server", "vscode-extensions-cache")
 _MOST_SEGMENTS = 3
 
 # What the refusal says, so a person reads why and what to do.
@@ -79,6 +88,62 @@ def test_no_valid_profile_workspace_volume_is_any_profiles_claude_volume() -> No
     assert shared == [], (
         f"a volume that is one profile's workspace and another's Claude state: {shared}"
     )
+
+
+def test_the_vscode_volume_names_are_the_shared_ones_with_the_profile() -> None:
+    assert repo.vscode_server_volume("a") == "vscode-server-general-dev-a"
+    assert repo.vscode_extensions_volume("a") == "vscode-extensions-cache-general-dev-a"
+
+
+def test_profile_volumes_lists_the_four_in_the_order_the_listing_names_them() -> None:
+    assert repo.profile_volumes("a") == (
+        "general-dev-a",
+        "general-dev-a-claude",
+        "vscode-server-general-dev-a",
+        "vscode-extensions-cache-general-dev-a",
+    )
+
+
+def test_no_profile_workspace_or_claude_volume_is_any_profiles_vscode_volume() -> None:
+    """The workspace and Claude volumes are named `general-dev-<name>` and the VS Code
+    ones are named for what they hold before the project, so a name that is one
+    profile's workspace or Claude state is never another profile's VS Code volume,
+    whatever either profile is called."""
+    names = valid_names()
+    workspace_claude = {
+        volume
+        for name in names
+        for volume in (repo.workspace_volume(name), repo.claude_volume(name))
+    }
+    vscode = {
+        volume
+        for name in names
+        for volume in (
+            repo.vscode_server_volume(name),
+            repo.vscode_extensions_volume(name),
+        )
+    }
+
+    shared = sorted(workspace_claude & vscode)
+
+    assert names, "the generator produced no valid name"
+    assert len(vscode) == 2 * len(names), "two valid names share a VS Code volume"
+    assert shared == [], (
+        f"a volume that is one profile's state and another's editor cache: {shared}"
+    )
+
+
+def test_no_volume_is_both_profiles_server_and_extensions_cache() -> None:
+    """The two VS Code families hold different things, so one name is never both: their
+    prefixes differ, and every name of either carries the profile whole."""
+    names = candidate_names()
+    servers = {repo.vscode_server_volume(name) for name in names}
+    extensions = {repo.vscode_extensions_volume(name) for name in names}
+
+    assert names, "the generator produced no name"
+    assert len(servers) == len(names), "two names share a server volume"
+    assert len(extensions) == len(names), "two names share an extensions volume"
+    assert sorted(servers & extensions) == []
 
 
 def test_every_name_whose_workspace_volume_is_a_claude_volume_is_refused() -> None:

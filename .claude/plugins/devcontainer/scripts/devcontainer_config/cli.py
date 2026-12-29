@@ -1695,6 +1695,7 @@ def _profile_row_values(row: profile_select.ProfileRow) -> tuple[str, ...]:
         row.engine or _NO_VALUE,
         row.container or _NO_VALUE,
         row.ref or _NO_VALUE,
+        row.volumes or _NO_VALUE,
     )
 
 
@@ -1733,7 +1734,7 @@ def _run_profile_list(args: argparse.Namespace) -> int:
             print(json.dumps(asdict(row)))
         return _report_container_probe_failures(engines)
     _print_aligned(
-        ("PROFILE", "STATE", "ENGINE", "CONTAINER", "REF"),
+        ("PROFILE", "STATE", "ENGINE", "CONTAINER", "REF", "VOLUMES"),
         [_profile_row_values(row) for row in rows],
     )
     _print_refusals(rows)

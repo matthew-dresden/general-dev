@@ -8,6 +8,12 @@ and adds what only a build for one profile knows:
 - the workspace is the volume `general-dev-<profile>`, mounted at the workspaces root,
   and the workspace folder is `/workspaces/general-dev`, whatever the folder of the
   checkout is called;
+- the mounts are the base's with any mount at the two VS Code targets replaced by the
+  profile's own two volumes there, `vscode-server-general-dev-<profile>` over the
+  server builds and `vscode-extensions-cache-general-dev-<profile>` over the cached
+  extension packages, then the Claude volume, one mount per target, so the editor
+  state of one profile is never another's and a clean of one profile leaves nothing
+  of it behind;
 - the container is named `general-dev-<profile>` and carries the labels
   `devcontainer.project`, `devcontainer.profile` and `devcontainer.profile.ref`, which
   every selecting target reads;
@@ -433,6 +439,81 @@ def _require_value(words: Sequence[str], position: int) -> None:
         )
 
 
+# The mount targets the override owns: the base's entry at either is replaced, since
+# the volumes that go there are the profile's own (issue #108), and a base that still
+# declares the shared pair there, as the export of a `tool_ref` pinned before them
+# does, must not keep it.
+_OWNED_MOUNT_TARGETS = (repo.VSCODE_SERVER_DIR, repo.VSCODE_EXTENSIONS_CACHE_DIR)
+
+
+def _mount_target(entry: object) -> object:
+    """The target a mount entry names, or None when it names none the rule can read.
+
+    The resolved config carries the object form the repository's file holds and the
+    string form a mount written as one line holds, which it passes through as it is:
+    an object's target is its `target`, and a string's is its `target=` field.
+    """
+    if isinstance(entry, str):
+        fields = dict(
+            field.partition("=")[::2] for field in entry.split(",") if "=" in field
+        )
+        return fields.get("target")
+    if isinstance(entry, dict):
+        return entry.get("target")
+    return None
+
+
+def _base_mounts_without_owned_targets(mounts: Sequence[object]) -> list[object]:
+    """The base's mounts, without any whose target is one the override owns.
+
+    Raises:
+        OverrideConfigError: an entry names a target that is there and is not a
+            string. Whether it names an owned target cannot be decided, and the Dev
+            Containers CLI's own rule for what it cannot pair is silence, so the
+            command refuses instead of passing it on.
+    """
+    kept: list[object] = []
+    for entry in mounts:
+        target = _mount_target(entry)
+        if target is not None and not isinstance(target, str):
+            raise OverrideConfigError(
+                "ERROR: a mount of the configuration names a target that is not a "
+                f"string: {target!r}\n"
+                "The override mounts the profile's own volumes over "
+                f"{repo.VSCODE_SERVER_DIR} and {repo.VSCODE_EXTENSIONS_CACHE_DIR}, so "
+                "every mount's target is read to replace the ones the base declares "
+                "there, and this one cannot be read."
+            )
+        if isinstance(target, str) and target in _OWNED_MOUNT_TARGETS:
+            continue
+        kept.append(entry)
+    return kept
+
+
+def _require_distinct_mount_targets(mounts: Sequence[object]) -> None:
+    """Every mount of the override names a target no other names.
+
+    The Dev Containers CLI resolves two mounts of one target to the last of them and
+    says nothing, so a duplicate would quietly drop a volume the configuration names.
+
+    Raises:
+        OverrideConfigError: two mounts name one target, naming it.
+    """
+    seen: set[str] = set()
+    for entry in mounts:
+        target = _mount_target(entry)
+        if not isinstance(target, str):
+            continue
+        if target in seen:
+            raise OverrideConfigError(
+                f"ERROR: two mounts name the target {target}\n"
+                "The Dev Containers CLI would mount the last of the two and say "
+                "nothing, so one of the volumes named here would silently not be "
+                "mounted. Leave one of them out of the configuration."
+            )
+        seen.add(target)
+
+
 def _bundled(
     configuration: Mapping[str, object],
     *,
@@ -583,6 +664,13 @@ def build_override(
     folder and no two profiles share one. A base that builds no Dockerfile keeps its
     own `image`, carried through as it is.
 
+    The `mounts` are the base's, with any mount at one of the two VS Code targets
+    (`repo.VSCODE_SERVER_DIR` and `repo.VSCODE_EXTENSIONS_CACHE_DIR`) replaced by the
+    profile's own two volumes there, then the Claude volume: one mount per target,
+    since two of one target would be resolved by the Dev Containers CLI to the last
+    of them in silence, and a base that still declares the shared pair, as the export
+    of a `tool_ref` pinned before per-profile volumes does, must not keep it.
+
     Raises:
         OverrideConfigError: `configuration` holds a value of the wrong shape, `engine`
             needs a value it was not given or a bundle the profile leaves out, a bundle
@@ -629,14 +717,26 @@ def build_override(
             *_editor_labels(extensions, post_attach_command),
         ),
     ]
-    override["mounts"] = [
-        *_list_of(configuration, "mounts"),
+    mounts: list[object] = [
+        *_base_mounts_without_owned_targets(_list_of(configuration, "mounts")),
         {
             "type": "volume",
             "source": repo.claude_volume(profile),
             "target": repo.CLAUDE_STATE_DIR,
         },
+        {
+            "type": "volume",
+            "source": repo.vscode_server_volume(profile),
+            "target": repo.VSCODE_SERVER_DIR,
+        },
+        {
+            "type": "volume",
+            "source": repo.vscode_extensions_volume(profile),
+            "target": repo.VSCODE_EXTENSIONS_CACHE_DIR,
+        },
     ]
+    _require_distinct_mount_targets(mounts)
+    override["mounts"] = mounts
     build = _build_of(configuration, config_dir=config_dir, bundles=bundles)
     if build is not None:
         override["build"] = build

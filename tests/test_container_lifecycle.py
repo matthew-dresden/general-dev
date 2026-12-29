@@ -168,6 +168,8 @@ def a_container(
     docker.answer(
         "volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="claude\n"
     )
+    for volume in (VSCODE_SERVER_VOLUME, VSCODE_EXTENSIONS_VOLUME):
+        docker.answer("volume", "inspect", volume, until=("volume", "rm", volume))
     docker.answer(
         "volume",
         "inspect",
@@ -928,6 +930,11 @@ def test_a_clean_of_a_container_built_before_per_profile_volumes_keeps_the_share
         f"{RELEASE_EXTENSIONS_VOLUME} {EXTENSIONS_DIR}\n"
     )
     build.kit.docker.answer("inspect", CONTAINER, MOUNTS_FORMAT, stdout=mounts)
+    # The shared pair carries no persist label, which the teardown reads to decide.
+    for volume in (RELEASE_SERVER_VOLUME, RELEASE_EXTENSIONS_VOLUME):
+        build.kit.docker.answer(
+            "volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout="\n"
+        )
 
     done = build.make("clean")
 

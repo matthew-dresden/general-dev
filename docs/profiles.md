@@ -1544,7 +1544,11 @@ is the command behind it. It shows every profile with the state of its
 container, one line each, found on
 every engine by the label `devcontainer.project=general-dev`. A container says
 which profile built it in the label `devcontainer.profile`, and its ref in
-`devcontainer.profile.ref`. The state is the container's own, `absent` for a
+`devcontainer.profile.ref`. The `VOLUMES` column names the four volumes the
+profile's container mounts, whether a container is there or not, since those are
+the names a clean of the profile acts on;
+[one container for each profile](devcontainer.md#one-container-for-each-profile)
+names them. The state is the container's own, `absent` for a
 profile that has no container, and `unknown profile` for a container whose
 profile file is gone, or that was built before profiles and carries no label. An
 engine that cannot answer is a line of its own, `unreachable`, and the exit code

@@ -312,6 +312,45 @@ def claude_volume(profile: str) -> str:
     return f"{PROJECT_NAME}-{profile}{CLAUDE_VOLUME_SUFFIX}"
 
 
+# The two directories of the container user's home that hold the editor's state, and
+# that the override mounts the profile's own two VS Code volumes over (issue #108). The
+# image makes both owned by the container user, and docker fills an empty volume from
+# what the image holds at its mount point when the container is created, so a volume
+# the build makes is handed to that user the way the shared pair always was, and no
+# chown runs for either one.
+VSCODE_SERVER_DIR = "/home/vscode/.vscode-server/bin"
+VSCODE_EXTENSIONS_CACHE_DIR = "/home/vscode/.vscode-server/extensionsCache"
+
+
+def vscode_server_volume(profile: str) -> str:
+    """The volume that holds the VS Code server builds of the container built from
+    `profile`.
+
+    Its name is the volume the whole engine once shared with the profile after it, so
+    the server one window installs is the one that profile's windows run: two profiles
+    never share one, and a clean of one profile never takes the server another
+    profile's container runs from.
+    """
+    return f"vscode-server-{PROJECT_NAME}-{profile}"
+
+
+def vscode_extensions_volume(profile: str) -> str:
+    """The volume that holds the extension packages the editor of the container built
+    from `profile` caches, named for that profile the way the server volume is."""
+    return f"vscode-extensions-cache-{PROJECT_NAME}-{profile}"
+
+
+def profile_volumes(profile: str) -> tuple[str, str, str, str]:
+    """The four volumes the container built from `profile` mounts, in the order
+    `profile-list` names them."""
+    return (
+        workspace_volume(profile),
+        claude_volume(profile),
+        vscode_server_volume(profile),
+        vscode_extensions_volume(profile),
+    )
+
+
 def container_workspace(root: Path, workspaces_root: str = "/workspaces") -> str:
     """The in-container path of the checkout.
 

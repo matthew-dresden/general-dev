@@ -715,6 +715,8 @@ def remote_environment(
         PROFILE_REF="a-ref",
         WORKSPACE_VOLUME=WORKSPACE_VOLUME,
         CLAUDE_VOLUME=CLAUDE_VOLUME,
+        VSCODE_SERVER_VOLUME=f"vscode-server-{PROJECT}-{PROFILE}",
+        VSCODE_EXTENSIONS_VOLUME=f"vscode-extensions-cache-{PROJECT}-{PROFILE}",
         SKIP_SECRETS_CHECK="1",
         **{"TOOL_REF": "", **settings, **env},
     )

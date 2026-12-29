@@ -647,6 +647,24 @@ def test_the_requirements_doc_states_the_delivery() -> None:
             "requirement: the document is the requester's contract for the "
             "platform unit this delivery needs"
         )
+    # The validate diagnostic is stated where the archive construct is
+    # documented: a requester running terraform validate on the composition
+    # must learn from the document itself that exactly one static
+    # ExactlyOneOf diagnostic is expected, and what the platform's real
+    # gates are.
+    for fragment in (
+        "One verification note belongs to this construct",
+        "dynamic source blocks",
+        "reports exactly one diagnostic on this",
+        "ExactlyOneOf",
+        "the gates\n    the platform runs are `terraform fmt`,",
+        "the terragrunt plan and the\n    live apply",
+    ):
+        assert fragment in doc, (
+            f"docs/azure-requirements.md must state the archive construct's "
+            f"validate diagnostic by {fragment!r}: a requester must not "
+            "meet it first as a surprise"
+        )
     assert "the same shape it has in" not in doc, (
         "the document still states the embedded delivery: the rendered "
         "cloud-config no longer writes the kit at all"

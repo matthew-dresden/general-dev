@@ -146,7 +146,13 @@ so they are provisioned together.
     the kit cannot fit), so the deployment uploads the kit archive into
     this container content-addressed and the instance's first boot fetches
     it from here, verifying its sha256 before the relay listener unit is
-    installed
+    installed. One verification note belongs to this construct: the
+    archive build rides the archive provider's dynamic source blocks,
+    which terraform's static validate cannot see through, so
+    `terraform validate` reports exactly one diagnostic on this
+    composition (the source attributes' ExactlyOneOf check); the gates
+    the platform runs are `terraform fmt`, the terragrunt plan and the
+    live apply
   - Requester supplies: `var.name_prefix` (the same prefix; the derived
     account name stays inside the storage-account naming law)
 - Identity role assignments

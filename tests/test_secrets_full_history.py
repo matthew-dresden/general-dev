@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import (
     commit_text,
     credential_line,
@@ -34,7 +35,15 @@ def _empty_tree(root: Path) -> str:
     """The empty tree's object id under `root`, derived by git and not by the code under
     test."""
     done = subprocess.run(
-        ["git", "-C", str(root), "hash-object", "-t", "tree", "--stdin"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "hash-object",
+            "-t",
+            "tree",
+            "--stdin",
+        ],
         input=b"",
         capture_output=True,
         check=True,

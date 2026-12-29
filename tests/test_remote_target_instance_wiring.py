@@ -36,6 +36,7 @@ from pathlib import Path
 
 from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from superseded_terms import hits_in
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -127,7 +128,7 @@ def test_the_makefile_never_resolves_at_parse_time() -> None:
 def test_make_help_does_not_resolve_an_instance() -> None:
     """Observable proof of the parse-time rule: help works with nothing configured."""
     result = subprocess.run(
-        ["make", "help"],
+        [resolve_executable("make"), "help"],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,

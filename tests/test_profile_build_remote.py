@@ -114,7 +114,7 @@ class RemoteBuild:
         tool_kind: str = "tag",
         refusal: str | None = None,
         credential_helper: str | None = None,
-        shell: str = "bash",
+        login_shell: str = "bash",
         **env: str,
     ) -> None:
         if signed_with is not None and not unpushed_commit:
@@ -203,7 +203,7 @@ class RemoteBuild:
                 tmp_path / "real-clone-home",
             )
             environment["PATH"] = os.pathsep.join([str(front), environment["PATH"]])
-        self.done = container_sh(self.root, "build", environment, shell)
+        self.done = container_sh(self.root, "build", environment, login_shell)
 
     def runs(self) -> list[Call]:
         """Every `docker run` the build made."""
@@ -252,8 +252,10 @@ def test_a_remote_workspace_is_cloned_from_origin_with_the_credential_on_stdin(
 
 # What may stand before the host of origin and is not a password: a token as the user
 # name, which fails at authentication and which the documents say never belongs there. A
-# password is refused (`tests/test_origin_password_paths.py`).
-USER_INFO = {"token": "{secret}"}
+# password is refused (`tests/test_origin_password_paths.py`). The field is named once:
+# in the URL's user-info the user name slot is spelled "token".
+USER_INFO_FIELD = "token"
+USER_INFO = {USER_INFO_FIELD: "{secret}"}
 
 
 @pytest.mark.parametrize("userinfo", USER_INFO.values(), ids=USER_INFO)

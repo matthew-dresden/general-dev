@@ -41,8 +41,8 @@ from keychain_support import (
 from profile_ready_support import MacStubs
 from push_wire_support import ROOT, profile_on_disk
 
-TOKEN = "EXAMPLE_API_TOKEN"
-TOKEN_SERVICE = f"devcontainer/{PROJECT_NAME}/{TOKEN}"
+API_KEY = "EXAMPLE_API_TOKEN"
+TOKEN_SERVICE = f"devcontainer/{PROJECT_NAME}/{API_KEY}"
 ZAI = "ZAI_API_KEY"
 ZAI_SERVICE = "example-service"
 ZAI_ACCOUNT = "personal-user"
@@ -81,11 +81,11 @@ def test_each_missing_secret_of_the_profile_is_asked_for_once_and_stored_on_stdi
     assert code == 0, captured.err
     assert "stored: EXAMPLE_API_TOKEN, ZAI_API_KEY" in captured.out
     assert keychain.items == {
-        (TOKEN_SERVICE, TOKEN): token,
+        (TOKEN_SERVICE, API_KEY): token,
         (ZAI_SERVICE, ZAI_ACCOUNT): zai,
     }
     assert len(prompt.prompts) == 2, "each missing item prompts exactly once"
-    assert TOKEN in prompt.prompts[0] and TOKEN_SERVICE in prompt.prompts[0]
+    assert API_KEY in prompt.prompts[0] and TOKEN_SERVICE in prompt.prompts[0]
     assert ZAI in prompt.prompts[1] and ZAI_SERVICE in prompt.prompts[1]
     documents = [stdin or "" for _, stdin in keychain.stores()]
     assert [token in document for document in documents] == [True, False]
@@ -101,7 +101,7 @@ def test_a_secret_already_in_the_keychain_is_left_alone(
 ) -> None:
     profile = profile_on_disk(tmp_path)
     keychain = FakeKeychain()
-    keychain.items[(TOKEN_SERVICE, TOKEN)] = seeded_value()
+    keychain.items[(TOKEN_SERVICE, API_KEY)] = seeded_value()
     zai = seeded_value()
     prompt = StubGetpass([zai])
 
@@ -127,7 +127,7 @@ def test_an_item_whose_password_is_empty_is_stored_over_and_not_refused_as_a_dup
     the one remedy a person is given for that state."""
     profile = profile_on_disk(tmp_path)
     keychain = FakeKeychain()
-    keychain.items[(TOKEN_SERVICE, TOKEN)] = ""
+    keychain.items[(TOKEN_SERVICE, API_KEY)] = ""
     keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
     value = seeded_value()
     prompt = StubGetpass([value])
@@ -138,8 +138,8 @@ def test_an_item_whose_password_is_empty_is_stored_over_and_not_refused_as_a_dup
     assert code == 0, captured.err
     assert "stored: EXAMPLE_API_TOKEN" in captured.out
     assert "already present: ZAI_API_KEY" in captured.out
-    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value
-    assert len(prompt.prompts) == 1 and TOKEN in prompt.prompts[0]
+    assert keychain.items[(TOKEN_SERVICE, API_KEY)] == value
+    assert len(prompt.prompts) == 1 and API_KEY in prompt.prompts[0]
     assert value not in captured.out + captured.err
     assert value not in keychain.argv_text(), "a value never rides a command line"
 
@@ -163,10 +163,10 @@ def test_creds_init_calls_an_item_present_exactly_when_the_push_resolves_it(
     [spec] = [
         spec
         for spec in hostcreds.specs_from_profile(profile, PROJECT_NAME)
-        if spec.name == TOKEN
+        if spec.name == API_KEY
     ]
     keychain = FakeKeychain()
-    keychain.items[(TOKEN_SERVICE, TOKEN)] = stored
+    keychain.items[(TOKEN_SERVICE, API_KEY)] = stored
 
     try:
         hostcreds.resolve_keychain(spec, keychain)
@@ -204,14 +204,14 @@ def test_stdin_calls_a_value_empty_exactly_when_the_push_would(
         "--profile-file",
         str(profile),
         "--stdin",
-        TOKEN,
+        API_KEY,
         stdin=stored + "\n",
     )
 
     err = capsys.readouterr().err
-    assert (f"the value read on stdin for {TOKEN} is empty" in err) is (not resolves), (
-        label
-    )
+    assert (f"the value read on stdin for {API_KEY} is empty" in err) is (
+        not resolves
+    ), label
 
 
 def test_nothing_but_the_keychain_is_asked_about_the_profile(
@@ -249,7 +249,7 @@ def test_an_empty_answer_at_the_prompt_stores_nothing_and_says_which_secret_it_w
 
     err = capsys.readouterr().err
     assert code == 1
-    assert f"an empty value was given for {TOKEN}; nothing was stored" in err
+    assert f"an empty value was given for {API_KEY}; nothing was stored" in err
     assert "probing" not in err
     assert keychain.stores() == []
     assert keychain.items == {}
@@ -284,7 +284,7 @@ def test_a_value_with_backslashes_quotes_and_spaces_is_stored_as_it_was_typed(
     )
 
     assert code == 0, capsys.readouterr().err
-    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value
+    assert keychain.items[(TOKEN_SERVICE, API_KEY)] == value
 
 
 @pytest.mark.parametrize(
@@ -318,7 +318,7 @@ def test_an_answer_at_the_prompt_with_a_line_break_is_refused_and_nothing_is_sto
     err = capsys.readouterr().err
     assert code == 1
     assert (
-        TOKEN in err
+        API_KEY in err
         and "newline or carriage return" in err
         and "nothing was stored" in err
     )
@@ -370,12 +370,12 @@ def test_stdin_stores_one_named_secret_without_prompting(
         "--profile-file",
         str(profile),
         "--stdin",
-        TOKEN,
+        API_KEY,
         stdin=value + "\n",
     )
 
     assert code == 0, capsys.readouterr().err
-    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value
+    assert keychain.items[(TOKEN_SERVICE, API_KEY)] == value
     assert prompt.prompts == []
 
 
@@ -424,13 +424,13 @@ def test_stdin_value_that_cannot_be_stored_is_refused_before_anything_is_stored(
         "--profile-file",
         str(profile),
         "--stdin",
-        TOKEN,
+        API_KEY,
         stdin=given,
     )
 
     err = capsys.readouterr().err
     assert code == 2
-    assert TOKEN in err and named in err
+    assert API_KEY in err and named in err
     assert "first" not in err and "second" not in err
     assert keychain.stores() == []
 
@@ -457,13 +457,13 @@ def test_a_failed_store_reports_the_exit_status_and_never_what_security_printed(
         "--profile-file",
         str(profile),
         "--stdin",
-        TOKEN,
+        API_KEY,
         stdin=value + "\n",
     )
 
     err = capsys.readouterr().err
     assert code == 1
-    assert TOKEN in err and "45" in err and "security -i" in err
+    assert API_KEY in err and "45" in err and "security -i" in err
     assert fragment not in err and value not in err
 
 
@@ -500,7 +500,7 @@ def test_a_read_the_keychain_refuses_stops_the_run_and_stores_nothing(
     profile = profile_on_disk(tmp_path)
     keychain = FakeKeychain()
     good = seeded_value()
-    keychain.items[(TOKEN_SERVICE, TOKEN)] = good
+    keychain.items[(TOKEN_SERVICE, API_KEY)] = good
     keychain.read_fails[TOKEN_SERVICE] = READ_REFUSED_STATUS
 
     code = run_creds_init(
@@ -510,7 +510,7 @@ def test_a_read_the_keychain_refuses_stops_the_run_and_stores_nothing(
     captured = capsys.readouterr()
     assert code == 1
     assert (
-        f"reading {TOKEN} from the keychain failed (status {READ_REFUSED_STATUS})"
+        f"reading {API_KEY} from the keychain failed (status {READ_REFUSED_STATUS})"
         in captured.err
     )
     assert f"make creds-init PROFILE={load_profile(profile).name}" in captured.err
@@ -521,7 +521,7 @@ def test_a_read_the_keychain_refuses_stops_the_run_and_stores_nothing(
     assert keychain.stores() == [], (
         "nothing is stored over an item that could not be read"
     )
-    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == good
+    assert keychain.items[(TOKEN_SERVICE, API_KEY)] == good
 
 
 def test_a_read_nobody_answers_ends_the_run_naming_the_command_and_stores_nothing(
@@ -577,7 +577,7 @@ def test_a_read_that_is_refused_after_a_store_says_the_value_was_stored(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert captured.err.startswith(f"ERROR: {TOKEN} was stored, but reading it back")
+    assert captured.err.startswith(f"ERROR: {API_KEY} was stored, but reading it back")
     assert f"(status {READ_REFUSED_STATUS})" in captured.err
     assert "nothing was stored" not in captured.err
     assert "Unlock the keychain or allow the access" in captured.err
@@ -586,7 +586,7 @@ def test_a_read_that_is_refused_after_a_store_says_the_value_was_stored(
         "what security printed is not"
     )
     assert value not in captured.out + captured.err
-    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value, (
+    assert keychain.items[(TOKEN_SERVICE, API_KEY)] == value, (
         "the value is in the keychain"
     )
 
@@ -597,7 +597,7 @@ def test_a_read_that_is_refused_after_a_store_says_the_value_was_stored(
 
     rerun = capsys.readouterr()
     assert again == 0, rerun.err
-    assert f"already present: {TOKEN}, {ZAI}" in rerun.out
+    assert f"already present: {API_KEY}, {ZAI}" in rerun.out
     assert len(keychain.stores()) == 1, (
         "the re-run read the item as present and stored nothing"
     )
@@ -623,7 +623,7 @@ def test_the_update_flag_is_given_for_an_empty_password_and_for_nothing_else(
     profile = profile_on_disk(tmp_path)
     keychain = FakeKeychain()
     if held is not None:
-        keychain.items[(TOKEN_SERVICE, TOKEN)] = held
+        keychain.items[(TOKEN_SERVICE, API_KEY)] = held
     keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
 
     code = run_creds_init(
@@ -666,7 +666,7 @@ def test_an_empty_item_under_another_account_is_named_with_the_command_that_remo
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err.splitlines()[0] == (
-        f"ERROR: {TOKEN} was stored, but the keychain still answers with an empty "
+        f"ERROR: {API_KEY} was stored, but the keychain still answers with an empty "
         "password"
     ), "the first line says the secret was stored, which the documents quote"
     assert "another account" in captured.err
@@ -699,12 +699,12 @@ def test_read_that_answers_with_new_item_reports_secret_stored_and_leaves_the_em
 
     captured = capsys.readouterr()
     assert code == 0, captured.err
-    assert f"stored: {TOKEN}" in captured.out
+    assert f"stored: {API_KEY}" in captured.out
     assert "another account" not in captured.out + captured.err
     assert keychain.items[(TOKEN_SERVICE, "somebody-else")] == "", (
         "the empty item is still there"
     )
-    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value
+    assert keychain.items[(TOKEN_SERVICE, API_KEY)] == value
 
 
 def test_a_secret_stored_before_a_refused_read_stays_stored(
@@ -730,7 +730,7 @@ def test_a_secret_stored_before_a_refused_read_stays_stored(
         f"reading {ZAI} from the keychain failed (status {READ_REFUSED_STATUS})"
         in captured.err
     )
-    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value, (
+    assert keychain.items[(TOKEN_SERVICE, API_KEY)] == value, (
         "the secret before it stays stored"
     )
     assert keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] == held

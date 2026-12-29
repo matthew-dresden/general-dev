@@ -116,7 +116,7 @@ def _shell_rule(
     The child's standard input is none. Exit status 0 is "not refused" and 1 is a
     refusal.
     """
-    return run_function(tmp_path, RULE, url, shell=shell, locale=locale)
+    return run_function(tmp_path, RULE, url, login_shell=shell, locale=locale)
 
 
 def _shell_verdict(done: subprocess.CompletedProcess[bytes]) -> Refusal:
@@ -161,7 +161,7 @@ def test_the_resolver_refuses_what_the_table_says_and_nothing_else(case: Case) -
     if refusal is not Refusal.NONE:
         assert message == MESSAGES[refusal]
         assert FIX in message
-        assert (INSTEAD_OF_LINE in message) is (refusal is Refusal.PASSWORD)
+        assert (INSTEAD_OF_LINE in message) is (refusal is Refusal.CREDENTIAL)
         holds_no_part_of_the_user_info(message, user, secret)
 
 
@@ -181,7 +181,7 @@ def test_the_shell_rule_refuses_what_the_table_says_and_nothing_else(
         assert stderr == ""
     else:
         assert FIX in stderr
-        assert (INSTEAD_OF_LINE in stderr) is (case.refusal is Refusal.PASSWORD)
+        assert (INSTEAD_OF_LINE in stderr) is (case.refusal is Refusal.CREDENTIAL)
         holds_no_part_of_the_user_info(stdout + stderr, user, secret)
 
 
@@ -260,7 +260,7 @@ def test_the_shell_accepts_a_byte_of_a_path_when_it_is_printable_ascii_and_no_ot
     accepted from 0x21 to 0x7E, and refused outside them, which is a space, a control
     character, the delete character and every byte of a character outside ASCII, valid
     UTF-8 or not."""
-    done = run_call(tmp_path, _BYTE_LOOP, shell=shell, locale=locale)
+    done = run_call(tmp_path, _BYTE_LOOP, login_shell=shell, locale=locale)
 
     stdout, stderr = text(done)
     assert done.returncode == 0, stderr

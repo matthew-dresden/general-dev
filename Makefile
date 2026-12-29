@@ -362,9 +362,11 @@ JSON_FILES = $(shell git ls-files '*.json')
 # Override to spell-check a set this repo does not own, e.g. docs in a clone
 # under repos/:  make lint-spell SPELL_FILES="repos/<name>/*.md"
 SPELL_FILES ?= $(MD_FILES)
-# The Python bandit scans: every tracked .py file outside tests/. The tests use
-# assert freely and run no code that ships. Override to scan another set.
-SECURITY_FILES ?= $(shell git ls-files '*.py' | grep -v '^tests/')
+# The Python bandit scans: every tracked .py file, tests/ included. The tests use
+# assert freely; [tool.bandit.assert_used] in pyproject.toml scopes that one rule
+# to the tests tree (issue #66), and bandit stays live on every other file.
+# Override to scan another set.
+SECURITY_FILES ?= $(shell git ls-files '*.py')
 # The dash gate reads every file git tracks: skills, CLAUDE.md, tests, code,
 # configuration and documentation alike. A dash in any of them is still a dash, so
 # no path and no file type is left out.
@@ -485,7 +487,7 @@ help:
 	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, dash rule, staged secrets. Fails on any finding."; \
 	row "make lint-python"      "host"   "ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-types"       "host"   "mypy in strict mode over every tracked Python file: tests, scripts, hooks and both packages. A finding is fixed in the code; there is no ignore list."; \
-	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with two rules skipped, the launcher's own. A finding is fixed in the code."; \
+	row "make lint-security"    "host"   "bandit over every tracked Python file, at every severity, with two rules skipped, the launcher's own. A finding is fixed in the code."; \
 	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
 	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Make exits non-zero on any finding (docs/gd-kit.md#commands); there is no ignore list."; \
 	row "make format"           "host"   "Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left."; \
@@ -1964,14 +1966,14 @@ lint-types:
 	@printf '\033[0;36m[LINT]\033[0m types, strict (%s files)\n' "$(words $(TYPE_FILES))"
 	@MYPYPATH=$(TYPE_PATH) $(TYPE_LINT) --explicit-package-bases $(TYPE_FILES)
 
-# The security scan: bandit over SECURITY_FILES at every severity, with the rules
-# [tool.bandit] skips named in pyproject.toml, each tied to the issue that removes it.
-# A finding is fixed in the code; there is no other ignore list.
+# The security scan: bandit over SECURITY_FILES at every severity, with the skips
+# and the assert_used scope named in pyproject.toml, each tied to the issue that
+# records it. A finding is fixed in the code; there is no other ignore list.
 lint-security:
 	@printf '\033[0;36m[LINT]\033[0m security, bandit (%s files)\n' "$(words $(SECURITY_FILES))"
 	@if [ -z "$(strip $(SECURITY_FILES))" ]; then \
 		printf '\033[0;31m[ERROR]\033[0m SECURITY_FILES resolved to nothing, so no file would be scanned.\n' >&2; \
-		printf '        Name the files to scan in SECURITY_FILES, or unset it to use the tracked Python outside tests/.\n' >&2; \
+		printf '        Name the files to scan in SECURITY_FILES, or unset it to scan every tracked Python file.\n' >&2; \
 		exit 1; \
 	fi
 	@$(SECURITY_LINT) --quiet --configfile pyproject.toml $(SECURITY_FILES)

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 
 # The variable and the default bounding every process this suite starts.
 _TIMEOUT_ENV_VAR = "DELETED_DOCUMENTS_TEST_TIMEOUT_SECONDS"
@@ -46,7 +47,7 @@ def _deleted_paths() -> tuple[str, ...]:
 
 def _tracked_files() -> list[str]:
     result = subprocess.run(
-        ["git", "ls-files"],
+        [resolve_executable("git"), "ls-files"],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,

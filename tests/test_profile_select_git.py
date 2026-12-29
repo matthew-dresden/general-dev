@@ -24,6 +24,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from gd_kit.executables import resolve_executable
 from gitfixtures import commit_text, rev_parse
 from profile_select_support import (
     GIT_FATAL,
@@ -432,7 +433,7 @@ def first_line_git_says_in(root: Path) -> str:
     git said" asks the git it runs against instead of spelling the sentence out.
     """
     done = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+        [resolve_executable("git"), "-C", str(root), "rev-parse", "--show-toplevel"],
         capture_output=True,
         text=True,
         check=False,
@@ -724,7 +725,15 @@ def _edit_profile(root: Path, name: str, message: str) -> str:
 def _upstream_holds(root: Path, commit: str) -> bool:
     """Whether the upstream of the branch has `commit`, as a clone elsewhere would."""
     done = subprocess.run(
-        ["git", "-C", str(root), "merge-base", "--is-ancestor", commit, "@{upstream}"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "merge-base",
+            "--is-ancestor",
+            commit,
+            "@{upstream}",
+        ],
         capture_output=True,
         text=True,
         check=False,

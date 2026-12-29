@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from gitfixtures import (
     commit_text,
     credential_line,
@@ -55,13 +56,13 @@ _DEFAULT_TIMEOUT_SECONDS = 60.0
 def _commit_a_symlink(root: Path, name: str) -> None:
     (root / name).symlink_to(f"target-{uuid.uuid4().hex}")
     subprocess.run(
-        ["git", "-C", str(root), "add", name],
+        [resolve_executable("git"), "-C", str(root), "add", name],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", "add a link"],
+        [resolve_executable("git"), "-C", str(root), "commit", "-m", "add a link"],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -96,7 +97,7 @@ def test_a_regular_file_replaced_by_a_symlink_is_staged_and_read_as_its_target_t
     (root / "settings").unlink()
     (root / "settings").symlink_to(f"target-{uuid.uuid4().hex}")
     subprocess.run(
-        ["git", "-C", str(root), "add", "settings"],
+        [resolve_executable("git"), "-C", str(root), "add", "settings"],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -113,7 +114,7 @@ def test_a_staged_deletion_is_still_left_out(tmp_path: Path) -> None:
     init_repo(root)
     commit_text(root, "gone.py", "value = 1\n", "add a file")
     subprocess.run(
-        ["git", "-C", str(root), "rm", "-q", "gone.py"],
+        [resolve_executable("git"), "-C", str(root), "rm", "-q", "gone.py"],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -130,7 +131,7 @@ def test_a_staged_deletion_is_still_left_out(tmp_path: Path) -> None:
 def _commit_with_message(root: Path, name: str, message: str) -> str:
     stage_text(root, name, f"{uuid.uuid4().hex}\n")
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", message],
+        [resolve_executable("git"), "-C", str(root), "commit", "-m", message],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -220,7 +221,14 @@ def test_a_message_and_a_file_in_one_commit_are_both_reported(tmp_path: Path) ->
     root, base = _history(tmp_path)
     stage_text(root, "src/config.py", credential_line())
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", f"fix: {credential_line().strip()}"],
+        [
+            resolve_executable("git"),
+            "-C",
+            str(root),
+            "commit",
+            "-m",
+            f"fix: {credential_line().strip()}",
+        ],
         check=True,
         capture_output=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
@@ -488,7 +496,7 @@ def test_the_message_is_read_with_the_log_settings_of_the_person_overridden(
 
 def _git_output(root: Path, *args: str, input_bytes: bytes | None = None) -> str:
     done = subprocess.run(
-        ["git", "-C", str(root), *args],
+        [resolve_executable("git"), "-C", str(root), *args],
         input=input_bytes,
         capture_output=True,
         check=True,

@@ -1103,13 +1103,14 @@ def test_main_list_and_delete_run_end_to_end(
 ) -> None:
     import subprocess as sp
 
+    from gd_kit.executables import resolve_executable
     from gitfixtures import generated_root, init_repo
 
     root = generated_root(tmp_path)
     init_repo(root)
     sp.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",

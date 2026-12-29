@@ -45,6 +45,7 @@ import pytest
 from build_support import LOCAL_CONTEXT, PROFILE, Build, command_status
 from devcontainer_config.hostprobe import read_positive_seconds
 from docker_stub import Call, command_timeout, run
+from gd_kit.executables import resolve_executable
 from markdown_blocks import collapse
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -81,7 +82,7 @@ def test_make_shell_reports_its_removal_and_exits_non_zero() -> None:
     """The observable behaviour, run for real: a specific message, not make's
     default."""
     result = subprocess.run(
-        ["make", "shell"],
+        [resolve_executable("make"), "shell"],
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,

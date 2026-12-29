@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 import pytest
 from build_support import Build
 from docker_stub import command_timeout
+from gd_kit.executables import resolve_executable
 from gitfixtures import hermetic_git_env
 from origin_password_cases import Case, made_for_the_run
 from profile_select_support import git
@@ -102,7 +103,11 @@ def _store_the_seed_writes(script: str, store: Path) -> None:
     """
     line = _line_that_stores_the_credential(script)
     subprocess.run(
-        ["sh", "-c", line.replace(_SEED_STORE, shlex.quote(str(store)))],
+        [
+            resolve_executable("sh"),
+            "-c",
+            line.replace(_SEED_STORE, shlex.quote(str(store))),
+        ],
         check=True,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -126,7 +131,7 @@ def _credential(
     with asked.open(encoding="utf-8") as stdin:
         return subprocess.run(
             [
-                "git",
+                resolve_executable("git"),
                 "-c",
                 "credential.helper=",
                 "-c",

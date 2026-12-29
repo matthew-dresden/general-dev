@@ -56,6 +56,7 @@ from pathlib import Path
 
 from devcontainer_config import repo
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 
 # The variable and the default bounding every `git check-ignore` this module runs.
 _TIMEOUT_ENV_VAR = "GITIGNORE_CHECK_TEST_TIMEOUT_SECONDS"
@@ -147,7 +148,7 @@ def _run_check_ignore(query: str, *, root: Path) -> subprocess.CompletedProcess[
     entry deleted from `.gitignore` -- a case that could never fail.
     """
     return subprocess.run(
-        ["git", "check-ignore", "--no-index", "-v", query],
+        [resolve_executable("git"), "check-ignore", "--no-index", "-v", query],
         cwd=root,
         capture_output=True,
         text=True,

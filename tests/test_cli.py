@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from gitfixtures import (
     commit_text,
     credential_line,
@@ -361,7 +362,7 @@ def test_shell_block_module_invocation_prints_the_block_via_subprocess() -> None
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join([str(scripts_dir), str(kit_dir)])
     result = subprocess.run(
-        ["python3", "-m", "devcontainer_config.cli", "shell-block"],
+        [resolve_executable("python3"), "-m", "devcontainer_config.cli", "shell-block"],
         capture_output=True,
         text=True,
         env=env,
@@ -474,7 +475,7 @@ def _git_root_with_origin(tmp_path: Path) -> Path:
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",

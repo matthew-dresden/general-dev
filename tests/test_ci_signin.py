@@ -55,7 +55,7 @@ _MODULE = "devcontainer_config.ci_signin"
 # The variable GitHub Actions sets to "true" on a runner, and the one the workflow gives
 # the token.
 ACTIONS_VARIABLE = "GITHUB_ACTIONS"
-TOKEN_VARIABLE = "GITHUB_TOKEN"
+CREDENTIAL_VARIABLE = "GITHUB_TOKEN"
 
 # A value that cannot be mistaken for anything else in a file or a message, and that
 # percent encoding leaves as it is, so a search for it finds the credential and nothing
@@ -110,7 +110,7 @@ class Recorder:
 def _actions_environment(**extra: str) -> dict[str, str]:
     """What a runner's step has: the Actions flag, and the token the workflow gave the
     step."""
-    return {ACTIONS_VARIABLE: "true", TOKEN_VARIABLE: SENTINEL, **extra}
+    return {ACTIONS_VARIABLE: "true", CREDENTIAL_VARIABLE: SENTINEL, **extra}
 
 
 def _home(tmp_path: Path) -> Path:
@@ -216,7 +216,7 @@ def test_it_refuses_outside_github_actions_and_changes_nothing(
             load_profile(profile_on_disk(tmp_path)),
             SENTINEL,
             home=home,
-            environ={**environ, TOKEN_VARIABLE: SENTINEL},
+            environ={**environ, CREDENTIAL_VARIABLE: SENTINEL},
             runner=runner,
         )
 
@@ -429,7 +429,7 @@ def _cli(
     on_actions: bool = True,
 ) -> int:
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv(TOKEN_VARIABLE, SENTINEL)
+    monkeypatch.setenv(CREDENTIAL_VARIABLE, SENTINEL)
     if on_actions:
         monkeypatch.setenv(ACTIONS_VARIABLE, "true")
     else:
@@ -547,7 +547,7 @@ def test_make_signs_git_in_so_that_git_credential_fill_answers_with_the_token(
     profile_file = root / "profiles" / "demo" / "profile.json"
     home = _home(tmp_path)
     environment = _runner_environment(
-        home, root, **{ACTIONS_VARIABLE: "true", TOKEN_VARIABLE: SENTINEL}
+        home, root, **{ACTIONS_VARIABLE: "true", CREDENTIAL_VARIABLE: SENTINEL}
     )
 
     done = _make_sign_in(environment, "PROFILE=demo", stdin=f"{SENTINEL}\n")
@@ -572,7 +572,7 @@ def test_make_refuses_outside_github_actions_and_writes_nothing(tmp_path: Path) 
     home = _home(tmp_path)
 
     done = _make_sign_in(
-        _runner_environment(home, root, **{TOKEN_VARIABLE: SENTINEL}),
+        _runner_environment(home, root, **{CREDENTIAL_VARIABLE: SENTINEL}),
         "PROFILE=demo",
         stdin=f"{SENTINEL}\n",
     )
@@ -597,7 +597,7 @@ def test_make_refuses_without_a_profile_and_writes_nothing(tmp_path: Path) -> No
 
     done = _make_sign_in(
         _runner_environment(
-            home, root, **{ACTIONS_VARIABLE: "true", TOKEN_VARIABLE: SENTINEL}
+            home, root, **{ACTIONS_VARIABLE: "true", CREDENTIAL_VARIABLE: SENTINEL}
         ),
         stdin=f"{SENTINEL}\n",
     )

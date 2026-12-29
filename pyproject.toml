@@ -93,7 +93,7 @@ select = ["E", "F", "I", "B", "UP"]
 python_version = "3.11"
 strict = true
 
-# `make lint-security` runs bandit over the tracked Python outside tests/, at every
+# `make lint-security` runs bandit over every tracked Python file, at every
 # severity. Two rules are skipped: after the hook, the postAttach script, the
 # workspace guard and the relay listener moved their starts to gd_kit.launch,
 # the only matches left are the launcher's own: the import of the module and
@@ -105,3 +105,11 @@ strict = true
 #   B603  #56  a subprocess call with an argument list and no shell
 [tool.bandit]
 skips = ["B404", "B603"]
+
+# The tests assert the way pytest works, and an assert in a test runs nothing that
+# ships, so the plugin's own skips configuration scopes that one rule to the tests
+# tree alone (issue #66, the operator's approval): on every other file B101 stays
+# live. The pin that holds the scan over the tests to nothing is in
+# `tests/test_lint_security.py`.
+[tool.bandit.assert_used]
+skips = ["./tests/*"]

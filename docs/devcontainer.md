@@ -1447,8 +1447,8 @@ duplicated between the two `.git/hooks/*` files. The command behind it is in
 - **pre-commit** execs `make hooks-run`, which is `make lint`: private files
   untracked, no nested repos, JSON parses, shellcheck over every tracked shell
   script, ruff over the Python (lint rules and formatting), mypy in strict
-  mode over every tracked Python file, bandit over the tracked Python outside
-  the tests, actionlint over the workflows, markdown, US English spelling, no
+  mode over every tracked Python file, bandit over every tracked Python file,
+  actionlint over the workflows, markdown, US English spelling, no
   em or en dash in any tracked file, and a secrets scan of whatever is
   currently staged.
 - **pre-push** execs `make hooks-run-push`, which runs `lint`, then scans every
@@ -1477,8 +1477,10 @@ Every linter runs with its rules intact.
 
 - No rule is disabled and no severity floor narrows a tool. Each tool is handed
   every tracked file it covers, and mypy runs over every tracked Python file.
-  The one exception is bandit, which skips `tests/` ([issue
-  #66](https://github.com/matthew-dresden/general-dev/issues/66)). A finding is
+  The one rule that does not run everywhere is pytest's assertion, B101: the
+  `assert_used` plugin's own skips configuration scopes it to the tests tree,
+  the operator's decision on [issue
+  #66](https://github.com/matthew-dresden/general-dev/issues/66). A finding is
   fixed in the code or the document and never hidden.
 - The only skips are bandit's two, both the launcher's own: `gd_kit.launch` is
   the one module that starts a process, and the skips cover its import and its

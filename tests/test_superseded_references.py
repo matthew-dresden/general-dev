@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from superseded_terms import (
     COMMAND,
     IDENTIFIER,
@@ -70,7 +71,7 @@ _FLOOR_OF_FILES_READ = 100
 def _tracked_paths() -> tuple[str, ...]:
     timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
     done = subprocess.run(
-        ["git", "ls-files", "-z"],
+        [resolve_executable("git"), "ls-files", "-z"],
         cwd=_ROOT,
         capture_output=True,
         text=True,

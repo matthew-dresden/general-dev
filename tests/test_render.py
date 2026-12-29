@@ -63,6 +63,7 @@ from deep_json import (
 from devcontainer_config import answers as answers_module
 from devcontainer_config import repo
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
 from refusal_support import name_too_long, raised_error, refused_link
 
 # The variable and the default bounding every process this suite starts.
@@ -108,7 +109,11 @@ def _active_export_lines(text: str, variable: str) -> list[str]:
 def _sourced_value(shell_env_path: Path, variable: str) -> str:
     """Sources shell_env_path in a real shell and returns the named variable's value."""
     completed = subprocess.run(
-        ["bash", "-c", f'source "{shell_env_path}" && printf %s "${variable}"'],
+        [
+            resolve_executable("bash"),
+            "-c",
+            f'source "{shell_env_path}" && printf %s "${variable}"',
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -750,7 +755,7 @@ def test_end_to_end_remote_render_write_source_and_parse(tmp_path: Path) -> None
 
     shell_env_path = root / repo.SHELL_ENV
     source_result = subprocess.run(
-        ["bash", "-c", f'source "{shell_env_path}"'],
+        [resolve_executable("bash"), "-c", f'source "{shell_env_path}"'],
         capture_output=True,
         text=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),

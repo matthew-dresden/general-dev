@@ -2,9 +2,10 @@
 
 The policy, stated once: no linter is turned off, loosened, given an ignore
 list or pointed away from a path. A finding is fixed in the code or the
-document that carries it. The only suppressions the owner approved are the
-three bandit skips, which `tests/test_lint_security.py` pins exactly and ties to
-their issues; this module takes that list from there instead of repeating it.
+document that carries it. The only suppressions the owner approved are the two
+bandit skips and the one rule the `assert_used` plugin scopes to the tests tree,
+which `tests/test_lint_security.py` pins exactly and ties to their issues; this
+module takes that list from there instead of repeating it.
 
 What the tests here pin, in four layers.
 
@@ -61,6 +62,7 @@ from typing import Any
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gd_kit.executables import resolve_executable
 from gitfixtures import hermetic_git_env, tracked_files
 from markdown_blocks import collapse
 from test_lint_security import _SKIPS as BANDIT_APPROVED_SKIPS
@@ -80,7 +82,7 @@ def _timeout() -> float:
 
 def _git(root: Path, *args: str) -> str:
     done = subprocess.run(
-        ["git", "-C", str(root), *args],
+        [resolve_executable("git"), "-C", str(root), *args],
         capture_output=True,
         text=True,
         check=False,
@@ -233,7 +235,7 @@ _APPROVED_TOOL_KEYS: dict[str, Any] = {
     },
     "ruff": {"target-version": {}, "lint": {"select": {}}},
     "mypy": {"python_version": {}, "strict": {}},
-    "bandit": {"skips": {}},
+    "bandit": {"skips": {}, "assert_used": {"skips": {}}},
 }
 
 
@@ -259,7 +261,7 @@ def test_pyproject_tool_tables_carry_only_approved_keys() -> None:
     assert _unapproved(_pyproject()["tool"], _APPROVED_TOOL_KEYS, "tool") == []
 
 
-def test_the_bandit_allowlist_is_the_three_approved_skips() -> None:
+def test_the_bandit_allowlist_is_the_approved_skips() -> None:
     assert sorted(_pyproject()["tool"]["bandit"]["skips"]) == sorted(
         BANDIT_APPROVED_SKIPS
     )
@@ -574,7 +576,7 @@ def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
     """The tracked files `make -n <target>` would hand `tool`, the words after its
     name."""
     done = subprocess.run(
-        ["make", "-n", "-s", target],
+        [resolve_executable("make"), "-n", "-s", target],
         cwd=_ROOT,
         capture_output=True,
         text=True,
@@ -829,7 +831,7 @@ def _make(
     checkout: Path, target: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["make", target],
+        [resolve_executable("make"), target],
         cwd=checkout,
         capture_output=True,
         text=True,

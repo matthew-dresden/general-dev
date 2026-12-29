@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from gd_kit.executables import resolve_executable
 from gd_kit.runner import Runner, subprocess_runner
 from gitfixtures import generated_root
 from origin_password_cases import (
@@ -1599,7 +1600,14 @@ def sourced_setting(name: str, home: Path, environment: Mapping[str, str]) -> st
     """What `name` is once `config.env` has been sourced, as a script of the repo
     does."""
     done = subprocess.run(
-        ["bash", "-c", '. "$1" && printf %s "${!2}"', "bash", str(_CONFIG_ENV), name],
+        [
+            resolve_executable("bash"),
+            "-c",
+            '. "$1" && printf %s "${!2}"',
+            "bash",
+            str(_CONFIG_ENV),
+            name,
+        ],
         capture_output=True,
         text=True,
         check=False,

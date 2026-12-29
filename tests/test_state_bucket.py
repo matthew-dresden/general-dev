@@ -37,6 +37,7 @@ from devcontainer_config import state_bucket
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.state_bucket import StateBucketError
 from executable_support import MISSING_TOOL_ERRORS
+from gd_kit.executables import resolve_executable
 from missing_tool_support import MissingOn, containing
 from refusal_support import name_too_long, raised_error
 
@@ -729,7 +730,7 @@ def test_main_list_and_delete_all_run_end_to_end(
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",
@@ -779,7 +780,7 @@ def test_main_delete_without_the_region_names_the_remedy(
     init_repo(root)
     subprocess.run(
         [
-            "git",
+            resolve_executable("git"),
             "-C",
             str(root),
             "remote",

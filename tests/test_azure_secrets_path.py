@@ -53,7 +53,8 @@ from build_support import bundle_features, static_features
 from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.profile.bundles import DEFAULT_BUNDLES
-from superseded_terms import hits_in
+from markdown_blocks import collapse
+from superseded_terms import COMMAND, hits_in, terms_of
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -130,6 +131,14 @@ def test_certs_sh_azure_publish_runs_without_any_aws_session() -> None:
     assert "AWS_PROFILE" not in azure_arm, "no profile rides an azure publish"
     assert "rd_require_aws_config" not in azure_arm
     assert "rd_check_aws_auth" not in azure_arm
+    # The arm's call is one bare line: the kind-dispatched module owns every
+    # argument, so a flag added beside the call would be a second writer of
+    # the vault surface. The slice stops at the gcp arm, whose own bare call
+    # must not stand in for the azure one.
+    azure_only = azure_arm[: azure_arm.index('elif [ "$(rd_engine_kind)" = "gcp" ]')]
+    assert "run_certs publish" in [line.strip() for line in azure_only.splitlines()], (
+        "the azure publish arm's call is exactly the bare module dispatch"
+    )
     # The ec2 arm keeps its exact shape.
     assert (
         'AWS_PROFILE="$REMOTE_AWS_PROFILE" run_certs publish --region '
@@ -149,6 +158,17 @@ def test_certs_sh_azure_install_reaches_the_azure_transport() -> None:
     assert '--daemon-user "$REMOTE_DAEMON_USER"' in azure_arm
     assert "--instance-id" not in azure_arm, "an azure engine has no EC2 id to name"
     assert "--profile" not in azure_arm and "--region" not in azure_arm
+    # The arm's call, read across its continuations and through the one
+    # collapse `markdown_blocks` defines, is byte for byte what release 6.0.0
+    # shipped: the transport owns every flag, so a flag added beside the call
+    # would be a second writer of the TLS surface.
+    flattened = collapse(azure_arm.replace("\\\n", " "))
+    assert (
+        "python3 -m devcontainer_config.transport_azure install-material "
+        '--instance "$INSTANCE" --daemon-user "$REMOTE_DAEMON_USER"'
+    ) in flattened, (
+        "the azure install arm's call is exactly the bare transport dispatch"
+    )
     # The ec2 arm keeps its exact shape.
     assert "devcontainer_config.transport install-material" in ec2_arm
     assert '--instance-id "$REMOTE_INSTANCE_ID"' in ec2_arm
@@ -479,8 +499,9 @@ def test_staleness_probe_has_no_azure_arm() -> None:
             f"no arm of the probe reaches a Key Vault ({store_word!r} found): the "
             "azure arm is removed with its store"
         )
-    assert "secrets-vault" not in body, (
-        "the probe reads no vault through the removed accessor"
+    assert all(not term.holds(body) for term in terms_of(COMMAND)), (
+        "the probe names no removed subcommand: it reads no vault through the "
+        "accessor the retirement deleted"
     )
     assert "describe-parameters" not in body, (
         "no arm of the case describes parameters; the store kinds probe their "
@@ -547,18 +568,15 @@ def test_postcreate_declares_the_gcp_knobs_and_no_azure_ones() -> None:
 
     The azure platform constants declared the store read no azure container
     makes any more; the gcp ones declare the read its container still makes,
-    and the identity timeout they share stays.
+    and the identity timeout they share stays. The removed azure knobs are on
+    the superseded list, so the repository-wide scan pins their absence; this
+    test reads that list instead of spelling any of it.
     """
     text = _postcreate_text()
-    for azure_var in (
-        "DEVCONTAINER_AZURE_IMDS_ENDPOINT",
-        "DEVCONTAINER_AZURE_IMDS_API_VERSION",
-        "DEVCONTAINER_KEYVAULT_RESOURCE",
-        "DEVCONTAINER_KEYVAULT_API_VERSION",
-    ):
-        assert azure_var not in text, (
-            f"the azure knob {azure_var} is gone with the read it served"
-        )
+    assert hits_in(text) == [], (
+        "the wrapper names no interface the profile build superseded (the list "
+        "is tests/data/superseded-references.txt)"
+    )
     for gcp_var in (
         "DEVCONTAINER_GCP_METADATA_ENDPOINT",
         "DEVCONTAINER_GCP_METADATA_TOKEN_PATH",
@@ -660,8 +678,8 @@ def test_the_help_rows_name_azure_among_the_seeded_kinds() -> None:
     store, and the deploy recipe runs the publish for gcp only.
     """
     text = _MAKEFILE.read_text(encoding="utf-8")
-    assert "store publish (gcp only; EC2 and azure seed at build)" in text, (
-        "the instance-deploy row names the one store kind and the two seeded kinds"
+    assert "store publish (gcp only; others seed at build)" in text, (
+        "the instance-deploy row names the one store kind and the seeded kinds"
     )
     assert "EC2 and azure have no store: the build seeds them" in text, (
         "the push-secrets row names both kinds whose container the build seeds"
@@ -669,12 +687,13 @@ def test_the_help_rows_name_azure_among_the_seeded_kinds() -> None:
     assert "(Secret Manager)" in text, (
         "the push-secrets row names the one store that keeps a publish"
     )
-    guard_at = text.index('if [ "$$kind" = "gcp" ]; then \\')
-    guard = text[guard_at : text.index("fi; \\", guard_at)]
-    assert "push-secrets" in guard, (
-        "the deploy recipe runs the publish for the store kind only"
+    publish_at = text.index('make --no-print-directory push-secrets INSTANCE="$$name"')
+    guard_at = text.rindex("if ", 0, publish_at)
+    guard = text[guard_at:publish_at]
+    assert '[ "$$kind" = "gcp" ]' in guard, (
+        "the deploy recipe runs the publish behind the store kind's guard"
     )
-    assert 'if [ "$$kind" = "azure" ] || [ "$$kind" = "gcp" ]' not in text, (
+    assert "azure" not in guard, (
         "no guard of the deploy runs the publish for a seeded kind"
     )
 
@@ -690,11 +709,15 @@ def test_the_lifecycle_skill_names_azure_among_the_seeded_engines() -> None:
     assert "(local, ssh, ec2 and azure)" in skill, (
         "the prerequisites guarantee names every engine whose build seeds the file"
     )
-    assert "the gcp kind, whose store copy" in skill, (
+    assert "gcp kind, whose store copy" in skill, (
         "the credential-needed step names the one kind that keeps a store copy"
     )
     assert "azure and gcp kinds, whose store copy" not in skill, (
         "no sentence of the skill still says azure keeps a store copy"
+    )
+    assert hits_in(skill) == [], (
+        "the skill names no interface the profile build superseded (the list is "
+        "tests/data/superseded-references.txt)"
     )
 
 

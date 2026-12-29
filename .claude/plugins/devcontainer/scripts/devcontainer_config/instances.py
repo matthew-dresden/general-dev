@@ -957,10 +957,12 @@ def clear_engine_address(root: Path, name: str) -> int:
 
 
 # The engine address record key naming the azure Key Vault the instance's
-# TLS material and configuration payload publish into. `certs.py`'s Key Vault
-# publication client, `cli.py`'s `secrets-vault` print and the container
-# build's staleness probe all resolve the store through `engine_vault_name`
-# below, so the key has one reader rather than one per consumer.
+# TLS material publishes into. `certs.py`'s Key Vault publication client,
+# the instance-status TLS probe and the legacy-entry removal all resolve the
+# vault through `engine_vault_name` below, so the key has one reader rather
+# than one per consumer. The configuration payload that once published
+# beside the TLS material has no reader and no writer left: an azure
+# container reads the copy its build seeds.
 VAULT_NAME_KEY = "vault_name"
 
 

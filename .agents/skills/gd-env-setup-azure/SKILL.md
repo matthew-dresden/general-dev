@@ -184,7 +184,7 @@ itself.
    on the namespace the deployment creates: the right to open the sender
    half of the hybrid connection the forward rides; the second grants Key
    Vault Secrets Officer on the vault: the right to publish the
-   instance's TLS material and secrets into it. This skill never edits the
+   instance's TLS material into it. This skill never edits the
    file itself; it re-reads the file and applies the `## Checks` remedy
    until both lists carry the id.
 7. Reach PRECHECK-APPLY: run `make instance-plan INSTANCE=<name>`, present
@@ -195,8 +195,9 @@ itself.
    provisions the platform unit and the VM, carries the two object-id
    grants in as role assignments, records the relay address record
    `<certs-root>/<name>/engine-address.json` from the Terragrunt outputs,
-   and pushes the secrets. Verify the record exists and parses before
-   continuing.
+   and publishes and installs the daemon's TLS material (the container's
+   configuration needs no push: the build seeds it). Verify the record
+   exists and parses before continuing.
 9. Create the CA if one does not exist, then issue the server and client
    certificates, by calling `certs.create_ca`, `certs.issue_server` and
    `certs.issue_client`, the same functions `gd-env-setup-remote` calls

@@ -50,6 +50,7 @@ from pathlib import Path
 
 from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
+from superseded_terms import hits_in
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -661,12 +662,8 @@ def test_postcreate_gcp_constants_are_declared_and_no_azure_ones_remain() -> Non
         "DEVCONTAINER_SECRETS_PREFIX",
     ):
         assert gcp_var in text, f"the gcp bootstrap's own knob {gcp_var} is declared"
-    for azure_var in (
-        "DEVCONTAINER_AZURE_IMDS_ENDPOINT",
-        "DEVCONTAINER_AZURE_IMDS_API_VERSION",
-        "DEVCONTAINER_KEYVAULT_RESOURCE",
-        "DEVCONTAINER_KEYVAULT_API_VERSION",
-    ):
-        assert azure_var not in text, (
-            f"the azure knob {azure_var} is gone with the read it served"
-        )
+    assert hits_in(text) == [], (
+        "the wrapper names no interface the profile build superseded: the azure "
+        "bootstrap's own knobs are on that list, and they are gone with the read "
+        "they served (the list is tests/data/superseded-references.txt)"
+    )

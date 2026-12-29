@@ -117,6 +117,15 @@ carries the `--local-context`, `--json` and per-engine degradation contracts of
 `container-list`. A folder that holds a `profile.json` under a name the schema
 refuses is a `name refused` row, so a profile that cannot be built is listed.
 
+`profile-names` is the names-only half of that selection: every profile
+`GD_PROFILES_DIR` holds, one per line, nothing else on stdout, so a caller that
+reads the lines reads exactly the names. `lint-legacy-private-files` is the half
+of `make lint-private` that names a private file an earlier release kept in the
+checkout: the names it looks for are the registry's
+(`devcontainer_config.legacy.LEGACY_PRIVATE_FILES`, the one place that spells
+them), each finding names the file and says to delete it, and the exit is 1 when
+any was found.
+
 `profile-init` and `profile-validate` are the two profile commands that need no
 container. Both read `PROFILE` and `GD_PROFILES_DIR` from the environment, as the make
 targets pass them, and `profile-init` reads `FROM` too. `profile-init` is a thin handler
@@ -201,6 +210,7 @@ from devcontainer_config import (
     hostcreds,
     instance_ops,
     instances,
+    legacy,
     override_config,
     profile_init,
     profile_push,
@@ -375,6 +385,22 @@ _PROFILE_LIST_DESCRIPTION = (
     "followed below the table by the reasons. Probes every "
     "engine as container-list does, and the exit code is 1 when any engine "
     "failed to answer or the selection is unusable."
+)
+
+_PROFILE_NAMES_DESCRIPTION = (
+    "Prints the name of every profile GD_PROFILES_DIR holds, one per line, "
+    "sorted. This is the names-only half of the selection that profile-list "
+    "shows with container state: the leftover targets read it to tell a "
+    "volume a profile selects from one named for a branch. Refuses what the "
+    "selection refuses about GD_PROFILES_DIR itself, and exits 1 saying so."
+)
+
+_LINT_LEGACY_PRIVATE_FILES_DESCRIPTION = (
+    "Fails naming each private file an earlier release's local setup kept in "
+    "this checkout, under .devcontainer/, that nothing reads now. The names "
+    "are the registry's (devcontainer_config.legacy.LEGACY_PRIVATE_FILES), "
+    "the one place that spells them. Each finding names the file and says to "
+    "delete it. A checkout holding none prints nothing and exits 0."
 )
 
 _PROFILE_INIT_DESCRIPTION = (
@@ -679,6 +705,20 @@ def _build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help=_INSTANCE_JSON_HELP
     )
     profile_list_parser.set_defaults(handler=_run_profile_list)
+
+    profile_names_parser = subparsers.add_parser(
+        "profile-names",
+        help="Print the names of the profiles GD_PROFILES_DIR holds, one per line.",
+        description=_PROFILE_NAMES_DESCRIPTION,
+    )
+    profile_names_parser.set_defaults(handler=_run_profile_names)
+
+    lint_legacy_parser = subparsers.add_parser(
+        "lint-legacy-private-files",
+        help="Fail naming each private file an earlier release kept in this checkout.",
+        description=_LINT_LEGACY_PRIVATE_FILES_DESCRIPTION,
+    )
+    lint_legacy_parser.set_defaults(handler=_run_lint_legacy_private_files)
 
     profile_init_parser = subparsers.add_parser(
         "profile-init",
@@ -1454,6 +1494,44 @@ def _run_container_list(args: argparse.Namespace) -> int:
         summary += f", {failed_count} with probe errors"
     print(summary)
     return _report_container_probe_failures(rows)
+
+
+def _run_profile_names(args: argparse.Namespace) -> int:
+    """Print the name of every profile GD_PROFILES_DIR holds, one per line.
+
+    The names are `profile_select.known_profiles`'s, read from the process
+    environment the way the make targets pass it, sorted there. Nothing else is
+    printed, so a caller that reads the lines reads exactly the names, and a
+    refusal is the selection's own message on stderr with exit 1.
+    """
+    del args
+    for name in profile_select.known_profiles_from_environment():
+        print(name)
+    return 0
+
+
+def _run_lint_legacy_private_files(args: argparse.Namespace) -> int:
+    """Fail naming each private file an earlier release kept in this checkout.
+
+    The names are `legacy.LEGACY_PRIVATE_FILES`'s, the registry the
+    repository-wide superseded-interface scan lets spell them. The checkout is
+    `repo.find_root(Path.cwd())`, the root every file-reading handler resolves.
+    Each finding goes to stderr naming the file's path in the checkout and the
+    command that deletes it, and the exit is 1 when any was found, so `make
+    lint` fails on it as on its other findings. A checkout holding none prints
+    nothing on either stream.
+    """
+    del args
+    root = repo.find_root(Path.cwd())
+    found = [name for name in legacy.LEGACY_PRIVATE_FILES if (root / name).exists()]
+    for name in found:
+        print(
+            f"ERROR: {name} is a private file an earlier release kept, and "
+            "nothing reads it now. A profile holds what it carried. Delete it: "
+            f"rm {name}",
+            file=sys.stderr,
+        )
+    return 1 if found else 0
 
 
 def _run_profile_resolve(args: argparse.Namespace) -> int:

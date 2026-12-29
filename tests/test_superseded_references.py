@@ -10,12 +10,13 @@ command.
 
 This module scans every file `git ls-files` lists, and every path it lists, for each
 term in `tests/data/superseded-references.txt`, except itself and that data file. There
-is one carve-out, and it is one file for two terms: `devcontainer_config/legacy.py`, the
-registry of the store entries an earlier release published, may spell the terms
-`_LEGACY_TERMS` lists, because removing those entries cannot be written without their
-names. No other file may, a test included: a test that must assert a removal reads the
-term through `tests/superseded_terms.py`, or reads a legacy name from the registry, and
-spells none of it, as `tests/test_ssh_removal.py` does with its own list.
+is one carve-out, and it is one file for the terms in `_LEGACY_TERMS`:
+`devcontainer_config/legacy.py`, the registry of what an earlier release published and
+kept, may spell those terms, because removing them, and naming what it left behind,
+cannot be written without their names. No other file may, a test included: a test that
+must assert a removal reads the term through `tests/superseded_terms.py`, or reads a
+legacy name from the registry, and spells none of it, as `tests/test_ssh_removal.py`
+does with its own list.
 
 The terms are data, so adding one is an edit to the file and no edit here. An entry
 whose word survives in something else (the schema of a profile, a local variable of the
@@ -56,11 +57,14 @@ _DATA = "tests/data/superseded-references.txt"
 _TIMEOUT_ENV_VAR = "SUPERSEDED_REFERENCES_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 
-# The one carve-out: the file that may spell two of the terms, and which two. It is the
-# registry of the store entries earlier releases published, whose removal needs the
-# names. A term joins the set only when that registry names it, and no file joins it.
+# The one carve-out: the file that may spell the terms, and which terms. It is the
+# registry of what earlier releases published to each engine store and kept in a
+# checkout, whose removal and whose naming need the names. A term joins the set only
+# when that registry names it, and no file joins it.
 _LEGACY_MODULE = ".claude/plugins/devcontainer/scripts/devcontainer_config/legacy.py"
-_LEGACY_TERMS = frozenset({"aws-profile-map-file", "profile-map-secret"})
+_LEGACY_TERMS = frozenset(
+    {"aws-profile-map-file", "profile-map-secret", "hostcreds-map-file"}
+)
 
 # A scan that read next to nothing would pass on nothing, so the number of files it must
 # have read is a floor well under what the repository holds.

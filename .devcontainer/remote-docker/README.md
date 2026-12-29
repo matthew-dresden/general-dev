@@ -564,6 +564,26 @@ docker rmi <image>
 docker ps -a && docker volume ls && docker images    # confirm the engine is clean
 ```
 
+### What a checkout from before profiles left
+
+`list-leftovers` is the read-only half: on the engine it addresses it lists
+every container carrying the project label with no profile label, every
+container whose project label names another project, and every workspace
+volume named for a branch that no container mounts and no profile's name
+selects. Beside each one it names the command that removes it, and a
+profile's container is in no line. The profile names come from
+`GD_PROFILES_DIR` through `devcontainer_config.cli profile-names`, so a
+refusal there is the selection's own message, before anything is listed.
+
+`clean-leftovers` is the gated half. It refuses without `CONFIRM=destroy`
+(the target acts on whatever it finds, so unlike the clean of one named
+profile it is never unconfirmed), and a branch-keyed volume nothing mounts is
+refused without `ALLOW_UNPUSHED=1`, because the unpushed-work guard runs
+inside a container and has nowhere to run for it. Each container then goes
+through the same guarded teardown a profile's container goes through above,
+and each leftover volume is removed by name. A container of another project
+name is logged as left as it is, and no command of this run addresses it.
+
 ### Build and rebuild
 
 ```bash

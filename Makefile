@@ -377,6 +377,7 @@ PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json
 .PHONY: help connect-start disconnect status exec shell start stop restart check build push-creds creds-init verify-container profile-diff clean rebuild push-secrets list-containers \
         lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-check hooks-uninstall hooks-run hooks-run-push \
         proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server devcontainer-cli \
+        list-leftovers clean-leftovers \
         keybindings validate coverage coverage-combine test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
@@ -464,6 +465,8 @@ help:
 	row "make build-no-cache"   "both"   "build with the image rebuilt from scratch. PROFILE=<name>"; \
 	row "make rebuild-no-cache" "both"   "rebuild with the image rebuilt from scratch. Use when a feature or base image changed. PROFILE=<name>"; \
 	row "make clean"            "both"   "Destroy the container, its private volumes (Claude state included) and its image; the image is kept when a sibling uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)"; \
+	row "make list-leftovers"   "both"   "Containers of this project with no profile, containers of another project, and branch-keyed volumes nothing mounts, with the command that removes each. ALL=1 sweeps every engine."; \
+	row "make clean-leftovers"  "both"   "Remove the pre-profile containers and branch-keyed volumes list-leftovers names. Needs CONFIRM=destroy; an unmounted volume also needs ALLOW_UNPUSHED=1. ALL=1 for every engine."; \
 	printf '\n\033[1mLIFECYCLE\033[0m\n'; \
 	row "make status"           "both"   "Backend, and every container this project owns with its profile, image, ref and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other."; \
 	row "make reopen"           "both"   "Open the container in VS Code, attached by its name and engine on every engine. PROFILE=<name>"; \
@@ -909,8 +912,10 @@ endef
 # Fleet dispatcher for the container-level targets: $(1) is the container.sh
 # subcommand, whose name is also the make target's, and $(2) the selection's
 # flag (see PROFILE_SELECTION). Without ALL=1 it is the run every target always
-# was, for the one profile PROFILE names; status is the exception, which needs
-# no profile and lists every container the project label owns. ALL=1 runs the
+# was, for the one profile PROFILE names; status, list-leftovers and
+# clean-leftovers are the exceptions, which need no profile because they select
+# by what an engine holds and by what no profile's name selects, never by one.
+# ALL=1 runs the
 # subcommand once per engine -- the local engine plus every configured instance,
 # discovered at run time, never parse time (the same discipline INSTANCE ?=
 # follows) -- exporting RDC_ALL so the script takes every project container on
@@ -941,7 +946,7 @@ if [ "$(ALL)" = "1" ]; then \
 		ENGINE="$$engine" RDC_ALL=1 INSTANCE="$(INSTANCE)" $(CONTAINER_SH) $(1) || exit 1; \
 	done; \
 else \
-	$(if $(filter status,$(1)),,$(call PROFILE_SELECTION,$(2)); )INSTANCE="$(INSTANCE)" $(CONTAINER_SH) $(1); \
+	$(if $(filter status list-leftovers clean-leftovers,$(1)),,$(call PROFILE_SELECTION,$(2)); )INSTANCE="$(INSTANCE)" $(CONTAINER_SH) $(1); \
 fi
 endef
 
@@ -1604,6 +1609,22 @@ profile-diff:
 clean:
 	@$(call CONTAINER_FLEET_DISPATCH,clean,$(UNSAVED_PROFILE_OK))
 
+# What a checkout built before profiles left on an engine, which no profile
+# target selects: containers carrying the project label and no profile label,
+# containers under another project name, and branch-keyed workspace volumes no
+# container mounts. list-leftovers is the read-only inventory, one section per
+# engine it addresses, each row carrying the command that removes it.
+# clean-leftovers is its gated half: the confirmation and, container by
+# container, the same unpushed-work guard a clean runs, both at the script, so
+# the single-engine form and the fleet form pass the same gates. A container of
+# another project name, and the volumes a live profile's name selects, are
+# listed and never removed.
+list-leftovers:
+	@$(call CONTAINER_FLEET_DISPATCH,list-leftovers)
+
+clean-leftovers:
+	@$(call CONTAINER_FLEET_DISPATCH,clean-leftovers)
+
 rebuild:
 	@$(call CONTAINER_FOR_PROFILE,rebuild)
 
@@ -1996,6 +2017,8 @@ lint-private:
 		fi; \
 	done
 	@printf '  none tracked\n'
+	@printf '\033[0;36m[LINT]\033[0m private files an earlier release kept\n'
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli lint-legacy-private-files
 
 # Staged content by default (spec Section 4.6); RANGE=<a>..<b> scans every
 # commit in that range instead, oldest first (E2-F1-S2-T1). The module command

@@ -319,14 +319,17 @@ def test_page_records_the_npm_exception_once_with_evidence_and_a_revisit_note() 
     assert "%" not in section, "the section names no percentage"
 
 
-def test_the_page_says_a_tool_ref_pins_the_container_definition_not_its_image() -> None:
-    """A feature at `latest` resolves when the image is built, so a pinned release gives
-    the same files and not the same image, and the page must not say it gives the
-    image."""
-    section = _versions_section()
+def test_the_page_says_a_tool_ref_pins_the_definition_and_its_versions() -> None:
+    """A pinned release gives the files of one release and the versions those files
+    resolve to, which the release's own lockfile records. The page must not say it
+    gives the same image again."""
+    section = collapse(_versions_section())
 
     assert "pins the definition" in section
-    assert "not the image" in section
+    assert "the versions those files resolve to" in section, (
+        "the page does not say the pinned release carries the versions its own "
+        "lockfile records"
+    )
     assert "same image again" not in section, (
         "a pinned release does not give the image again"
     )

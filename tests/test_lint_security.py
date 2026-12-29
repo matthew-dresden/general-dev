@@ -115,6 +115,12 @@ def test_the_config_names_nothing_but_the_skips_and_the_scoped_rule() -> None:
     assert set(_bandit_config()) == {"skips", "assert_used"}
 
 
+def test_the_scoped_rule_is_exactly_the_tests_tree() -> None:
+    """The per-plugin config freezes the one approved scope: the pytest assertion
+    for the tests tree alone, the value the operator approved on issue #66."""
+    assert _bandit_config()["assert_used"]["skips"] == ["./tests/*"]
+
+
 @pytest.mark.parametrize(("rule", "issue"), sorted(_SKIPS.items()))
 def test_each_skip_names_the_issue_that_records_it(rule: str, issue: int) -> None:
     assert re.search(

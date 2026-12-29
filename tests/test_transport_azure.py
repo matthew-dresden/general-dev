@@ -3265,6 +3265,38 @@ def test_finishing_a_bridge_tolerates_a_socket_that_refuses_its_close() -> None:
     assert websocket.close_calls == 1
 
 
+def test_finishing_a_bridge_twice_sends_the_close_frame_once() -> None:
+    """`finish` closes both ends once: the second call is the return of a
+    bridge that is already finished, whatever thread reaches it first."""
+    transport_azure = _import_transport_azure()
+    websocket = _FakeBridgeWebSocket([])
+    bridge = transport_azure._Bridge(_RefusingSocket(), websocket)
+
+    bridge.finish()
+    bridge.finish()
+
+    assert websocket.close_calls == 1, "the close frame is not repeated"
+
+
+def test_closing_the_registry_finishes_every_bridge_it_holds() -> None:
+    """The daemon's stop closes what it holds: each bridge in the registry is
+    finished, and a registry left empty closes nothing."""
+    transport_azure = _import_transport_azure()
+    websocket = _FakeBridgeWebSocket([])
+    bridge = transport_azure._Bridge(_RefusingSocket(), websocket)
+    registry = transport_azure._BridgeRegistry()
+
+    registry.close_all()
+    assert websocket.close_calls == 0, "an empty registry holds nothing to close"
+
+    registry.add(bridge)
+    registry.close_all()
+
+    assert websocket.close_calls == 1
+    registry.close_all()
+    assert websocket.close_calls == 1, "a finished bridge is not finished twice"
+
+
 def test_a_pump_over_a_socket_that_refuses_reads_tears_the_pipe_down() -> None:
     transport_azure = _import_transport_azure()
     websocket = _FakeBridgeWebSocket([])

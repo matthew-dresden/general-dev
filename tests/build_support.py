@@ -271,7 +271,7 @@ def core_golden_features() -> dict[str, object]:
 
 
 def a_checkout_config(tmp_path: Path, folder: str = CHECKOUT) -> Path:
-    """The `.devcontainer` folder of a checkout called `folder` under `tmp_path`.
+    """The `.devcontainer` folder of a checkout named by `folder` under `tmp_path`.
 
     It holds a copy of this repository's bundle files and Dockerfile, which is what a
     build reads beside `devcontainer.json`, in a folder that is not called

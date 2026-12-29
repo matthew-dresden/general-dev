@@ -20,10 +20,18 @@ executable by its absolute path is the only way to start one.
 The text tests pin the wiring. The behavior tests run the real recipe with a stub tool
 for what it asks of bandit and for the guard against an empty file list, and the real
 bandit over throwaway files for what the config does.
+
+The last tests run the real bandit over `tests/` itself, with the same repository
+config, and hold the tree to every rule but B101: an `assert` is how pytest works, and
+whether the tests tree joins the scan set while B101 stays live is the decision issue
+#66 escalates, so the inclusion is not pinned here. Every other rule the scan raises
+on test code was fixed in the code of the tests (measured 2026-12-29: 203 findings,
+B607, B604, B105, B106, B108, B608, B324 and B311), and a reintroduced one fails here.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -35,6 +43,7 @@ import pytest
 from conftest import _makefile_text
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gitfixtures import tracked_files
 from markdown_blocks import collapse
 from test_lint_python_and_workflows import _assignment, _lint_prerequisites, _Run
 from test_makefile_contract import _phony_targets, _target_recipe_body
@@ -44,6 +53,8 @@ _ROOT = find_root(Path(__file__).resolve().parent)
 _PYPROJECT = _ROOT / "pyproject.toml"
 _TIMEOUT_ENV_VAR = "BANDIT_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 120.0
+_SCAN_TIMEOUT_ENV_VAR = "BANDIT_TESTS_SCAN_TIMEOUT_SECONDS"
+_SCAN_DEFAULT_TIMEOUT_SECONDS = 240.0
 
 # The skipped rules, each with the issue that records it. The launcher is the one
 # module that starts a process; after the last caller moved to it, its own import and
@@ -305,3 +316,79 @@ def test_a_process_started_by_an_absolute_path_is_not_reported_as_a_bare_name(
     source = "import subprocess\n\nsubprocess.run(['/usr/bin/git', 'status'])\n"
     done = _bandit(tmp_path, source)
     assert "B607" not in done.stdout
+
+
+# ---------------------------------------------------------------------------
+# The tests tree, held to every rule but the one issue #66 escalates
+# ---------------------------------------------------------------------------
+
+
+# B101 is the pytest assertion, the one finding the tests tree may carry while its
+# inclusion in the scan set waits on the operator's decision about the per-plugin
+# config. Every other rule is held to zero over the tracked tests, by the real bandit
+# with this repository's config.
+_ASSERTION_RULE = "B101"
+_RULES_THE_TESTS_HOLD = ("B105", "B106", "B108", "B311", "B324", "B604", "B607", "B608")
+
+
+def _tracked_tests() -> list[str]:
+    """The tracked Python under `tests/`, relative to the root: the names the scan set
+    would hand bandit."""
+    timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    names = tracked_files(_ROOT, "tests/*.py", timeout=timeout)
+    assert names, f"git lists no tracked Python under tests/ in {_ROOT}"
+    return names
+
+
+@pytest.fixture(scope="module")
+def _tests_findings() -> dict[str, Any]:
+    """What the real bandit, with this repository's config, reports over the tracked
+    Python under `tests/`: one scan's JSON answer, parsed. bandit exits 1 when it has
+    findings and 0 when it has none, and both are answers the pins read."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "bandit",
+            "--quiet",
+            "--configfile",
+            str(_PYPROJECT),
+            "-f",
+            "json",
+            *_tracked_tests(),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=read_positive_seconds(
+            _SCAN_TIMEOUT_ENV_VAR, _SCAN_DEFAULT_TIMEOUT_SECONDS
+        ),
+        check=False,
+    )
+    assert done.returncode in (0, 1), done.stderr
+    parsed = json.loads(done.stdout)
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def test_bandit_reports_no_error_over_the_tests(
+    _tests_findings: dict[str, Any],
+) -> None:
+    """A file bandit cannot parse is not a finding; it is a hole in the scan."""
+    assert _tests_findings["errors"] == []
+
+
+def test_bandit_over_the_tests_reports_only_the_assertion_rule(
+    _tests_findings: dict[str, Any],
+) -> None:
+    found = sorted({finding["test_id"] for finding in _tests_findings["results"]})
+    assert found == [_ASSERTION_RULE]
+
+
+@pytest.mark.parametrize("rule", _RULES_THE_TESTS_HOLD)
+def test_bandit_over_the_tests_reports_no(
+    rule: str, _tests_findings: dict[str, Any]
+) -> None:
+    raised = [
+        finding for finding in _tests_findings["results"] if finding["test_id"] == rule
+    ]
+    assert raised == []

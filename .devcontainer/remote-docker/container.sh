@@ -2633,13 +2633,18 @@ rdc_list_leftovers() {
 # through (rdc_clean_one), the guard included. A container of another project name is
 # logged as left as it is, and no command of this run addresses it.
 rdc_clean_leftovers() {
-  local containers volumes kind id name state project
+  local containers volumes kind id name state project fleet=""
+  # The command a refusal states is the exact one the reader must run, so the fleet
+  # form names ALL=1 and the single-engine form does not.
+  if [ "${RDC_ALL:-0}" = "1" ]; then
+    fleet=" ALL=1"
+  fi
   if [ "${CONFIRM:-}" != "destroy" ]; then
     rd_fail "Removing what profiles left behind needs CONFIRM=destroy" \
       "The target acts on every container of this project that carries no profile label, and" \
       "on every branch-keyed volume, so the exact command that confirms it is stated here." \
       "" \
-      "Run it:  ${RD_BOLD}make clean-leftovers CONFIRM=destroy${RD_RESET}"
+      "Run it:  ${RD_BOLD}make clean-leftovers${fleet} CONFIRM=destroy${RD_RESET}"
   fi
   rdc_profile_names
   rdc_claude_volume_suffix
@@ -2657,7 +2662,7 @@ rdc_clean_leftovers() {
       "" \
       "$(rd_quote "$volumes")" \
       "" \
-      "Remove them with the containers:  ${RD_BOLD}make clean-leftovers CONFIRM=destroy ALLOW_UNPUSHED=1${RD_RESET}"
+      "Remove them with the containers:  ${RD_BOLD}make clean-leftovers${fleet} CONFIRM=destroy ALLOW_UNPUSHED=1${RD_RESET}"
   fi
   while IFS="$RDC_FIELD_SEPARATOR" read -r kind id name state project; do
     if [ -z "$id" ]; then

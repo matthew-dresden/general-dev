@@ -64,22 +64,6 @@ def test_a_merged_feature_is_tagged_pushed_and_released_as_the_next_minor() -> N
     message = _publish(runner)
 
     assert message == f"tagged {NEXT_MINOR}, released {NEXT_MINOR}"
-
-
-def test_a_tag_that_already_has_its_release_is_not_recreated() -> None:
-    """The release step is create-when-absent: a tag whose GitHub Release exists is
-    pushed and reported, and no second release is created."""
-    runner = FakeRunner(
-        tags=[LATEST],
-        subjects=["feat(release): tag from the title"],
-        released=[LATEST, NEXT_MINOR],
-    )
-    message = _publish(runner)
-
-    assert message == f"tagged {NEXT_MINOR}"
-    assert "release create" not in runner.verbs(), (
-        "an existing release is never created again"
-    )
     assert runner.verbs() == [
         "tag --list",
         "release view",
@@ -100,6 +84,22 @@ def test_a_tag_that_already_has_its_release_is_not_recreated() -> None:
         "--generate-notes",
         "--verify-tag",
     ]
+
+
+def test_a_tag_that_already_has_its_release_is_not_recreated() -> None:
+    """The release step is create-when-absent: a tag whose GitHub Release exists is
+    pushed and reported, and no second release is created."""
+    runner = FakeRunner(
+        tags=[LATEST],
+        subjects=["feat(release): tag from the title"],
+        released=[LATEST, NEXT_MINOR],
+    )
+    message = _publish(runner)
+
+    assert message == f"tagged {NEXT_MINOR}"
+    assert "release create" not in runner.verbs(), (
+        "an existing release is never created again"
+    )
 
 
 def test_the_release_title_and_tag_message_come_from_the_name_not_the_prefix() -> None:

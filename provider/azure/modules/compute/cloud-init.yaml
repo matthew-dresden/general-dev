@@ -302,17 +302,20 @@ runcmd:
       echo "FATAL: the storage token document carried no access_token - the managed identity refused the storage audience" | tee /dev/console
       exit 1
     fi
-    # The grant azure applied before this instance booted does not answer
-    # data-plane reads until RBAC propagation catches up (measured live: a
-    # 403 three minutes after the assignment's creation), so the fetch
-    # waits a bounded, tunable budget, announces every refusal, and still
-    # fails the boot at the end of it. The budget is declared data.
+    # The grant azure applied before this instance booted can lag the data
+    # plane's own view of it, so the fetch waits a bounded, tunable budget,
+    # announces every refusal, and still fails the boot at the end of it.
+    # The budget is declared data. The x-ms-version header is azure's own
+    # data-plane contract: the blob service refuses Bearer authentication
+    # on a versionless request outright (measured live), so the header is
+    # declared here beside the IMDS api-version above, the same declared
+    # API-version discipline.
     KIT_BUDGET="${kit_fetch_timeout}"
     KIT_INTERVAL=10
     KIT_WAITED=0
     KIT_CODE=""
     while :; do
-      KIT_CODE="$(curl -s -o "$KIT_TMP" -w '%%{http_code}' -H @- "$KIT_URL" <<KIT_AUTH
+      KIT_CODE="$(curl -s -o "$KIT_TMP" -w '%%{http_code}' -H "x-ms-version: 2025-01-05" -H @- "$KIT_URL" <<KIT_AUTH
     Authorization: Bearer $KIT_TOKEN
     KIT_AUTH
     )"

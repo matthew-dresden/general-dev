@@ -181,3 +181,9 @@ def test_module_constants_carry_the_documented_geometry() -> None:
     # The indent arithmetic the wrapped lines rely on: 34 spaces of indent are
     # produced from the constant, never a literal.
     assert re.fullmatch(r" {34}", " " * helpline.INSTRUCTION_COLUMN)
+
+
+def test_a_description_that_is_empty_chunks_to_nothing() -> None:
+    """An empty description wraps to no chunks: the final chunk append runs only
+    when the walk left a chunk in hand."""
+    assert helpline._description_chunks("") == []

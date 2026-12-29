@@ -21,7 +21,7 @@ import importlib
 import json
 import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING
@@ -104,7 +104,7 @@ class _FakeRunner:
         raise AssertionError("no send-command was issued")
 
 
-def _install(runner: _FakeRunner) -> str:
+def _install(runner: Callable[[Sequence[str], float | None], CommandResult]) -> str:
     transport = _import_transport()
     installed: str = transport.install_material(
         runner,
@@ -222,3 +222,48 @@ def test_a_failed_command_carries_the_instance_stderr_and_the_remedy() -> None:
     assert "ParameterNotFound" in message
     assert "Failed" in message
     assert f"make cert-publish INSTANCE={_INSTANCE}" in message
+
+
+def test_an_unparsable_send_command_answer_is_refused_naming_it() -> None:
+    """An answer that exits zero but is not the document shape is not a
+    command id, and the install stops naming what came back instead of
+    waiting on an id it does not have."""
+    transport = _import_transport()
+
+    def runner(command: Sequence[str], timeout: float | None) -> CommandResult:
+        if "send-command" in tuple(command):
+            refused: CommandResult = transport.CommandResult(
+                exit_code=0, stdout="not json"
+            )
+            return refused
+        fallback: CommandResult = _FakeRunner()(command, timeout)
+        return fallback
+
+    with pytest.raises(
+        transport.MaterialInstallError, match="send-command produced unparsable output"
+    ) as excinfo:
+        _install(runner)
+
+    assert "not json" in str(excinfo.value)
+
+
+def test_an_unparsable_invocation_answer_is_refused_naming_it() -> None:
+    """The invocation read is the step that says whether the instance ran the
+    commands: an exit-zero answer that is not JSON cannot say anything, and
+    the install refuses rather than calling that success."""
+    transport = _import_transport()
+
+    def runner(command: Sequence[str], timeout: float | None) -> CommandResult:
+        if "get-command-invocation" in tuple(command):
+            refused: CommandResult = transport.CommandResult(
+                exit_code=0, stdout="not json"
+            )
+            return refused
+        fallback: CommandResult = _FakeRunner()(command, timeout)
+        return fallback
+
+    with pytest.raises(
+        transport.MaterialInstallError,
+        match="get-command-invocation produced unparsable output",
+    ):
+        _install(runner)

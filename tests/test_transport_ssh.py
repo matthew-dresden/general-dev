@@ -1732,3 +1732,97 @@ def test_main_verify_rejects_an_invalid_instance_name_before_anything_runs(
     assert launched == [], "an invalid name must never launch a forward"
     assert "ERROR" in captured.err
     assert "invalid instance name" in captured.err
+
+
+# ---------------------------------------------------------------------------
+# the wait's two other paths: a data line on the stream, and the paced probes
+# beside a live process, and verify's own clean interrupt
+# ---------------------------------------------------------------------------
+
+
+def test_wait_ready_reads_a_data_line_as_content_and_probes_on_the_quiet_stream() -> (
+    None
+):
+    """A line that is not the readiness announcement is content, read and
+    ignored: the wait returns to the stream, and when the stream has nothing
+    more to say the bounded probe decides."""
+    transport_ssh = _import_transport_ssh()
+    reader, writer = _readiness_pipe()
+    writer.write(b"banner: some ssh output, not readiness\n")
+    writer.flush()
+    answers = iter([False, True])
+    port = _free_loopback_port()
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", port))
+        listener.listen(1)
+
+        transport_ssh.wait_ready(
+            lambda timeout_seconds: next(answers),
+            reader,
+            instance="engine-x",
+            endpoint=f"ssh://{_USER}@{_HOST}:{_PORT}",
+            docker_addr=_SOCKET_ADDR,
+            port=port,
+        )
+
+    writer.close()
+    reader.close()
+
+
+def test_wait_ready_paces_its_probes_beside_a_live_child_until_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stream closed beside a live process: the wait paces each probe on
+    the bounded cadence the stream used to supply, keeps probing while the
+    budget lasts, and raises the timeout when it is gone."""
+    transport_ssh = _import_transport_ssh()
+    monkeypatch.setenv("SSH_FORWARD_TIMEOUT", "1.4")
+    reader, writer = _readiness_pipe()
+    writer.close()
+    port = _free_loopback_port()
+    probes: list[float] = []
+
+    def never_ready(timeout_seconds: float) -> bool:
+        probes.append(timeout_seconds)
+        return False
+
+    with pytest.raises(transport_ssh.SSHForwardTimeoutError):
+        transport_ssh.wait_ready(
+            never_ready,
+            reader,
+            instance="engine-x",
+            endpoint=f"ssh://{_USER}@{_HOST}:{_PORT}",
+            docker_addr=_SOCKET_ADDR,
+            port=port,
+            process_alive=lambda: True,
+        )
+
+    assert len(probes) >= 2, (
+        "the paced path probes more than once while the budget lasts"
+    )
+    reader.close()
+
+
+def test_main_verify_exits_cleanly_on_an_interrupt_before_readiness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The clean-exit contract `connect` keeps is verify's own: an interrupt
+    during the forward's readiness wait tears the child down and exits 0."""
+    transport_ssh = _import_transport_ssh()
+
+    def interrupting_wait_ready(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(transport_ssh, "wait_ready", interrupting_wait_ready)
+    process = _FakeForwardProcess()
+
+    exit_code = _run_main_verify(
+        monkeypatch,
+        transport_ssh,
+        runner=_verify_runner(transport_ssh),
+        fake_process=process,
+    )
+
+    assert exit_code == 0
+    assert process.terminated, "an interrupted verify must still stop the child"

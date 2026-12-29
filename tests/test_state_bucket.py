@@ -800,3 +800,243 @@ def test_main_delete_without_the_region_names_the_remedy(
 
     assert exit_code == 1
     assert "export REMOTE_AWS_REGION=" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# Every refusal the listing, the purge and the deletes carry.
+# ---------------------------------------------------------------------------
+
+
+def test_list_buckets_refuses_a_failed_listing(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_account_id()}\n"))
+    runner.queue(_err("(AccessDenied) denied", returncode=254))
+
+    with pytest.raises(StateBucketError, match="listing buckets failed"):
+        state_bucket.list_buckets(root, runner)
+
+
+def test_list_buckets_refuses_a_response_with_no_buckets_list(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_account_id()}\n"))
+    runner.queue(_ok(json.dumps({"Buckets": "not a list"})))
+
+    with pytest.raises(StateBucketError, match="no 'Buckets' list"):
+        state_bucket.list_buckets(root, runner)
+
+
+def test_list_buckets_reads_the_template_after_the_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The template is read again for the per-instance composition, so a root.hcl
+    that vanishes mid-call (the race the second read guards) is a refusal naming
+    the file, never a crash."""
+    root = _root_with_root_hcl(tmp_path)
+    monkeypatch.setenv("REMOTE_AWS_REGION", "us-east-1")
+
+    def deleter(
+        argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        """The listing answer, and the concurrent edit that removes root.hcl with
+        it: the race the template's second read guards."""
+        del stdin
+        state_bucket.root_hcl_path(root).unlink()
+        return _ok(json.dumps({"Buckets": []}))
+
+    calls: list[tuple[str, ...]] = []
+
+    def runner(
+        argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        del stdin, env
+        calls.append(tuple(argv))
+        if len(calls) == 1:
+            return _ok(f"{_account_id()}\n")
+        return deleter(tuple(argv), None)
+
+    with pytest.raises(StateBucketError, match="could not read"):
+        state_bucket.list_buckets(root, runner)
+
+
+def test_list_buckets_omits_a_configured_instance_the_account_does_not_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A configured instance whose composed bucket the account does not hold lists
+    nothing: the row would claim a bucket that is not there."""
+    root = _root_with_root_hcl(tmp_path)
+    (root / "remote-instances" / _instance_name()).mkdir()
+    monkeypatch.setenv("REMOTE_AWS_REGION", "us-east-1")
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_account_id()}\n"))
+    runner.queue(_ok(json.dumps({"Buckets": []})))
+
+    assert state_bucket.list_buckets(root, runner) == ()
+
+
+def test_the_purge_refuses_a_failed_version_listing(tmp_path: Path) -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok(""))  # head: the bucket is there
+    runner.queue(_err("(AccessDenied) denied", returncode=254))
+
+    with pytest.raises(StateBucketError, match="listing the versions of"):
+        state_bucket.delete_bucket("a-bucket", "us-east-1", runner)
+
+
+def test_the_purge_refuses_unparsable_answers() -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok(""))  # head
+    runner.queue(_ok("not json at all"))
+    with pytest.raises(StateBucketError, match="not valid JSON"):
+        state_bucket.delete_bucket("a-bucket", "us-east-1", runner)
+
+    runner = _FakeRunner()
+    runner.queue(_ok(""))  # head
+    runner.queue(_ok(json.dumps({"Versions": [{"Key": "k", "VersionId": "v"}]})))
+    runner.queue(_ok("not json at all"))
+    with pytest.raises(
+        StateBucketError, match="delete-objects printed output that is not valid JSON"
+    ):
+        state_bucket.delete_bucket("a-bucket", "us-east-1", runner)
+
+
+def test_the_purge_refuses_errors_left_behind() -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok(""))  # head
+    runner.queue(_ok(json.dumps({"Versions": [{"Key": "k", "VersionId": "v"}]})))
+    runner.queue(_ok(json.dumps({"Errors": [{"Key": "k", "Message": "AccessDenied"}]})))
+
+    with pytest.raises(StateBucketError, match="left errors behind") as exc_info:
+        state_bucket.delete_bucket("a-bucket", "us-east-1", runner)
+
+    assert "AccessDenied" in str(exc_info.value)
+
+
+def test_the_purge_counts_every_version_and_marker() -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok(""))  # head
+    runner.queue(
+        _ok(
+            json.dumps(
+                {
+                    "Versions": [{"Key": "a", "VersionId": "1"}],
+                    "DeleteMarkers": [{"Key": "b", "VersionId": "2"}],
+                }
+            )
+        )
+    )
+    runner.queue(_ok("{}"))
+    runner.queue(_ok(""))  # the bucket delete
+
+    deleted = state_bucket.delete_bucket("a-bucket", "us-east-1", runner)
+
+    assert "2 version(s) purged" in deleted
+    batch = runner.calls[2][runner.calls[2].index("--delete") + 1]
+    keys = [entry["Key"] for entry in json.loads(batch)["Objects"]]
+    assert keys == ["a", "b"], "versions and delete markers purge together"
+
+
+def test_delete_bucket_refuses_an_unconfirmed_absence() -> None:
+    runner = _FakeRunner()
+    runner.queue(_err("(Forbidden) no", returncode=403))
+
+    with pytest.raises(StateBucketError, match="existence probe"):
+        state_bucket.delete_bucket("a-bucket", "us-east-1", runner)
+
+
+def test_delete_bucket_reports_a_bucket_in_another_region() -> None:
+    runner = _FakeRunner()
+    runner.queue(_err("(301) Moved Permanently", returncode=301))
+
+    message = state_bucket.delete_bucket("a-bucket", "us-east-1", runner)
+
+    assert "skipped" in message and "REMOTE_AWS_REGION" in message
+
+
+def test_delete_bucket_refuses_a_failed_delete() -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok(""))  # head: there
+    runner.queue(_ok("{}"))  # purge: nothing in it
+    runner.queue(_err("(AccessDenied) denied", returncode=254))
+
+    with pytest.raises(StateBucketError, match="deleting 'a-bucket' failed"):
+        state_bucket.delete_bucket("a-bucket", "us-east-1", runner)
+
+
+def test_delete_instance_bucket_refuses_an_invalid_name(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+
+    with pytest.raises(StateBucketError, match="invalid instance name"):
+        state_bucket.delete_instance_bucket(
+            root, "not/an-instance", "us-east-1", _FakeRunner()
+        )
+
+
+def _cli_root(tmp_path: Path) -> Path:
+    """A git repository root carrying root.hcl, for the CLI forms that discover the
+    checkout through `git`."""
+    from gitfixtures import generated_root, init_repo
+
+    root = generated_root(tmp_path)
+    init_repo(root)
+    (root / "remote-instances").mkdir()
+    (root / "remote-instances" / "root.hcl").write_text(ROOT_HCL, encoding="utf-8")
+    return root
+
+
+def test_main_list_reports_an_empty_fleet(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _cli_root(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_account_id()}\n"))
+    runner.queue(_ok(json.dumps({"Buckets": []})))
+    monkeypatch.setattr(state_bucket, "subprocess_runner", runner)
+    monkeypatch.setenv("REMOTE_AWS_REGION", "us-east-1")
+    monkeypatch.chdir(root)
+
+    assert state_bucket.main(["list"]) == 0
+    assert (
+        "No state buckets match this fleet's naming template."
+        in capsys.readouterr().out
+    )
+
+
+def test_main_delete_prints_the_delete_message(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _cli_root(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_account_id()}\n"))  # the name's account id
+    runner.queue(_err("(404) NoSuchBucket", returncode=254))  # already absent
+    monkeypatch.setattr(state_bucket, "subprocess_runner", runner)
+    monkeypatch.setenv("REMOTE_AWS_REGION", "us-east-1")
+    monkeypatch.chdir(root)
+
+    assert state_bucket.main(["delete", _instance_name()]) == 0
+    assert "already absent" in capsys.readouterr().out
+
+
+def test_main_delete_all_reports_an_empty_fleet(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _cli_root(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_account_id()}\n"))
+    runner.queue(_ok(json.dumps({"Buckets": []})))
+    monkeypatch.setattr(state_bucket, "subprocess_runner", runner)
+    monkeypatch.setenv("REMOTE_AWS_REGION", "us-east-1")
+    monkeypatch.chdir(root)
+
+    assert state_bucket.main(["delete-all"]) == 0
+    assert (
+        "No state buckets matched this fleet's template in us-east-1."
+        in capsys.readouterr().out
+    )

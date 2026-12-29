@@ -516,6 +516,17 @@ def test_the_derivation_refuses_an_id_the_setting_cannot_restrict(tool: str) -> 
     )
 
 
+def test_the_derivation_refuses_an_entry_with_no_reason() -> None:
+    """A policy entry whose reason is only white space is unreviewable, and the
+    refusal names every such id."""
+    with pytest.raises(chat_tools.ChatToolsPolicyError) as raised:
+        chat_tools.auto_approval_policy(risky={"firstTool": "  ", "secondTool": "\t"})
+
+    message = str(raised.value)
+    assert "no reason for" in message
+    assert "firstTool" in message and "secondTool" in message
+
+
 def test_the_derivation_output_is_sorted_and_pins_every_tool_to_false() -> None:
     policy = chat_tools.auto_approval_policy()
 

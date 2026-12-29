@@ -1739,3 +1739,344 @@ def test_material_timeouts_read_the_environment(
     monkeypatch.setenv(transport_gcp.MATERIAL_APPLY_TIMEOUT_ENV_VAR, "nope")
     with pytest.raises(transport_gcp.GCPTransportError, match="positive"):
         transport_gcp.material_apply_timeout_seconds()
+
+
+# ---------------------------------------------------------------------------
+# the last refusals of the record readers, the waits, the hold and the verify
+# ---------------------------------------------------------------------------
+
+
+def test_gcp_values_refuses_an_instance_name_with_no_sanitized_form() -> None:
+    """A record whose instance name would begin with a digit once sanitized
+    is not one the dial can aim at: the VM is deployed under the sanitized
+    name, so the record must carry one the sanitizer accepts."""
+    transport_gcp = _import_transport_gcp()
+
+    with pytest.raises(transport_gcp.GCPConfigError) as exc_info:
+        transport_gcp.gcp_values(
+            {"instance_name": "1abc", "zone": _ZONE, "project_id": _PROJECT},
+            instance=_NAME,
+        )
+
+    message = str(exc_info.value)
+    assert "the sanitizer accepts" in message
+    assert f"make instance-deploy INSTANCE={_NAME}" in message
+
+
+def test_gcp_material_record_values_refuses_a_prefix_with_no_sanitized_form() -> None:
+    """The startup script fetches under the prefix verbatim, so a prefix the
+    sanitizer would rewrite is a half-written record, named for the
+    redeploy."""
+    transport_gcp = _import_transport_gcp()
+    record = {
+        instances.GCP_INSTANCE_NAME_KEY: _NAME,
+        instances.ZONE_KEY: _ZONE,
+        instances.PROJECT_ID_KEY: _PROJECT,
+        instances.SECRETS_PREFIX_KEY: "1abc",
+    }
+
+    with pytest.raises(transport_gcp.GCPConfigError, match="the sanitizer accepts"):
+        transport_gcp.gcp_material_record_values(record, instance=_NAME)
+
+
+def test_connect_refuses_a_context_that_names_another_instance() -> None:
+    transport_gcp = _import_transport_gcp()
+    _write_engine_address(_NAME)
+
+    with pytest.raises(
+        transport_gcp.GCPConfigError, match="does not name instance"
+    ) as exc_info:
+        transport_gcp._validated_pair(_NAME, "some-other-context")
+
+    assert _CONTEXT in str(exc_info.value)
+
+
+def test_connect_refuses_an_invalid_instance_name_before_any_read() -> None:
+    """The name is checked before the context is derived or any record is
+    read: a name no instance can carry is refused on its own."""
+    transport_gcp = _import_transport_gcp()
+
+    with pytest.raises(transport_gcp.GCPConfigError, match="invalid"):
+        transport_gcp._validated_pair("../escape", _CONTEXT)
+
+
+def test_a_hold_of_a_child_without_a_stdout_pipe_still_waits_it_out() -> None:
+    """The echo guards on the pipe's presence: a launcher that piped only
+    stderr holds the child by its wait alone, and a self-exit is still the
+    dropped tunnel it is, diagnosed through the tail."""
+    transport_gcp = _import_transport_gcp()
+
+    class _StderrOnly:
+        pid = 4242
+        stderr = io.BytesIO(b"the tunnel refused the backend\n")
+        stdout = None
+        returncode: int | None = None
+
+        def poll(self) -> int | None:
+            return self.returncode
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.returncode = 1
+            return 1
+
+    with pytest.raises(transport_gcp.GAPTunnelError, match="exited"):
+        transport_gcp._run_until_interrupted(
+            _StderrOnly(),
+            transport_gcp._StderrTail(_StderrOnly.stderr),
+            instance=_NAME,
+            port=_free_port(),
+        )
+
+
+def test_a_tunnel_launched_without_a_stderr_pipe_is_refused() -> None:
+    """The launcher must always pipe stderr: a child that cannot be drained
+    would wedge on a full pipe, so the spawn says the launcher is broken
+    instead of holding a tunnel it cannot watch."""
+
+    class _Muted:
+        pid = 4242
+        stderr = None
+        stdout = None
+
+        def poll(self) -> int | None:
+            return None
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+    transport_gcp = _import_transport_gcp()
+
+    with pytest.raises(
+        transport_gcp.GCPTransportError, match="without a readable stderr pipe"
+    ):
+        transport_gcp._spawn_tunnel(lambda argv: _Muted(), ["gcloud", "version"])
+
+
+def test_the_tunnels_stdout_echo_is_scrubbed_of_a_bearer_line(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The echo of gcloud's stdout reaches the daemon log, so a bearer-shaped
+    line is redacted on the way through, exactly as the stderr tail does."""
+    import io as io_module
+
+    transport_gcp = _import_transport_gcp()
+    monkeypatch.setenv("GCP_TUNNEL_CONNECT_TIMEOUT", str(_HANG_GUARD_SECONDS))
+    _issue_client_material(_NAME)
+    _write_engine_address(_NAME)
+    port = _free_port()
+    runner = _docker_runner(_CONTEXT, recorded_port=port)
+    monkeypatch.setattr(transport_gcp.transport, "subprocess_command_runner", runner)
+
+    launcher = _FakeLauncher(bind=True)
+    original = launcher
+
+    def echoing_launcher(argv: Sequence[str]) -> _FakeChild:
+        child = original(argv)
+        child.stdout = io_module.BytesIO(
+            b"Uploading source\nAuthorization: Bearer supersecret123 done\n"
+        )
+        return child
+
+    monkeypatch.setattr(transport_gcp, "default_process_launcher", echoing_launcher)
+
+    exit_code = transport_gcp.main(_connect_argv(_CONTEXT))
+
+    captured = capfd.readouterr()
+    assert exit_code == 1, captured.err
+    assert "ERROR:" in captured.err
+    assert "supersecret123" not in captured.out
+    assert "Authorization: Bearer ***" in captured.out
+
+
+def test_a_sigterm_in_the_connect_flow_lands_in_its_own_trap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The connect flow installs its SIGTERM trap around the whole
+    spawn-retry-supervise span: a signal that arrives while the flow itself
+    waits for the tunnel's port lands in that trap, and the clean stop still
+    ends exit 0 with the child stopped. The tunnel never opens, so the flow
+    is parked in its own bounded readiness wait when the signal lands, and
+    the kill comes half a second in, on a timer, the one way to reach a
+    handler while the flow holds it."""
+    import threading
+
+    transport_gcp = _import_transport_gcp()
+    monkeypatch.setenv("GCP_TUNNEL_CONNECT_TIMEOUT", str(_HANG_GUARD_SECONDS))
+    _issue_client_material(_NAME)
+    _write_engine_address(_NAME)
+    runner = _docker_runner(_CONTEXT, recorded_port=None)
+    monkeypatch.setattr(transport_gcp.transport, "subprocess_command_runner", runner)
+    launcher = _FakeLauncher(bind=False)
+    monkeypatch.setattr(transport_gcp, "default_process_launcher", launcher)
+
+    timer = threading.Timer(0.5, os.kill, args=(os.getpid(), signal.SIGTERM))
+    timer.start()
+    try:
+        exit_code = transport_gcp.main(_connect_argv(_CONTEXT))
+    finally:
+        # A run that ended early must not leave the kill armed: the next
+        # handler this process holds could be the default one.
+        timer.cancel()
+
+    assert exit_code == 0
+    assert launcher.children, "the spawn happened before the trap was read"
+    assert launcher.children[0].terminated
+
+
+def test_wait_provisioned_pasts_a_read_failure_that_is_not_an_expired_session() -> None:
+    """A read that fails for a cause no budget fixes is not an absence: it
+    decorates the timeout, and the VM's own error attribute is read for it
+    and said to be unreadable when that read fails too."""
+    transport_gcp = _import_transport_gcp()
+    _write_engine_address(_NAME)
+    record = instances.engine_address(_root(), _NAME)
+    runner = _GcloudFake(
+        {
+            _attribute_command("provisioned"): _gcp_err("ERROR: zone does not exist"),
+            _attribute_command("error"): _gcp_err("ERROR: zone does not exist"),
+        }
+    )
+    ticks = iter(range(0, 100, 10))
+
+    with pytest.raises(transport_gcp.GCPTransportError) as excinfo:
+        transport_gcp.wait_provisioned(
+            record,
+            runner,
+            instance=_NAME,
+            pace=lambda _seconds: None,
+            clock=lambda: next(ticks),
+            deadline_seconds=15.0,
+        )
+
+    message = str(excinfo.value)
+    assert "never reported" in message
+    assert "could not be read" in message
+
+
+def test_wait_applied_checksum_pasts_a_read_failure_into_the_timeout() -> None:
+    """A drifted poll whose read fails for a cause no budget fixes keeps the
+    failure as the last observed value, and the timeout names it."""
+    transport_gcp = _import_transport_gcp()
+    _write_engine_address(_NAME)
+    record = instances.engine_address(_root(), _NAME)
+    runner = _GcloudFake(
+        {
+            _checksum_secret_command(): _gcp_ok(_CHECKSUM),
+            _attribute_command("tls-checksum"): _gcp_err("ERROR: zone does not exist"),
+            _attribute_command("error"): _gcp_err("ERROR: zone does not exist"),
+        }
+    )
+    ticks = iter(range(0, 100, 10))
+
+    with pytest.raises(transport_gcp.GCPTransportError) as excinfo:
+        transport_gcp.wait_applied_checksum(
+            record,
+            runner,
+            instance=_NAME,
+            pace=lambda _seconds: None,
+            clock=lambda: next(ticks),
+            deadline_seconds=15.0,
+        )
+
+    assert "zone does not exist" in str(excinfo.value)
+
+
+def test_a_tunnel_port_that_stays_live_past_the_budget_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop condition is the port, not the process: a port that never
+    closes is named with the holder-hunting command, after pacing the same
+    budget the readiness wait keeps."""
+    import socket as socket_module
+
+    transport_gcp = _import_transport_gcp()
+    monkeypatch.setenv("GCP_TUNNEL_CONNECT_TIMEOUT", str(_HANG_GUARD_SECONDS))
+    with socket_module.socket(
+        socket_module.AF_INET, socket_module.SOCK_STREAM
+    ) as holder:
+        holder.bind(("127.0.0.1", 0))
+        # A backlog deep enough that every probe's connect completes: the
+        # holder is never accepted from, and a shallow backlog would refuse
+        # the third probe's handshake instead of answering it.
+        holder.listen(128)
+        port = holder.getsockname()[1]
+        paced: list[float] = []
+        ticks = iter(range(0, 100))
+
+        with pytest.raises(
+            transport_gcp.GCPTransportError, match="still listening after the child"
+        ):
+            transport_gcp.wait_port_closed(
+                port,
+                instance=_NAME,
+                clock=lambda: next(ticks),
+                pace=paced.append,
+            )
+
+        assert paced, "the port stayed live, so the wait paced"
+
+
+def test_main_verify_refuses_an_unparsable_version_answer(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    _issue_client_material(_NAME)
+    _write_engine_address(_NAME)
+    port = _free_port()
+
+    def answer(command: tuple[str, ...]) -> CommandResult:
+        if command == _context_inspect_command(_CONTEXT):
+            return _recorded_endpoint_result(port)
+        if command[:3] == ("docker", "context", "create"):
+            return _ok()
+        if command[:3] == ("docker", "context", "update"):
+            return _ok()
+        if command[-1:] == ("{{json .Server}}",):
+            return CommandResult(exit_code=0, stdout="not json")
+        raise AssertionError(f"unexpected command: {command}")
+
+    runner = RecordingRunner(answer)
+    monkeypatch.setattr(transport_gcp.transport, "subprocess_command_runner", runner)
+    launcher = _FakeLauncher(bind=True)
+    monkeypatch.setattr(transport_gcp, "default_process_launcher", launcher)
+
+    exit_code = transport_gcp.main(_verify_argv(_CONTEXT))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "produced unparsable output" in captured.err
+    assert launcher.children[0].terminated, "a failed verify tears the tunnel down"
+
+
+def test_main_verify_names_a_docker_that_is_not_on_path(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    transport_gcp = _import_transport_gcp()
+    _issue_client_material(_NAME)
+    _write_engine_address(_NAME)
+    port = _free_port()
+
+    def answer(command: tuple[str, ...]) -> CommandResult:
+        if command == _context_inspect_command(_CONTEXT):
+            return _recorded_endpoint_result(port)
+        if command[:3] == ("docker", "context", "create"):
+            return _ok()
+        if command[:3] == ("docker", "context", "update"):
+            return _ok()
+        if command[-1:] == ("{{json .Server}}",):
+            return CommandResult(exit_code=127, binary_missing=True)
+        raise AssertionError(f"unexpected command: {command}")
+
+    runner = RecordingRunner(answer)
+    monkeypatch.setattr(transport_gcp.transport, "subprocess_command_runner", runner)
+    launcher = _FakeLauncher(bind=True)
+    monkeypatch.setattr(transport_gcp, "default_process_launcher", launcher)
+
+    exit_code = transport_gcp.main(_verify_argv(_CONTEXT))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "docker is not on PATH" in captured.err
+    assert launcher.children[0].terminated

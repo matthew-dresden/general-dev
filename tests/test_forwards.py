@@ -25,7 +25,9 @@ import io
 import json
 import os
 import signal
+import socket
 import subprocess
+import time
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -54,6 +56,7 @@ from executable_support import (
     tool_reporting_how_it_was_started,
 )
 from gd_kit.launch import PROGRAM_NOT_FOUND
+from refusal_support import name_too_long
 from repo_origin_support import context_name, origin_repo
 
 READINESS_LINE = (
@@ -2027,3 +2030,287 @@ def test_main_open_accepts_the_iap_flag_form(
     assert record is not None
     assert record.engine_kind == forwards.KIND_IAP
     assert record.instance_id == _GCP_TRIPLE
+
+
+# ---------------------------------------------------------------------------
+# the last refusals, probes and tails the lifecycle's seams carry
+# ---------------------------------------------------------------------------
+
+
+def test_the_production_poll_clock_is_a_real_sleep_of_the_seconds_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The one place a real sleep happens, named so nothing else reaches `time`
+    directly: the clock the polls are paced by. The bound is the seconds
+    given, passed to `time.sleep` whole."""
+    seen: list[float] = []
+    monkeypatch.setattr(time, "sleep", seen.append)
+    forwards.time_sleep(0)
+    forwards.time_sleep(3)
+    assert seen == [0, 3]
+
+
+def test_a_record_that_is_not_an_object_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "record.json"
+    path.write_text('["a list"]', encoding="utf-8")
+
+    with pytest.raises(ForwardError, match="not a JSON object"):
+        ForwardRecord.from_json(path.read_text(encoding="utf-8"), path)
+
+
+def test_a_record_missing_a_field_is_refused_naming_the_field(tmp_path: Path) -> None:
+    path = tmp_path / "record.json"
+    path.write_text('{"pid": 1, "instance": "x"}', encoding="utf-8")
+
+    with pytest.raises(ForwardError, match="missing or malformed"):
+        ForwardRecord.from_json(path.read_text(encoding="utf-8"), path)
+
+
+def test_a_record_the_disk_refuses_is_an_error_naming_the_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refused = tmp_path / name_too_long(tmp_path)
+    monkeypatch.setattr(forwards, "record_path", lambda _instance: refused)
+
+    with pytest.raises(ForwardError, match="could not read"):
+        forwards.read_record("x")
+
+
+def test_removing_a_record_that_is_not_there_is_nothing_to_remove() -> None:
+    assert forwards._remove_record("never-opened-abc123") is False
+
+
+def test_a_process_the_probe_may_not_signal_is_a_live_process() -> None:
+    """`os.kill(pid, 0)` on a running process owned by someone else raises
+    `PermissionError`, which is the answer "it runs", never "it is gone"."""
+    assert forwards.process_alive(1) is True
+
+
+def test_a_port_probe_that_cannot_ask_answers_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """None is the answer "the probe itself failed", and a caller treats it as
+    a loud problem, never as a closed port."""
+
+    def failing_connect(*_args: object, **_kwargs: object) -> object:
+        raise OSError("the probe cannot ask")
+
+    monkeypatch.setattr(socket, "create_connection", failing_connect)
+
+    assert forwards.port_listening(51368) is None
+
+
+def test_a_daemon_log_that_cannot_be_read_is_said_so_in_the_tail(
+    tmp_path: Path,
+) -> None:
+    said = forwards._log_tail(tmp_path / name_too_long(tmp_path))
+
+    assert "could not be read" in said
+
+
+def test_a_poll_whose_log_has_not_been_written_yet_keeps_polling(
+    tmp_path: Path,
+) -> None:
+    """The child has not written anything yet: a missing log is not an error,
+    the poll paces itself, and the limit ends the wait."""
+    child = _FakePopen(_fake_pid(31))
+    polls: list[float] = []
+
+    with pytest.raises(ForwardError, match="announced no readiness"):
+        forwards._poll_open(
+            child,
+            tmp_path / "absent.log",
+            poll_clock=polls.append,
+            poll_seconds=0.01,
+            poll_limit=2,
+        )
+
+    assert child.terminated, "a hung spawn is stopped before the error propagates"
+    assert polls == [0.01, 0.01]
+
+
+def test_a_poll_whose_log_cannot_be_read_ends_naming_the_log(tmp_path: Path) -> None:
+    child = _FakePopen(_fake_pid(32))
+
+    with pytest.raises(ForwardError, match="could not read the daemon log"):
+        forwards._poll_open(
+            child,
+            tmp_path / name_too_long(tmp_path),
+            poll_clock=lambda _seconds: None,
+            poll_seconds=0.01,
+            poll_limit=2,
+        )
+
+
+def test_a_child_whose_waits_never_answer_is_waited_for_one_last_time() -> None:
+    """Every bounded wait of the escalation ends in `TimeoutExpired`, so the
+    stop ends with one unbounded wait: the last thing that can end it."""
+
+    class _Unwaitable(_FakePopen):
+        def wait(self, timeout: float | None = None) -> int:
+            if timeout is not None:
+                raise subprocess.TimeoutExpired(cmd="forward", timeout=timeout)
+            return 0
+
+    child = _Unwaitable(_fake_pid(33))
+
+    forwards._stop_child(child)
+
+    assert child.killed, "the escalation reached SIGKILL"
+
+
+def test_a_group_that_outlives_every_signal_is_reported() -> None:
+    with pytest.raises(ForwardError, match="refused to stop"):
+        forwards._terminate_tree(
+            _fake_pid(34),
+            send=lambda _pid, _sig: None,
+            alive=lambda _pid: True,
+            poll_clock=lambda _seconds: None,
+            poll_seconds=0.0,
+        )
+
+
+def test_a_signal_to_a_vanished_group_is_the_stopped_state() -> None:
+    forwards._send_to_group_quietly(
+        _fake_pid(35),
+        send=lambda _pid, _sig: (_ for _ in ()).throw(ProcessLookupError()),
+        sig=signal.SIGINT,
+    )
+
+
+def test_a_liveness_probe_that_cannot_answer_keeps_the_group_treated_alive() -> None:
+    assert (
+        forwards._alive_quiet(
+            _fake_pid(36), alive=lambda _pid: (_ for _ in ()).throw(OSError("refused"))
+        )
+        is True
+    )
+
+
+def test_an_invalid_instance_name_is_refused_naming_it() -> None:
+    with pytest.raises(ForwardError, match="invalid instance name"):
+        forwards._validated("../escape")
+
+
+def test_the_port_probe_answers_a_listening_loopback_port() -> None:
+    import socket as socket_module
+
+    with socket_module.socket(
+        socket_module.AF_INET, socket_module.SOCK_STREAM
+    ) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        assert forwards._default_port_probe(listener.getsockname()[1]) is True
+
+
+def test_the_production_port_probe_runner_is_transports_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[object, float | None]] = []
+
+    def runner(command: object, timeout_seconds: float | None) -> object:
+        seen.append((command, timeout_seconds))
+        return CommandResult(exit_code=0)
+
+    import devcontainer_config.transport as transport_module
+
+    monkeypatch.setattr(transport_module, "subprocess_command_runner", runner)
+
+    assert forwards._context_port_runner(("docker", "version"), 1.0).exit_code == 0
+    assert seen == [(("docker", "version"), 1.0)]
+
+
+def test_an_open_flag_at_the_end_without_its_value_is_refused() -> None:
+    with pytest.raises(ForwardError, match="each with a value"):
+        forwards._parse_open_flags(["--name"])
+
+
+def test_a_port_that_is_not_positive_is_refused_naming_the_value() -> None:
+    with pytest.raises(ForwardError, match="positive integer"):
+        forwards._positive_port("0")
+
+
+def test_main_refresh_reopens_the_recorded_command_and_rewrites_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`refresh` through the command line: the stale daemon is reported gone,
+    the recorded argv runs again through the same spawn, poll and port
+    verification an open takes, and the record names the new daemon."""
+    tmp_path = _git_root(tmp_path)
+    _record(tmp_path, "x", pid=_NO_SUCH_PID, port=51368)
+    monkeypatch.setattr(forwards, "_context_port_runner", _context_port_stub)
+    spawner = _Spawner(pid=_fake_pid(555))
+    monkeypatch.setattr(forwards, "_default_spawner", spawner)
+    monkeypatch.setattr(forwards, "_default_port_probe", lambda _port: True)
+    monkeypatch.chdir(tmp_path)
+
+    exit_code = forwards.main(["refresh", "x"])
+
+    out = capsys.readouterr().out
+    assert exit_code == 0
+    assert "refreshed forward for 'x'" in out
+    assert "was not running" in out
+    fresh = forwards.read_record("x")
+    assert fresh is not None and fresh.pid == _fake_pid(555)
+    assert spawner.argv == _child_argv()
+
+
+def test_a_port_with_nothing_listening_is_reported_closed() -> None:
+    """The one answered "no": a bound-then-released loopback port refuses the
+    connection, which is the answer "closed", distinct from the unknown one."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = int(probe.getsockname()[1])
+
+    assert forwards.port_listening(port) is False
+
+
+def test_a_listening_port_is_reported_listening() -> None:
+    """The one answered "yes": a loopback port with a live listener accepts
+    the probe's connect, which is the answer "listening"."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = int(listener.getsockname()[1])
+
+        assert forwards.port_listening(port) is True
+
+
+def test_main_list_with_no_instances_configured_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tmp_path = _git_root(tmp_path)
+    (tmp_path / "remote-instances").mkdir(exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+
+    assert forwards.main(["list"]) == 0
+    assert "No instances configured under remote-instances/" in capsys.readouterr().out
+
+
+def test_main_list_renders_a_listening_forward_as_listening(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The one row a live daemon earns: the record is there, the process
+    answers and the port accepts, so the state column says `listening` and
+    the exit is 0."""
+    tmp_path = _git_root(tmp_path)
+    (tmp_path / "remote-instances" / "x").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "remote-instances" / "x" / "terragrunt.hcl").write_text(
+        'inputs = {\n  instance_name = "x"\n}\n', encoding="utf-8"
+    )
+    _record(tmp_path, "x", pid=_fake_pid(11), port=51368)
+    record = forwards.read_record("x")
+    assert record is not None
+    monkeypatch.setattr(
+        forwards,
+        "status_forward",
+        lambda _instance: forwards.ForwardStatus(
+            instance="x", record=record, process_alive=True, port_listening=True
+        ),
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert forwards.main(["list"]) == 0
+    row = capsys.readouterr().out
+    assert "listening" in row
+    assert "x" in row and "51368" in row

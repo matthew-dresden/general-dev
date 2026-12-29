@@ -3608,3 +3608,40 @@ def test_the_command_hands_the_container_a_report_limit_that_is_empty_to_refuse(
     argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
 
     assert _environment_given_to_the_container(argv) == [f"{REPORT_LIMIT_VARIABLE}="]
+
+
+def test_the_bootstrap_refuses_a_file_with_no_kit_beside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The walk that finds the kit ends at the file system root: when no
+    directory above the script holds `packages/gd-kit/src`, the run says so
+    and exits, rather than importing from an accident of the environment."""
+    g = guard()
+    monkeypatch.setattr(g.os.path, "isdir", lambda _path: False)
+
+    with pytest.raises(SystemExit, match="no gd_kit beside"):
+        g._find_the_kit()
+
+
+def test_a_git_that_starts_but_cannot_run_is_an_error_naming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A `git` the system starts but cannot execute (a file with the exec bit
+    and no executable format) is the `OSError` of a git call, distinct from a
+    missing one and from one that answers: the scan ends naming the refusal,
+    and nothing is reported as checked."""
+    world = seeded(tmp_path)
+    pretender = tmp_path / "bin"
+    pretender.mkdir()
+    junk = pretender / "git"
+    junk.write_bytes(b"\x00\x01not-an-executable-format\x02")
+    junk.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{pretender}:{os.environ['PATH']}")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2
+    assert "git could not be run" in shown.err
+    assert "Exec format error" in shown.err
+    assert shown.out == ""

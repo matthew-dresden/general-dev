@@ -53,6 +53,7 @@ from github_fakes import (
     settings_of,
     write_config,
 )
+from refusal_support import name_too_long
 from release_fakes import completed
 
 # The variable and the default bounding every process this suite starts.
@@ -1152,6 +1153,26 @@ def test_the_backup_directory_is_created_when_it_is_missing(tmp_path: Path) -> N
     _apply(settings_of(), _out_of_sync(), backup)
 
     assert backup.is_file()
+
+
+def test_a_backup_the_disk_refuses_to_create_stops_apply_naming_the_path(
+    tmp_path: Path,
+) -> None:
+    """A backup whose name the file system refuses (one byte over `NAME_MAX`)
+    is the `OSError` branch of the backup write, distinct from the two the
+    suite already names: the folder was created, the write itself was
+    refused. GitHub holds the live state, so nothing was changed and every
+    write is still to do.
+    """
+    live = _out_of_sync()
+    backup = tmp_path / name_too_long(tmp_path)
+
+    with pytest.raises(GitHubSettingsError, match="cannot write the backup") as refused:
+        _apply(settings_of(), live, backup)
+
+    assert str(backup) in str(refused.value)
+    assert "nothing was changed" in str(refused.value)
+    assert live.writes() == []
 
 
 def test_apply_reports_each_step_and_that_each_response_was_checked(

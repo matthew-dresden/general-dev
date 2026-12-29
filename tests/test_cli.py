@@ -807,6 +807,44 @@ def test_instance_stop_delegates_with_the_recorded_id_and_region(
     )
 
 
+def test_instance_start_delegates_with_the_recorded_id_and_region(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    _instance_docker_config: Path,
+) -> None:
+    """`instance-start` issues the start, waits for the power state and the
+    SSM agent, and prints one completion line naming the instance."""
+    root = _git_root_with_origin(tmp_path)
+    instance_ops = _import_instance_ops()
+    name = _instance_name()
+    instance_id = _instance_id()
+    instance_ops.link_id(root, name, instance_id)
+    runner = _InstanceFakeRunner()
+    runner.queue(_instance_ok("{}\n"))  # start-instances
+    runner.queue(_instance_ok("running\n"))  # first poll observes the target state
+    runner.queue(_instance_ok("Online\n"))  # the agent's ping status
+    monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
+
+    exit_code = run_cli(
+        monkeypatch, root, ["instance-start", name, "--region", _INSTANCE_REGION]
+    )
+
+    out = capsys.readouterr().out
+    assert exit_code == 0
+    assert f"'{name}'" in out
+    assert "SSM agent" in out
+    assert runner.calls[0] == (
+        "aws",
+        "ec2",
+        "start-instances",
+        "--instance-ids",
+        instance_id,
+        "--region",
+        _INSTANCE_REGION,
+    )
+
+
 def test_instance_status_json_prints_one_object(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1018,6 +1056,30 @@ def test_azure_wait_agent_without_a_record_names_the_deploy(
     assert f"make instance-deploy INSTANCE={name}" in err
 
 
+def test_azure_wait_agent_refuses_a_record_with_no_usable_vm_pair(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A record that is there but carries no usable `resource_group` and
+    `vm_name` is the half-written one a redeploy rewrites: nothing waits on
+    a pair that names no VM."""
+    from devcontainer_config import instances as instances_module
+
+    root = _git_root_with_origin(tmp_path)
+    name = _instance_name("azinst")
+    (root / "remote-instances" / name).mkdir(parents=True)
+    instances_module.write_engine_address(root, name, {"relay_namespace": "gd-x"})
+
+    exit_code = run_cli(monkeypatch, root, ["azure-wait-agent", name])
+
+    assert exit_code == 1
+    err = capsys.readouterr().err
+    assert "resource_group" in err
+    assert "vm_name" in err
+    assert f"make instance-deploy INSTANCE={name}" in err
+
+
 def test_instance_status_renders_the_azure_power_in_the_state_column(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1070,6 +1132,74 @@ def test_instance_status_renders_the_azure_power_in_the_state_column(
     assert row[1] == "VM", "the STATE column renders the VM power state"
     assert row[2] == "running"
     assert row[3] == vm_name
+
+
+def test_instance_status_renders_the_context_a_live_context_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    _instance_docker_config: Path,
+) -> None:
+    """A context the engine answers for is rendered by its own name and the
+    port its record forwards, the row a context that is gone renders as
+    `absent` and an unanswerable one renders as a dash."""
+    instance_ops = _import_instance_ops()
+    instances = importlib.import_module("devcontainer_config.instances")
+    root = _git_root_with_origin(tmp_path)
+    name = _instance_name()
+    directory = root / "remote-instances" / name
+    directory.mkdir(parents=True)
+    (directory / "terragrunt.hcl").write_text("# seeded\n", encoding="utf-8")
+    port = 50000 + uuid.uuid4().int % 4000
+    runner = _InstanceFakeRunner()
+    runner.queue(_instance_ok('{"Parameters": []}\n'))  # describe-parameters
+    runner.queue(_instance_ok("{}\n"))  # docker context inspect: it is there
+    runner.queue(
+        _instance_ok(json.dumps({"docker": {"Host": f"tcp://127.0.0.1:{port}"}}))
+    )  # the forwarded port read out of the same context
+    monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
+
+    exit_code = run_cli(monkeypatch, root, ["instance-status", name])
+
+    out = capsys.readouterr().out
+    assert exit_code == 0
+    row = out.splitlines()[1].split()
+    assert row[-1] == instances.docker_context(root, name), (
+        "the CONTEXT column names the context, not a dash"
+    )
+    assert str(port) in out, "the FORWARD column carries the port the record holds"
+
+
+def test_instance_status_renders_an_unanswerable_context_as_a_dash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    _instance_docker_config: Path,
+) -> None:
+    """A docker the runner cannot start at all leaves the context question
+    unanswered: the row renders a dash and the exit reports the probe."""
+    from gd_kit.executables import ExecutableNotFoundError
+
+    instance_ops = _import_instance_ops()
+    root = _git_root_with_origin(tmp_path)
+    name = _instance_name()
+    directory = root / "remote-instances" / name
+    directory.mkdir(parents=True)
+    (directory / "terragrunt.hcl").write_text("# seeded\n", encoding="utf-8")
+
+    def runner(argv: Sequence[str], stdin: str | None, **_kwargs: object) -> object:
+        if "context" in tuple(argv) and "inspect" in tuple(argv):
+            raise ExecutableNotFoundError("docker was not found on PATH")
+        return _instance_ok('{"Parameters": []}\n')
+
+    monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
+
+    exit_code = run_cli(monkeypatch, root, ["instance-status", name])
+
+    out = capsys.readouterr().out
+    assert exit_code == 1, "an unanswerable probe is reported by the exit"
+    row = out.splitlines()[1].split()
+    assert row[-1] == "-", "the CONTEXT column renders the unanswerable probe as a dash"
 
 
 # A gcp project id and zone, generated/constant so no real project is named.
@@ -1321,6 +1451,38 @@ def test_gcp_secrets_prefix_refuses_an_unsanitized_prefix(
     captured = capsys.readouterr()
     assert exit_code == 1
     assert "secrets_prefix" in captured.err
+    assert "make instance-deploy INSTANCE=sandbox" in captured.err
+
+
+def test_gcp_secrets_prefix_refuses_a_prefix_with_no_sanitized_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A prefix the record check accepts but the sanitizer refuses (one that
+    would begin with a digit) is the malformed record the round trip exists
+    to catch, and names the redeploy that rewrites it."""
+    from devcontainer_config import instances as instances_module
+
+    root = _git_root_with_origin(tmp_path)
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
+    instances_module.write_engine_address(
+        root,
+        "sandbox",
+        {
+            "instance_name": "sandbox",
+            "zone": _GCP_ZONE,
+            "project_id": _GCP_PROJECT_ID,
+            "region": "us-east1",
+            "secrets_prefix": "1abc",
+            "state_bucket": "gdstate-sandbox-deadbeef",
+        },
+    )
+
+    exit_code = run_cli(monkeypatch, root, ["gcp-secrets-prefix", "sandbox"])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "malformed 'secrets_prefix'" in captured.err
     assert "make instance-deploy INSTANCE=sandbox" in captured.err
 
 

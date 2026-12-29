@@ -367,7 +367,7 @@ def engine_patch(engine: EngineEnvironment) -> dict[str, str]:
     missing = [name for name in needed if not engine.values.get(name)]
     if missing:
         raise OverrideConfigError(
-            f"ERROR: an {engine.kind} engine needs {', '.join(missing)}, "
+            f"ERROR: the {engine.kind} engine needs {', '.join(missing)}, "
             "which is empty\n"
             "The container's postCreate reads it to find the store its configuration "
             "is in. It comes from the engine's resolved address block; a gcp "

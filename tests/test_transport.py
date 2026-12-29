@@ -60,6 +60,7 @@ import datetime
 import errno
 import importlib
 import inspect
+import json
 import os
 import re
 import socket
@@ -3191,3 +3192,82 @@ def test_connect_returns_at_once_if_wait_ready_is_interrupted_before_context_is_
 
     assert exit_code == 0
     assert fake_process.terminated is True
+
+
+# ---------------------------------------------------------------------------
+# the ssm guard and the install-material command line
+# ---------------------------------------------------------------------------
+
+
+def test_the_ssm_guard_refuses_a_transport_that_is_not_the_ec2_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The guard exists so a transport added at `resolve_transport`'s seam
+    later is refused here rather than silently driven down the EC2 path: the
+    selector is made to answer one, and the build path says so and stops."""
+    transport = _import_transport()
+    monkeypatch.setattr(transport, "resolve_transport", lambda: "gcp")
+
+    with pytest.raises(
+        transport.TransportNotSelectedError, match="requires 'ssm'"
+    ) as excinfo:
+        transport._require_ssm_transport_selected()
+
+    assert transport.DEVCONTAINER_TRANSPORT_ENV_VAR in str(excinfo.value)
+
+
+def test_the_install_material_command_prints_the_output_and_the_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`install-material` through the command line: the instance's own output
+    is printed line by line and one confirmation ends it, over the same
+    production runner seam the install itself takes."""
+    transport = _import_transport()
+    command_id = str(uuid.uuid4())
+    instance_id = "i-" + uuid.uuid4().hex[:17]
+
+    def runner(command: Sequence[str], timeout_seconds: float | None) -> object:
+        del timeout_seconds
+        issued = tuple(command)
+        if "send-command" in issued:
+            return transport.CommandResult(
+                exit_code=0, stdout=json.dumps({"Command": {"CommandId": command_id}})
+            )
+        if "wait" in issued:
+            return transport.CommandResult(exit_code=0)
+        if "get-command-invocation" in issued:
+            return transport.CommandResult(
+                exit_code=0,
+                stdout=json.dumps(
+                    {
+                        "Status": "Success",
+                        "StandardOutputContent": "daemon active\n",
+                        "StandardErrorContent": "",
+                    }
+                ),
+            )
+        raise AssertionError(f"unexpected command: {issued}")
+
+    monkeypatch.setattr(transport, "subprocess_command_runner", runner)
+
+    exit_code = transport.main(
+        [
+            "install-material",
+            "--instance",
+            "sandbox",
+            "--instance-id",
+            instance_id,
+            "--profile",
+            "default",
+            "--region",
+            "us-east-1",
+            "--daemon-user",
+            "dockerd",
+        ]
+    )
+
+    printed = capsys.readouterr().out
+    assert exit_code == 0
+    assert "daemon active" in printed
+    assert f"Installed TLS material on {instance_id}" in printed

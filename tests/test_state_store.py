@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import uuid
@@ -1154,3 +1155,480 @@ def test_main_list_and_delete_run_end_to_end(
     runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))
     assert state_store.main(["delete", azure_instance]) == 0
     assert "deleted" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Every refusal the probes and writes guard, each named with its raw answer.
+# ---------------------------------------------------------------------------
+
+
+def _root_hcl_with(template: str) -> str:
+    """A root-azure.hcl declaring `template` verbatim and the committed suffix."""
+    return (
+        "locals {\n"
+        f'  state_store_suffix = "{SUFFIX}"\n'
+        f'  state_storage_name_template = "{template}"\n'
+        "}\n"
+    )
+
+
+def _ensure_queue(runner: _FakeRunner, *, principal_fails: bool = False) -> None:
+    """Queue the answers that reach the blob-role grant with everything before it
+    missing and created: subscription, group, account, the account id."""
+    runner.queue(_ok(f"{_subscription()}\n"))  # the name's subscription lookup
+    runner.queue(
+        _err("(ResourceGroupNotFound) missing", returncode=3)
+    )  # the group probe
+    runner.queue(_ok())  # the group create
+    runner.queue(_err("(ResourceNotFound) not found", returncode=3))  # account probe
+    runner.queue(_ok())  # the account create
+    runner.queue(
+        _ok("/subscriptions/s/providers/Microsoft.Storage/storageAccounts/a\n")
+    )  # the account id
+    if principal_fails:
+        runner.queue(_err("ADEntityNotFound: no signed-in user", returncode=3))
+    else:
+        runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in user probe
+
+
+def test_compose_refuses_a_name_the_law_rejects() -> None:
+    """Fixed characters the template carries verbatim reach the name, and a fixed
+    underscore breaks azure's lowercase-alphanumeric law after the budget math
+    saw nothing wrong."""
+    illegal_template = "tg_state${local.instance_name}${local.state_store_suffix}"
+
+    with pytest.raises(StateStoreError, match="breaks azure's law") as exc_info:
+        state_store.compose_from_root_hcl(
+            _root_hcl_with(illegal_template),
+            _instance_name(),
+            "westeurope",
+            _subscription(),
+        )
+
+    assert "tg_state" in str(exc_info.value)
+
+
+def test_ensure_refuses_a_failed_group_create(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    _seed_azure_instance(root, instance)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))
+    runner.queue(_err("(BadRequest) quota exceeded", returncode=1))
+
+    with pytest.raises(StateStoreError, match="creating resource group") as exc_info:
+        state_store.ensure(root, instance, runner)
+
+    assert "quota exceeded" in str(exc_info.value)
+    rg = state_store.state_resource_group(instance)
+    assert rg in str(exc_info.value)
+
+
+def test_ensure_refuses_an_unconfirmed_container_probe_answer(
+    tmp_path: Path,
+) -> None:
+    """A probe answer that is neither exists nor confirmed-missing stops the ensure:
+    no create is attempted on an answer nobody read."""
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    _seed_azure_instance(root, instance)
+    runner = _FakeRunner()
+    _ensure_queue(runner)
+    runner.queue(_ok("0\n"))  # the blob data role is not held yet
+    runner.queue(_ok())  # the role assignment create
+    runner.queue(_err("(AuthorizationFailed) denied", returncode=1))
+
+    with pytest.raises(StateStoreError, match="container probe for") as exc_info:
+        state_store.ensure(root, instance, runner)
+
+    assert "not confirmed missing" in str(exc_info.value)
+    assert "(AuthorizationFailed) denied" in str(exc_info.value)
+
+
+def test_ensure_refuses_a_failed_container_create(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    _seed_azure_instance(root, instance)
+    runner = _FakeRunner()
+    _ensure_queue(runner)
+    runner.queue(_ok("0\n"))
+    runner.queue(_ok())  # the role assignment create
+    runner.queue(
+        _err("(ContainerNotFound) does not exist", returncode=3)
+    )  # confirmed missing
+    runner.queue(_err("(ServerBusy) try again", returncode=1))
+
+    with pytest.raises(
+        StateStoreError, match="creating the 'tfstate' container"
+    ) as exc_info:
+        state_store.ensure(root, instance, runner)
+
+    assert "ServerBusy" in str(exc_info.value)
+
+
+def test_the_role_grant_answers_the_service_principal_path(tmp_path: Path) -> None:
+    """`az ad signed-in-user show` has no answer for a service principal: the grant
+    falls back to `az account show`'s `user.name` and the ensure still completes."""
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    _seed_azure_instance(root, instance)
+    runner = _FakeRunner()
+    _ensure_queue(runner, principal_fails=True)
+    runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # account show's user.name
+    runner.queue(_ok("0\n"))
+    runner.queue(_ok())  # the role assignment create
+    runner.queue(_ok())  # the container probe: already there
+
+    messages = state_store.ensure(root, instance, runner)
+
+    assert "granted Storage Blob Data Contributor" in messages[2]
+    principal_calls = [call for call in runner.calls if "signed-in-user" in call]
+    account_calls = [call for call in runner.calls if "user.name" in call]
+    assert principal_calls, "the user probe must be tried first"
+    assert account_calls, "the account probe must be the fallback"
+
+
+def test_the_role_grant_refuses_when_no_principal_can_be_resolved(
+    tmp_path: Path,
+) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    _seed_azure_instance(root, instance)
+    runner = _FakeRunner()
+    _ensure_queue(runner, principal_fails=True)
+    runner.queue(_err("(AADSTS70021) no token", returncode=3))  # account probe too
+
+    with pytest.raises(
+        StateStoreError, match="could not resolve the signed-in principal"
+    ):
+        state_store.ensure(root, instance, runner)
+
+
+def test_ensure_refuses_a_failed_account_id_probe(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    _seed_azure_instance(root, instance)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))
+    runner.queue(_ok())  # the group create
+    runner.queue(_err("(ResourceNotFound) not found", returncode=3))
+    runner.queue(_ok())  # the account create
+    runner.queue(_err("(AuthorizationFailed) denied", returncode=1))  # account id
+
+    with pytest.raises(
+        StateStoreError, match="reading the state account id"
+    ) as exc_info:
+        state_store.ensure(root, instance, runner)
+
+    assert "denied" in str(exc_info.value)
+
+
+def test_ensure_refuses_a_failed_role_grant(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    _seed_azure_instance(root, instance)
+    runner = _FakeRunner()
+    _ensure_queue(runner)
+    runner.queue(_ok("0\n"))
+    runner.queue(_err("(AuthorizationFailed) denied", returncode=1))  # the grant
+
+    with pytest.raises(
+        StateStoreError, match="granting Storage Blob Data Contributor"
+    ) as exc_info:
+        state_store.ensure(root, instance, runner)
+
+    assert "denied" in str(exc_info.value)
+
+
+def test_the_sidecar_refuses_to_write_without_an_instance_directory(
+    tmp_path: Path,
+) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+
+    with pytest.raises(StateStoreError, match="no instance directory") as exc_info:
+        state_store._write_sidecar(
+            root, instance, resource_group="rg-x-state", storage_account="acct"
+        )
+
+    assert f"make instance-init INSTANCE={instance}" in str(exc_info.value)
+
+
+def test_the_sidecar_removes_its_temp_file_when_the_replace_fails(
+    tmp_path: Path,
+) -> None:
+    """A refused replace (the side-car's path held by a directory) must leave no
+    `.tmp` litter beside the terragrunt.hcl and re-raise the write's own error."""
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    directory = root / "remote-instances" / instance
+    directory.mkdir(parents=True)
+    (state_store.sidecar_path(root, instance)).mkdir()
+
+    with pytest.raises(OSError):
+        state_store._write_sidecar(
+            root, instance, resource_group="rg-x-state", storage_account="acct"
+        )
+
+    assert list(directory.glob("*.tmp")) == []
+
+
+def test_the_sidecar_tolerates_a_temp_gone_before_the_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A replace that consumed the temp and was still refused leaves the cleanup's
+    unlink nothing to remove: the tolerance swallows exactly that, and the write's
+    own error still propagates."""
+    root = _root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    directory = root / "remote-instances" / instance
+    directory.mkdir(parents=True)
+
+    def replace_that_consumes_the_source(source: str, target: str) -> None:
+        os.unlink(source)
+        raise OSError("target refused the replace")
+
+    monkeypatch.setattr(os, "replace", replace_that_consumes_the_source)
+
+    with pytest.raises(OSError, match="target refused the replace"):
+        state_store._write_sidecar(
+            root, instance, resource_group="rg-x-state", storage_account="acct"
+        )
+
+    assert list(directory.glob("*.tmp")) == []
+
+
+def test_the_fleet_pattern_refuses_a_template_that_cannot_fit(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "fleet"
+    root.mkdir()
+    (root / "remote-instances").mkdir()
+    (root / "remote-instances" / "root-azure.hcl").write_text(
+        _root_hcl_with("state_store_account_for_the_fleet${local.instance_name}"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(StateStoreError, match="cannot fit azure's 24-character"):
+        state_store.storage_name_pattern(root)
+
+
+def test_the_fleet_pattern_refuses_an_unknown_component(tmp_path: Path) -> None:
+    root = tmp_path / "fleet"
+    root.mkdir()
+    (root / "remote-instances").mkdir()
+    (root / "remote-instances" / "root-azure.hcl").write_text(
+        _root_hcl_with("tgstate${local.fleet_of_mine}${local.state_store_suffix}"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(StateStoreError, match="references local.fleet_of_mine"):
+        state_store.storage_name_pattern(root)
+
+
+def test_list_stores_refuses_a_failed_account_listing(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_err("(AccountNotFound) no subscription", returncode=1))
+
+    with pytest.raises(StateStoreError, match="listing storage accounts failed"):
+        state_store.list_stores(root, runner)
+
+
+def test_list_stores_refuses_a_response_that_is_not_a_list(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_ok(json.dumps({"name": "an-object-not-a-list"})))
+
+    with pytest.raises(StateStoreError, match="is not a JSON list"):
+        state_store.list_stores(root, runner)
+
+
+def test_list_stores_skips_entries_that_carry_no_name(tmp_path: Path) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_ok(json.dumps([{"location": "westeurope", "rg": "rg"}, "stray"])))
+
+    assert state_store.list_stores(root, runner) == ()
+
+
+def test_list_stores_refuses_an_instance_whose_kind_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    _seed_azure_instance(root, _instance_name())
+    broken = root / "remote-instances" / _instance_name()
+    broken.mkdir()
+    (broken / "engine.json").write_text("{not json", encoding="utf-8")
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_ok("[]"))
+
+    with pytest.raises(StateStoreError, match="ERROR:"):
+        state_store.list_stores(root, runner)
+
+
+def test_list_stores_omits_a_configured_instance_the_subscription_does_not_hold(
+    tmp_path: Path,
+) -> None:
+    root = _root_with_root_hcl(tmp_path)
+    _seed_azure_instance(root, _instance_name())
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_ok("[]"))
+
+    assert state_store.list_stores(root, runner) == ()
+
+
+def test_delete_account_refuses_a_failed_container_listing() -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok("Succeeded\n"))  # the account probe
+    runner.queue(_err("(AuthorizationFailed) denied", returncode=1))  # the listing
+
+    with pytest.raises(StateStoreError, match="listing the containers of") as exc_info:
+        state_store.delete_account("an-account", "rg-x-state", runner)
+
+    assert "denied" in str(exc_info.value)
+
+
+def test_delete_account_refuses_a_failed_purge() -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok("Succeeded\n"))  # the account probe
+    runner.queue(_ok("tfstate\n"))  # the container listing
+    runner.queue(_err("(ContainerBeingDeleted) busy", returncode=3))  # the delete
+    runner.queue(_err("(ServerBusy) try again", returncode=1))  # the purge
+
+    with pytest.raises(StateStoreError, match="purging 'tfstate'") as exc_info:
+        state_store.delete_account("an-account", "rg-x-state", runner)
+
+    assert "The first delete attempt had answered" in str(exc_info.value)
+
+
+def test_delete_account_refuses_a_delete_that_fails_even_after_the_purge() -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok("Succeeded\n"))  # the account probe
+    runner.queue(_ok("tfstate\n"))  # the container listing
+    runner.queue(_err("(ContainerBeingDeleted) busy", returncode=3))
+    runner.queue(_ok())  # the purge
+    runner.queue(_err("(ContainerBeingDeleted) still busy", returncode=3))
+
+    with pytest.raises(StateStoreError, match="failed after its blobs were purged"):
+        state_store.delete_account("an-account", "rg-x-state", runner)
+
+
+def test_delete_account_refuses_a_failed_group_delete() -> None:
+    runner = _FakeRunner()
+    runner.queue(_ok("Succeeded\n"))  # the account probe
+    runner.queue(_ok())  # the container listing: empty
+    runner.queue(_ok())  # the account delete
+    runner.queue(_ok())  # the group probe: still there
+    runner.queue(_err("(AuthorizationFailed) denied", returncode=1))  # group delete
+
+    with pytest.raises(StateStoreError, match="deleting the emptied resource group"):
+        state_store.delete_account("an-account", "rg-x-state", runner)
+
+
+def _cli_root(tmp_path: Path) -> Path:
+    """A git repository root carrying the azure root declarations, for the CLI forms
+    that discover the checkout through `git`."""
+    from gitfixtures import generated_root, init_repo
+
+    root = generated_root(tmp_path)
+    init_repo(root)
+    (root / "remote-instances").mkdir()
+    (root / "remote-instances" / "root-azure.hcl").write_text(
+        ROOT_HCL, encoding="utf-8"
+    )
+    return root
+
+
+def test_main_list_reports_an_empty_fleet(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _cli_root(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_ok("[]"))
+    monkeypatch.setattr(state_store, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store.main(["list"]) == 0
+    assert (
+        "No state storage accounts match this fleet's naming template."
+        in capsys.readouterr().out
+    )
+
+
+def test_main_delete_all_reports_an_empty_fleet(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _cli_root(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{_subscription()}\n"))
+    runner.queue(_ok("[]"))
+    monkeypatch.setattr(state_store, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store.main(["delete-all"]) == 0
+    assert (
+        "No state storage accounts matched this fleet's template."
+        in capsys.readouterr().out
+    )
+
+
+def test_main_delete_all_deletes_and_prints_one_message_per_account(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = _cli_root(tmp_path)
+    subscription = _subscription()
+    orphan = _expected_name(_instance_name(), "westeurope", subscription)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{subscription}\n"))  # the listing's subscription lookup
+    runner.queue(
+        _ok(json.dumps([{"name": orphan, "location": "westeurope", "rg": "rg-x"}]))
+    )
+    runner.queue(_ok("Succeeded\n"))  # the account probe
+    runner.queue(_ok())  # the container listing: empty
+    runner.queue(_ok())  # the account delete
+    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))  # group gone
+    monkeypatch.setattr(state_store, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store.main(["delete-all"]) == 0
+    out = capsys.readouterr().out
+    assert orphan in out and "deleted" in out
+
+
+def test_main_list_marks_an_account_no_instance_configures_as_orphaned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An account the fleet's pattern matches that no checkout instance composes to
+    is printed once, marked orphaned, with the placement the listing reported."""
+    root = _cli_root(tmp_path)
+    subscription = _subscription()
+    orphan = _expected_name(_instance_name(), "westeurope", subscription)
+    runner = _FakeRunner()
+    runner.queue(_ok(f"{subscription}\n"))
+    runner.queue(
+        _ok(json.dumps([{"name": orphan, "location": "westeurope", "rg": "rg-x"}]))
+    )
+    monkeypatch.setattr(state_store, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store.main(["list"]) == 0
+    out = capsys.readouterr().out
+    assert orphan in out and "orphaned" in out
+    assert "westeurope" in out and "rg-x" in out

@@ -4061,3 +4061,576 @@ def test_engine_remove_without_docker_for_the_context_lists_the_failed_inspectio
     assert f"inspect docker context {context}: {missing('docker')}" in str(
         exc_info.value
     )
+
+
+# ---------------------------------------------------------------------------
+# Every refusal the probes, the power dispatch and the teardowns carry.
+# ---------------------------------------------------------------------------
+
+
+def test_link_id_refuses_an_empty_instance_id(tmp_path: Path) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+
+    with pytest.raises(ops.InstanceOpsError, match="refusing to record an empty"):
+        ops.link_id(root, name, "   ")
+
+
+def test_the_clock_seam_reads_an_aware_utc_time() -> None:
+    ops = _import_instance_ops()
+
+    now = ops._utc_now()
+
+    assert now.tzinfo is UTC
+    assert abs((datetime.now(UTC) - now).total_seconds()) < 60
+
+
+def test_cidr_allocation_ignores_a_sibling_it_cannot_read(tmp_path: Path) -> None:
+    """A sibling whose terragrunt.hcl the disk cannot read as text claims nothing:
+    allocation reads the ones it can and still finds the first free block."""
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    first = ops.FIRST_FREE_CIDR_OCTET_MIN
+    _sibling_with_cidr(root, _instance_name("claimed"), f"10.{first}.0.0/16")
+    unreadable = _seed_instance_dir(root, _instance_name("opaque"))
+    (unreadable / "terragrunt.hcl").write_bytes(b"\xff\xfe\x00not utf-8")
+
+    vpc, subnet = ops._allocate_cidrs(root)
+
+    assert vpc == f"10.{first + 1}.0.0/16"
+    assert subnet == f"10.{first + 1}.1.0/24"
+
+
+def test_the_ec2_state_probe_answers_none_for_an_unusable_answer() -> None:
+    ops = _import_instance_ops()
+    runner = _FakeRunner()
+    runner.queue(_ok("None\n"))
+
+    assert ops._ec2_state(runner, _instance_id()) is None
+
+
+def test_the_parameter_probe_refuses_an_unusable_answer() -> None:
+    ops = _import_instance_ops()
+    name = _instance_name()
+
+    runner = _FakeRunner()
+    runner.queue(_ok("not json at all"))
+    with pytest.raises(ops._ProbeFailure, match="not valid JSON"):
+        ops._parameters_present(runner, name)
+
+    runner = _FakeRunner()
+    runner.queue(_ok(json.dumps({"Parameters": "not a list"})))
+    with pytest.raises(ops._ProbeFailure, match="no 'Parameters' list"):
+        ops._parameters_present(runner, name)
+
+    runner = _FakeRunner()
+    runner.queue(_ok(json.dumps({"Parameters": []})))
+    assert ops._parameters_present(runner, name) is False
+
+    runner = _FakeRunner()
+    runner.queue(_params_result([f"/devcontainer/{name}/tls/ca.pem"]))
+    assert ops._parameters_present(runner, name) is True
+
+
+def test_the_azure_vm_state_probe_refuses_an_unusable_answer() -> None:
+    ops = _import_instance_ops()
+
+    runner = _FakeRunner()
+    runner.queue(_ok("not json at all"))
+    with pytest.raises(ops._ProbeFailure, match="not valid JSON"):
+        ops._azure_vm_state(runner, "gd-rg", "gd-vm")
+
+    runner = _FakeRunner()
+    runner.queue(_ok(json.dumps(["a list, not an object"])))
+    with pytest.raises(ops._ProbeFailure, match="not a JSON object"):
+        ops._azure_vm_state(runner, "gd-rg", "gd-vm")
+
+    runner = _FakeRunner()
+    runner.queue(_ok(json.dumps({})))
+    assert ops._azure_vm_state(runner, "gd-rg", "gd-vm") is None
+
+    runner = _FakeRunner()
+    runner.queue(_ok(json.dumps({"power": "VM running"})))
+    assert ops._azure_vm_state(runner, "gd-rg", "gd-vm") == "VM running"
+
+
+def test_the_gcp_record_targets_refusal_is_one_probe_failure() -> None:
+    ops = _import_instance_ops()
+
+    with pytest.raises(ops._ProbeFailure, match="instance-deploy") as exc_info:
+        ops._gcp_record_targets({"vm_name": "gd-vm"}, _instance_name())
+
+    assert "\n" not in str(exc_info.value), (
+        f"a probe failure is one line for the record: {exc_info.value!r}"
+    )
+
+
+def test_the_gcp_vm_state_probe_answers_none_for_an_unusable_answer() -> None:
+    ops = _import_instance_ops()
+    runner = _FakeRunner()
+    runner.queue(_ok("None\n"))
+
+    assert ops._gcp_vm_state(runner, "gd-vm", _GCP_ZONE, _gcp_project_id()) is None
+
+
+def test_a_corrupt_manifest_keeps_the_ssh_kind_in_the_state_probes(
+    tmp_path: Path,
+) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    directory = _seed_instance_dir(root, name)
+    (directory / "engine.json").write_text("{not json", encoding="utf-8")
+    recorded: list[object] = []
+
+    kind = ops._state_kind(root, name, recorded.append)
+
+    assert kind == instances.ENGINE_KIND_SSH
+    assert recorded, "the corrupt manifest is folded into the probe record"
+    assert "engine.json" in str(recorded[0])
+
+
+def test_state_refuses_a_name_that_is_not_an_instance(tmp_path: Path) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+
+    with pytest.raises(ops.StateError, match="instance name"):
+        ops.state(root, "not/an instance", runner=_FakeRunner())
+
+
+def test_an_azure_row_records_a_record_without_its_vault(tmp_path: Path) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _write_azure_scaffold(root, name)
+    guard = uuid.uuid4().hex[:8]
+    resource_group = f"rg-{guard}"
+    vm_name = f"vm-{guard}"
+    instances.write_engine_address(
+        root,
+        name,
+        {
+            "resource_group": resource_group,
+            "vm_name": vm_name,
+            "vm_resource_id": (
+                f"/subscriptions/{uuid.uuid4().hex}/resourceGroups/{resource_group}"
+                f"/providers/Microsoft.Compute/virtualMachines/{vm_name}"
+            ),
+            "relay_namespace": f"gd-{uuid.uuid4().hex[:8]}.servicebus.windows.net",
+            "hybrid_connection": f"gd-{uuid.uuid4().hex[:8]}",
+        },
+    )
+    runner = _FakeRunner()
+    runner.queue(_ok(json.dumps({"power": "VM running"})))
+    runner.queue(_ok(""))
+    runner.queue(_ok(json.dumps({"docker": {"Host": "tcp://127.0.0.1:2375"}})))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.azure_state == "VM running"
+    assert snapshot.lookup_error is not None
+    assert "vault" in snapshot.lookup_error.lower()
+
+
+def test_a_gcp_row_records_a_record_whose_targets_do_not_parse(
+    tmp_path: Path,
+) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _write_gcp_scaffold(root, name)
+    instances.write_engine_address(
+        root,
+        name,
+        {
+            "vm_name": f"vm-{uuid.uuid4().hex[:8]}",
+            "secrets_prefix": name,
+        },
+    )
+    runner = _FakeRunner()
+    runner.queue(_ok(""))
+    runner.queue(_ok(json.dumps({"docker": {"Host": "tcp://127.0.0.1:2375"}})))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.lookup_error is not None
+    assert "instance-deploy" in snapshot.lookup_error
+
+
+def test_the_power_aws_runner_refuses_a_failed_call() -> None:
+    ops = _import_instance_ops()
+    runner = _FakeRunner()
+    runner.queue(_err("(AccessDenied) not authorized", returncode=254))
+
+    with pytest.raises(ops.PowerError, match="exited 254") as exc_info:
+        ops._run_power_aws(runner, ("ec2", "start-instances", "--instance-ids", "i"))
+
+    assert "AccessDenied" in str(exc_info.value)
+
+
+def test_the_ssm_poll_refuses_after_its_limit() -> None:
+    ops = _import_instance_ops()
+    runner = _FakeRunner()
+    for _ in range(ops.POWER_POLL_LIMIT):
+        runner.queue(_ok("Offline\n"))
+    sleeps: list[float] = []
+
+    with pytest.raises(ops.PowerError, match="did not report") as exc_info:
+        ops._poll_ssm_online(runner, _instance_id(), "us-east-1", sleeps.append)
+
+    assert "Offline" in str(exc_info.value)
+    assert len(sleeps) == ops.POWER_POLL_LIMIT
+
+
+def test_the_power_kind_refusal_names_the_manifest(tmp_path: Path) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    directory = _seed_instance_dir(root, name)
+    (directory / "engine.json").write_text("{not json", encoding="utf-8")
+
+    with pytest.raises(ops.PowerError, match="engine.json"):
+        ops._power_kind(root, name)
+
+
+def test_the_azure_power_targets_refusal_wraps_the_probe_failure(
+    tmp_path: Path,
+) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _write_azure_scaffold(root, name)
+    instances.write_engine_address(
+        root,
+        name,
+        {
+            "resource_group": "gd-rg",
+            "relay_namespace": "gd-x.servicebus.windows.net",
+            "hybrid_connection": "gd-x",
+        },
+    )
+
+    with pytest.raises(ops.PowerError, match="vm_name") as exc_info:
+        ops._azure_power_targets(root, name)
+
+    assert "\n" not in str(exc_info.value)
+
+
+def test_the_power_az_runner_refuses_a_failed_call() -> None:
+    ops = _import_instance_ops()
+    runner = _FakeRunner()
+    runner.queue(_err("(AuthorizationFailed) denied", returncode=3))
+
+    with pytest.raises(ops.PowerError, match="exited 3") as exc_info:
+        ops._run_power_az(runner, ("vm", "start", "--resource-group", "gd-rg"))
+
+    assert "AuthorizationFailed" in str(exc_info.value)
+
+
+def test_the_azure_power_poll_wraps_a_transport_refusal() -> None:
+    ops = _import_instance_ops()
+    runner = _FakeRunner()
+    runner.queue(_err("(AuthorizationFailed) denied", returncode=3))
+
+    with pytest.raises(ops.PowerError, match="AuthorizationFailed") as exc_info:
+        ops._poll_azure_power(
+            runner, "gd-rg", "gd-vm", target="VM started", sleep=lambda seconds: None
+        )
+
+    assert "\n" not in str(exc_info.value)
+
+
+def test_the_power_gcp_runner_refuses_a_failed_call() -> None:
+    ops = _import_instance_ops()
+    runner = _FakeRunner()
+    runner.queue(_err("PERMISSION_DENIED", returncode=1))
+
+    with pytest.raises(ops.PowerError, match="exited 1") as exc_info:
+        ops._run_power_gcp(
+            runner, ("compute", "instances", "start", "--zone", _GCP_ZONE)
+        )
+
+    assert "PERMISSION_DENIED" in str(exc_info.value)
+
+
+def test_the_parameter_parse_refusals() -> None:
+    ops = _import_instance_ops()
+
+    with pytest.raises(ops.CleanupError, match="not valid JSON"):
+        ops._parse_parameter_names("not json at all")
+
+    with pytest.raises(ops.CleanupError, match="no 'Parameters' list"):
+        ops._parse_parameter_names(json.dumps({"Parameters": {"a": 1}}))
+
+    assert ops._parse_parameter_names(json.dumps({"Parameters": []})) == []
+
+
+def test_a_gcp_row_records_a_record_without_its_secret_prefix(tmp_path: Path) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _write_gcp_scaffold(root, name)
+    _write_gcp_engine_address(root, name)
+    record = instances.engine_address(root, name)
+    del record[instances.SECRETS_PREFIX_KEY]
+    instances.write_engine_address(root, name, record)
+    runner = _FakeRunner()
+    runner.queue(_ok("TERMINATED\n"))  # the VM status probe
+    runner.queue(_ok(""))  # the docker context inspect
+    runner.queue(_ok(json.dumps({"docker": {"Host": "tcp://127.0.0.1:2375"}})))
+
+    snapshot = ops.state(root, name, runner=runner)
+
+    assert snapshot.gcp_state == "TERMINATED"
+    assert snapshot.params_present is None
+    assert snapshot.lookup_error is not None
+    assert "prefix" in snapshot.lookup_error.lower()
+
+
+def test_the_gcp_power_targets_refusal_wraps_the_probe_failure(tmp_path: Path) -> None:
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _write_gcp_scaffold(root, name)
+    instances.write_engine_address(
+        root,
+        name,
+        {"vm_name": "gd-vm", "secrets_prefix": name},
+    )
+
+    with pytest.raises(ops.PowerError, match="instance-deploy") as exc_info:
+        ops._gcp_power_targets(root, name)
+
+    assert "\n" not in str(exc_info.value)
+
+
+def test_cleanup_refuses_a_corrupt_manifest(tmp_path: Path) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    directory = _seed_instance_dir(root, name)
+    (directory / "engine.json").write_text("{not json", encoding="utf-8")
+
+    with pytest.raises(ops.CleanupError, match="engine.json"):
+        ops.cleanup(root, name, region="us-east-1", runner=_FakeRunner())
+
+
+def test_cleanup_records_an_unparsable_parameter_listing(tmp_path: Path) -> None:
+    """A store answer that cannot be read is a failed operation, never "nothing to
+    delete": the one CleanupError names it beside everything else that failed."""
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _seed_instance_dir(root, name)
+    ops.link_id(root, name, _instance_id())
+
+    def answer(
+        argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        del stdin
+        command = tuple(argv)
+        if command[1:3] == ("ssm", "describe-parameters"):
+            return _ok("not json at all")
+        if command[0] == "docker":
+            return _err(f"no such context: {command[-1]}", returncode=1)
+        return _err("(AccessDenied) denied", returncode=254)
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region="us-east-1", runner=answer)
+
+    message = str(exc_info.value)
+    assert "not valid JSON" in message, (
+        f"the unparsable listing is one of the named failures: {message}"
+    )
+
+
+def test_cleanup_deletes_every_listed_parameter_and_names_a_failed_one(
+    tmp_path: Path,
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _seed_instance_dir(root, name)
+    ops.link_id(root, name, _instance_id())
+    deletes: list[tuple[str, ...]] = []
+
+    def answer(
+        argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        del stdin
+        command = tuple(argv)
+        if command[1:3] == ("ssm", "describe-parameters"):
+            return _params_result([f"/devcontainer/{name}/tls/ca.pem"])
+        if command[1:3] == ("ssm", "delete-parameter"):
+            deletes.append(command)
+            return _err("(AccessDenied) denied", returncode=254)
+        if command[0] == "docker":
+            return _err(f"no such context: {command[-1]}", returncode=1)
+        return _err("(AccessDenied) denied", returncode=254)
+
+    with pytest.raises(ops.CleanupError, match="AccessDenied"):
+        ops.cleanup(root, name, region="us-east-1", runner=answer)
+
+    assert len(deletes) == 1, "one listed parameter, one delete attempt"
+    assert f"Values={name}" in " ".join(deletes[0]) or name in " ".join(deletes[0])
+
+
+def test_cleanup_names_the_manual_gcp_secret_deletes_without_a_record(
+    tmp_path: Path,
+) -> None:
+    """A gcp instance with no engine address record deletes nothing: the failure
+    names the gcloud discovery and every manual delete, from the scaffold."""
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _write_gcp_scaffold(root, name)
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region="us-east-1", runner=_FakeRunner())
+
+    message = str(exc_info.value)
+    assert "no Secret Manager secret was deleted" in message
+    assert f"name~^{instances.sanitize_gcp_name(name)}-" in message
+    assert "gcloud secrets delete" in message
+
+
+def test_cleanup_names_the_gcloud_discovery_when_the_project_is_unreadable(
+    tmp_path: Path,
+) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    directory = _seed_instance_dir(root, name)
+    directory.joinpath("terragrunt.hcl").write_text(
+        'include "envcommon" {\n'
+        '  path = "${dirname(find_in_parent_folders("root-gcp.hcl"))}'
+        '/_envcommon/remote-gcp.hcl"\n'
+        "}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region="us-east-1", runner=_FakeRunner())
+
+    message = str(exc_info.value)
+    assert "--project <project>" in message, (
+        f"the discovery names the project placeholder: {message}"
+    )
+
+
+def test_cleanup_names_the_prefix_refusal_when_the_name_cannot_sanitize(
+    tmp_path: Path,
+) -> None:
+    """A name the gcp sanitizer must refuse (too long for RFC1035) composes no
+    prefix, so the entry names the raw discovery instead of guessing one."""
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = "a" * 40
+    _write_gcp_scaffold(root, name)
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region="us-east-1", runner=_FakeRunner())
+
+    message = str(exc_info.value)
+    assert "compose the Secret Manager prefix" in message
+    assert name in message, "the refusal names the instance"
+
+
+def _blocked(parent: Path) -> None:
+    """Make `parent` unwritable, so a removal below it is refused by the disk."""
+    parent.chmod(0o500)
+
+
+def test_engine_remove_names_every_removal_the_disk_refuses(tmp_path: Path) -> None:
+    """A certificate directory and an engine registration whose removal the disk
+    refuses are two named failures in the one EngineRemoveError, never a partial
+    success."""
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    _write_engine_manifest(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
+    certs_root = instances.certs_root()
+    certs_root.mkdir(parents=True, exist_ok=True)
+    (instances.certs_dir(name)).mkdir(parents=True, exist_ok=True)
+    instances_parent = root / "remote-instances"
+    _blocked(instances_parent)
+    _blocked(certs_root)
+
+    def answer(
+        argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        del stdin
+        command = tuple(argv)
+        if command[1:3] == ("context", "inspect"):
+            return _err(f"no such context: {command[-1]}", returncode=1)
+        return _ok("")  # the container probe: no containers
+
+    stopper = _RecordingStopper()
+    try:
+        with pytest.raises(ops.EngineRemoveError) as exc_info:
+            ops.engine_remove(root, name, runner=answer, stop_forward=stopper)
+    finally:
+        instances_parent.chmod(0o700)
+        certs_root.chmod(0o700)
+
+    message = str(exc_info.value)
+    assert "remove certificate directory" in message
+    assert "remove engine registration" in message
+
+
+def test_engine_remove_reports_a_registration_that_is_already_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The registration directory vanishing between the kind read and the removal
+    is the desired end state and is reported as such, not an error."""
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    monkeypatch.setattr(
+        instances, "read_kind", lambda root, name: instances.ENGINE_KIND_SSH
+    )
+
+    def answer(
+        argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        del stdin
+        command = tuple(argv)
+        if command[1:3] == ("context", "inspect"):
+            return _err(f"no such context: {command[-1]}", returncode=1)
+        return _ok("")
+
+    messages = ops.engine_remove(root, name, runner=answer)
+
+    registration = root / "remote-instances" / name
+    assert any(
+        f"no engine registration at {registration}; nothing to remove" in message
+        for message in messages
+    ), messages
+
+
+def test_engine_remove_refuses_a_corrupt_manifest(tmp_path: Path) -> None:
+    ops = _import_instance_ops()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    directory = _seed_instance_dir(root, name)
+    (directory / "engine.json").write_text("{not json", encoding="utf-8")
+
+    with pytest.raises(ops.EngineRemoveError, match="engine.json"):
+        ops.engine_remove(
+            root,
+            name,
+            runner=_FakeRunner(),
+            stop_forward=_RecordingStopper(),
+        )

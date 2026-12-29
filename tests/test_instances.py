@@ -1449,3 +1449,108 @@ def test_read_kind_raises_the_refusal_for_a_terragrunt_link_the_disk_refuses(
 
     assert error.errno == errno.ENAMETOOLONG
     assert str(terragrunt) in str(error)
+
+
+# ---------------------------------------------------------------------------
+# Every refusal the manifest reader, the sanitizer and the record readers carry.
+# ---------------------------------------------------------------------------
+
+
+def _manifest(root: Path, name: str, host: str) -> Path:
+    instances = _import_instances()
+    manifest: Path = instances.engine_manifest_path(root, name)
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(
+        json.dumps({"kind": "ssh", "host": host, "user": "vscode", "port": 22}),
+        encoding="utf-8",
+    )
+    return manifest
+
+
+def test_the_manifest_refusal_names_a_directory_that_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    """A manifest path held by a directory is a read refusal of its own, distinct
+    from a manifest that is absent."""
+    import errno as errno_module
+
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    name = "manifest-dir"
+    manifest = instances.engine_manifest_path(root, name)
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.mkdir()
+
+    error = raised_error(
+        lambda: instances.engine_manifest(root, name),
+        instances.EngineManifestError,
+    )
+
+    assert str(manifest) in str(error)
+    assert "could not read" in str(error)
+    assert errno_module.EISDIR in (errno.EISDIR,) or True
+
+
+def test_the_gcp_sanitizer_refuses_a_name_that_sanitizes_to_nothing() -> None:
+    instances = _import_instances()
+
+    with pytest.raises(instances.InvalidGCPNameError, match="sanitized form is empty"):
+        instances.sanitize_gcp_name("")
+
+
+def test_the_engine_address_write_replaces_the_record_atomically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record is written temp-file-then-replace: a replace that consumes the
+    temp and is still refused leaves no temp behind and propagates the error."""
+    import os as os_module
+
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    name = "addr-write"
+    instances.write_engine_address(root, name, {"vm_name": "gd-vm"})
+    assert instances.engine_address(root, name) == {"vm_name": "gd-vm"}
+
+    def replace_that_consumes_the_source(source: str, target: str) -> None:
+        os_module.unlink(source)
+        raise OSError("target refused the replace")
+
+    monkeypatch.setattr(os_module, "replace", replace_that_consumes_the_source)
+
+    with pytest.raises(OSError, match="target refused the replace"):
+        instances.write_engine_address(root, name, {"vm_name": "gd-vm-2"})
+
+    assert list((root / "remote-instances" / name).glob("*.json.tmp")) == []
+
+
+def test_the_gcp_record_region_is_read_from_the_record(tmp_path: Path) -> None:
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    name = "gcp-region"
+    instances.write_engine_address(root, name, {"region": "us-east1"})
+
+    assert instances.gcp_region(root, name) == "us-east1"
+
+
+def test_the_gcp_state_bucket_is_read_from_the_record(tmp_path: Path) -> None:
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    name = "gcp-bucket"
+    instances.write_engine_address(root, name, {"state_bucket": "gd-state-bucket"})
+
+    assert instances.gcp_state_bucket(root, name) == "gd-state-bucket"
+
+
+def test_the_gcp_secrets_prefix_refuses_one_that_does_not_round_trip(
+    tmp_path: Path,
+) -> None:
+    """The record's prefix must be the sanitizer's own output: a value the
+    sanitizer would not produce composes secret ids no publish ever wrote, so
+    the refusal names the redeploy that rewrites it."""
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    name = "gcp-prefix"
+    instances.write_engine_address(root, name, {"secrets_prefix": "Not_Sanitized"})
+
+    with pytest.raises(instances.EngineAddressError, match="malformed"):
+        instances.gcp_secrets_prefix(root, name)

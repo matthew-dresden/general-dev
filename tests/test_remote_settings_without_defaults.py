@@ -269,9 +269,9 @@ def test_a_deploy_takes_the_region_and_the_profile_from_shell_env(
     done = deploy.make("instance-deploy", settings=deploy.settings())
 
     assert done.returncode == 0, f"stderr={done.stderr[-400:]!r}"
-    puts = deploy.clouds.calls("aws", "ssm", "put-parameter")
-    assert puts, "the deploy pushed the secrets"
-    for call in [*puts, *deploy.clouds.calls("aws", "ssm", "send-command")]:
+    sends = deploy.clouds.calls("aws", "ssm", "send-command")
+    assert sends, "the deploy reached the instance it created"
+    for call in sends:
         assert value_after(call, "--region") == deploy.identity.region
         assert value_after(call, "--profile") == deploy.identity.profile
 

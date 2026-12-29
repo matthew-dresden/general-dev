@@ -14,7 +14,8 @@ and adds what only a build for one profile knows:
 - the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the
   mount point of the profile's `-claude` volume (decision D17), records the profile's
   bundles and `tool_ref` (under the names `gd_kit.profile.bundles` gives, which only a
-  rebuild changes) and carries what the engine kind's postCreate bootstrap reads;
+  rebuild changes) and carries the store addressing the engine kind's postCreate
+  bootstrap reads;
 - the features are the core, which the base holds, and the bundles the profile lists,
   from the files of the `bundles` folder of the config. The Dev Containers CLI reads the
   override in place of `devcontainer.json`, it does not merge the two, so this replaces
@@ -23,8 +24,7 @@ and adds what only a build for one profile knows:
   sets, and the extensions and settings the bundles own are merged into the base's
   `customizations.vscode` (the rules are `bundle_merge`'s). A config folder with no
   `bundles` folder is refused, naming the folder, since every build reads the bundle
-  files of its config. An `ec2` engine needs the `aws` bundle, because the bootstrap
-  that reads its store runs the AWS CLI;
+  files of its config;
 - the Dockerfile and its context are made absolute, since the override is read from a
   temporary file and not from the folder the paths in the base are relative to. The
   bundles of the profile are also passed to the image build as the build argument
@@ -58,12 +58,7 @@ from pathlib import Path
 
 from gd_kit.nesting import TooDeepError, parse_json
 from gd_kit.profile import load_profile
-from gd_kit.profile.bundles import (
-    BUNDLE_COMMANDS,
-    BUNDLES_ENV,
-    DEFAULT_BUNDLES,
-    TOOL_REF_ENV,
-)
+from gd_kit.profile.bundles import BUNDLES_ENV, TOOL_REF_ENV
 
 from devcontainer_config import bundle_merge, containers, dockerfile_steps, repo
 from devcontainer_config import bundles as bundle_files
@@ -82,19 +77,19 @@ KIND_GCP = "gcp"
 
 # The environment a container reads to find its store, by the names it reads them under.
 ENGINE_KIND_VARIABLE = "DEVCONTAINER_ENGINE_KIND"
-SSM_PREFIX_VARIABLE = "DEVCONTAINER_SSM_PREFIX"
 VAULT_NAME_VARIABLE = "DEVCONTAINER_VAULT_NAME"
 GCP_PROJECT_VARIABLE = "DEVCONTAINER_GCP_PROJECT"
 SECRETS_PREFIX_VARIABLE = "DEVCONTAINER_SECRETS_PREFIX"
 
 # What each kind adds to the container's environment: the entries it always has, and the
-# values it needs from the caller, which go in under the names they are given by. An ssh
-# engine has no store, and gets the prefix empty, as it always has: its seed volume
-# carries the files a store would.
+# values it needs from the caller, which go in under the names they are given by. The
+# kinds whose container reads the seeded copy of shell.env (local, ssh, ec2) add
+# nothing: no store addressing of any kind reaches their containers. The two kinds
+# whose container still bootstraps from their store are told their own addressing.
 _ENGINE_PATCHES: Mapping[str, tuple[Mapping[str, str], tuple[str, ...]]] = {
     KIND_LOCAL: ({}, ()),
-    KIND_EC2: ({}, (SSM_PREFIX_VARIABLE,)),
-    KIND_SSH: ({SSM_PREFIX_VARIABLE: ""}, ()),
+    KIND_EC2: ({}, ()),
+    KIND_SSH: ({}, ()),
     KIND_AZURE: ({ENGINE_KIND_VARIABLE: KIND_AZURE}, (VAULT_NAME_VARIABLE,)),
     KIND_GCP: (
         {ENGINE_KIND_VARIABLE: KIND_GCP},
@@ -111,7 +106,6 @@ CONFIG_DIR = "CONFIG_DIR"
 WORKSPACES_ROOT = "CONTAINER_WORKSPACES_ROOT"
 _REQUIRED = (PROFILE_FILE, PROFILE_REF, ENGINE_KIND, CONFIG_DIR, WORKSPACES_ROOT)
 _ENGINE_VALUES = (
-    SSM_PREFIX_VARIABLE,
     VAULT_NAME_VARIABLE,
     GCP_PROJECT_VARIABLE,
     SECRETS_PREFIX_VARIABLE,
@@ -123,13 +117,6 @@ CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
 # is `BUNDLES_ENV` and `TOOL_REF_ENV`. Both are set on every build, empty when there is
 # nothing to say (no bundles, no `tool_ref`), so a container that has the variable empty
 # differs from one built before the record, which has no variable.
-
-# The bundle that puts the AWS CLI on the path, found by the command and not by its
-# name, which is gd-kit's to say. An `ec2` engine's bootstrap reads its store with
-# `aws`, so a profile on that engine cannot leave it out.
-(AWS_BUNDLE,) = [
-    name for name, commands in BUNDLE_COMMANDS.items() if "aws" in commands
-]
 
 # What a workspaces root cannot hold, each with its name for the message. The root is
 # written into `target=<root>` in a `--mount` string and into the workspace folder, and
@@ -505,21 +492,6 @@ def _no_bundles_folder(config_dir: str, tool_ref: str | None) -> str:
     )
 
 
-def _require_aws_for_ec2(engine: EngineEnvironment, bundles: Sequence[str]) -> None:
-    if engine.kind != KIND_EC2 or AWS_BUNDLE in bundles:
-        return
-    raise OverrideConfigError(
-        f"ERROR: an {KIND_EC2} engine needs the {AWS_BUNDLE} bundle, and this "
-        "profile's bundles "
-        f"are {', '.join(bundles) or 'none'}\n"
-        "The container's postCreate reads the store of its configuration with the AWS "
-        "CLI, so the bundle that installs it cannot be left out.\n"
-        f'Add "{AWS_BUNDLE}" to "bundles" in the profile, or leave "bundles" out, '
-        "which installs "
-        f"{', '.join(DEFAULT_BUNDLES)}."
-    )
-
-
 def build_override(
     configuration: Mapping[str, object],
     *,
@@ -545,7 +517,6 @@ def build_override(
             needs a value it was not given or a bundle the profile leaves out, a bundle
             file cannot be used, or the config folder has no `bundles` folder.
     """
-    _require_aws_for_ec2(engine, bundles)
     override: JsonObject = {
         key: value for key, value in configuration.items() if key != "configFilePath"
     }

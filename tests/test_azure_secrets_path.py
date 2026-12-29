@@ -160,12 +160,15 @@ def test_push_secrets_azure_branch_sits_between_ssh_and_the_ec2_refusal() -> Non
     azure_branch_at = text.index('if [ "${KIND:-}" = "azure" ]')
     azure_exit_at = text.index("exit 0", azure_branch_at)
     refusal_at = text.index("an EC2 engine has no store")
+    assert refusal_at < ssh_branch_at, (
+        "the EC2 refusal is decided from the resolved kind before any branch "
+        "delivers or publishes"
+    )
     assert ssh_branch_at < ssh_exit_at < azure_branch_at, (
         "the ssh branch must exit first"
     )
-    assert azure_branch_at < azure_exit_at < refusal_at, (
-        "the azure branch must exit before the refusal that ends the run for "
-        "the kind whose container is seeded at build time"
+    assert azure_exit_at < text.index('if [ "${KIND:-}" = "gcp" ]'), (
+        "the azure branch exits before the gcp branch"
     )
 
 
@@ -491,7 +494,10 @@ def test_postcreate_selects_azure_before_the_seeded_kinds_fail() -> None:
     # build put in the volume, and one that finds none is failed, not sent to
     # a store.
     assert "Parameter Store" not in body
-    assert "rebuild" in body, "the fall-through names the rebuild that seeds the file"
+    failure = _sh_function_body("fail_bootstrap", _postcreate_text())
+    assert "rebuild" in failure, (
+        "the fall-through's remedy names the rebuild that seeds the file"
+    )
 
 
 def test_postcreate_azure_bootstrap_pulls_through_the_managed_identity() -> None:

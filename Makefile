@@ -432,7 +432,7 @@ help:
 	row "make list-instances"   "host"   "List every instance with live status: EC2 state, id, params, certs, forward, context; ssh engines answer reachability instead."; \
 	row "make list-containers"  "host"   "Every container this project owns, local engine plus every instance's, with per-engine reachability."; \
 	row "make instance-init"    "host"   "Scaffolds only INSTANCE=<n> [AMI=] [REGION= AMI/AZ lookup; deploys in REMOTE_AWS_REGION] Azure: CLOUD=azure LOCATION=<loc> [VM_SIZE=] GCP: CLOUD=gcp PROJECT=<p> ZONE=<z> [VM_SIZE=]"; \
-	row "make instance-deploy"  "remote" "Converge: provision, write the address record (EC2 links the id, azure and gcp the record), trust chain, push secrets. Refuses replacement unless CONFIRM=replace. INSTANCE= | ALL=1"; \
+	row "make instance-deploy"  "remote" "Converge: provision, address record (EC2 links the id, azure and gcp theirs), trust chain, store publish (EC2 seeds at build). Replaces only on CONFIRM=replace. INSTANCE= | ALL=1"; \
 	row "make instance-status"  "host"   "One instance's live state, or every instance with ALL=1. INSTANCE=<instance-name> | ALL=1"; \
 	row "make instance-plan"    "remote" "Terragrunt plan per instance; bootstraps the state bucket (EC2) or ensures the azure or gcp state store on first run. INSTANCE=<instance-name> | ALL=1"; \
 	row "make instance-stop"    "remote" "Stop the instance's VM (EC2, azure or gcp) and wait until it reports down. INSTANCE=<instance-name> | ALL=1"; \
@@ -447,7 +447,7 @@ help:
 	row "make cert-publish"     "remote" "Issue server material and publish it to the engine's store (Parameter Store for EC2, Key Vault for azure, Secret Manager for gcp). The daemon needs it to open its listener."; \
 	row "make cert-install"     "remote" "Have the instance fetch the published material and start its daemon. Run after cert-publish."; \
 	row "make cert-status"      "host"   "Client and CA expiry per instance. Remote engines only (EC2, azure and gcp); ssh engines carry no TLS material."; \
-	row "make push-secrets"     "remote" "Publish shell.env to the engine's store (Parameter Store, Key Vault, Secret Manager) and remove its old profile map, or into an ssh engine's containers. PROFILE=<name> picks one."; \
+	row "make push-secrets"     "remote" "Publish shell.env to a store kind's store (Key Vault, Secret Manager), removing its old profile map, or into ssh containers. EC2 has no store: the build seeds it. PROFILE=<name>."; \
 	row "make connect-start"    "remote" "Open an engine's forward as a daemon. Leaves the active docker context alone; make remote asks for the switch with ACTIVATE_CONTEXT=1. INSTANCE=<name> (or ENGINE=<name>)."; \
 	row "make connect-status"   "host"   "Forward daemon state per instance: pid, port, listening. INSTANCE=<name> | ALL=1"; \
 	row "make connect-stop"     "host"   "Close one forward daemon, or every one with ALL=1. INSTANCE=<name> | ALL=1"; \
@@ -1320,7 +1320,9 @@ engine-remove:
 # and the installed marker, once present, must name the VM it was installed
 # on, so an azure instance replaced under CONFIRM=replace reinstalls its
 # daemon material onto the new VM),
-# then push-secrets. Prints the follow-on chain (a profile for the instance,
+# then the azure and gcp secrets publish (an EC2 container is seeded the
+# transformed shell.env at build time, so its deploy publishes nothing).
+# Prints the follow-on chain (a profile for the instance,
 # then `make up` for it), which opens the forward and builds and so is
 # printed rather than run.
 instance-deploy:
@@ -1450,7 +1452,9 @@ instance-deploy:
 			[ "$$params_present" = "true" ] || make --no-print-directory cert-publish INSTANCE="$$name" || exit 1; \
 			make --no-print-directory cert-install INSTANCE="$$name" || exit 1; \
 		fi; \
-		make --no-print-directory push-secrets INSTANCE="$$name" || exit 1; \
+		if [ "$$kind" = "azure" ] || [ "$$kind" = "gcp" ]; then \
+			make --no-print-directory push-secrets INSTANCE="$$name" || exit 1; \
+		fi; \
 		printf '\033[0;32m[DONE]\033[0m %s converged. Next, in order:\n' "$$name"; \
 		printf '  make profile-init PROFILE=<name> FROM=<existing>   # first, when no profile names %s yet: set its engine.instance to that name\n' "$$name"; \
 		printf '  make up PROFILE=<name>      # <name> is a profile whose engine.instance is %s: opens the forward, builds, opens the container\n' "$$name"; \

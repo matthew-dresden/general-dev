@@ -158,7 +158,7 @@ def test_the_resolver_is_the_only_policy_holder() -> None:
         text = path.read_text(encoding="utf-8")
         assert not re.search(r'"/devcontainer/\$\{PROJECT_NAME\}"', text), (
             f"{path.name} still derives a Parameter Store prefix from PROJECT_NAME "
-            "instead of consuming the resolved PARAMETER_PREFIX; that is the split "
+            "instead of consuming a resolved address; that is the split "
             "this replaced"
         )
 

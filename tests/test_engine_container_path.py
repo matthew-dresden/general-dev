@@ -689,8 +689,8 @@ def test_ensure_secrets_current_probes_the_store_only_for_the_store_kinds() -> N
     require_at = body.index("rd_require_remote_config")
     case_at = body.index('case "$(rd_engine_kind)" in')
     seeded_at = body.index("ssh | ec2)")
-    azure_at = body.index("azure)", seeded_at)
-    gcp_at = body.index("gcp)", azure_at)
+    azure_at = body.index('rd_engine_kind)" = "azure"')
+    gcp_at = body.index("rd_require_cmd gcloud")
     assert require_at < case_at < seeded_at < azure_at < gcp_at, (
         "the seeded kinds must return from one branch that sits between the "
         "remote requirements and the store arms"
@@ -1338,11 +1338,12 @@ def test_push_secrets_ssh_branch_never_touches_parameter_store() -> None:
         assert "rd_check_aws_auth" not in scoped
 
     # The EC2 publish is gone with its store: the script carries no Parameter
-    # Store prefix anywhere, and the kind that reaches the end is refused,
-    # because its container is seeded at build time and there is nothing to
-    # publish to. The refusal sits below the store kinds' branches, so a
-    # refused run is told the seed remedy, and the seeded-kind checks precede
-    # it.
+    # Store prefix anywhere, and the kind that has none of the three channels
+    # is refused, because its container is seeded at build time and there is
+    # nothing to publish to. The refusal sits between the resolution and the
+    # branches, keyed on the resolved kind, so a refused run is told the seed
+    # remedy before the remote requirements demand the settings of a store
+    # the kind does not have.
     def _code(region: str) -> str:
         return "\n".join(
             line for line in region.splitlines() if not line.strip().startswith("#")
@@ -1357,15 +1358,17 @@ def test_push_secrets_ssh_branch_never_touches_parameter_store() -> None:
     assert "put-parameter" not in _code(text), (
         "the EC2 publish is removed, so no arm of this script puts a parameter"
     )
+    resolve_at = text.index("rd_resolve_instance")
     refusal_at = text.index("an EC2 engine has no store")
-    assert refusal_at > branch_end, (
-        "the EC2 refusal sits below the kinds that deliver or publish"
+    assert resolve_at < refusal_at < branch_at, (
+        "the EC2 refusal sits between the resolution and the branches that "
+        "deliver or publish"
     )
     for kind_branch in ('if [ "${KIND:-}" = "azure" ]', 'if [ "${KIND:-}" = "gcp" ]'):
-        assert text.index(kind_branch) < refusal_at, (
-            f"the {kind_branch.split(' = ')[1]} branch publishes before the refusal"
+        assert branch_at < text.index(kind_branch), (
+            f"the {kind_branch.split(' = ')[1]} branch follows the ssh branch"
         )
-    assert "rebuild" in text[refusal_at:], (
+    assert "rebuild" in text[refusal_at:branch_at], (
         "the refusal names the rebuild that reseeds the container"
     )
 

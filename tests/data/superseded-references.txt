@@ -206,3 +206,28 @@ identifier	_require_aws_for_ec2
 pattern	ec2-shell-env-describe-filter	Key=Name,Values=	--parameter-filters "Key=Name,Values=/devcontainer/an-instance/shell.env"	--parameter-filters Key=Path,Option=Recursive,Values=/devcontainer/an-instance
 identifier	SharedParameterRead
 pattern	ec2-shared-parameter-prefix	parameter/devcontainer/shared	Resource = "arn:...parameter/devcontainer/shared/*"	Resource = "arn:...parameter/devcontainer/${var.instance_name}/*"
+
+# The azure shell.env store path: the Key Vault read the container's postCreate made
+# through the managed identity, the publish `make push-secrets` made to the same
+# entry, the staleness probe the build compared against, and the addressing the
+# build override and the dispatch prelude carried for that read. The azure engine's
+# container is seeded the transformed shell.env at build time like an ssh and an
+# ec2 one's, so a build on it is one path with every other kind that seeds; the gcp
+# kind keeps its own store until its kind's unit retires it. The certificates
+# feature keeps its Key Vault writer and reader, so the words it uses
+# (KeyVaultClient, AZURE_PUBLISHABLE, engine_vault_name, the Secrets User and
+# Officer grants) carry no entry here.
+identifier	DEVCONTAINER_VAULT_NAME
+identifier	VAULT_NAME_VARIABLE
+identifier	DEVCONTAINER_AZURE_IMDS_ENDPOINT
+identifier	DEVCONTAINER_AZURE_IMDS_API_VERSION
+identifier	DEVCONTAINER_KEYVAULT_RESOURCE
+identifier	DEVCONTAINER_KEYVAULT_API_VERSION
+identifier	azure_imds_token
+identifier	fetch_key_vault_secret
+identifier	bootstrap_secrets_from_key_vault
+identifier	rd_publish_config_payload_to_key_vault
+command	secrets-vault
+pattern	azure-shell-env-bootstrap-message	Bootstrapped shell\.env from Key Vault	Bootstrapped shell.env from Key Vault	The daemon material installed
+pattern	azure-shell-env-secret-show	keyvault secret show --vault-name "\$vault" --name shell-env	az keyvault secret show --vault-name "$vault" --name shell-env	az keyvault secret show --vault-name "$vault" --name tls-server-key
+pattern	azure-shell-env-secret-set	keyvault secret set --vault-name "\$vault" --name shell-env	az keyvault secret set --vault-name "$vault" --name shell-env	az keyvault secret set --vault-name "$vault" --name tls-server-key

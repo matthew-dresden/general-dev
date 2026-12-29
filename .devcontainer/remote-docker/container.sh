@@ -835,11 +835,11 @@ rdc_build_prereqs() {
   # What the build seeds, and what it clones with, is read here and not once the first volume
   # exists: a build that finds either missing after it made a volume has a volume to clean up, and
   # a rebuild that finds it after the removal has nothing to build from (decision D21). Every
-  # engine's build seeds shell.env, so every engine's build requires it; the two kinds whose
-  # container still bootstraps from their store at postCreate (azure and gcp, until their kinds'
-  # seed units land) are the exception.
+  # engine's build seeds shell.env, so every engine's build requires it; the gcp kind, whose
+  # container still bootstraps from its store at postCreate until its kind's seed unit lands,
+  # is the exception.
   case "$(rdc_backend):$(rd_engine_kind)" in
-    remote:azure | remote:gcp) ;;
+    remote:gcp) ;;
     *) rdc_require_shell_env ;;
   esac
   if [ "$clones_origin" -eq 1 ]; then
@@ -865,23 +865,24 @@ rdc_require_shell_env() {
 
 rdc_ensure_secrets_current() {
   rd_require_remote_config
-  # An SSH engine has no store behind it, and an EC2 engine's container is
-  # seeded the transformed payload at build time like an SSH one's (fresh on
-  # every rebuild), so for both there is nothing to compare against and
-  # nothing to publish: the build seeds the payload straight into the
-  # workspace volume (rdc_seed_volume), which is the freshness guarantee this
-  # function exists to give the store kinds a different way. Only azure and
-  # gcp still hold a store copy of shell.env for their containers' postCreate
-  # bootstrap to read, until their kinds' seed units land.
+  # An SSH engine has no store behind it, and an EC2 and an azure engine's
+  # container is seeded the transformed payload at build time like an SSH
+  # one's (fresh on every rebuild), so for all three there is nothing to
+  # compare against and nothing to publish: the build seeds the payload
+  # straight into the workspace volume (rdc_seed_volume), which is the
+  # freshness guarantee this function exists to give the store kind a
+  # different way. Only gcp still holds a store copy of shell.env for its
+  # container's postCreate bootstrap to read, until its kind's seed unit
+  # lands.
   case "$(rd_engine_kind)" in
-    ssh | ec2)
+    ssh | ec2 | azure)
       rd_log "config seeds into the workspace volume at build time (fresh on every rebuild), no store check"
       return 0
       ;;
   esac
   [ "${SKIP_SECRETS_CHECK:-0}" != "1" ] || { rd_log "SKIP_SECRETS_CHECK=1, leaving the store copy of shell.env untouched"; return 0; }
 
-  local local_env published store_label vault prefix project
+  local local_env published store_label prefix project
   local_env="${REPO_ROOT}/shell.env"
   [ -f "$local_env" ] || rd_fail "shell.env not found at ${local_env}" \
     "postCreate bootstraps the container from the copy of this file in the engine's store," \
@@ -892,48 +893,28 @@ rdc_ensure_secrets_current() {
     "" \
     "What each value does: docs/environment-files.md"
 
-  # The published timestamp answers the same question for both kinds
-  # -- "when was this project's shell.env last published?" -- from its own
-  # store: Key Vault carries it on the secret's attributes.updated, and
-  # Secret Manager on the secret's createTime. Everything after the
-  # store-specific read (the epoch comparison, the stale-and-missing verdict,
-  # the re-publish) is shared, so the two kinds can never disagree about what
-  # "current" means. The kinds that reach this read are exactly azure and
-  # gcp: the seeded kinds returned above, so the else is gcp's and not a
-  # guess.
-  if [ "$(rd_engine_kind)" = "azure" ]; then
-    rd_require_cmd az "Install: brew install azure-cli"
-    store_label="Key Vault"
-    vault="$(PYTHONPATH="$RD_PYTHONPATH" \
-      python3 -m devcontainer_config.cli secrets-vault "$INSTANCE")" \
-      || rd_fail "The Key Vault for instance '${INSTANCE}' could not be read" \
-        "The engine address record names it, and the deploy writes that record." \
-        "" \
-        "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-    published="$(az keyvault secret show --vault-name "$vault" --name shell-env \
-      --query attributes.updated --output tsv)" \
-      || rd_fail "The shell-env secret in Key Vault '${vault}' could not be read" \
-        "If az reported an authentication failure, sign in and retry:" \
-        "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
-  else
-    rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
-    store_label="Secret Manager"
-    prefix="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
-      || rd_fail "The Secret Manager prefix for instance '${INSTANCE}' could not be read" \
-        "The engine address record names it, and the deploy writes that record." \
-        "" \
-        "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-    project="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-project-id "$INSTANCE")" \
-      || rd_fail "The gcp project for instance '${INSTANCE}' could not be read" \
-        "The engine address record names it, and the deploy writes that record." \
-        "" \
-        "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-    published="$(gcloud secrets describe "${prefix}-shell-env" --project "$project" \
-      --format="value(createTime)")" \
-      || rd_fail "The ${prefix}-shell-env secret in project '${project}' could not be read" \
-        "If gcloud reported an authentication failure, sign in and retry:" \
-        "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
-  fi
+  # The published timestamp answers the question -- "when was this project's
+  # shell.env last published?" -- from the store: Secret Manager carries it
+  # on the secret's createTime. The comparison, the stale-and-missing
+  # verdict and the re-publish follow it. The kind that reaches this read is
+  # exactly gcp: the seeded kinds returned above.
+  rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
+  store_label="Secret Manager"
+  prefix="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
+    || rd_fail "The Secret Manager prefix for instance '${INSTANCE}' could not be read" \
+      "The engine address record names it, and the deploy writes that record." \
+      "" \
+      "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
+  project="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-project-id "$INSTANCE")" \
+    || rd_fail "The gcp project for instance '${INSTANCE}' could not be read" \
+      "The engine address record names it, and the deploy writes that record." \
+      "" \
+      "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
+  published="$(gcloud secrets describe "${prefix}-shell-env" --project "$project" \
+    --format="value(createTime)")" \
+    || rd_fail "The ${prefix}-shell-env secret in project '${project}' could not be read" \
+      "If gcloud reported an authentication failure, sign in and retry:" \
+      "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
 
   if [ -n "$published" ] && [ "$published" != "None" ] \
     && python3 - "$local_env" "$published" <<'PY'
@@ -1347,9 +1328,9 @@ rdc_seed_shell_env() {
 
 # An SSH engine has no store behind it, so its configuration reaches the container through the
 # seeded volume: the shared remote transform of shell.env, rendered into a private temporary
-# directory and seeded from there. The EC2, azure and gcp engines must not do this, because their
-# containers bootstrap from the engine's store at postCreate and a seeded copy would sit stale
-# beside it. The whole run is a subshell so its EXIT trap cannot displace the script's own, which
+# directory and seeded from there. An EC2 and an azure engine take the same seed: their
+# builds seed the transformed payload fresh on every rebuild, so no store copy sits beside
+# it. The whole run is a subshell so its EXIT trap cannot displace the script's own, which
 # removes the override configuration and settles an unfinished volume (rdc_exit_cleanup).
 rdc_seed_config_payload() {
   local volume="$1"
@@ -1364,16 +1345,16 @@ rdc_seed_config_payload() {
 
 # What the container is told besides its checkout. shell.env is not tracked, so a clone does not
 # carry it. The local engine is given the file as it is: the transform is the remote flavor of it.
-# A remote engine whose container reads the seeded volume is given the transformed payload, one
-# call for every such kind. The azure and gcp containers still bootstrap from their store at
-# postCreate, so they are given nothing until their kinds' seed units land.
+# A remote engine is given the transformed payload, one call for every kind whose container
+# reads the seeded volume. The gcp container still bootstraps from its store at postCreate, so
+# it is given nothing until its kind's seed unit lands.
 rdc_seed_environment() {
   local volume="$1"
   if [ "$(rdc_backend)" != "remote" ]; then
     rdc_seed_shell_env "$volume" "$SHELL_ENV_SOURCE"
   else
     case "$(rd_engine_kind)" in
-      azure | gcp) ;;
+      gcp) ;;
       *) rdc_seed_config_payload "$volume" ;;
     esac
   fi
@@ -1699,7 +1680,6 @@ rdc_write_override_config() {
     "CONTAINER_WORKSPACES_ROOT=${CONTAINER_WORKSPACES_ROOT}"
   )
   case "$kind" in
-    azure) settings+=("DEVCONTAINER_VAULT_NAME=${DEVCONTAINER_VAULT_NAME:-}") ;;
     gcp)
       settings+=(
         "DEVCONTAINER_GCP_PROJECT=${DEVCONTAINER_GCP_PROJECT:-}"
@@ -2811,28 +2791,17 @@ if command -v docker > /dev/null 2>&1; then
   # an export that would have re-aimed every plain docker call at the
   # resolved instance's engine even when the active context named another.
   if rd_resolve_instance_quiet; then
-    # The two kinds whose container still bootstraps shell.env from their
-    # store at postCreate are the only ones this prelude assigns anything
-    # for: their build override and their container read the pair (azure)
-    # and the trio (gcp) below, and each value comes from the engine
-    # address record the deploy wrote, through the one reader
-    # push-secrets.sh resolves the same key with, so a missing or key-less
-    # record fails here -- before any command runs -- naming that deploy.
-    # An EC2 engine's container is seeded the transformed payload at build
-    # time like an SSH one's, and an ssh engine has no store, so neither
-    # kind needs store addressing, and no Parameter Store prefix exists in
-    # this script for any kind.
-    if [ "$(rd_engine_kind)" = "azure" ]; then
-      DEVCONTAINER_ENGINE_KIND=azure
-      export DEVCONTAINER_ENGINE_KIND
-      DEVCONTAINER_VAULT_NAME="$(PYTHONPATH="$RD_PYTHONPATH" \
-        python3 -m devcontainer_config.cli secrets-vault "$INSTANCE")" \
-        || rd_fail "The Key Vault for instance '${INSTANCE}' could not be read" \
-          "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
-          "" \
-          "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-      export DEVCONTAINER_VAULT_NAME
-    elif [ "$(rd_engine_kind)" = "gcp" ]; then
+    # The one kind whose container still bootstraps shell.env from its
+    # store at postCreate is the only one this prelude assigns anything
+    # for: its build override and its container read the trio below, and
+    # each value comes from the engine address record the deploy wrote,
+    # through the one reader push-secrets.sh resolves the same key with,
+    # so a missing or key-less record fails here -- before any command
+    # runs -- naming that deploy. Every other kind's container is seeded
+    # the transformed payload at build time (an ssh engine has no store
+    # at all), so no other kind needs store addressing, and no Parameter
+    # Store prefix and no vault name exists in this script for any kind.
+    if [ "$(rd_engine_kind)" = "gcp" ]; then
       DEVCONTAINER_ENGINE_KIND=gcp
       export DEVCONTAINER_ENGINE_KIND
       DEVCONTAINER_GCP_PROJECT="$(PYTHONPATH="$RD_PYTHONPATH" \

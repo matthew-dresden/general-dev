@@ -192,6 +192,53 @@ variable "sa_email" {
   }
 }
 
+variable "kit_bucket_name" {
+  description = <<-EOT
+    Name of an existing bucket the kit archive uploads into (for example
+    "devcontainer-remote-prod-kit"). Type string, defaults to null (unset).
+    Required when var.create_platform is false, in which case it is passed
+    straight to the compute submodule: a reused platform unit must also
+    carry roles/storage.objectViewer on that bucket for the service account
+    this deployment reuses, since the boot fetches the archive through
+    exactly that grant and this composition grants nothing outside the unit
+    it creates. Must be left unset when var.create_platform is true: this
+    deployment creates its own bucket in that case, and supplying an
+    existing one at the same time is ambiguous.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.create_platform || var.kit_bucket_name != null
+    error_message = "var.kit_bucket_name is required when var.create_platform is false: supply the name of the existing bucket the kit archive uploads into."
+  }
+
+  validation {
+    condition     = !var.create_platform || var.kit_bucket_name == null
+    error_message = "var.kit_bucket_name must be left unset when var.create_platform is true: this deployment creates its own kit bucket, and also supplying var.kit_bucket_name would leave it ambiguous which bucket is in use. Set var.create_platform to false to reuse var.kit_bucket_name instead."
+  }
+}
+
+variable "kit_fetch_timeout_seconds" {
+  description = <<-EOT
+    Seconds the instance's boot waits, retrying at fixed intervals, for the
+    kit bucket's objectViewer binding to reach google's storage data plane
+    before refusing for good. Type number, defaults to 300. IAM bindings
+    propagate to the data plane some time after their creation, and a
+    fresh deployment's first boot lands inside that window; a project with
+    slower propagation raises this in the instance's terragrunt.hcl rather
+    than in the platform. Passed straight to the compute submodule, the
+    same tunable shape var.boot_marker_timeout takes.
+  EOT
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.kit_fetch_timeout_seconds > 0
+    error_message = "var.kit_fetch_timeout_seconds must be a positive number of seconds: the boot's bounded wait needs a real budget."
+  }
+}
+
 # --- Compute inputs -------------------------------------------------------
 
 variable "instance_name" {

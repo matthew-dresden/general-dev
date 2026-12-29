@@ -6,13 +6,13 @@ asked to run, and one stub each of `aws`, `az`, `gcloud` and `docker`. All of th
 append to one log, so the order of the calls is what the log says, and a CLI of a kind
 that is not being operated could not run unseen, because every one of them is a stub.
 
-What the cases pin: the removal command runs once, after the publish, for each of the
-two kinds that still have a store (azure and gcp), with the instance; the line it
-prints reaches the operator before the success line; a failure fails the run with the
-command's message and the way to run it again; an ssh engine never runs it; and the EC2
-kind is refused, because its container is seeded at build time and there is no store to
-publish to. The arguments logged are replayed through the real argument parser of
-`devcontainer_config.cli`, which binds the script to the command it calls.
+What the cases pin: the removal command runs once, after the publish, for the one
+kind that still has a store (gcp), with the instance; the line it prints reaches the
+operator before the success line; a failure fails the run with the command's message
+and the way to run it again; an ssh engine never runs it; and the EC2 and azure
+kinds are refused, because their containers are seeded at build time and there is no
+store to publish to. The arguments logged are replayed through the real argument
+parser of `devcontainer_config.cli`, which binds the script to the command it calls.
 
 The removal is an input of the script: `SECRETS_PUBLISH_ONLY` is 0 (unset is 0) to
 remove, 1 to publish and leave the store's other entries alone, and any other value
@@ -90,7 +90,6 @@ if [ "$1" = "-m" ] && [ "$2" = "devcontainer_config.cli" ]; then
   shift 3
   case "$command" in
     resolve-instance) cat "$FAKE_RESOLVE_BLOCK"; exit 0 ;;
-    secrets-vault) printf '%s\\n' "$FAKE_VAULT"; exit 0 ;;
     gcp-secrets-prefix) printf '%s\\n' "$FAKE_PREFIX"; exit 0 ;;
     gcp-project-id) printf '%s\\n' "$FAKE_PROJECT"; exit 0 ;;
     COMMAND)
@@ -223,7 +222,6 @@ def _run_push_secrets(
         REMOTE_AWS_PROFILE=profile,
         FAKE_LOG=str(log),
         FAKE_RESOLVE_BLOCK=str(block),
-        FAKE_VAULT=f"vault-{uuid.uuid4().hex[:8]}",
         FAKE_PROJECT=f"project-{uuid.uuid4().hex[:8]}",
         FAKE_PREFIX=f"prefix-{uuid.uuid4().hex[:8]}",
         FAKE_CONTAINER_ID=uuid.uuid4().hex,
@@ -259,10 +257,10 @@ def _the_removal(run: _Run) -> str:
     return removals[0]
 
 
-# The store CLI each kind still publishes with, and the publish call it makes. An EC2
-# kind has no entry: its publish is gone with its store, and the kind is refused.
+# The store CLI each kind still publishes with, and the publish call it makes. The
+# EC2 and azure kinds have no entry: their publish is gone with their store, and
+# both kinds are refused.
 _PUBLISHES = {
-    _AZURE: ("az", "az keyvault secret set"),
     _GCP: ("gcloud", "gcloud secrets "),
 }
 
@@ -325,10 +323,28 @@ def test_an_ec2_instance_is_refused_naming_the_seed_its_build_makes(
     )
 
 
-@pytest.mark.parametrize("kind", sorted(_PUBLISHES))
-def test_an_azure_or_gcp_removal_names_the_instance_alone(
-    tmp_path: Path, kind: str
+def test_an_azure_instance_is_refused_naming_the_seed_its_build_makes(
+    tmp_path: Path,
 ) -> None:
+    """The azure kind reaches no store arm either: its container is seeded at
+    build time like an EC2 one, so the same refusal stops the run before any
+    vault is reached and before the legacy entry of a store the kind does not
+    have could be looked for."""
+    run = _run_push_secrets(tmp_path, _AZURE)
+
+    assert run.result.returncode != 0, run.result.stdout[-600:]
+    assert "no store" in run.result.stderr, run.result.stderr
+    assert "rebuild" in run.result.stderr, (
+        "the refusal names the rebuild that reseeds the container"
+    )
+    assert run.calls == [], (
+        "no store CLI ran: the refusal stops the run before anything is published "
+        "or removed"
+    )
+
+
+@pytest.mark.parametrize("kind", sorted(_PUBLISHES))
+def test_the_removal_names_the_instance_alone(tmp_path: Path, kind: str) -> None:
     run = _run_push_secrets(tmp_path, kind)
 
     assert run.result.returncode == 0, run.result.stderr[-600:]
@@ -448,7 +464,7 @@ def test_a_value_the_script_does_not_know_stops_it_before_anything_runs(
 
 @pytest.mark.parametrize("value", ["", "yes", "true", "2", "01", " 1", "1 ", "-1"])
 def test_only_exactly_0_and_1_are_known(tmp_path: Path, value: str) -> None:
-    run = _run_push_secrets(tmp_path, _AZURE, publish_only=value)
+    run = _run_push_secrets(tmp_path, _GCP, publish_only=value)
 
     assert run.result.returncode != 0
     assert _PUBLISH_ONLY in run.result.stderr
@@ -483,11 +499,14 @@ def test_a_build_only_publishes_and_a_removal_that_would_fail_cannot_fail_it(
     assert cause not in run.result.stderr
 
 
-def test_a_build_of_a_seeded_kind_calls_no_store_at_all(tmp_path: Path) -> None:
-    """The EC2 build's freshness step returns before any store probe: the payload
+@pytest.mark.parametrize("kind", [_EC2, _AZURE])
+def test_a_build_of_a_seeded_kind_calls_no_store_at_all(
+    tmp_path: Path, kind: str
+) -> None:
+    """The seeded kinds' freshness step returns before any store probe: the payload
     the build seeds is fresh by construction, so there is nothing to compare and
     nothing to publish."""
-    run = _run_push_secrets(tmp_path, _EC2, through_a_build=True)
+    run = _run_push_secrets(tmp_path, kind, through_a_build=True)
 
     assert run.result.returncode == 0, run.result.stderr[-600:]
     assert run.calls == [], f"no store call of any kind: {run.calls}"

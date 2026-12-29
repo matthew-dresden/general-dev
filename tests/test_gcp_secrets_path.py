@@ -15,13 +15,13 @@ The invariants under test, per entry point:
   the gcp install arm refuses, naming the make target that owns the
   boot-applied flow, because a gcp VM has no run-command channel for this
   script to drive.
-- `push-secrets.sh`'s gcp branch sits between the ssh and azure branches
-  (both of which still exit first) and the EC2 refusal (the EC2 engine has
-  no store to publish to: its container is seeded at build time), publishes
-  the shared transform's output as `<prefix>-shell-env` through
-  `--data-file`, never argv, decides create versus version-add from the
-  explicit `gcloud secrets describe` probe, and names `gcloud auth login` on
-  failure.
+- `push-secrets.sh`'s gcp branch sits between the ssh branch (which still
+  exits first) and nothing: the seeded kinds (ec2 and azure) are refused
+  from the resolved kind before any branch runs, so the gcp branch is the
+  last kind branch. It publishes the shared transform's output as
+  `<prefix>-shell-env` through `--data-file`, never argv, decides create
+  versus version-add from the explicit `gcloud secrets describe` probe, and
+  names `gcloud auth login` on failure.
 - `container.sh` exports the gcp trio the build and the container read and
   no Parameter Store prefix anywhere, the build hands the override command
   the resolved kind, the project and the prefix (the patch itself is the
@@ -50,6 +50,7 @@ from pathlib import Path
 
 from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
+from superseded_terms import hits_in
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -137,24 +138,25 @@ def test_certs_sh_gcp_install_refuses_naming_the_make_target() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_push_secrets_gcp_branch_sits_between_azure_and_the_ec2_refusal() -> None:
+def test_push_secrets_gcp_branch_sits_between_ssh_and_the_seeded_refusal() -> None:
     text = _push_secrets_text()
     ssh_branch_at = text.index('if [ "${KIND:-}" = "ssh" ]')
     ssh_exit_at = text.index("exit 0", ssh_branch_at)
-    azure_branch_at = text.index('if [ "${KIND:-}" = "azure" ]')
-    azure_exit_at = text.index("exit 0", azure_branch_at)
     gcp_branch_at = text.index('if [ "${KIND:-}" = "gcp" ]')
     gcp_exit_at = text.index("exit 0", gcp_branch_at)
-    refusal_at = text.index("an EC2 engine has no store")
-    assert refusal_at < ssh_branch_at, (
-        "the EC2 refusal is decided from the resolved kind before any branch "
-        "delivers or publishes"
+    case_at = text.index('case "$(rd_engine_kind)" in')
+    refusal_at = text.index("engine has no store to publish secrets to")
+    assert case_at < refusal_at < ssh_branch_at, (
+        "the seeded kinds' refusal is decided from the resolved kind before any "
+        "branch delivers or publishes"
     )
-    assert ssh_branch_at < ssh_exit_at < azure_branch_at, (
-        "the ssh branch must exit first"
+    refusal_case = text[case_at : text.index(";;", case_at)]
+    assert "ec2 | azure)" in refusal_case, (
+        "one refusal serves both kinds whose container the build seeds"
     )
-    assert azure_branch_at < azure_exit_at < gcp_branch_at, (
-        "the azure branch exits before gcp"
+    assert ssh_branch_at < ssh_exit_at < gcp_branch_at, "the ssh branch must exit first"
+    assert 'if [ "${KIND:-}" = "azure" ]' not in text, (
+        "no azure branch remains: the kind is refused before the branches run"
     )
     assert 'if [ "${KIND:-}"' not in text[gcp_exit_at:], (
         "the gcp branch is the last kind branch: no fourth arm follows it"
@@ -576,10 +578,11 @@ def test_staleness_probe_reads_the_create_time_into_the_shared_comparison() -> N
 def test_postcreate_selects_gcp_and_fails_the_seeded_kinds_fast() -> None:
     body = _sh_function_body("bootstrap_secrets", _postcreate_text())
     file_present_at = body.index('if [ -f "${SHELL_ENV}" ]')
-    azure_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "azure" ]')
     gcp_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "gcp" ]')
-    assert file_present_at < azure_at < gcp_at, (
-        "the file-present branch wins first, azure next, gcp next"
+    assert file_present_at < gcp_at, "the file-present branch wins first, gcp next"
+    assert "azure" not in body, (
+        "no arm of the bootstrap is keyed on azure: an azure container reads "
+        "the copy its build seeded"
     )
     gcp_arm = body[gcp_at:]
     assert "bootstrap_secrets_from_secret_manager" in gcp_arm
@@ -587,6 +590,7 @@ def test_postcreate_selects_gcp_and_fails_the_seeded_kinds_fast() -> None:
     # build put in the volume, and one that finds none is failed, not sent to
     # a store.
     assert "Parameter Store" not in body
+    assert "Key Vault" not in body
     failure = _sh_function_body("fail_bootstrap", _postcreate_text())
     assert "rebuild" in failure, (
         "the fall-through's remedy names the rebuild that seeds the file"
@@ -647,7 +651,7 @@ def test_postcreate_gcp_bootstrap_pulls_through_the_metadata_server() -> None:
     )
 
 
-def test_postcreate_gcp_constants_are_declared_beside_the_azure_ones() -> None:
+def test_postcreate_gcp_constants_are_declared_and_no_azure_ones_remain() -> None:
     text = _postcreate_text()
     for gcp_var in (
         "DEVCONTAINER_GCP_METADATA_ENDPOINT",
@@ -658,3 +662,8 @@ def test_postcreate_gcp_constants_are_declared_beside_the_azure_ones() -> None:
         "DEVCONTAINER_SECRETS_PREFIX",
     ):
         assert gcp_var in text, f"the gcp bootstrap's own knob {gcp_var} is declared"
+    assert hits_in(text) == [], (
+        "the wrapper names no interface the profile build superseded: the azure "
+        "bootstrap's own knobs are on that list, and they are gone with the read "
+        "they served (the list is tests/data/superseded-references.txt)"
+    )

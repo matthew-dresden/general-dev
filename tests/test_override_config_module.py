@@ -202,17 +202,18 @@ def test_an_engine_that_names_no_kind_is_refused_by_the_patch_itself() -> None:
         )
 
 
-def test_what_the_container_is_told_has_no_value_in_it() -> None:
+def test_what_the_container_is_told_is_the_seeded_kinds_empty_patch() -> None:
+    """An azure engine's patch is empty, like an ec2 one's.
+
+    The azure container reads the copy its build seeds, so no store address is
+    stamped into its environment: the kind is told nothing, and a value given
+    for a key no patch needs is not passed on.
+    """
     environment = override_config.engine_patch(
-        override_config.EngineEnvironment(
-            kind="azure", values={override_config.VAULT_NAME_VARIABLE: "a-vault"}
-        )
+        override_config.EngineEnvironment(kind="azure", values={})
     )
 
-    assert environment == {
-        "DEVCONTAINER_ENGINE_KIND": "azure",
-        "DEVCONTAINER_VAULT_NAME": "a-vault",
-    }
+    assert environment == {}
 
 
 # ---------------------------------------------------------------------------

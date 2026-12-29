@@ -251,18 +251,12 @@ by side:
     since the setup skills always call `render.write_all` with
     `overwrite=False`, so it refuses and names every existing path rather than
     replacing one already on disk), then re-run `gd-env-doctor`.
-- The Key Vault copy of the configuration secrets agrees with the local files
-  (azure engines)
-  - Source: `NOT RUN`. Nothing today reads `shell-env` back
-    out of an azure engine's vault for comparison; the publish writes it and
-    the container-create bootstrap fetches it once through the VM's managed
-    identity, but neither compares the two against the local file. This finding
-    names a future work unit as the owner of that comparison. An EC2 engine has
-    no such finding: its container reads the copy its build seeds, and no
-    Parameter Store copy of `shell.env` exists to compare against.
-  - Remedy: Once the comparison itself is implemented: the publish behind
-    `make push-secrets` (azure: the vault secret) already rewrites the copy,
-    so a finding here is resolved the same way, then re-run `gd-env-doctor`.
+- The Key Vault and Parameter Store copies of the configuration no longer
+  exist for their kinds
+  - Source: `NOT RUN`. An azure engine's container reads the copy its build
+    seeds, exactly as an EC2 engine does, so neither kind has a store copy of
+    `shell.env` to compare against, and this finding names no work unit.
+  - Remedy: none needed; a finding here would mean the release regressed.
 - The Secret Manager copy of the configuration secrets agrees with the local
   files (gcp engines)
   - Source: `NOT RUN`. Nothing today reads `shell-env` back
@@ -271,7 +265,8 @@ by side:
     container-create bootstrap fetches it once through the VM service
     account's metadata token, but neither compares the two against the local
     file. This finding names a future work unit as the owner of that
-    comparison, the gcp twin of the Key Vault finding above.
+    comparison, the one store kind's finding now that no other kind holds a
+    copy.
   - Remedy: Once the comparison itself is implemented: the publish behind
     `make push-secrets` (gcp: the Secret Manager secret) already rewrites the
     copy, so a finding here is resolved the same way, then re-run

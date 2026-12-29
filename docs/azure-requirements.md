@@ -80,7 +80,8 @@ Choose one:
 - The subnet carries no service endpoint, NAT gateway or load balancer of any
   kind.
 - The instance's only outbound need is its own egress path (package installs,
-  image pulls, the relay's control channel), which the deployment pins on the
+  image pulls, the relay's control channel, the kit archive's fetch from the
+  container in 2.2), which the deployment pins on the
   subnet explicitly (`default_outbound_access_enabled`).
 - Azure defaults new virtual networks to private, with no default egress, for
   ARM API versions after 2026-03-31.
@@ -90,8 +91,8 @@ Choose one:
 
 - Skip the list above and use your own resource group and subnet unchanged,
   provided the subnet has a route to internet egress (the instance still needs
-  its own outbound path for package installs, image pulls and the relay's
-  control channel).
+  its own outbound path for package installs, image pulls, the relay's
+  control channel and the kit archive's fetch from the container in 2.2).
 - Record the resource group's name and the subnet's identifier: hand both back
   per Section 4.
 - On the requester's side, option B is what sets their `var.create_network` to
@@ -135,16 +136,37 @@ so they are provisioned together.
   - Requester supplies: `var.instance_name`, for example
     `devcontainer-remote-prod`, not ending with a dash (the connection name is
     `gd-` plus this value, and a hybrid connection name must end alphanumeric)
+- Kit archive storage
+  - Exact requirement: One storage account, `Standard_LRS`, name derived from
+    the prefix given (its dashes dropped, `kit` appended, inside Azure's
+    3-24 no-dash account-name law), and one private blob container in it
+    named `gd-kit` (`container_access_type` private; no nested item may be
+    public; HTTPS only; TLS 1.2 floor). The kit does not ride in the
+    instance's boot data (Azure caps custom data at 87,380 characters and
+    the kit cannot fit), so the deployment uploads the kit archive into
+    this container content-addressed and the instance's first boot fetches
+    it from here, verifying its sha256 before the relay listener unit is
+    installed. One verification note belongs to this construct: the
+    archive build rides the archive provider's dynamic source blocks,
+    which terraform's static validate cannot see through, so
+    `terraform validate` reports exactly one diagnostic on this
+    composition (the source attributes' ExactlyOneOf check); the gates
+    the platform runs are `terraform fmt`, the terragrunt plan and the
+    live apply
+  - Requester supplies: `var.name_prefix` (the same prefix; the derived
+    account name stays inside the storage-account naming law)
 - Identity role assignments
-  - Exact requirement: Key Vault Secrets User on the vault, and Azure Relay
-    Listener on the namespace, both scoped to the managed identity above, and
-    nothing else
+  - Exact requirement: Key Vault Secrets User on the vault, Azure Relay
+    Listener on the namespace, and Storage Blob Data Reader on the kit
+    container, each scoped to the managed identity above, and nothing
+    else; the container grant is scoped to the container alone, never the
+    account
   - Requester supplies: fixed
 - Operator grants
   - Exact requirement: The Entra object ids given are each granted exactly one
     role: Azure Relay Sender on the relay namespace (who may open the sender
     half of the hybrid connection), Key Vault Secrets Officer on the vault (who
-    may publish the instance's TLS material and configuration secrets)
+    may publish the instance's TLS material)
   - Requester supplies: `var.relay_sender_object_ids` and
     `var.keyvault_officer_object_ids`, each a list of Entra object ids, for
     example `["<entra-object-id>"]`
@@ -154,7 +176,7 @@ instance at all.
 
 - The sender role authorizes opening the relay half the docker API travels
   through.
-- The officer role authorizes writing the TLS material and configuration the
+- The officer role authorizes writing the TLS material the
   instance reads out of its vault.
 - Each list may be empty, which grants no human anything; a deployment whose
   operator lists are empty provisions fine and simply cannot be reached or
@@ -164,12 +186,15 @@ instance at all.
 in the list above.
 
 - Record the identity's resource id, the relay namespace's fully qualified host
-  name and the hybrid connection's name: hand all three back per Section 4.
+  name, the hybrid connection's name and the kit container's resource id:
+  hand all four back per Section 4.
 - On the requester's side, option B is what sets their `var.create_platform` to
-  false, with `var.identity_id`, `var.relay_namespace` and
-  `var.hybrid_connection` naming what you created.
+  false, with `var.identity_id`, `var.relay_namespace`,
+  `var.hybrid_connection` and `var.kit_container_id` naming what you created.
 - The two human grants above are then your own role assignments to make
-  directly, since no platform unit is being created to carry them.
+  directly, and so is the VM identity's Storage Blob Data Reader grant on
+  the kit container, since no platform unit is being created to carry
+  them.
 
 ### 2.3 The instance and its disks
 
@@ -420,12 +445,20 @@ every step below on it, in order.
     secret.
   - Install the listener itself at `/opt/gd-relay/gd-relay-listener.py` and its
     systemd unit at `/opt/gd-relay/gd-relay.service` (the requester supplies
-    both from the repository's `provider/azure/modules/compute/` directory),
-    and the `gd_kit` package beside them, at
-    `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, in the same shape it has in
-    the repository: the listener imports it through a bootstrap that walks up
-    from its own location to `packages/gd-kit/src`, and the rendered
-    cloud-config writes all of it the same way. Copy the unit into
+    both from the repository's `provider/azure/modules/compute/` directory).
+    The `gd_kit` package is not written by the rendered cloud-config: it
+    arrives at first boot as a verified archive, fetched from the kit
+    container from 2.2 through the managed identity's Storage Blob Data
+    Reader grant, checked against the archive's sha256, and unpacked at
+    `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, in the same shape it has
+    in the repository -- the listener imports it through a bootstrap that
+    walks up from its own location to `packages/gd-kit/src`. The fetch
+    waits a bounded, tunable budget for the grant to reach the storage
+    data plane (`var.kit_fetch_timeout_seconds`, default 300: azure's role
+    assignments propagate some time after their creation, and a fresh
+    deployment's first boot lands inside that window). Every fetch,
+    checksum or unpack miss fails the first boot loudly and the marker
+    below is never written: there is no fallback kit. Copy the unit into
     `/etc/systemd/system/`, reload systemd
     (`systemctl daemon-reload`), and **enable nothing and start nothing**: the
     unit is installed, never enabled.
@@ -458,9 +491,11 @@ Once every item above verifies (Section 5), send the requester:
   resource group's name and the subnet's identifier. These become the
   requester's `var.resource_group_name` and `var.subnet_id` inputs respectively.
 - **If you followed option B in Section 2.2** (an existing platform unit): the
-  identity's resource id, the relay namespace's fully qualified host name and
-  the hybrid connection's name. These become the requester's `var.identity_id`,
-  `var.relay_namespace` and `var.hybrid_connection` inputs respectively.
+  identity's resource id, the relay namespace's fully qualified host name, the
+  hybrid connection's name and the kit container's resource id. These become
+  the requester's `var.identity_id`,
+  `var.relay_namespace`, `var.hybrid_connection` and `var.kit_container_id`
+  inputs respectively.
 
 Send nothing else: no certificate, no key, no credential of any kind. The
 requester delivers the TLS material this instance needs separately, through the
@@ -500,6 +535,10 @@ configuration item above did not take effect.
   - Command: `az role assignment list --assignee <identity-principal-id>
     --scope <relay-namespace-resource-id>`
   - Expect: Exactly one assignment: Azure Relay Listener
+- Identity's kit container role
+  - Command: `az role assignment list --assignee <identity-principal-id>
+    --scope <kit-container-resource-id>`
+  - Expect: Exactly one assignment: Storage Blob Data Reader
 - Operator sender grants
   - Command: `az role assignment list --scope <relay-namespace-resource-id>
     --role "Azure Relay Sender"`
@@ -531,8 +570,8 @@ configuration item above did not take effect.
   - Command: On the host: `curl -s -H Metadata:true
     "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net"
     \| grep -c access_token`
-  - Expect: `1`: the identity answers, which is what the certificate fetch at
-    container-create depends on
+  - Expect: `1`: the identity answers, which is what the daemon material
+    install depends on
 - Identity token reaches the relay from the VM
   - Command: On the host: `curl -s -H Metadata:true
     "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Frelay.azure.net"

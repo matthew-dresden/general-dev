@@ -121,8 +121,8 @@ Choose one:
 
 The security posture and the instance identity are one unit on Google Cloud, not
 two independently reusable pieces: the service account, the five per-instance
-secrets and their bindings reference one another, so they are provisioned
-together.
+secrets and their bindings, and the kit archive's bucket and its binding
+reference one another, so they are provisioned together.
 
 **A. A new platform unit (the common case).**
 
@@ -145,15 +145,29 @@ together.
     `roles/secretmanager.secretAccessor` on those five secrets, and nothing else
     anywhere
   - Requester supplies: fixed
+- Kit archive bucket
+  - Exact requirement: One bucket in the deployment's region, name derived by
+    appending `-kit` to the prefix given, with uniform bucket-level access,
+    public access prevention enforced, and soft delete disabled (it dies with
+    the deployment). The kit does not ride in the instance's boot data, so the
+    deployment uploads the kit archive into this bucket content-addressed and
+    the instance's first boot fetches it from here, verifying its sha256
+    before the provisioning marker is written
+  - Requester supplies: `var.name_prefix` (the same prefix), and the region
+    from 2.1
+- Bucket binding
+  - Exact requirement: The service account above carries exactly
+    `roles/storage.objectViewer` on that bucket, and nothing else anywhere
+  - Requester supplies: fixed
 - Operator grants
   - Exact requirement: Each identity that will open the tunnel is granted the
     right at the project level: Owner, or the narrow
     `roles/iap.tunnelResourceAccessor` role
   - Requester supplies: (whoever connects)
 
-- The instance's identity reads exactly its five secrets: the per-secret
-  bindings are the whole grant, so a reused account must carry the same
-  bindings or the reads fail.
+- The instance's identity reads exactly its five secrets and the kit bucket:
+  the per-secret and per-bucket bindings are the whole grant, so a reused
+  account must carry the same bindings or the reads fail.
 - The operator grant is what lets a laptop talk to this instance at all: IAP
   forwards a connection only after IAM accepts the calling identity, so removing
   the grant is what cuts a laptop off, and it is the only revocation mechanism
@@ -165,14 +179,18 @@ together.
 **B. An existing platform unit you already operate.**
 
 - Skip the unit items above and name the service account the deployment must
-  reuse instead: on the requester's side, option B is what sets their
-  `var.create_platform` to false, with `var.sa_email` naming what you created.
+  reuse and the bucket the archive uploads into instead: on the requester's
+  side, option B is what sets their
+  `var.create_platform` to false, with `var.sa_email` and `var.kit_bucket_name`
+  naming what you created.
 - The account must already carry `roles/secretmanager.secretAccessor` on the
-  five secret ids this deployment's prefix composes; the five secret vehicles
+  five secret ids this deployment's prefix composes, and
+  `roles/storage.objectViewer` on the bucket; the five secret vehicles
   must exist, and empty vehicles are a legal pre-publish state the startup
   script tolerates.
 - The operator grants above are then your own IAM bindings to make directly,
-  since no platform unit is being created to carry them.
+  and so is the account's objectViewer grant on the kit bucket, since no
+  platform unit is being created to carry them.
 
 ### 2.3 The instance and its disks
 
@@ -300,7 +318,17 @@ The instance's metadata carries two payloads, and the split is the design:
   on `var.docker_tls_listen_address`:`var.docker_tls_listen_port`, `tlsverify`
   on, material under the daemon user's `tls/` directory); the daemon enabled but
   never started; and the `/etc/general-dev-provisioned` marker written last. It
-  fetches nothing: a first boot may precede the first publish.
+  fetches no secret: a first boot may precede the first publish, and
+  provisioning must not depend on it. (The kit archive the same payload
+  fetches from the bucket in 2.2 is neither a secret nor a publication: the
+  same apply that creates the instance uploads it, and the payload's fetch
+  gate verifies its sha256 and unpacks it at
+  `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, the canonical tree shape,
+  before the marker is written. The fetch waits a bounded, tunable budget
+  for the bucket binding to reach the storage data plane
+  (`var.kit_fetch_timeout_seconds`, default 300: google's IAM bindings
+  propagate some time after their creation); a miss fails the boot loudly
+  and there is no fallback kit.)
 - **`startup-script`, plain metadata, runs at every boot:** it waits for the
   provisioning marker (a first boot may still be inside cloud-init), fetches the
   three TLS secrets and the checksum secret through the metadata-server token,
@@ -338,7 +366,8 @@ Once every item above verifies (Section 5), send the requester:
 - **If you followed option B in Section 2.1** (an existing subnetwork): the
   subnetwork's identifier. This becomes the requester's `var.subnet_id` input.
 - **If you followed option B in Section 2.2** (an existing platform unit): the
-  service account's email. This becomes the requester's `var.sa_email` input.
+  service account's email and the kit bucket's name. These become the
+  requester's `var.sa_email` and `var.kit_bucket_name` inputs.
 
 Send nothing else: no key, no secret, no service-account key file. The instance
 authenticates with its attached service account, a platform identity with no
@@ -414,6 +443,15 @@ item above did not take effect.
   - Command: `gcloud secrets get-iam-policy <prefix>-tls-server-key
     --project <project-id> --format="value(bindings.role,bindings.members)"`
   - Expect: `roles/secretmanager.secretAccessor` bound to
+    `serviceAccount:gd-<prefix>@<project>.iam.gserviceaccount.com`
+- The kit bucket and its read grant
+  - Command: `gcloud storage buckets describe gs://<prefix>-kit --project
+    <project-id> --format="value(uniformBucketLevelAccess.enabled,
+    publicAccessPrevention)"`, then `gcloud storage buckets get-iam-policy
+    gs://<prefix>-kit --project <project-id>
+    --format="value(bindings.role,bindings.members)"`
+  - Expect: uniform bucket-level access on with public access prevention
+    enforced, and `roles/storage.objectViewer` bound to
     `serviceAccount:gd-<prefix>@<project>.iam.gserviceaccount.com`
 - Tunnel authorization granted
   - Command: `gcloud projects get-iam-policy <project-id>

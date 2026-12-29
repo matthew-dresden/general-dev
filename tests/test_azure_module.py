@@ -269,43 +269,46 @@ def test_cloud_init_embeds_the_relay_listener_and_unit_as_base64() -> None:
     )
 
 
-def test_cloud_init_writes_the_kit_beside_the_listener_in_repository_shape() -> None:
-    """Every `*.py` of the gd_kit package is delivered beside the listener, under
-    `/opt/gd-relay/packages/gd-kit/src/gd_kit`, as b64 write_files entries from the
-    map the compute module reads with `fileset`.
+def test_cloud_init_embeds_only_the_listener_and_its_unit() -> None:
+    """The /opt/gd-relay b64 write_files entries are the listener and its unit,
+    and no kit file of any kind.
 
-    The listener's bootstrap walks up from its own location to the directory that
-    holds `packages/gd-kit/src`, so the delivery has to be in repository shape under
-    `/opt/gd-relay` for the walk to find it.
+    The kit leaves boot data entirely: azure caps custom_data at 87,380
+    characters and the kit cannot fit inside it, so the module uploads a
+    verified archive instead and the boot fetches it (the delivery's own
+    pins live in `tests/test_azure_kit_delivery.py`, the walk's in
+    `tests/test_azure_kit_walk.py`). This pin holds the boundary: no kit
+    entry may return to the template through any spelling.
     """
     text = _read(_CLOUD_INIT)
-    entry = (
-        r"- path: /opt/gd-relay/\$\{kit_relative\}\n"
-        r'\s+permissions: "0644"\n'
-        r"\s+encoding: b64\n"
-        r"\s+content: \$\{kit_b64\}"
-    )
-    assert re.search(entry, text), (
-        "the kit is not delivered beside the listener as b64 write_files entries"
-    )
-    assert text.count("%{ for kit_relative, kit_b64 in relay_kit_b64 }") == 1, (
-        "one loop delivers every file of the kit"
+    assert "${kit_b64}" not in text
+    assert "${kit_relative}" not in text
+    assert "%{ for kit_relative" not in text
+    assert "relay_kit_b64" not in text
+    write_files = text.split("write_files:", 1)[1].split("runcmd:", 1)[0]
+    kit_entries = re.findall(r"- path: /opt/gd-relay/\S*", write_files)
+    assert kit_entries == [
+        "- path: /opt/gd-relay/gd-relay-listener.py",
+        "- path: /opt/gd-relay/gd-relay.service",
+    ], (
+        f"the /opt/gd-relay write_files entries must be exactly the listener "
+        f"and its unit; found {kit_entries}"
     )
 
 
-def test_the_compute_module_reads_the_kit_package_for_the_delivery() -> None:
-    """The delivery rides the same b64 pipeline as the listener and its unit: the
-    module reads every `*.py` under the kit package into `relay_kit_b64` and hands the
-    map to the template."""
+def test_the_compute_module_feeds_the_archive_from_the_declared_walk() -> None:
+    """The kit's one walk through the declared base path feeds the delivery
+    (`relay_kit_src`, whose exact value and rendering pins live in
+    `tests/test_azure_kit_walk.py`), and no embedded kit map exists any more."""
     main_text = _read_code(_AZURE / "modules" / "compute" / "main.tf")
-    assert (
-        'fileset("${path.module}/../../../packages/gd-kit/src/gd_kit", "**/*.py")'
-        in main_text
-    ), "the module reads the kit package beside the repository root"
-    assert "relay_kit_b64        = local.relay_kit_b64" in main_text
-    cloud_init_text = _read_code(_CLOUD_INIT)
-    assert "${kit_b64}" in cloud_init_text
-    assert "relay_kit_b64" in cloud_init_text
+    assert 'fileset(local.relay_kit_src, "**/*.py")' in main_text, (
+        "the module reads the kit package through the declared base path"
+    )
+    assert "relay_kit_b64" not in main_text, (
+        "the embedded kit map is retired: the delivery is the uploaded "
+        "archive, and a second embedded spelling would breach the custom_data "
+        "cap the archive exists to fit inside"
+    )
 
 
 def test_cloud_init_writes_the_relay_environment_file_in_plain_text() -> None:

@@ -1,5 +1,5 @@
 """Every store write this repository makes from a shell passes its value on a
-private file, not in argv.
+private file, not in argv, and no shell script writes to a retired store at all.
 
 A process's arguments are readable by other processes on the same machine for
 as long as the call runs, and are echoed back verbatim by this repository's own
@@ -10,22 +10,22 @@ invariant that closes both -- the value travels on the child's stdin or in a
 `--file`/`--data-file` document -- and `tests/test_certs.py` pins it for that
 client.
 
-The shell entry points write to two stores: `push-secrets.sh`'s azure branch
-writes the payload to Key Vault, and its gcp branch to Secret Manager. This
-module pins the argv invariant for those calls, and pins that no shell script
-writes a Parameter Store parameter at all: the one parameter writer left is
+The shell entry point writes one store: `push-secrets.sh`'s gcp branch writes
+the payload to Secret Manager. This module pins the argv invariant for that
+call, and pins that no shell script writes a Parameter Store parameter or a
+Key Vault secret at all: the one writer left for each of those stores is
 `devcontainer_config.certs`' client, whose invariants `tests/test_certs.py`
-holds (the shell publish that rode beside it is gone with the shell.env store
-it served). It is a source scan rather than an execution test on purpose: the
-property is "no such call exists", which a test that runs one call cannot
-establish, and which must hold without a cloud account or a network to check
-it.
+holds (the shell publishes that rode beside it are gone with the shell.env
+stores they served). It is a source scan rather than an execution test on
+purpose: the property is "no such call exists", which a test that runs one call
+cannot establish, and which must hold without a cloud account or a network to
+check it.
 
 The scan reads the scripts as text, so it cannot see a value assembled at run
 time through a variable holding `--value`. That construction would be a
 deliberate evasion rather than the ordinary mistake this guards against, and
-the scan-honesty tests keep each scan itself honest by requiring it to have
-found real calls of the kinds that remain to inspect.
+the scan-honesty test keeps the Secret Manager scan honest by requiring it to
+have found a real call of the kind that remains to inspect.
 """
 
 from __future__ import annotations
@@ -45,9 +45,9 @@ def _shell_scripts() -> list[Path]:
 
 _INVOCATION = re.compile(r"\bssm\s+put-parameter\b")
 
-# The azure twin: push-secrets.sh's azure branch writes the same two payload
-# files to Key Vault, and the same argv invariant applies -- the value rides
-# a `--file` on a private temporary file, never an argument.
+# The azure twin, retired: the shell publish of `shell.env` to Key Vault is
+# gone with the azure store it served, so a Key Vault secret write in a shell
+# script would bypass the certs client that owns every write now.
 _KEYVAULT_INVOCATION = re.compile(r"\bkeyvault\s+secret\s+set\b")
 
 # The gcp twin: push-secrets.sh's gcp branch writes the same two payload
@@ -111,44 +111,24 @@ def test_no_shell_script_writes_a_parameter() -> None:
     )
 
 
-def test_the_scan_finds_the_keyvault_calls_it_claims_to_check() -> None:
-    """A repository that stopped writing Key Vault secrets would make the
-    assertions below vacuous."""
+def test_no_shell_script_writes_a_keyvault_secret() -> None:
+    """The one Key Vault writer left is the certs client.
+
+    The shell publish of `shell.env` was the only shell-level Key Vault writer,
+    and it is gone with the azure store it served; a Key Vault write that
+    reappears in a shell script would bypass the client whose argv invariants
+    `tests/test_certs.py` holds, so this scan refuses one the way the other
+    scans here refuse an argument-carried value.
+    """
     found = [
         (path.name, call)
-        for path in _all_scripts()
+        for path in _shell_scripts()
         for call in _keyvault_set_invocations(path.read_text(encoding="utf-8"))
     ]
-    assert found, (
-        "no keyvault secret set call found in any shell script; the scan checks nothing"
+    assert not found, (
+        f"a shell script writes a Key Vault secret, beside the certs client "
+        f"that owns every write: {found}"
     )
-
-
-@pytest.mark.parametrize("script", _all_scripts(), ids=lambda path: path.name)
-def test_no_shell_script_passes_a_keyvault_value_in_argv(script: Path) -> None:
-    """The Key Vault twin of the put-parameter invariant: value in a `--file`, never
-    argv."""
-    offenders = [
-        call
-        for call in _keyvault_set_invocations(script.read_text(encoding="utf-8"))
-        if "--value" in call
-    ]
-    assert not offenders, (
-        f"{script.name} passes a secret value as an argument, exposing it in the "
-        f"process table and in any error this repository reports: {offenders}\n"
-        "Write it to a private file and pass --file <path> instead, the way "
-        "devcontainer_config.certs.KeyVaultClient.write_secret does."
-    )
-
-
-def test_the_keyvault_calls_use_the_file_form() -> None:
-    """Absence of `--value` is not enough: the calls must use the form that replaced
-    it."""
-    for script in _all_scripts():
-        for call in _keyvault_set_invocations(script.read_text(encoding="utf-8")):
-            assert "--file" in call, (
-                f"{script.name} sets a Key Vault secret without --file: {call}"
-            )
 
 
 def _secret_manager_invocations(text: str) -> list[str]:

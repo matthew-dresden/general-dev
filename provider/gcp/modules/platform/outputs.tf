@@ -16,6 +16,11 @@ output "sa_email" {
   value       = google_service_account.this.email
 }
 
+output "kit_bucket_name" {
+  description = "Name of the bucket this module creates for the kit archive, which the compute module uploads into and the root composition resolves into the compute module's inputs when this module is instantiated."
+  value       = google_storage_bucket.kit.name
+}
+
 output "secret_ids" {
   description = "The five Secret Manager secret ids this module creates, in publication order: the ids the cert-publish and push-secrets flows write into and the VM's startup script fetches by."
   value       = [for leaf in local.secret_leaves : google_secret_manager_secret.this[leaf].id]

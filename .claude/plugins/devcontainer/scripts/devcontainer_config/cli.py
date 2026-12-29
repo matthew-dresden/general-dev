@@ -933,15 +933,6 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     shell_block_parser.set_defaults(handler=_run_shell_block)
 
-    secrets_vault_parser = subparsers.add_parser(
-        "secrets-vault",
-        help="Print the azure Key Vault name recorded for one instance's engine "
-        "address.",
-        description=_SECRETS_VAULT_DESCRIPTION,
-    )
-    secrets_vault_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
-    secrets_vault_parser.set_defaults(handler=_run_secrets_vault)
-
     azure_wait_agent_parser = subparsers.add_parser(
         "azure-wait-agent",
         help="Wait until one azure instance's VM reports running and its VM agent "
@@ -2500,25 +2491,6 @@ def _run_shell_block(args: argparse.Namespace) -> int:
     already ends in exactly one newline.
     """
     sys.stdout.write(hostcreds.render_startup_block())
-    return 0
-
-
-_SECRETS_VAULT_DESCRIPTION = """\
-Print the azure Key Vault name one instance's address record has.
-
-The one reader of the record's vault name that the shell entry points
-consume: push-secrets.sh publishes the configuration payload there, and
-container.sh's staleness probe compares against it. The record is written
-by the deploy, so a missing record -- or one whose vault name has not been
-written yet -- fails naming `make instance-deploy` as the remedy, the same
-refusal every other accessor on that record raises.
-"""
-
-
-def _run_secrets_vault(args: argparse.Namespace) -> int:
-    """Print `instances.engine_vault_name`'s answer, one line, nothing else."""
-    root = repo.find_root(Path.cwd())
-    print(instances.engine_vault_name(root, args.name))
     return 0
 
 

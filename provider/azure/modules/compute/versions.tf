@@ -10,12 +10,17 @@
 #
 # The azurerm floor is the 4.x series the root composition and its sibling
 # submodules declare, for the same reason: every resource here (the Linux
-# VM, its network interface, the managed data disk and its attachment) and
-# every argument referenced is available across the whole 4.x series. The
-# tls floor is the 4.x series of hashicorp/tls, the current major at the
-# time this module was written: the module uses exactly one tls resource
-# (the inert bootstrap key), whose ED25519 support and
-# public_key_openssh attribute are stable across that series.
+# VM, its network interface, the managed data disk and its attachment, the
+# kit archive's blob) and every argument referenced is available across the
+# whole 4.x series. The tls floor is the 4.x series of hashicorp/tls, the
+# current major at the time this module was written: the module uses exactly
+# one tls resource (the inert bootstrap key), whose ED25519 support and
+# public_key_openssh attribute are stable across that series. The archive
+# floor is the 2.x series of hashicorp/archive: the module uses exactly one
+# archive_file data source (the kit archive), whose multiple-source blocks,
+# output_file_mode and output_sha256 are stable across that series, and
+# whose build is deterministic there (zeroed entry timestamps, sorted
+# entries), which is what makes the archive's checksum a content address.
 terraform {
   required_version = ">= 1.10"
 
@@ -27,6 +32,10 @@ terraform {
     tls = {
       source  = "hashicorp/tls"
       version = "~> 4.0"
+    }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.0"
     }
   }
 }

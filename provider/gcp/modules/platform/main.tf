@@ -1,8 +1,10 @@
 # Platform module: the platform unit the remote engine sits behind -- the
-# service account the instance assumes, and the five per-instance secrets
+# service account the instance assumes, the five per-instance secrets
 # (the three TLS material secrets, the checksum secret beside them, and the
 # configuration-payload secret) with the secretAccessor bindings that
-# let exactly this instance read them. The gcp twin of
+# let exactly this instance read them, and the private bucket the engine's
+# kit archive uploads into with the objectViewer binding that lets exactly
+# this account read it. The gcp twin of
 # provider/azure/modules/security, mirroring its structure and its comment
 # discipline. See Section 5.6 of repos/spec/devcontainer-platform.md.
 #
@@ -56,6 +58,11 @@ locals {
   # keeps this junction inside that law, so no second validation lives
   # here.
   account_id = "gd-${var.name_prefix}"
+
+  # The kit archive's bucket, named from the shared prefix like the azure
+  # twin's storage account is (the dashes azure's storage law forbids are
+  # legal in a gcp bucket name, so the prefix survives intact).
+  kit_bucket_name = "${var.name_prefix}-kit"
 }
 
 resource "google_service_account" "this" {
@@ -92,4 +99,43 @@ resource "google_secret_manager_secret_iam_member" "secret_accessor" {
   secret_id = google_secret_manager_secret.this[each.key].id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.this.email}"
+}
+
+resource "google_storage_bucket" "kit" {
+  name          = local.kit_bucket_name
+  project       = var.project_id
+  location      = var.region
+  force_destroy = true
+
+  # The kit archive's boundary is the objectViewer binding below, the same
+  # two-tier shape the secrets' bindings are: the account reads exactly
+  # this bucket of its own instance and nothing else in the project, and
+  # no principal without the operator's own identity or this account
+  # learns anything from knowing the bucket's name. uniform bucket-level
+  # access is what makes that binding the bucket's only access control,
+  # public access prevention is the outright refusal behind it, and the
+  # location is the deployment's own region -- the boot fetches the
+  # archive from the VM's side of it. Soft delete is disabled so teardown
+  # leaves nothing behind for the gone verification to trip over: the
+  # bucket dies with the deployment, its archive included. The upload
+  # itself is the compute module's object resource riding the deploying
+  # identity's own project rights, so no credential is created, stored or
+  # shipped for it.
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  soft_delete_policy {
+    retention_duration_seconds = 0
+  }
+
+  labels = var.tags
+}
+
+resource "google_storage_bucket_iam_member" "kit_reader" {
+  bucket = google_storage_bucket.kit.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.this.email}"
+
+  # Bucket-scoped, never project-wide: the objectViewer grant reaches
+  # exactly the kit archives this bucket holds, and nothing else.
 }

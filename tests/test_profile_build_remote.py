@@ -4,12 +4,13 @@ origin.
 `tests/test_profile_build.py` runs the local engine through `make`. A remote engine
 needs an instance to resolve, which a disposable checkout has none of, so these cases
 run `container.sh build` as `make` would, with the selection it exports, and a stand-in
-resolver that says the engine is an EC2 or an SSH one. The stand-ins for `docker` and
-`devcontainer` record what the build asked of the engine, so what is observed is which
-volume was seeded from where, what the container was told, and that no value of a
-credential or of `shell.env` is on a command line. An EC2 engine is seeded like an SSH
-one: its build requires `shell.env`, seeds the transformed payload into the workspace
-volume, and carries no store prefix in the container environment.
+resolver that says the engine is an EC2, an SSH or an azure one. The stand-ins for
+`docker` and `devcontainer` record what the build asked of the engine, so what is
+observed is which volume was seeded from where, what the container was told, and that
+no value of a credential or of `shell.env` is on a command line. An EC2 engine and an
+azure engine are seeded like an SSH one: their builds require `shell.env`, seed the
+transformed payload into the workspace volume, and carry no store address in the
+container environment.
 """
 
 from __future__ import annotations
@@ -316,7 +317,7 @@ def test_a_remote_build_pushes_the_profile_once_the_container_is_up(
     assert pushes[0].seen[-1] == "up", "the push is the step after the container is up"
 
 
-@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+@pytest.mark.parametrize("kind", ["ssh", "ec2", "azure"])
 def test_a_seeded_engine_is_given_the_transformed_shell_env_and_no_store_prefix(
     tmp_path: Path, kind: str
 ) -> None:
@@ -340,7 +341,7 @@ def test_a_seeded_engine_is_given_the_transformed_shell_env_and_no_store_prefix(
     assert "DEVCONTAINER_ENGINE_KIND" not in build.container_env()
 
 
-@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+@pytest.mark.parametrize("kind", ["ssh", "ec2", "azure"])
 def test_a_remote_build_is_one_override_config_with_the_profiles_names(
     tmp_path: Path, kind: str
 ) -> None:
@@ -399,7 +400,7 @@ def test_a_remote_build_refuses_a_branch_that_is_not_on_origin(tmp_path: Path) -
     assert build.kit.devcontainer.calls() == [], "it stopped before the CLI was reached"
 
 
-@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+@pytest.mark.parametrize("kind", ["ssh", "ec2", "azure"])
 def test_a_seeded_engine_build_with_no_shell_env_is_refused_before_a_volume_is_created(
     tmp_path: Path, kind: str
 ) -> None:

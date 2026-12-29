@@ -20,7 +20,7 @@ and adds what only a build for one profile knows:
 - the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the
   mount point of the profile's `-claude` volume (decision D17), records the profile's
   bundles and `tool_ref` (under the names `gd_kit.profile.bundles` gives, which only a
-  rebuild changes) and carries the store addressing the engine kind's postCreate
+  rebuild changes) and carries the store addressing the gcp kind's postCreate
   bootstrap reads;
 - the features are the core, which the base holds, and the bundles the profile lists,
   from the files of the `bundles` folder of the config. The Dev Containers CLI reads the
@@ -100,20 +100,19 @@ KIND_GCP = "gcp"
 
 # The environment a container reads to find its store, by the names it reads them under.
 ENGINE_KIND_VARIABLE = "DEVCONTAINER_ENGINE_KIND"
-VAULT_NAME_VARIABLE = "DEVCONTAINER_VAULT_NAME"
 GCP_PROJECT_VARIABLE = "DEVCONTAINER_GCP_PROJECT"
 SECRETS_PREFIX_VARIABLE = "DEVCONTAINER_SECRETS_PREFIX"
 
 # What each kind adds to the container's environment: the entries it always has, and the
 # values it needs from the caller, which go in under the names they are given by. The
-# kinds whose container reads the seeded copy of shell.env (local, ssh, ec2) add
-# nothing: no store addressing of any kind reaches their containers. The two kinds
-# whose container still bootstraps from their store are told their own addressing.
+# kinds whose container reads the seeded copy of shell.env (local, ssh, ec2, azure) add
+# nothing: no store addressing of any kind reaches their containers. The one kind whose
+# container still bootstraps from its store is told its own addressing.
 _ENGINE_PATCHES: Mapping[str, tuple[Mapping[str, str], tuple[str, ...]]] = {
     KIND_LOCAL: ({}, ()),
     KIND_EC2: ({}, ()),
     KIND_SSH: ({}, ()),
-    KIND_AZURE: ({ENGINE_KIND_VARIABLE: KIND_AZURE}, (VAULT_NAME_VARIABLE,)),
+    KIND_AZURE: ({}, ()),
     KIND_GCP: (
         {ENGINE_KIND_VARIABLE: KIND_GCP},
         (GCP_PROJECT_VARIABLE, SECRETS_PREFIX_VARIABLE),
@@ -129,7 +128,6 @@ CONFIG_DIR = "CONFIG_DIR"
 WORKSPACES_ROOT = "CONTAINER_WORKSPACES_ROOT"
 _REQUIRED = (PROFILE_FILE, PROFILE_REF, ENGINE_KIND, CONFIG_DIR, WORKSPACES_ROOT)
 _ENGINE_VALUES = (
-    VAULT_NAME_VARIABLE,
     GCP_PROJECT_VARIABLE,
     SECRETS_PREFIX_VARIABLE,
 )
@@ -372,7 +370,7 @@ def engine_patch(engine: EngineEnvironment) -> dict[str, str]:
             f"ERROR: an {engine.kind} engine needs {', '.join(missing)}, "
             "which is empty\n"
             "The container's postCreate reads it to find the store its configuration "
-            "is in. It comes from the engine's resolved address block; an azure or gcp "
+            "is in. It comes from the engine's resolved address block; a gcp "
             "engine's is in the record that `make instance-deploy INSTANCE=<name>` "
             "writes.\n"
             "What is configured:  make list-instances"

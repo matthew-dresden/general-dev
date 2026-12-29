@@ -219,6 +219,56 @@ variable "identity_id" {
   }
 }
 
+variable "kit_container_id" {
+  description = <<-EOT
+    Resource id of the private blob container the kit archive uploads into
+    (for example
+    /subscriptions/<id>/storageAccounts/<name>/blobServices/default/containers/gd-kit).
+    Type string, defaults to null (unset). Required when var.create_platform
+    is false, in which case it is passed straight to the compute submodule:
+    a reused platform unit must also carry Storage Blob Data Reader on that
+    container for the VM identity this deployment reuses, since the boot
+    fetches the archive through exactly that grant and this composition
+    grants nothing outside the unit it creates. Must be left unset when
+    var.create_platform is true: this deployment creates its own container
+    in that case, and supplying an existing one at the same time is
+    ambiguous.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.create_platform || var.kit_container_id != null
+    error_message = "var.kit_container_id is required when var.create_platform is false: supply the resource id of the private blob container the kit archive uploads into."
+  }
+
+  validation {
+    condition     = !var.create_platform || var.kit_container_id == null
+    error_message = "var.kit_container_id must be left unset when var.create_platform is true: this deployment creates its own kit container, and also supplying var.kit_container_id would leave it ambiguous which container is in use. Set var.create_platform to false to reuse var.kit_container_id instead."
+  }
+}
+
+variable "kit_fetch_timeout_seconds" {
+  description = <<-EOT
+    Seconds the instance's boot waits, retrying at fixed intervals, for the
+    kit container's reader grant to reach azure's storage data plane before
+    refusing for good. Type number, defaults to 300. Azure's role
+    assignments propagate to the data plane some time after their
+    creation, and a fresh deployment's first boot lands inside that
+    window; a subscription with slower propagation raises this in the
+    instance's terragrunt.hcl rather than in the platform. Passed straight
+    to the compute submodule, the same tunable shape the gcp composition's
+    var.boot_marker_timeout takes.
+  EOT
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.kit_fetch_timeout_seconds > 0
+    error_message = "var.kit_fetch_timeout_seconds must be a positive number of seconds: the boot's bounded wait needs a real budget."
+  }
+}
+
 variable "relay_namespace" {
   description = <<-EOT
     Fully qualified host name of an existing relay namespace this

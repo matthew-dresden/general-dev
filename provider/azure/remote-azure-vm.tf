@@ -13,12 +13,14 @@
 # module.security is instantiated whenever var.create_platform is true,
 # because the security submodule creates the zero-inbound network security
 # group and its subnet association, the user-assigned identity, the Key
-# Vault, the relay namespace and hybrid connection, and their role
-# assignments as a single unit with no internal toggle of its own. A
+# Vault, the relay namespace and hybrid connection, the kit archive's
+# private container, and their role assignments as a single unit with no
+# internal toggle of its own. A
 # deployment that needs none of the platform unit sets
-# var.create_platform false and supplies the three replacement inputs the
+# var.create_platform false and supplies the four replacement inputs the
 # compute module still requires (var.identity_id, var.relay_namespace,
-# var.hybrid_connection); a deployment that wants only some of the unit
+# var.hybrid_connection, var.kit_container_id); a deployment that wants
+# only some of the unit
 # cannot have that, by the same reasoning provider/aws records for its own
 # security submodule -- the unit's resources reference one another (the
 # association needs the group, the hybrid connection needs the namespace,
@@ -33,13 +35,14 @@ locals {
   resource_group_name = var.create_network ? module.network[0].resource_group_name : var.resource_group_name
   subnet_id           = var.create_network ? module.network[0].subnet_id : var.subnet_id
 
-  # The identity, relay namespace and hybrid connection identifiers and
-  # names the compute submodule consumes, resolved from the security
-  # submodule's own outputs when the platform unit was created or from the
-  # matching replacement inputs when it was not.
+  # The identity, relay namespace, hybrid connection and kit container
+  # identifiers and names the compute submodule consumes, resolved from the
+  # security submodule's own outputs when the platform unit was created or
+  # from the matching replacement inputs when it was not.
   identity_id       = var.create_platform ? module.security[0].identity_id : var.identity_id
   relay_namespace   = var.create_platform ? module.security[0].relay_namespace_name : var.relay_namespace
   hybrid_connection = var.create_platform ? module.security[0].hybrid_connection_name : var.hybrid_connection
+  kit_container_id  = var.create_platform ? module.security[0].kit_container_id : var.kit_container_id
 }
 
 module "network" {
@@ -88,6 +91,8 @@ module "compute" {
   docker_repo_channel       = var.docker_repo_channel
   relay_namespace           = local.relay_namespace
   hybrid_connection         = local.hybrid_connection
+  kit_container_id          = local.kit_container_id
+  kit_fetch_timeout_seconds = var.kit_fetch_timeout_seconds
   tags                      = var.tags
 
   # The instance must not boot before the platform unit's network security

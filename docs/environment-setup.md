@@ -734,14 +734,15 @@ none of them needs more than these steps.
   those releases wrote it to the store of an EC2, Azure or Google Cloud engine
   as a Parameter Store parameter, a Key Vault secret or a Secret Manager
   secret, beside `shell.env`. Nothing reads it. The `make push-secrets` of this
-  release removes that one entry, by its exact name, from the stores it still
-  publishes to (Key Vault and Secret Manager), once it has published
+  release removes that one entry, by its exact name, from the store it still
+  publishes to (Secret Manager), once it has published
   `shell.env`, and prints one line that says `removed` or, when the entry is
   not there, `absent`, so a second run is safe. `make instance-deploy` runs it
   too. An SSH engine has no store, and none of this runs for it; an EC2
-  instance's store is no longer written at all, and the entry an existing EC2
-  instance still holds is the work of issue #84, which owns the leftovers in
-  existing instances.
+  instance's store is no longer written at all, an azure instance's store copy
+  of the configuration is no longer written or read, and the entries existing
+  instances of either kind still hold are the work of issue #84, which owns
+  the leftovers in existing instances.
   - A build or a rebuild that publishes `shell.env` removes nothing, so a store
     that refuses the removal cannot fail it. `SECRETS_PUBLISH_ONLY=1 make
     push-secrets` publishes and removes nothing in the same way, for an operator
@@ -1038,7 +1039,9 @@ at scaffold time:
 - Provision and converge: `make instance-deploy INSTANCE=<name>`: Terragrunt
   apply; provisions the platform unit and VM, carries your two object-id grants
   in as role assignments on the namespace and the vault, records the relay
-  address record, pushes secrets
+  address record, publishes and installs the daemon's TLS material (the
+  configuration itself needs no push: the build seeds it into the container's
+  workspace volume)
 - Open the forward: `make connect-start INSTANCE=<name>`, which leaves the
   machine-wide docker context alone (`make remote INSTANCE=<name>` opens it and
   also makes the engine's context the active one); the engine's own kind selects

@@ -227,6 +227,43 @@ variable "hybrid_connection" {
   type        = string
 }
 
+variable "kit_container_id" {
+  description = <<-EOT
+    Resource id of the private blob container the kit archive uploads into
+    (for example
+    /subscriptions/<id>/storageAccounts/<name>/blobServices/default/containers/gd-kit).
+    Required, no default: the kit does not ride in boot data (main.tf
+    carries the cap and the measure), so the module builds a
+    deterministic archive from its kit walk, uploads it here
+    content-addressed, and the boot fetches it through the VM identity's
+    Storage Blob Data Reader grant on exactly this container -- the grant
+    the security module carries or, on a reused platform unit, the caller
+    carries. Typically the kit_container_id output of the security module
+    via the root composition.
+  EOT
+  type        = string
+}
+
+variable "kit_fetch_timeout_seconds" {
+  description = <<-EOT
+    Seconds the boot's kit-fetch gate waits, retrying at fixed intervals,
+    before refusing for good: azure's role assignments reach the storage
+    data plane some time after their creation, and the first boot of a
+    fresh deployment can land inside that window. Required to be positive;
+    defaults to 300, which covers the common propagation lag with room.
+    Tunable per deployment: a subscription with slower RBAC propagation
+    raises it in the instance's terragrunt.hcl rather than by editing this
+    module.
+  EOT
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.kit_fetch_timeout_seconds > 0
+    error_message = "kit_fetch_timeout_seconds must be a positive number of seconds: the gate's bounded wait needs a real budget."
+  }
+}
+
 variable "tags" {
   description = <<-EOT
     Common resource tags merged onto the instance, its network interface

@@ -60,6 +60,8 @@ BUILD                             every target blocks until the container is up 
   make build-no-cache     both    build with the image rebuilt from scratch. PROFILE=<name>
   make rebuild-no-cache   both    rebuild with the image rebuilt from scratch. Use when a feature or base image changed. PROFILE=<name>
   make clean              both    Destroy the container, its private volumes (Claude state included) and its image; the image is kept when a sibling uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)
+  make list-leftovers     both    Containers of this project with no profile, containers of another project, and branch-keyed volumes nothing mounts, with the command that removes each. ALL=1 sweeps every engine.
+  make clean-leftovers    both    Remove the pre-profile containers and branch-keyed volumes list-leftovers names. Needs CONFIRM=destroy; an unmounted volume also needs ALLOW_UNPUSHED=1. ALL=1 for every engine.
 
 LIFECYCLE
   make status             both    Backend, and every container this project owns with its profile, image and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other.

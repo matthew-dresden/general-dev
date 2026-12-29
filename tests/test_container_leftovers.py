@@ -41,7 +41,7 @@ from build_support import (
     Build,
     engine_changes,
 )
-from docker_stub import Call
+from docker_stub import STUB_CONTEXT, Call
 
 # The checkout the Makefile runs over is made by `Build`; the docs it holds are
 # this repository's, read where they sit in the checkout under test.
@@ -173,7 +173,7 @@ def guard_calls(build: Build) -> list[Call]:
 
 
 def removed_containers(build: Build) -> list[str]:
-    """The names given to `docker rm -f`, in order."""
+    """The ids given to `docker rm -f`, in order."""
     return [
         call.argv[-1]
         for call in build.kit.docker.calls()
@@ -273,7 +273,9 @@ def test_the_listing_names_another_projects_container_with_its_own_command(
     assert done.returncode == 0, done.stderr[-600:]
     stdout = done.stdout
     assert f"container {OTHER_CONTAINER_NAME}" in stdout, stdout
-    assert f"docker --context stub-local rm -f {OTHER_CONTAINER_NAME}" in stdout, stdout
+    assert f"docker --context {STUB_CONTEXT} rm -f {OTHER_CONTAINER_NAME}" in stdout, (
+        stdout
+    )
     assert "make clean-leftovers" not in stdout, (
         f"no target of this repository removes a container of another project: {stdout}"
     )
@@ -301,13 +303,17 @@ def test_the_listing_of_an_engine_with_no_leftovers_says_so(tmp_path: Path) -> N
 def test_the_removal_refuses_without_the_confirmation_and_removes_nothing(
     tmp_path: Path,
 ) -> None:
+    """The engine holds a removable container and no volume, so the only thing that
+    can stop this run is the confirmation: without it the guarded teardown would
+    proceed."""
     build = Build(tmp_path)
     answer_a_leftover_container(build)
+    build.kit.docker.answer("volume", "ls")
 
     done = build.make("clean-leftovers")
 
     assert done.returncode != 0
-    assert "CONFIRM=destroy" in done.stderr, done.stderr
+    assert "needs CONFIRM=destroy" in done.stderr, done.stderr
     assert engine_changes(build.kit) == [], "nothing was removed"
 
 
@@ -326,9 +332,9 @@ def test_the_confirmed_removal_asks_the_guard_and_takes_the_container(
     assert done.returncode == 0, done.stderr[-600:]
     calls = guard_calls(build)
     assert len(calls) == 1, f"the guard ran once, in the container: {stages(build)!r}"
-    assert removed_containers(build) == [OLD_CONTAINER_NAME], stages(build)
+    assert removed_containers(build) == [OLD_CONTAINER_ID], stages(build)
     assert removed_volumes(build) == [MOUNTED_VOLUME], stages(build)
-    assert PROFILE_CONTAINER_NAME not in removed_containers(build), stages(build)
+    assert PROFILE_CONTAINER_ID not in removed_containers(build), stages(build)
     assert WORKSPACE_VOLUME not in removed_volumes(build), stages(build)
 
 
@@ -379,7 +385,7 @@ def test_the_override_takes_the_orphan_volume_and_skips_the_guard(
     assert done.returncode == 0, done.stderr[-600:]
     assert guard_calls(build) == [], "ALLOW_UNPUSHED=1 does not ask the guard"
     assert "skipping the unpushed-work check" in done.stdout
-    assert removed_containers(build) == [OLD_CONTAINER_NAME], stages(build)
+    assert removed_containers(build) == [OLD_CONTAINER_ID], stages(build)
     assert removed_volumes(build) == [MOUNTED_VOLUME, ORPHAN_VOLUME], stages(build)
 
 
@@ -431,7 +437,7 @@ def test_the_upgrade_section_points_at_the_leftover_targets_and_the_lint_message
     section = _upgrade_section()
 
     assert "`make list-leftovers`" in section, section
-    assert "`make clean-leftovers`" in section, section
+    assert "`make clean-leftovers ALL=1 CONFIRM=destroy`" in section, section
     assert "CONFIRM=destroy" in section, section
     assert "ALLOW_UNPUSHED=1" in section, section
     assert "delete it" in section, (

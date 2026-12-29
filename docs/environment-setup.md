@@ -696,35 +696,31 @@ none of them needs more than these steps.
 - Two private files that an earlier release's `make init` made besides the two
   this release makes: one listed the AWS profiles and one the host
   credentials. A profile holds both now ([profiles.md](profiles.md)), and
-  nothing reads them, so they can be deleted.
-- A container that an earlier release built, which belongs to no profile. No
-  target removes it, so it goes first, with docker.
-  - The `docker` commands here act on the active docker context. A container
-    that an earlier release built on a remote engine is on that engine, which
-    the local one does not find, so point docker at it first with
-    `make remote INSTANCE=<name>`, naming the instance that `make profile-list`
-    shows under ENGINE for a container it lists, or the instance you built it
-    on otherwise, and back with `make local` afterwards.
-  - A checkout cloned into the default folder `general-dev` has a container
-    with the project label `general-dev`, so it is found: `make status` shows
-    it as `Profile  none, built before profiles`, and `make profile-list` as
-    `unknown profile`. `make clean ALL=1 CONFIRM=destroy` would remove it, and
-    the container of every profile with it.
-  - A checkout cloned into a folder with another name has a container with
-    the project label of that name, so no target lists it. Find it with
-    `docker ps -a --filter label=devcontainer.project`.
-  - Look in its workspace volume for work that exists nowhere else, then remove
-    the container with `docker rm -f <container>`, and then its volumes with
-    `docker volume rm <volume>`.
-- A volume named `general-dev-<branch>` that an earlier release made. A
-  profile of the same name has the workspace volume `general-dev-<name>`, so
-  its build refuses while the old one exists. Docker does not remove a volume
-  that a container mounts, stopped or not, so the container above is removed
-  first, and then `docker volume rm <volume>` removes the volume. So does the
-  `make clean PROFILE=<name> ALLOW_UNPUSHED=1` that the refusal names, once no
-  container holds it ([a volume with no
-  container](devcontainer.md#a-volume-with-no-container) says why
-  `ALLOW_UNPUSHED=1` is needed).
+  nothing reads them. `make lint` names each one it finds in the checkout and
+  says to delete it, and fails the lint until it is gone.
+- A container that an earlier release built, which belongs to no profile, and
+  a volume named `general-dev-<branch>` that such a container's checkout was
+  cloned into. `make list-leftovers` lists both, on the engine it addresses,
+  with the command that removes each, and changes nothing;
+  `make list-leftovers ALL=1` sweeps every engine. `make status` shows a
+  container of this checkout as `Profile  none, built before profiles`, and
+  `make profile-list` as `unknown profile`.
+  - The removal is `make clean-leftovers ALL=1 CONFIRM=destroy`, which takes
+    the containers this project built before profiles, and the branch-keyed
+    volumes nothing mounts, on every engine, behind the same unpushed-work
+    guard a `make clean` runs. A volume nothing mounts is work the guard has
+    looked at through no container, so it also needs
+    `ALLOW_UNPUSHED=1`; the refusal names the exact command
+    (`make clean-leftovers CONFIRM=destroy ALLOW_UNPUSHED=1`).
+  - A container of another project's name is listed, never removed: beside it
+    the inventory prints the `docker --context <context> rm -f <container>`
+    command that removes it, on the engine it was found on. Look in its
+    workspace volume for work that exists nowhere else first. Docker does not
+    remove a volume that a container mounts, stopped or not, so the container
+    is removed first, and then its volumes with
+    `docker volume rm <volume>` ([a volume with no
+    container](devcontainer.md#a-volume-with-no-container) says why
+    `ALLOW_UNPUSHED=1` is needed).
 - Keychain items stored under the old service. The default service is
   `devcontainer/general-dev/<NAME>`, with the project name this repository
   pins where an earlier release put the name of the folder it was cloned into,

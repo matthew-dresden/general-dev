@@ -2472,6 +2472,213 @@ rdc_clean() {
   rdc_for_each_selected rdc_clean_one "$persist"
 }
 
+# The names of the profiles the profiles repository holds, resolved once per run, and the
+# suffix that names a profile's Claude state volume. The leftover volume rule reads both:
+# a volume a live profile's name selects is that profile's, and no target of this
+# repository may name it a leftover. An empty list is an answer, not a failure: a
+# profiles repository that holds no profiles yet makes every prefix-matching unmounted
+# volume a leftover, which is then the truth. A refusal is the selection's own message,
+# passed on with its status.
+rdc_profile_names() {
+  if [ -n "${RDC_PROFILE_NAMES+x}" ]; then
+    return 0
+  fi
+  rd_require_cmd python3 "Install python3 (it asks the selection for the profile names)."
+  RDC_PROFILE_NAMES="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli profile-names)" || exit $?
+}
+
+rdc_claude_volume_suffix() {
+  if [ -n "${RDC_CLAUDE_VOLUME_SUFFIX+x}" ]; then
+    return 0
+  fi
+  rd_require_cmd python3 "Install python3 (it reads the volume-naming constant the profile holds)."
+  RDC_CLAUDE_VOLUME_SUFFIX="$(PYTHONPATH="$RD_PYTHONPATH" python3 -c 'from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX; print(CLAUDE_VOLUME_SUFFIX)')" || exit $?
+}
+
+# docker's field separator in the leftover listing, and the template that carries it: one
+# tab-separated line per container, five fields. Tab, not a space, because a space inside a
+# container name (legal, discouraged) would otherwise split a field, the same rule
+# devcontainer_config.containers states for its own template. A label a container does not
+# carry prints as an empty field, so the fields around it keep their places.
+RDC_FIELD_SEPARATOR=$'\t'
+RDC_LEFTOVER_PS_FORMAT="{{.ID}}${RDC_FIELD_SEPARATOR}{{.Names}}${RDC_FIELD_SEPARATOR}{{.State}}${RDC_FIELD_SEPARATOR}{{.Label \"devcontainer.project\"}}${RDC_FIELD_SEPARATOR}{{.Label \"devcontainer.profile\"}}"
+
+# Whether `name` is the name of a profile the profiles repository holds.
+rdc_is_a_profile_name() {
+  local candidate="$1" held
+  while IFS= read -r held; do
+    if [ "$held" = "$candidate" ]; then
+      return 0
+    fi
+  done <<< "$RDC_PROFILE_NAMES"
+  return 1
+}
+
+# Every container on this engine that the profile targets select by nothing, one
+# kind${RDC_FIELD_SEPARATOR}id${RDC_FIELD_SEPARATOR}name${RDC_FIELD_SEPARATOR}state${RDC_FIELD_SEPARATOR}project line each: `pre-profile` for a
+# container carrying this project's label and no profile label (the removal may take it,
+# behind its gates), `another-project` for one whose label names another project (listed,
+# never removed: label evidence cannot prove it is this project's). A container of a
+# profile is neither, and is in no line. The query reads every container that carries the
+# project label, whatever its value, which no other query of this script does. A line the
+# template does not shape is an error naming it, never a skipped container.
+rdc_leftover_containers() {
+  local listed id name state project profile kind
+  listed="$(rd_docker ps -a --filter "label=devcontainer.project" --format "$RDC_LEFTOVER_PS_FORMAT")" || exit $?
+  while IFS="$RDC_FIELD_SEPARATOR" read -r id name state project profile; do
+    if [ -z "$id" ]; then
+      continue
+    fi
+    if [ -z "$name" ] || [ -z "$state" ] || [ -z "$project" ] \
+      || [ "${profile#*"${RDC_FIELD_SEPARATOR}"}" != "$profile" ]; then
+      rd_die "docker ps reported a line the leftover template does not shape: id '${id}', name '${name}', state '${state}', project '${project}', profile '${profile}'"
+    fi
+    if [ "$project" = "$PROJECT_NAME" ]; then
+      if [ -n "$profile" ]; then
+        continue
+      fi
+      kind="pre-profile"
+    else
+      kind="another-project"
+    fi
+    printf '%s\n' "${kind}${RDC_FIELD_SEPARATOR}${id}${RDC_FIELD_SEPARATOR}${name}${RDC_FIELD_SEPARATOR}${state}${RDC_FIELD_SEPARATOR}${project}"
+  done <<< "$listed"
+}
+
+# Every branch-keyed workspace volume this engine holds that no container mounts and no
+# profile's name selects: a volume named for this project with a suffix that is neither a
+# profile's name nor a profile's name with the Claude state suffix. The mounted ones are
+# left to the teardown of the container that mounts them, which the container row of the
+# inventory names, so no volume is named twice. The shared volumes and the VS Code server
+# and extension volumes carry other names, so no list of them is needed here.
+rdc_leftover_volumes() {
+  local listed name suffix without_suffix mounters
+  rdc_profile_names
+  rdc_claude_volume_suffix
+  listed="$(rd_docker volume ls --format '{{.Name}}')" || exit $?
+  while IFS= read -r name; do
+    if [ -z "$name" ]; then
+      continue
+    fi
+    case "$name" in
+      "${PROJECT_NAME}-"*) ;;
+      *) continue ;;
+    esac
+    suffix="${name#"${PROJECT_NAME}-"}"
+    if [ -z "$suffix" ]; then
+      continue
+    fi
+    if rdc_is_a_profile_name "$suffix"; then
+      continue
+    fi
+    without_suffix="${suffix%"${RDC_CLAUDE_VOLUME_SUFFIX}"}"
+    if [ "$without_suffix" != "$suffix" ] && rdc_is_a_profile_name "$without_suffix"; then
+      continue
+    fi
+    mounters="$(rd_docker ps -aq --filter "volume=${name}")" || exit $?
+    if [ -n "$mounters" ]; then
+      continue
+    fi
+    printf '%s\n' "$name"
+  done <<< "$listed"
+}
+
+# The read-only half of the leftovers: what this engine holds that no target selects,
+# each with the command that removes it. A container of this project before profiles is
+# removed by this repository's gated target; a container of another project name only by
+# the docker command its row carries, which names the context, so it works whatever
+# docker is pointed at.
+rdc_list_leftovers() {
+  local context containers volumes kind id name state project
+  rdc_profile_names
+  rdc_claude_volume_suffix
+  context="$(docker context show 2> /dev/null || printf 'unknown')"
+  containers="$(rdc_leftover_containers)" || exit $?
+  volumes="$(rdc_leftover_volumes)" || exit $?
+  if [ -z "$containers" ] && [ -z "$volumes" ]; then
+    rd_ok "none on context '${context}': no container before profiles, none of another project, and no branch-keyed volume"
+    return 0
+  fi
+  printf "Leftovers on context '%s':\n" "$context"
+  while IFS="$RDC_FIELD_SEPARATOR" read -r kind id name state project; do
+    if [ -z "$id" ]; then
+      continue
+    fi
+    if [ "$kind" = "pre-profile" ]; then
+      printf 'container %s [%s] carries project %s and no profile label\n' "$name" "$state" "$project"
+      printf '  remove it and what it mounts: %smake clean-leftovers CONFIRM=destroy%s\n' "$RD_BOLD" "$RD_RESET"
+    else
+      printf 'container %s [%s] carries project %s, which is not the name this project pins\n' "$name" "$state" "$project"
+      printf '  remove it yourself: %sdocker --context %s rm -f %s%s\n' "$RD_BOLD" "$context" "$name" "$RD_RESET"
+    fi
+  done <<< "$containers"
+  while IFS= read -r name; do
+    if [ -z "$name" ]; then
+      continue
+    fi
+    printf 'volume %s is a workspace volume named for a branch, and no container mounts it\n' "$name"
+    printf '  remove it: %smake clean-leftovers CONFIRM=destroy ALLOW_UNPUSHED=1%s\n' "$RD_BOLD" "$RD_RESET"
+  done <<< "$volumes"
+}
+
+# The gated half: remove what the inventory names for this project, and nothing else.
+# The confirmation comes first, because the target acts on whatever it finds, so unlike
+# the clean of one named profile it is never unconfirmed. Every other check comes before
+# the first removal: the profile names (a refusal there is the selection's own, and
+# nothing has been touched), the collections, and, before any container is torn down, the
+# refusal for a branch-keyed volume nothing mounts, which is work the unpushed-work guard
+# has looked at through no container, since it has none to run in. That is the same
+# semantic an orphaned workspace volume has always had, and ALLOW_UNPUSHED=1 is the same
+# override. Each container goes through the guarded teardown a profile's container goes
+# through (rdc_clean_one), the guard included. A container of another project name is
+# logged as left as it is, and no command of this run addresses it.
+rdc_clean_leftovers() {
+  local containers volumes kind id name state project
+  if [ "${CONFIRM:-}" != "destroy" ]; then
+    rd_fail "Removing what profiles left behind needs CONFIRM=destroy" \
+      "The target acts on every container of this project that carries no profile label, and" \
+      "on every branch-keyed volume, so the exact command that confirms it is stated here." \
+      "" \
+      "Run it:  ${RD_BOLD}make clean-leftovers CONFIRM=destroy${RD_RESET}"
+  fi
+  rdc_profile_names
+  rdc_claude_volume_suffix
+  containers="$(rdc_leftover_containers)" || exit $?
+  volumes="$(rdc_leftover_volumes)" || exit $?
+  if [ -z "$containers" ] && [ -z "$volumes" ]; then
+    rd_ok "none to remove: no container before profiles, none of another project, and no branch-keyed volume"
+    return 0
+  fi
+  if [ -n "$volumes" ] && [ "${ALLOW_UNPUSHED:-0}" != "1" ]; then
+    rd_fail "Nothing has looked at what these branch-keyed volumes hold" \
+      "The unpushed-work guard runs inside a container, and no container mounts a volume" \
+      "named here, so the guard has nowhere to run. Each holds the clone of a checkout at" \
+      "a branch, which may exist nowhere else, so it is not removed unasked." \
+      "" \
+      "$(rd_quote "$volumes")" \
+      "" \
+      "Remove them with the containers:  ${RD_BOLD}make clean-leftovers CONFIRM=destroy ALLOW_UNPUSHED=1${RD_RESET}"
+  fi
+  while IFS="$RDC_FIELD_SEPARATOR" read -r kind id name state project; do
+    if [ -z "$id" ]; then
+      continue
+    fi
+    if [ "$kind" = "pre-profile" ]; then
+      rdc_clean_one remove "$id"
+    else
+      rd_log "container ${name} carries project ${project}, which is not the name this project pins, so it is left as it is"
+    fi
+  done <<< "$containers"
+  while IFS= read -r name; do
+    if [ -z "$name" ]; then
+      continue
+    fi
+    rd_log "removing branch-keyed volume ${name}, ALLOW_UNPUSHED=1 skipped the unpushed-work guard"
+    rd_docker volume rm "$name" > /dev/null
+  done <<< "$volumes"
+  rd_ok "removed what profiles left behind on this engine"
+}
+
 # Everything the build that follows needs is checked before the first thing is removed: the tools,
 # the files, the credential and the configuration (decision D21). The teardown refuses on its own
 # account too (the unpushed-work guard, an orphaned workspace volume), and does so before it removes.
@@ -2620,6 +2827,8 @@ case "$RDC_COMMAND" in
   verify) rdc_require_docker && rdc_verify_container ;;
   profile-diff) rdc_require_docker && rdc_profile_diff ;;
   clean) rdc_require_docker && rdc_clean remove clean ;;
+  list-leftovers) rdc_require_docker && rdc_list_leftovers ;;
+  clean-leftovers) rdc_require_docker && rdc_clean_leftovers ;;
   rebuild) rdc_require_docker && rdc_rebuild ;;
-  *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|reopen|vscode-server|check|build|push-creds|verify|profile-diff|clean|rebuild>" ;;
+  *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|reopen|vscode-server|check|build|push-creds|verify|profile-diff|clean|list-leftovers|clean-leftovers|rebuild>" ;;
 esac

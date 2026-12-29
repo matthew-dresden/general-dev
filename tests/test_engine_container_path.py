@@ -1679,8 +1679,14 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
         f'export FAKE_DOCKER_LOG="{log}"\n'
         'export INSTANCE="fake-inst"\n'
         'export PROFILE="clean-profile"\n'
+        # The selection `make` exports for one profile: every volume name the script
+        # reads, handed as make hands them, since a name this script derives itself
+        # could disagree with the one the override mounted.
         f'export WORKSPACE_VOLUME="{repo.workspace_volume("clean-profile")}"\n'
         f'export CLAUDE_VOLUME="{repo.claude_volume("clean-profile")}"\n'
+        f'export VSCODE_SERVER_VOLUME="{repo.vscode_server_volume("clean-profile")}"\n'
+        "export VSCODE_EXTENSIONS_VOLUME="
+        f'"{repo.vscode_extensions_volume("clean-profile")}"\n'
         f'export REPO_SHELL_ENV="{tmp_path / "no-shell-env"}"\n'
         f'"{_CONTAINER_SH}" clean\n'
     )

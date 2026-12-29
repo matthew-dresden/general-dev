@@ -30,12 +30,18 @@ from build_support import (
     CLAUDE_VOLUME,
     NO_SUCH_VOLUME,
     PROFILE,
+    PROJECT,
     WORKSPACE_VOLUME,
     Build,
     engine_changes,
 )
 from superseded_terms import hits_in
 from test_container_lifecycle import CONTAINER, a_container
+
+# The profile's own VS Code volumes, which a build makes beside the Claude volume
+# before it seeds the workspace volume.
+SERVER_VOLUME = f"vscode-server-{PROJECT}-{PROFILE}"
+EXTENSIONS_VOLUME = f"vscode-extensions-cache-{PROJECT}-{PROFILE}"
 
 
 def _up_calls(build: Build) -> list[str]:
@@ -428,8 +434,13 @@ def test_volume_that_appears_between_the_check_and_create_is_refused_and_not_rem
     created = [
         line for line in engine_changes(build.kit) if line.startswith("volume create")
     ]
-    assert [line.split()[-1] for line in created] == [CLAUDE_VOLUME], (
-        "the volume is refused before the build creates or fills it"
+    assert [line.split()[-1] for line in created] == [
+        CLAUDE_VOLUME,
+        SERVER_VOLUME,
+        EXTENSIONS_VOLUME,
+    ], (
+        "the workspace volume is refused before the build creates or fills it, and "
+        "only the volumes a build makes before the seed are there"
     )
     assert f"volume '{WORKSPACE_VOLUME}' appeared" in said, said
 

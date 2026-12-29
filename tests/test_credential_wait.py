@@ -31,7 +31,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from build_support import Build, command_status, engine_changes
+from build_support import WORKSPACE_VOLUME, Build, command_status, engine_changes
 from command_wait_support import deadline_seconds
 from conftest import _function_body
 from credential_shell_support import (
@@ -292,7 +292,7 @@ def test_a_helper_that_answers_the_check_and_not_the_clone_ends_the_seed(
     assert not [
         line
         for line in changes
-        if line.startswith("volume create") and "claude" not in line
+        if line.startswith("volume create") and line.split()[-1] == WORKSPACE_VOLUME
     ], "the workspace volume was not made"
     assert [
         call for call in build.kit.devcontainer.calls() if call.argv[0] == "up"

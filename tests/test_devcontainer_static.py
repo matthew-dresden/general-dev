@@ -21,8 +21,6 @@ from typing import Any
 
 import pytest
 from build_support import (
-    PROJECT,
-    SERVER_VOLUMES,
     bundle_features,
     feature_basename,
     static_features,
@@ -79,17 +77,11 @@ def test_the_container_is_named_and_labeled_for_the_pinned_project() -> None:
     )
 
 
-def test_the_vscode_server_volumes_are_named_for_the_pinned_project() -> None:
-    mounts = _list_of("mounts")
-
-    assert mounts == [
-        {
-            "type": "volume",
-            "source": f"{source.removesuffix(f'-{PROJECT}')}-{repo.PROJECT_NAME}",
-            "target": target,
-        }
-        for source, target in SERVER_VOLUMES
-    ]
+def test_the_file_declares_no_mounts() -> None:
+    """The two VS Code mounts are per profile (issue #108), so the override composes
+    every mount the container gets and the file names none: a mount here would be one
+    shared by every profile's container on the engine."""
+    assert "mounts" not in _config()
 
 
 def test_the_file_holds_the_core_features_in_gd_kit_order_and_nothing_else() -> None:

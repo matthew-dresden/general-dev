@@ -103,13 +103,10 @@ CONFIG_DIR = f"/Users/developer/{CHECKOUT}/.devcontainer"
 
 WORKSPACES_ROOT = "/workspaces"
 CLAUDE_STATE_DIR = "/home/vscode/.claude-state"
-SERVER_VOLUMES = (
-    ("vscode-server-general-dev", "/home/vscode/.vscode-server/bin"),
-    (
-        "vscode-extensions-cache-general-dev",
-        "/home/vscode/.vscode-server/extensionsCache",
-    ),
-)
+# The two mount targets the override puts a profile's VS Code volumes over (issue
+# #108). The retired static pair mounted these same targets on every profile.
+VSCODE_SERVER_TARGET = "/home/vscode/.vscode-server/bin"
+VSCODE_EXTENSIONS_TARGET = "/home/vscode/.vscode-server/extensionsCache"
 
 # The local engine's context in these runs, set so a developer's own configuration
 # cannot decide it.
@@ -310,10 +307,6 @@ def base_configuration(**configuration: object) -> dict[str, object]:
             f"{CHECKOUT}-0123456789ab",
             "--label",
             f"devcontainer.project={CHECKOUT}",
-        ],
-        "mounts": [
-            {"type": "volume", "source": source, "target": target}
-            for source, target in SERVER_VOLUMES
         ],
         "postCreateCommand": "bash .devcontainer/postcreate-wrapper.sh",
     }
@@ -733,6 +726,8 @@ def remote_environment(
         PROFILE_REF="a-ref",
         WORKSPACE_VOLUME=WORKSPACE_VOLUME,
         CLAUDE_VOLUME=CLAUDE_VOLUME,
+        VSCODE_SERVER_VOLUME=f"vscode-server-{PROJECT}-{PROFILE}",
+        VSCODE_EXTENSIONS_VOLUME=f"vscode-extensions-cache-{PROJECT}-{PROFILE}",
         SKIP_SECRETS_CHECK="1",
         **{"TOOL_REF": "", **settings, **env},
     )

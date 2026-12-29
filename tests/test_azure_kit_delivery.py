@@ -462,6 +462,46 @@ def test_the_boot_fetches_verifies_and_unpacks_before_the_unit_installs() -> Non
     )
 
 
+def test_the_gate_creates_its_unpack_target_before_extracting_into_it() -> None:
+    """The gate creates the directory it unpacks into, in the same arm, first.
+
+    The azure gate unpacks into `/opt/gd-relay` today only because the
+    `write_files` block happens to drop two files into it and cloud-init
+    creates parent directories of every file it writes: the guarantee rides
+    the listener files' layout, not the unpack's own arm, and moving or
+    removing those files would reproduce gcp's first-boot failure (U33c's
+    live round watched `tar` die on the same extraction with no creation
+    before it). The pin holds the by-construction statement: it reads the
+    extraction's `-C` target out of the gate's own `tar` line and requires
+    exactly one explicit creation of that target, positioned before the
+    extraction, failing loudly the way every other gate miss does.
+    """
+    gate = _kit_gate_entry(_read(_CLOUD_INIT))
+    extractions = re.findall(r'tar -xzf "\$KIT_TMP" -C (\S+) --no-same-owner', gate)
+    assert len(extractions) == 1, (
+        "exactly one tar extraction may unpack the kit archive; found "
+        f"{len(extractions)}"
+    )
+    target = extractions[0]
+    creations = re.findall(rf"install -d -m 0755 {re.escape(target)} \|\| \{{", gate)
+    assert len(creations) == 1, (
+        f"the kit gate must create its unpack target {target!r} explicitly, "
+        "exactly once, before extracting into it: the unpack's directory "
+        "must exist by the gate's own construction, never by the accident "
+        "of the write_files entries that happen to land beside it"
+    )
+    assert gate.index(f"install -d -m 0755 {target} || {{") < gate.index(
+        f'tar -xzf "$KIT_TMP" -C {target} --no-same-owner'
+    ), (
+        f"the creation of {target!r} must precede the extraction into it: "
+        "creating the directory after the unpack leaves the first boot's "
+        "extraction failing against a directory that does not exist yet"
+    )
+    assert f"FATAL: the relay directory {target} could not be created" in gate, (
+        "the creation's failure must be loud, naming the step, never a fallback"
+    )
+
+
 def test_the_gate_logs_its_named_steps() -> None:
     """The journal carries one named line per gate step, for the live round."""
     gate = _kit_gate_entry(_read(_CLOUD_INIT))

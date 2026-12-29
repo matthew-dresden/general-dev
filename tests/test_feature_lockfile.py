@@ -31,11 +31,13 @@ from __future__ import annotations
 
 import importlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from pathlib import Path
 from types import ModuleType
 
 import pytest
 from build_support import REPO_CONFIG_DIR, bundle_features, read_features
+from gd_kit.nesting import MAX_NESTING_DEPTH, TOO_DEEP
 from gd_kit.profile.bundles import BUNDLES
 from markdown_blocks import collapse
 
@@ -277,3 +279,155 @@ def test_the_subset_refuses_a_feature_the_lockfile_does_not_hold_naming_it() -> 
 
 def test_the_subset_of_nothing_is_an_empty_lock() -> None:
     assert _module().subset_features(_union("first"), []) == {"features": {}}
+
+
+# ---------------------------------------------------------------------------
+# the lockfile reader and the materialized subset
+# ---------------------------------------------------------------------------
+
+
+def _union_file(tmp_path: Path, *ids: str) -> Path:
+    """The lock document `_union` builds for `ids`, written where `read_lock`
+    reads one."""
+    path = tmp_path / "devcontainer-lock.json"
+    path.write_text(json.dumps(_union(*ids)), encoding="utf-8")
+    return path
+
+
+def _deep_text(levels: int) -> str:
+    """JSON text of `levels` nested arrays, one deeper than any document the
+    repository reads."""
+    return "[" * levels + "]" * levels
+
+
+def _refused_lock(action: Callable[..., object], *arguments: object) -> str:
+    """The message of the `LockfileError` the call raises, so each refusal case
+    asserts on what the error says and not on which line raised."""
+    module = _module()
+    with pytest.raises(module.LockfileError) as raised:
+        action(*arguments)
+    return str(raised.value)
+
+
+def test_read_lock_returns_each_entry_as_the_file_wrote_it(tmp_path: Path) -> None:
+    path = _union_file(tmp_path, "alpha", "beta")
+
+    features = _module().read_lock(path)
+
+    assert list(features) == ["alpha", "beta"]
+    alpha = features["alpha"]
+    assert isinstance(alpha, dict)
+    assert alpha["integrity"] == "sha256:" + "0" * 64
+
+
+def test_read_lock_refuses_a_file_it_cannot_read_naming_it(tmp_path: Path) -> None:
+    path = tmp_path / "absent-lock.json"
+
+    message = _refused_lock(_module().read_lock, path)
+
+    assert "cannot be read" in message
+    assert path.name in message
+
+
+def test_read_lock_refuses_text_that_is_not_json_naming_the_file(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "devcontainer-lock.json"
+    path.write_text("not json at all", encoding="utf-8")
+
+    message = _refused_lock(_module().read_lock, path)
+
+    assert path.name in message
+
+
+def test_read_lock_refuses_a_document_nested_past_the_limit_naming_the_file(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "devcontainer-lock.json"
+    path.write_text(_deep_text(MAX_NESTING_DEPTH + 1), encoding="utf-8")
+
+    message = _refused_lock(_module().read_lock, path)
+
+    assert path.name in message
+    assert TOO_DEEP in message
+
+
+def test_read_lock_refuses_a_document_that_holds_no_object_under_features(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "devcontainer-lock.json"
+    path.write_text(json.dumps({"features": []}), encoding="utf-8")
+
+    message = _refused_lock(_module().read_lock, path)
+
+    assert "holds no object under 'features'" in message
+    assert path.name in message
+
+
+def test_materialize_writes_the_subset_of_the_override_beside_it(
+    tmp_path: Path,
+) -> None:
+    union_path = _union_file(tmp_path, "alpha", "beta")
+    override_path = tmp_path / "override.json"
+    override_path.write_text(
+        json.dumps({"image": "example", "features": {"beta": {}}}), encoding="utf-8"
+    )
+    out_path = tmp_path / "devcontainer-lock.json"
+
+    _module().materialize(union_path, override_path, out_path)
+
+    written = json.loads(out_path.read_text(encoding="utf-8"))
+    assert list(_entry_features(written)) == ["beta"]
+    assert written == _module().subset_features(_union("alpha", "beta"), ["beta"])
+
+
+def test_materialize_refuses_an_override_it_cannot_read(tmp_path: Path) -> None:
+    union_path = _union_file(tmp_path, "alpha")
+    override_path = tmp_path / "absent-override.json"
+    out_path = tmp_path / "out.json"
+
+    message = _refused_lock(_module().materialize, union_path, override_path, out_path)
+
+    assert "cannot be read" in message
+    assert override_path.name in message
+    assert not out_path.exists()
+
+
+def test_materialize_refuses_an_override_that_is_not_json(tmp_path: Path) -> None:
+    union_path = _union_file(tmp_path, "alpha")
+    override_path = tmp_path / "override.json"
+    override_path.write_text("{not json", encoding="utf-8")
+    out_path = tmp_path / "out.json"
+
+    message = _refused_lock(_module().materialize, union_path, override_path, out_path)
+
+    assert override_path.name in message
+    assert not out_path.exists()
+
+
+def test_materialize_refuses_an_override_nested_past_the_limit(
+    tmp_path: Path,
+) -> None:
+    union_path = _union_file(tmp_path, "alpha")
+    override_path = tmp_path / "override.json"
+    override_path.write_text(_deep_text(MAX_NESTING_DEPTH + 1), encoding="utf-8")
+    out_path = tmp_path / "out.json"
+
+    message = _refused_lock(_module().materialize, union_path, override_path, out_path)
+
+    assert override_path.name in message
+    assert TOO_DEEP in message
+
+
+def test_materialize_refuses_an_override_that_resolves_no_features(
+    tmp_path: Path,
+) -> None:
+    union_path = _union_file(tmp_path, "alpha")
+    override_path = tmp_path / "override.json"
+    override_path.write_text(json.dumps({"image": "example"}), encoding="utf-8")
+    out_path = tmp_path / "out.json"
+
+    message = _refused_lock(_module().materialize, union_path, override_path, out_path)
+
+    assert "resolves no features" in message
+    assert not out_path.exists()

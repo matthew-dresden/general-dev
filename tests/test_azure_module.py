@@ -296,12 +296,14 @@ def test_cloud_init_writes_the_kit_beside_the_listener_in_repository_shape() -> 
 def test_the_compute_module_reads_the_kit_package_for_the_delivery() -> None:
     """The delivery rides the same b64 pipeline as the listener and its unit: the
     module reads every `*.py` under the kit package into `relay_kit_b64` and hands the
-    map to the template."""
+    map to the template. The walk consumes the module's one declared base path
+    (`relay_kit_src`, whose exact value and rendering pins live in
+    `tests/test_azure_kit_walk.py`), so the pipeline and the path cannot drift
+    apart."""
     main_text = _read_code(_AZURE / "modules" / "compute" / "main.tf")
-    assert (
-        'fileset("${path.module}/../../../packages/gd-kit/src/gd_kit", "**/*.py")'
-        in main_text
-    ), "the module reads the kit package beside the repository root"
+    assert 'fileset(local.relay_kit_src, "**/*.py")' in main_text, (
+        "the module reads the kit package through the declared base path"
+    )
     assert "relay_kit_b64        = local.relay_kit_b64" in main_text
     cloud_init_text = _read_code(_CLOUD_INIT)
     assert "${kit_b64}" in cloud_init_text

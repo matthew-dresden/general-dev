@@ -807,6 +807,44 @@ def test_instance_stop_delegates_with_the_recorded_id_and_region(
     )
 
 
+def test_instance_start_delegates_with_the_recorded_id_and_region(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    _instance_docker_config: Path,
+) -> None:
+    """`instance-start` issues the start, waits for the power state and the
+    SSM agent, and prints one completion line naming the instance."""
+    root = _git_root_with_origin(tmp_path)
+    instance_ops = _import_instance_ops()
+    name = _instance_name()
+    instance_id = _instance_id()
+    instance_ops.link_id(root, name, instance_id)
+    runner = _InstanceFakeRunner()
+    runner.queue(_instance_ok("{}\n"))  # start-instances
+    runner.queue(_instance_ok("running\n"))  # first poll observes the target state
+    runner.queue(_instance_ok("Online\n"))  # the agent's ping status
+    monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
+
+    exit_code = run_cli(
+        monkeypatch, root, ["instance-start", name, "--region", _INSTANCE_REGION]
+    )
+
+    out = capsys.readouterr().out
+    assert exit_code == 0
+    assert f"'{name}'" in out
+    assert "SSM agent" in out
+    assert runner.calls[0] == (
+        "aws",
+        "ec2",
+        "start-instances",
+        "--instance-ids",
+        instance_id,
+        "--region",
+        _INSTANCE_REGION,
+    )
+
+
 def test_instance_status_json_prints_one_object(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1015,6 +1053,30 @@ def test_azure_wait_agent_without_a_record_names_the_deploy(
     assert exit_code == 1
     err = capsys.readouterr().err
     assert "engine-address.json" in err
+    assert f"make instance-deploy INSTANCE={name}" in err
+
+
+def test_azure_wait_agent_refuses_a_record_with_no_usable_vm_pair(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A record that is there but carries no usable `resource_group` and
+    `vm_name` is the half-written one a redeploy rewrites: nothing waits on
+    a pair that names no VM."""
+    from devcontainer_config import instances as instances_module
+
+    root = _git_root_with_origin(tmp_path)
+    name = _instance_name("azinst")
+    (root / "remote-instances" / name).mkdir(parents=True)
+    instances_module.write_engine_address(root, name, {"relay_namespace": "gd-x"})
+
+    exit_code = run_cli(monkeypatch, root, ["azure-wait-agent", name])
+
+    assert exit_code == 1
+    err = capsys.readouterr().err
+    assert "resource_group" in err
+    assert "vm_name" in err
     assert f"make instance-deploy INSTANCE={name}" in err
 
 
@@ -1287,6 +1349,40 @@ def test_gcp_project_id_and_secrets_prefix_print_one_line_from_the_record(
     captured = capsys.readouterr()
     assert exit_code == 0
     assert captured.out == "sandbox\n"
+
+
+def test_secrets_vault_prints_one_line_from_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`secrets-vault` prints the record's vault and nothing else; a missing
+    record names the deploy that writes it, the same refusal every other
+    accessor on the record raises."""
+    from devcontainer_config import instances as instances_module
+
+    root = _git_root_with_origin(tmp_path)
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
+
+    exit_code = run_cli(monkeypatch, root, ["secrets-vault", "sandbox"])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "make instance-deploy INSTANCE=sandbox" in captured.err
+
+    vault = f"gd-vault-{uuid.uuid4().hex[:8]}"
+    instances_module.write_engine_address(
+        root,
+        "sandbox",
+        {
+            "vault_name": vault,
+            "relay_namespace": "gd.servicebus.windows.net",
+            "hybrid_connection": "gd-conn",
+        },
+    )
+    exit_code = run_cli(monkeypatch, root, ["secrets-vault", "sandbox"])
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.out == f"{vault}\n"
 
 
 def test_gcp_secrets_prefix_refuses_an_unsanitized_prefix(

@@ -3799,3 +3799,170 @@ def test_issue_server_names_the_certificate_of_an_authority_that_is_a_refused_li
 
     _names_the_refusal(error, paths.ca_cert, errno.ENAMETOOLONG)
     assert "no certificate authority" not in str(error)
+
+
+# ---------------------------------------------------------------------------
+# The last refusals and branches of the clients and the two handlers the
+# kind selection ends at, each proven directly over the seam the client or
+# handler already takes.
+# ---------------------------------------------------------------------------
+
+
+def test_a_response_that_parses_but_is_not_an_object_is_refused() -> None:
+    certs = _import_certs()
+
+    error = raised_error(
+        lambda: certs._parse_response_json(
+            '["a list"]', "/devcontainer/i/tls/ca.pem", certs.GET_PARAMETER_OP
+        ),
+        certs.ParameterStoreError,
+    )
+
+    assert "not a JSON object" in str(error)
+
+
+def test_the_unclassified_write_remedy_reads_the_parameter_back() -> None:
+    """The write's remediation is a metadata read-back, never a re-submission:
+    re-submitting would mean typing the parameter value on a command line."""
+    certs = _import_certs()
+
+    said = certs._unclassified_failure_next_step(
+        "/devcontainer/i/tls/ca.pem", certs.PUT_PARAMETER_OP
+    )
+
+    assert "aws ssm get-parameter --name /devcontainer/i/tls/ca.pem" in said
+    assert "--output json" in said
+    assert "put-parameter --value" not in said
+
+
+def test_a_read_that_answers_without_a_parameter_value_is_refused() -> None:
+    certs = _import_certs()
+    runner = _QueuedRunner()
+    runner.queue(_ok({"Version": 1}))
+    client = certs.ParameterStoreClient(runner)
+
+    error = raised_error(
+        lambda: client.read_parameter("/devcontainer/i/tls/ca.pem"),
+        certs.ParameterStoreError,
+    )
+
+    assert "no 'Parameter.Value' field" in str(error)
+
+
+def test_a_write_that_names_a_description_carries_it_in_the_document() -> None:
+    certs = _import_certs()
+    runner = _QueuedRunner()
+    runner.queue(_ok({"Version": 3}))
+    client = certs.ParameterStoreClient(runner)
+
+    version = client.write_parameter(
+        "/devcontainer/i/tls/ca.pem",
+        "a value",
+        "String",
+        description="written by a test",
+    )
+
+    assert version == 3
+    (document,) = [json.loads(raw) for raw in runner.documents]
+    assert document["Description"] == "written by a test"
+
+
+def test_a_vault_read_that_answers_with_nothing_is_refused() -> None:
+    certs = _import_certs()
+    runner = _QueuedRunner()
+    runner.queue(
+        subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+    )
+    client = certs.KeyVaultClient(runner, vault_name="gd-vault")
+
+    error = raised_error(
+        lambda: client.read_secret(certs.AZURE_CA_NAME), certs.KeyVaultError
+    )
+
+    assert "returned nothing" in str(error)
+    assert "gd-vault" in str(error)
+
+
+def test_the_vault_value_decode_keeps_an_escape_it_does_not_know_as_itself() -> None:
+    """`\\n`, `\\t` and `\\\\` decode; any other escaped byte stays the pair
+    it was written as, so nothing of the secret is invented or lost."""
+    certs = _import_certs()
+
+    assert certs._tsv_value("a\\nb\\tc\\\\d\\qe") == "a\nb\tc\\d\\qe"
+
+
+def _an_ec2_repo_root(tmp_path: Path, instance: str) -> Path:
+    """A repository root whose `instance` directory declares no cloud kind, which
+    `read_kind` reads as the ec2 kind."""
+    instance_dir = tmp_path / "remote-instances" / instance
+    instance_dir.mkdir(parents=True)
+    instance_dir.joinpath("terragrunt.hcl").write_text(
+        'include "remote" {\n  path = "${dirname(find_in_parent_folders(\'root.hcl"))}'
+        '/_envcommon/remote-aws.hcl"\n}\n',
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_publish_routes_an_ec2_instance_to_parameter_store(
+    issued_material: _IssuedMaterial,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    certs = issued_material.certs
+    instance = issued_material.paths.instance
+    monkeypatch.setattr(
+        certs.repo, "find_root", lambda _cwd: _an_ec2_repo_root(tmp_path, instance)
+    )
+    runner = _RecordingRunner()
+    monkeypatch.setattr(certs, "subprocess_runner", runner)
+    certs_root = Path(str(issued_material.paths.root))
+
+    exit_code = certs.main(
+        ["publish", "--instance", instance, "--root", str(certs_root)]
+    )
+
+    assert exit_code == 0
+    expected = [entry.parameter_path for entry in certs.publication_set(instance)]
+    assert sorted(runner._stored) == sorted(expected)
+    assert capsys.readouterr().out.splitlines() == [
+        f"published {path}" for path in expected
+    ]
+
+
+def test_publish_reports_a_root_that_is_no_repository_naming_what_was_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`publish` reads the kind before it issues anything: a root it cannot
+    resolve ends the run with the refusal of the resolver, and nothing was
+    issued."""
+    certs = _import_certs()
+    instance = f"ec2-{uuid.uuid4().hex[:8]}"
+
+    def refused_root(_cwd: Path) -> Path:
+        raise certs.repo.RepoError(f"no repository above {_cwd}")
+
+    monkeypatch.setattr(certs.repo, "find_root", refused_root)
+
+    assert certs.main(["publish", "--instance", instance]) == 1
+    assert "no repository above" in capsys.readouterr().err
+
+
+def test_publication_set_reports_a_root_that_is_no_repository_the_same_way(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    certs = _import_certs()
+    instance = f"ec2-{uuid.uuid4().hex[:8]}"
+
+    def refused_root(_cwd: Path) -> Path:
+        raise certs.repo.RepoError(f"no repository above {_cwd}")
+
+    monkeypatch.setattr(certs.repo, "find_root", refused_root)
+
+    assert certs.main(["publication-set", "--instance", instance]) == 1
+    assert "no repository above" in capsys.readouterr().err

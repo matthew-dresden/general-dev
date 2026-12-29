@@ -1,0 +1,524 @@
+"""The gcp compute module's bounded gd_kit archive delivery, the azure twin.
+
+The brief's scope fence keeps azure and gcp structurally parallel, and both
+get the delivery in this change: the kit leaves boot data on both engines
+and arrives as a fetched, verified archive from the engine's own storage.
+The gcp composition ships no relay listener (its transport is google's IAP
+front end, which U47's report records), so its delivery is the same bounded
+pipeline without the unit installation: the same corrected walk feeds a
+deterministic tar.gz archive, the platform unit owns a private bucket, the
+instance's service account carries exactly the read grant on it, and the
+boot fetches, verifies and unpacks the archive into the same canonical
+`/opt/gd-relay` tree the azure VM carries, failing loudly on every miss.
+
+The suite keeps the provider-module discipline (`tests/test_gcp_module.py`,
+`tests/test_azure_kit_delivery.py`): nothing here downloads a provider or
+touches a cloud. The `terraform` runs are local, zero-provider evaluations
+of throwaway fixtures under pytest's tmp path, bounded by the same
+configurable-timeout pattern as the other suites; the walk pins evaluate
+the committed `locals` block verbatim against mirrors of both layouts the
+module is applied in, exactly as `tests/test_azure_kit_walk.py` does for
+the azure twin. A missing terraform binary fails with the install hint
+rather than passing vacuously.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import uuid
+from pathlib import Path
+
+import pytest
+from conftest import _repo_root
+from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.executables import resolve_executable
+
+# The variable and the default bounding the `terraform` commands this suite runs.
+_TIMEOUT_ENV_VAR = "GCP_KIT_DELIVERY_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
+
+_GCP = _repo_root() / "provider" / "gcp"
+_COMPUTE_DIR = _GCP / "modules" / "compute"
+_COMPUTE_MAIN = _COMPUTE_DIR / "main.tf"
+_BOOT_USER_DATA = _COMPUTE_DIR / "boot-user-data.yaml"
+_PLATFORM_MAIN = _GCP / "modules" / "platform" / "main.tf"
+_PLATFORM_VARIABLES = _GCP / "modules" / "platform" / "variables.tf"
+_PLATFORM_OUTPUTS = _GCP / "modules" / "platform" / "outputs.tf"
+_ROOT_COMPOSITION = _GCP / "remote-gcp-vm.tf"
+_ROOT_VARIABLES = _GCP / "variables.tf"
+_KIT_PACKAGE = _repo_root() / "packages" / "gd-kit" / "src" / "gd_kit"
+
+# google's cap on a metadata value, in bytes: declared platform data. The
+# user-data payload rides instance metadata plain-text (no base64), and the
+# 256 KiB metadata value cap is the bound a re-embedding of the kit would
+# breach (the kit's raw size alone is 312,575 bytes).
+_GCP_METADATA_VALUE_CAP_BYTES = 256 * 1024
+
+# The one declared base path the walk feeds the archive through: the same
+# four levels up from the module directory to the tree root, which hold in
+# this tree too because the module sits at the same depth as its azure twin.
+_KIT_SRC_DECLARATION = (
+    'relay_kit_src = "${path.module}/../../../../packages/gd-kit/src/gd_kit"'
+)
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _read_code(path: Path) -> str:
+    """`_read`, with full-line `#` comments stripped (the same helper as the
+    other provider suites: doctrine pins scan code shapes, and comments quote
+    those shapes)."""
+    return "\n".join(
+        line
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if not line.lstrip().startswith("#")
+    )
+
+
+def _terraform() -> str:
+    """The terraform binary, or a hard failure with the install hint."""
+    if shutil.which("terraform") is None:
+        pytest.fail(
+            "terraform is not on PATH; the delivery's rendering contract "
+            "cannot be checked without it. Install it: "
+            "brew install terraform (macOS) or see hashicorp's install guide."
+        )
+    return resolve_executable("terraform")
+
+
+def _timeout() -> float:
+    return read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+
+
+def _committed_locals_block() -> str:
+    """The gcp compute module's `locals` block, extracted verbatim."""
+    text = _read(_COMPUTE_MAIN)
+    match = re.search(r"^locals \{.*?^\}", text, re.DOTALL | re.MULTILINE)
+    assert match is not None, (
+        "provider/gcp/modules/compute/main.tf carries no locals block to evaluate"
+    )
+    return match.group(0)
+
+
+def _build_tree_fixture(tree_root: Path) -> Path:
+    """Mirror the repository layout under `tree_root`; return the module dir."""
+    shutil.copytree(_KIT_PACKAGE, tree_root / "packages" / "gd-kit" / "src" / "gd_kit")
+    module_dir = tree_root / "provider" / "gcp" / "modules" / "compute"
+    module_dir.mkdir(parents=True)
+    (module_dir / "main.tf").write_text(
+        # The committed locals reference var.name_prefix, so the fixture
+        # declares it; the console carries a throwaway value for it and the
+        # kit pins never read it.
+        'variable "name_prefix" {\n  type = string\n}\n'
+        + _committed_locals_block()
+        + '\noutput "kit_count" {\n  value = length(local.relay_kit_files)\n}\n',
+        encoding="utf-8",
+    )
+    return module_dir
+
+
+def _cache_fixture(tmp_path: Path) -> Path:
+    """The same mirror, placed where terragrunt's cache copy sits."""
+    tree_root = tmp_path / ".terragrunt-cache" / uuid.uuid4().hex[:16] / "repo"
+    tree_root.mkdir(parents=True)
+    return _build_tree_fixture(tree_root)
+
+
+def _evaluate_kit_count(module_dir: Path) -> int:
+    """The kit map's size, evaluated by terraform against the fixture.
+
+    The module's committed locals reference `var.name_prefix`, so the
+    console carries a throwaway value for it; the kit pins never read it.
+    """
+    terraform = _terraform()
+    timeout = _timeout()
+    init = subprocess.run(
+        [terraform, "init", "-input=false", "-no-color"],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        cwd=module_dir,
+    )
+    assert init.returncode == 0, (
+        f"terraform init failed in the fixture:\n{init.stdout}{init.stderr}"
+    )
+    console = subprocess.run(
+        [terraform, "console", "-no-color", "-var", "name_prefix=fixture"],
+        input="length(local.relay_kit_files)\n",
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        cwd=module_dir,
+    )
+    assert console.returncode == 0, (
+        f"terraform console failed in the fixture:\n{console.stdout}{console.stderr}"
+    )
+    answered = console.stdout.strip().splitlines()
+    if not answered or not answered[-1].strip().isdigit():
+        pytest.fail(
+            "terraform console did not answer a kit count from the fixture: "
+            f"stdout={console.stdout!r} stderr={console.stderr!r}"
+        )
+    return int(answered[-1].strip())
+
+
+def _repository_kit_count() -> int:
+    """The real package's `*.py` count, read from the repository tree."""
+    return len(list(_KIT_PACKAGE.rglob("*.py")))
+
+
+def _assert_walk_resolves(module_dir: Path, layout: str) -> None:
+    resolved = _evaluate_kit_count(module_dir)
+    assert resolved == _repository_kit_count(), (
+        f"the gcp compute module's kit walk matched {resolved} files against a "
+        f"{layout} mirror of the real package's {_repository_kit_count()} *.py "
+        "files: the gcp delivery's archive would carry nothing, and its boot "
+        "would fail at the fetch gate with no kit to unpack"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The walk, rendered in both layouts, and its guard.
+# ---------------------------------------------------------------------------
+
+
+def test_the_walk_resolves_in_the_repository_tree(tmp_path: Path) -> None:
+    """The committed walk matches every `*.py` of the package, in the tree layout."""
+    _assert_walk_resolves(
+        _build_tree_fixture(tmp_path / "repo-tree"), "repository-tree"
+    )
+
+
+def test_the_walk_resolves_in_the_terragrunt_cache_layout(tmp_path: Path) -> None:
+    """The committed walk matches every `*.py` of the package, in the cache layout."""
+    _assert_walk_resolves(_cache_fixture(tmp_path), "terragrunt-cache")
+
+
+def test_the_walk_reads_one_declared_base_path() -> None:
+    """The gcp walk mirrors the azure twin's: one named base path, four levels up."""
+    text = _read_code(_COMPUTE_MAIN)
+    assert _KIT_SRC_DECLARATION in text, (
+        "the gcp module must declare the kit base path once, four levels up "
+        "from the module directory to the tree root the module is applied from"
+    )
+    assert 'fileset(local.relay_kit_src, "**/*.py")' in text, (
+        "the gcp delivery must be built from the walk through the declared "
+        "base path, not from a second walk of its own"
+    )
+    assert (
+        '"packages/gd-kit/src/gd_kit/${script}" => "${local.relay_kit_src}/${script}"'
+        in text
+    ), "the archive entries must be keyed by repository shape and valued by file"
+    assert '"${path.module}/../../../packages' not in text, (
+        "the three-levels-up base path that matched nothing on azure must "
+        "not appear here either"
+    )
+
+
+def test_the_instance_carries_the_empty_walk_guard() -> None:
+    """An empty walk fails the plan loudly, naming what and where.
+
+    The gcp delivery has no embedded copy to fall back on either: the
+    archive would carry nothing, the boot's fetch gate would unpack nothing,
+    and the failure U33b's round lived through on azure would repeat here
+    one step later and quieter.
+    """
+    text = _read_code(_COMPUTE_MAIN)
+    instance = re.search(
+        r'resource "google_compute_instance" "this" \{(.*?)\n\}', text, re.DOTALL
+    )
+    assert instance is not None, "no google_compute_instance resource found"
+    guard = re.search(r"precondition \{(.*?)\n    \}", instance.group(1), re.DOTALL)
+    assert guard is not None, (
+        "the gcp instance carries no empty-walk guard: an empty walk would "
+        "ship an empty archive behind a green apply"
+    )
+    body = guard.group(1)
+    assert re.search(r"condition\s*=\s*length\(local\.relay_kit_files\) > 0", body), (
+        "the precondition must fail the plan exactly when the kit map is empty"
+    )
+    for fragment in (
+        "module provider/gcp/modules/compute",
+        "applied at ${path.module}",
+        "walked ${local.relay_kit_src}",
+        "pattern **/*.py",
+        "there is no fallback kit",
+    ):
+        assert fragment in body, (
+            f"the empty-walk guard's message must name it: {fragment!r}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# The build, the upload, and the boot data.
+# ---------------------------------------------------------------------------
+
+
+def test_the_module_builds_and_uploads_a_content_addressed_archive() -> None:
+    """The same deterministic archive as the azure twin, into the engine's
+    own bucket."""
+    text = _read_code(_COMPUTE_MAIN)
+    archive = re.search(r'data "archive_file" "relay_kit" \{(.*?)\n\}', text, re.DOTALL)
+    assert archive is not None, "the gcp compute module builds no kit archive"
+    block = archive.group(1)
+    assert re.search(r'type\s*=\s*"tar\.gz"', block), (
+        "the archive must be tar.gz, the same shape the azure boot unpacks"
+    )
+    assert re.search(r'output_file_mode\s*=\s*"0644"', block), (
+        "the archive must pin file modes, so the checksum is a content address"
+    )
+    assert re.search(r"dynamic \"source\" \{", block) and (
+        "for_each = local.relay_kit_files" in block
+    ), "the archive sources must iterate the walked kit files"
+    blob = re.search(
+        r'resource "google_storage_bucket_object" "relay_kit" \{(.*?)\n\}',
+        text,
+        re.DOTALL,
+    )
+    assert blob is not None, "the gcp compute module uploads no kit archive object"
+    body = blob.group(1)
+    assert re.search(
+        r'name\s*=\s*"gd-kit-\$\{data\.archive_file\.relay_kit\.output_sha256\}\.tar\.gz"',
+        body,
+    ), "the object name must be composed from the archive's sha256"
+    assert re.search(r"bucket\s*=\s*var\.kit_bucket_name", body), (
+        "the object must upload into the kit bucket the caller (or the "
+        "platform unit) names"
+    )
+    assert re.search(
+        r"source\s*=\s*data\.archive_file\.relay_kit\.output_path", body
+    ), "the object must upload the archive the data source built"
+
+
+def test_the_user_data_carries_the_archive_address_and_checksum_only() -> None:
+    """The boot payload receives the archive's URL and sha256, and no kit map."""
+    text = _read_code(_COMPUTE_MAIN)
+    assert re.search(
+        r"kit_archive_url\s*=\s*\"https://storage\.googleapis\.com/\$\{var\.kit_bucket_name\}/\$\{google_storage_bucket_object\.relay_kit\.name\}\"",
+        text,
+    ), (
+        "the template must receive the uploaded archive's URL, composed from "
+        "the object this module uploads, which is also the edge that keeps "
+        "the instance behind the upload"
+    )
+    assert re.search(
+        r"kit_archive_sha256\s*=\s*data\.archive_file\.relay_kit\.output_sha256", text
+    ), "the template must receive the archive's checksum to verify against"
+    assert "relay_kit_b64" not in text, (
+        "the embedded kit map must never appear on the gcp path: the gcp "
+        "user-data is plain metadata and embedding there would be dead "
+        "weight the azure cap argument never even excused"
+    )
+
+
+def test_the_delivery_stays_structurally_parallel_with_azure() -> None:
+    """Both clouds name the delivery the same way, so neither can drift."""
+    azure_main = _read_code(
+        _repo_root() / "provider" / "azure" / "modules" / "compute" / "main.tf"
+    )
+    gcp_main = _read_code(_COMPUTE_MAIN)
+    for name in (
+        "relay_kit_src",
+        "relay_kit_files",
+        "kit_archive_url",
+        "kit_archive_sha256",
+    ):
+        assert name in azure_main and name in gcp_main, (
+            f"the delivery's name {name!r} must exist on both clouds: azure "
+            "and gcp stay structurally parallel"
+        )
+    azure_template = _read(
+        _repo_root() / "provider" / "azure" / "modules" / "compute" / "cloud-init.yaml"
+    )
+    gcp_template = _read(_BOOT_USER_DATA)
+    for name in ("${kit_archive_url}", "${kit_archive_sha256}"):
+        assert name in azure_template and name in gcp_template, (
+            f"the boot data on both clouds must carry {name!r}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# The platform unit's bucket and the boot gate.
+# ---------------------------------------------------------------------------
+
+
+def test_the_platform_module_provisions_the_engines_kit_bucket() -> None:
+    """The bucket is private, region-located, and readable by the instance's
+    own service account and nothing wider."""
+    text = _read_code(_PLATFORM_MAIN)
+    bucket = re.search(
+        r'resource "google_storage_bucket" "kit" \{(.*?)\n\}', text, re.DOTALL
+    )
+    assert bucket is not None, "the gcp platform module provisions no kit bucket"
+    body = bucket.group(1)
+    assert re.search(r"uniform_bucket_level_access\s*=\s*true", body), (
+        "the bucket must use uniform bucket-level access: the grant below is "
+        "the two-tier model's boundary"
+    )
+    assert re.search(r'public_access_prevention\s*=\s*"enforced"', body), (
+        "the bucket must refuse public access outright"
+    )
+    assert re.search(r"force_destroy\s*=\s*true", body), (
+        "the bucket must die with the deployment: an archive bucket that "
+        "survives its engine would leave the teardown's gone verification a "
+        "standing object"
+    )
+    assert re.search(r"location\s*=\s*var\.region", body), (
+        "the bucket must sit in the deployment's region"
+    )
+    grant = re.search(
+        r'resource "google_storage_bucket_iam_member" "kit_reader" \{(.*?)\n\}',
+        text,
+        re.DOTALL,
+    )
+    assert grant is not None, (
+        "the instance's service account carries no read grant on the kit "
+        "bucket: the boot's fetch would be refused and the engine could "
+        "never provision"
+    )
+    grant_body = grant.group(1)
+    assert re.search(r'role\s*=\s*"roles/storage\.objectViewer"', grant_body)
+    assert re.search(
+        r"member\s*=\s*\"serviceAccount:\$\{google_service_account\.this\.email\}\"",
+        grant_body,
+    ), "the grant must name the platform unit's own service account"
+    outputs = _read_code(_PLATFORM_OUTPUTS)
+    bucket_output = re.search(
+        r'output "kit_bucket_name" \{(.*?)\n\}', outputs, re.DOTALL
+    )
+    assert bucket_output is not None, "the platform module outputs no kit bucket name"
+    assert "google_storage_bucket.kit.name" in bucket_output.group(1)
+    variables = _read(_PLATFORM_VARIABLES)
+    assert re.search(r'variable "region" \{', variables), (
+        "the platform module declares no region input for the bucket's location"
+    )
+
+
+def test_the_boot_fetches_verifies_and_unpacks_before_the_marker() -> None:
+    """The gcp gate runs before the provisioning marker, so the marker never
+    claims a kit-less engine."""
+    text = _read(_BOOT_USER_DATA)
+    entries = [entry for entry in text.split("  - |") if "${kit_archive_url}" in entry]
+    assert len(entries) == 1, (
+        "exactly one runcmd entry may reference the kit archive URL; found "
+        f"{len(entries)}"
+    )
+    gate = entries[0]
+    for fragment in (
+        "metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+        "-H @-",
+        "sha256sum -c",
+        "tar -xzf",
+        "-C /opt/gd-relay",
+        "/opt/gd-relay/packages/gd-kit/src/gd_kit",
+    ):
+        assert fragment in gate, (
+            f"the kit gate must {fragment!r}: the fetch, the verification and "
+            "the unpack are the boot's named steps"
+        )
+    assert gate.count("Authorization: Bearer") == 1, (
+        "the storage token must reach curl exactly once, through stdin"
+    )
+    gate_index = text.index(gate)
+    marker = text.index("/etc/general-dev-provisioned", text.index("runcmd:"))
+    assert gate_index < marker, (
+        "the kit gate must run before the provisioning marker is written, so "
+        "a kit-less boot fails before the marker ever claims a ready engine"
+    )
+
+
+def test_the_gcp_gate_logs_its_named_steps() -> None:
+    """The journal carries one named line per gate step, for a live round."""
+    text = _read(_BOOT_USER_DATA)
+    gate = [entry for entry in text.split("  - |") if "${kit_archive_url}" in entry][0]
+    logged = " ".join(gate.splitlines())
+    for step in ("kit archive fetched", "kit archive verified", "kit unpacked"):
+        assert step in logged, (
+            f"the gate's journal lines must name the {step!r} step by name"
+        )
+
+
+def test_every_gcp_delivery_miss_fails_the_boot_named() -> None:
+    """Token refusal, missing object or grant, checksum mismatch, unpack
+    failure and a post-unpack absence each name what and where, and exit."""
+    text = _read(_BOOT_USER_DATA)
+    gate = [entry for entry in text.split("  - |") if "${kit_archive_url}" in entry][0]
+    for fragment in (
+        "FATAL: no token document from the metadata server",
+        "FATAL: the kit archive $KIT_URL could not be fetched",
+        "objectViewer grant",
+        "FATAL: the kit archive $KIT_URL failed its checksum",
+        "expected $KIT_SHA, got",
+        "FATAL: the kit archive $KIT_URL did not unpack into /opt/gd-relay",
+        "FATAL: the kit archive unpacked without packages/gd-kit/src/gd_kit",
+        "there is no fallback kit",
+    ):
+        assert fragment in gate, f"a delivery miss must name it: {fragment!r}"
+    assert "|| true" not in gate and "|| :" not in gate, (
+        "the gate must not swallow a failure silently"
+    )
+    assert gate.count("FATAL:") == gate.count("exit 1"), (
+        "every FATAL line must be followed by an exit that fails the boot"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The wiring and the document.
+# ---------------------------------------------------------------------------
+
+
+def test_the_root_wires_the_bucket_address_both_ways() -> None:
+    """The platform output feeds the compute module, or the caller names their
+    own bucket."""
+    composition = _read_code(_ROOT_COMPOSITION)
+    assert re.search(
+        r"kit_bucket_name\s*=\s*var\.create_platform \? "
+        r"module\.platform\[0\]\.kit_bucket_name : var\.kit_bucket_name",
+        composition,
+    ), "the root must resolve the kit bucket from the platform unit or the caller"
+    assert re.search(r"kit_bucket_name\s*=\s*local\.kit_bucket_name", composition), (
+        "the root must pass the resolved bucket into the compute submodule"
+    )
+    assert re.search(r"region\s*=\s*var\.region", composition), (
+        "the root must pass the region into the platform submodule for the "
+        "bucket's location"
+    )
+    variables = _read(_ROOT_VARIABLES)
+    assert re.search(r'variable "kit_bucket_name" \{', variables), (
+        "the root declares no kit_bucket_name replacement input"
+    )
+    assert (
+        "var.kit_bucket_name is required when var.create_platform is false" in variables
+    )
+    assert (
+        "var.kit_bucket_name must be left unset when var.create_platform is true"
+        in variables
+    )
+    compute_variables = _read(_COMPUTE_DIR / "variables.tf")
+    assert re.search(r'variable "kit_bucket_name" \{', compute_variables), (
+        "the compute module declares no kit_bucket_name input"
+    )
+
+
+def test_the_requirements_doc_states_the_delivery() -> None:
+    """The gcp requirements document states the bounded delivery it asks for."""
+    doc = _read(_repo_root() / "docs" / "gcp-requirements.md")
+    for fragment in (
+        "var.kit_bucket_name",
+        "objectViewer",
+        "sha256",
+    ):
+        assert fragment in doc, (
+            f"docs/gcp-requirements.md must state the delivery's {fragment!r} "
+            "requirement: the document is the requester's contract for the "
+            "platform unit this delivery needs"
+        )
+    assert "fetches nothing" not in doc, (
+        "the document still states that the payload fetches nothing: the "
+        "boot fetches the kit archive, and the sentence must be scoped to "
+        "the TLS material it was written about"
+    )

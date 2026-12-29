@@ -59,7 +59,9 @@ _KIT_SRC_DECLARATION = (
 
 # The output the fixture appends to the extracted locals block: the count the
 # rendering pins assert against, never a restated number.
-_KIT_COUNT_OUTPUT = '\noutput "kit_count" {\n  value = length(local.relay_kit_b64)\n}\n'
+_KIT_COUNT_OUTPUT = (
+    '\noutput "kit_count" {\n  value = length(local.relay_kit_files)\n}\n'
+)
 
 
 def _read(path: Path) -> str:
@@ -155,7 +157,7 @@ def _evaluate_kit_count(module_dir: Path) -> int:
     )
     console = subprocess.run(
         [terraform, "console", "-no-color"],
-        input="length(local.relay_kit_b64)\n",
+        input="length(local.relay_kit_files)\n",
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -224,7 +226,8 @@ def test_the_kit_walk_resolves_in_the_terragrunt_cache_layout(tmp_path: Path) ->
 
 
 def test_the_walk_reads_one_declared_base_path() -> None:
-    """The walk and its read go through one named base path, four levels up."""
+    """The walk feeding the archive goes through one named base path, four
+    levels up."""
     text = _read_code(_COMPUTE_MAIN)
     assert _KIT_SRC_DECLARATION in text, (
         "the module must declare the kit base path once, four levels up from "
@@ -233,8 +236,12 @@ def test_the_walk_reads_one_declared_base_path() -> None:
     assert 'fileset(local.relay_kit_src, "**/*.py")' in text, (
         "the kit walk must read the declared base path, not restate a path of its own"
     )
-    assert 'filebase64("${local.relay_kit_src}/${script}")' in text, (
-        "the kit read must read the declared base path, not restate a path of its own"
+    assert (
+        '"packages/gd-kit/src/gd_kit/${script}" => "${local.relay_kit_src}/${script}"'
+        in text
+    ), (
+        "the delivery's map must value every entry through the declared base "
+        "path, not restate a path of its own"
     )
     assert '"${path.module}/../../../packages' not in text, (
         "the three-levels-up base path that matched nothing must not return: "
@@ -271,7 +278,7 @@ def test_the_vm_resource_carries_the_empty_walk_guard() -> None:
     condition is the only answer to an empty walk, and it is a failure.
     """
     guard = _vm_precondition(_read_code(_COMPUTE_MAIN))
-    assert re.search(r"condition\s*=\s*length\(local\.relay_kit_b64\) > 0", guard), (
+    assert re.search(r"condition\s*=\s*length\(local\.relay_kit_files\) > 0", guard), (
         "the precondition must fail the plan exactly when the kit map is empty"
     )
 

@@ -411,7 +411,6 @@ def test_the_boot_fetches_verifies_and_unpacks_before_the_marker() -> None:
     for fragment in (
         "metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
         "-H @-",
-        "sha256sum -c",
         "tar -xzf",
         "-C /opt/gd-relay",
         "/opt/gd-relay/packages/gd-kit/src/gd_kit",
@@ -420,6 +419,14 @@ def test_the_boot_fetches_verifies_and_unpacks_before_the_marker() -> None:
             f"the kit gate must {fragment!r}: the fetch, the verification and "
             "the unpack are the boot's named steps"
         )
+    # The verification compares the fetched bytes against the checksum the
+    # module rendered, never a literal: a wrong or stale expected value
+    # would pass a tampered archive or refuse a good one, and the pin must
+    # see the operand itself.
+    assert '"$KIT_SHA  $KIT_TMP" | sha256sum -c' in gate, (
+        "the gate must verify the fetched archive against the rendered "
+        "$KIT_SHA, compared by sha256sum -c"
+    )
     assert gate.count("Authorization: Bearer") == 1, (
         "the storage token must reach curl exactly once, through stdin"
     )

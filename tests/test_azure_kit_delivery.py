@@ -425,11 +425,9 @@ def test_the_boot_fetches_verifies_and_unpacks_before_the_unit_installs() -> Non
         "$KIT_SHA, compared by sha256sum -c"
     )
     # The bounded propagation wait: the identity grant azure applies before
-    # the instance boots does not answer data-plane reads until azure's RBAC
-    # propagation catches up (the live round measured a 403 three minutes
-    # after the grant's creation), so the fetch waits a bounded, tunable
-    # budget, announces every refusal, and still fails the boot loudly at
-    # the end of it.
+    # the instance boots can lag the storage data plane's own view of it,
+    # so the fetch waits a bounded, tunable budget, announces every
+    # refusal, and still fails the boot loudly at the end of it.
     assert "${kit_fetch_timeout}" in gate, (
         "the gate must take its propagation budget from the rendered "
         "kit_fetch_timeout, never a literal number of seconds"
@@ -441,6 +439,14 @@ def test_the_boot_fetches_verifies_and_unpacks_before_the_unit_installs() -> Non
     assert gate.index("KIT_WAITED") < gate.index("sleep") and (
         gate.index("KIT_WAITED") < gate.index("while :")
     ), "the wait counter must be declared before the loop that spends it"
+    # azure's blob data plane refuses Bearer authentication outright unless
+    # the request names an API version (measured live: the same URL, token
+    # and grant answered AuthenticationFailed without the header and 200
+    # with it), so the fetch must carry x-ms-version.
+    assert '-H "x-ms-version: 2025-01-05"' in gate, (
+        "the kit fetch must send the x-ms-version header: azure's blob "
+        "service refuses Bearer authentication on a versionless request"
+    )
     # The token reaches curl through stdin, never argv: the same discipline
     # the gcp startup script's secret fetches follow.
     assert gate.count("Authorization: Bearer") == 1 and "-H @-" in gate, (

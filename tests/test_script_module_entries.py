@@ -33,6 +33,8 @@ _USAGE_CASES = (
     ("state_bucket", "usage:"),
     ("state_store", "usage:"),
     ("state_store_gcp", "usage:"),
+    ("workspace_guard", "takes one argument"),
+    ("cli", "usage:"),
 )
 
 # The kit's own entries, reached as `python3 -m gd_kit.<module>`.
@@ -61,23 +63,6 @@ def test_a_kit_module_s_bare_invocation_answers_its_usage(
         f"{raised.value.code}; a bare invocation is a usage error and must exit 2"
     )
     assert fragment in capsys.readouterr().err
-
-
-# (module, a fragment its bare invocation prints to stderr). The transports,
-# certs and forwards answer through argparse's usage; the hand-rolled
-# argument readers print their own usage line in the same convention.
-_USAGE_CASES = (
-    ("helpline", "TARGET SCOPE DESCRIPTION"),
-    ("transport", "usage:"),
-    ("transport_ssh", "usage:"),
-    ("transport_azure", "usage:"),
-    ("transport_gcp", "usage:"),
-    ("certs", "usage:"),
-    ("forwards", "usage:"),
-    ("state_bucket", "usage:"),
-    ("state_store", "usage:"),
-    ("state_store_gcp", "usage:"),
-)
 
 
 def _run_as_script(module: str) -> None:

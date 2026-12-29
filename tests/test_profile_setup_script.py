@@ -56,6 +56,7 @@ from profile_push_support import (
     a_container,
     a_mac,
     module,
+    nothing_observed,
 )
 from profile_support import (
     TEMPLATES,
@@ -66,6 +67,7 @@ from profile_support import (
     profile_module,
     write_profile,
 )
+from refusal_support import raised_error, refused_link
 from token_samples_support import a_github_token
 
 # The name the example profile gives its script, the one place the delivered copy lands
@@ -619,3 +621,123 @@ def test_the_gitignore_ignores_no_setup_file() -> None:
 
     assert [hit for term in load_terms() for hit in term.lines_in(text)] == []
     assert ".claude/settings.local.json" in text
+
+
+# ---------------------------------------------------------------------------
+# the last refusals of the read, the plan, the compare and the check
+# ---------------------------------------------------------------------------
+
+
+def _setup_hits(profile: Profile, folder: Path, mac: FakeMac) -> list[Any]:
+    """The one missing item of the setup script, from a check of the folder."""
+    return [
+        item
+        for item in _checked(profile, folder, mac).missing
+        if item.item == SETUP_ITEM
+    ]
+
+
+def test_a_push_without_the_profile_folder_names_its_read_site() -> None:
+    push = module("profile_push")
+    profile = _a_profile_with_setup()
+
+    error = raised_error(lambda: push.setup_for(profile, None), push.PushError)
+
+    assert "give the push the profile folder" in str(error)
+    assert SETUP_NAME in str(error)
+
+
+def test_a_setup_script_that_is_not_text_stops_the_read_naming_the_file(
+    tmp_path: Path,
+) -> None:
+    push = module("profile_push")
+    profile, folder = _a_profile_folder(tmp_path)
+    (folder / SETUP_NAME).write_bytes(b"\xff\xfe not text\n")
+
+    error = raised_error(lambda: push.setup_for(profile, folder), push.PushError)
+
+    assert "not UTF-8 text" in str(error)
+    assert str(folder / SETUP_NAME) in str(error)
+
+
+def test_a_plan_without_the_script_text_or_a_workspace_is_refused() -> None:
+    """A profile that names a script plans nothing without both the text to
+    deliver and the folder to run it in, whatever the container holds."""
+    push = module("profile_push")
+    profile = _a_profile_with_setup()
+
+    error = raised_error(
+        lambda: push.plan(profile, nothing_observed(), "{}\n", PROJECT),
+        push.PushError,
+    )
+
+    assert "give the push the profile folder" in str(error)
+    assert "the workspace folder" in str(error)
+
+
+def test_a_setup_compare_that_neither_matches_nor_differs_is_an_error(
+    tmp_path: Path,
+) -> None:
+    """The delivered copy is compared through `sh -c cmp`; a compare that ends
+    any other way is a failure of the container, not an answer about the
+    script, and the collect says so with what the container said."""
+    import subprocess as subprocess_module
+
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, values = a_mac()
+    inner = a_container(tmp_path / "container", values)
+    _push(profile, inner, mac, folder)
+    state_module = module("profile_state")
+
+    def broken_compare(
+        argv: list[str] | tuple[str, ...],
+        stdin: str | None = None,
+        *,
+        root: bool = False,
+    ) -> Any:
+        if argv[0] == "sh" and "cmp" in " ".join(argv):
+            return subprocess_module.CompletedProcess(
+                list(argv), 2, "", "cmp: Input/output error\n"
+            )
+        return inner(argv, stdin, root=root)
+
+    settings = module("profile_push").settings_for(profile, TEMPLATES)
+    with pytest.raises(state_module.CollectError, match="Input/output error"):
+        state_module.collect(
+            profile, broken_compare, settings, setup_text=_SETUP_SCRIPT
+        )
+
+
+def test_readiness_refuses_a_script_that_is_a_folder(tmp_path: Path) -> None:
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, _ = a_mac()
+    script = folder / SETUP_NAME
+    script.unlink()
+    script.mkdir()
+
+    (hit,) = _setup_hits(profile, folder, mac)
+    assert "folder, not a file" in hit.problem
+
+
+def test_readiness_names_a_script_the_disk_refuses(tmp_path: Path) -> None:
+    """A symbolic link whose look-up the disk refuses is not a missing script
+    and not an answer either: the check says what it could not read."""
+    profile, folder = _a_profile_folder(tmp_path)
+    mac, _ = a_mac()
+    (folder / SETUP_NAME).unlink()
+    refused_link(folder / SETUP_NAME)
+
+    (hit,) = _setup_hits(profile, folder, mac)
+    assert "cannot be read" in hit.problem
+
+
+def test_the_check_refuses_a_profile_that_names_a_script_with_no_folder() -> None:
+    ready = module("profile_ready")
+    profile = _a_profile_with_setup()
+
+    error = raised_error(
+        lambda: ready.probes(profile, committed=True), ready.ReadinessError
+    )
+
+    assert "give the check the profile folder" in str(error)
+    assert SETUP_NAME in str(error)

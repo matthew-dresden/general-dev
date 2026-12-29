@@ -1489,3 +1489,13 @@ def test_a_stored_document_that_is_not_an_object_is_refused_at_render() -> None:
 
     with pytest.raises(hostcreds.HostCredsError, match="not the JSON object"):
         hostcreds.render_env_fragment(credential, "a-profile")
+
+
+def test_a_profile_that_is_not_an_aws_profile_name_names_no_fragment() -> None:
+    """The fragment file's name is built from the profile name verbatim, so a
+    name that is not an AWS profile name is refused where the name is made,
+    before any path is composed from it."""
+    hostcreds = _import_hostcreds()
+
+    with pytest.raises(hostcreds.HostCredsError, match="cannot name the fragment"):
+        hostcreds.aws_export_fragment_filename("not a profile!")

@@ -2652,3 +2652,32 @@ def test_the_command_prints_a_pass_for_a_session_that_has_not_expired(
 
     assert code == 0, err
     assert f"PASS {_session_item()}" in out.splitlines()
+
+
+def test_a_bedrock_profile_that_names_no_aws_profile_is_refused_before_any_check() -> (
+    None
+):
+    """The session check is built from the AWS profile the profile names: one
+    that uses bedrock and names none has no fragment to ask about, so the
+    refusal comes before any container is asked anything. The parser refuses
+    the shape at read time, so the model object is built here, as a caller
+    holding the model directly would hold it."""
+    import dataclasses
+
+    provider_checks = module("profile_provider")
+    parsed = profile_of(
+        (
+            ("claude",),
+            {
+                "provider": "bedrock",
+                "bedrock": {"aws_profile": "example-dev", "region": "us-east-1"},
+            },
+        ),
+        (("secrets",), {}),
+    )
+    without_bedrock = dataclasses.replace(
+        parsed, claude=dataclasses.replace(parsed.claude, bedrock=None)
+    )
+
+    with pytest.raises(ValueError, match="names no AWS profile for it"):
+        provider_checks.provider_checks(without_bedrock)

@@ -906,3 +906,12 @@ def test_shell_env_example_header_documents_automatic_export_at_shell_startup() 
     header = text.split("########################", 1)[0]
     assert "shell startup" in header.lower()
     assert "exports" in header.lower()
+
+
+def test_a_path_outside_the_home_is_a_quoted_literal(tmp_path: Path) -> None:
+    """`home_relative` keeps the quoted-literal form for a path it cannot make
+    relative to `home`, so a caller that renders an outside path gets one the
+    shell reads back unchanged."""
+    render = _import_render()
+
+    assert render.home_relative("/opt/elsewhere/x", tmp_path) == "'/opt/elsewhere/x'"

@@ -1320,6 +1320,38 @@ def test_gcp_secrets_prefix_refuses_an_unsanitized_prefix(
     assert "make instance-deploy INSTANCE=sandbox" in captured.err
 
 
+def test_gcp_secrets_prefix_refuses_a_prefix_with_no_sanitized_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A prefix the record check accepts but the sanitizer refuses (one that
+    would begin with a digit) is the malformed record the round trip exists
+    to catch, and names the redeploy that rewrites it."""
+    from devcontainer_config import instances as instances_module
+
+    root = _git_root_with_origin(tmp_path)
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
+    instances_module.write_engine_address(
+        root,
+        "sandbox",
+        {
+            "instance_name": "sandbox",
+            "zone": _GCP_ZONE,
+            "project_id": _GCP_PROJECT_ID,
+            "region": "us-east1",
+            "secrets_prefix": "1abc",
+            "state_bucket": "gdstate-sandbox-deadbeef",
+        },
+    )
+
+    exit_code = run_cli(monkeypatch, root, ["gcp-secrets-prefix", "sandbox"])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "malformed 'secrets_prefix'" in captured.err
+    assert "make instance-deploy INSTANCE=sandbox" in captured.err
+
+
 def test_gcp_applied_checksum_waits_for_the_vm_to_confirm_the_apply(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

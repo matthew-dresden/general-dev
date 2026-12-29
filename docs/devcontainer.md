@@ -1261,7 +1261,7 @@ then.
   what a file holds.
 - It looks at the clone in the container and at nothing on this Mac. Unless the
   profile pins a `tool_ref`, the local seed carries the checked-out branch only
-  ([Creating the container](#creating-the-container), step 6), so a branch that
+  ([Creating the container](#creating-the-container), step 5), so a branch that
   is only on this Mac is not in the container and is not flagged.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
   something is not, an `UNCHECKED` repository included, and 2 when it could not

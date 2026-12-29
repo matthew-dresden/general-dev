@@ -529,6 +529,10 @@ configuration item above did not take effect.
   - Command: `az role assignment list --assignee <identity-principal-id>
     --scope <relay-namespace-resource-id>`
   - Expect: Exactly one assignment: Azure Relay Listener
+- Identity's kit container role
+  - Command: `az role assignment list --assignee <identity-principal-id>
+    --scope <kit-container-resource-id>`
+  - Expect: Exactly one assignment: Storage Blob Data Reader
 - Operator sender grants
   - Command: `az role assignment list --scope <relay-namespace-resource-id>
     --role "Azure Relay Sender"`

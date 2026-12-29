@@ -444,6 +444,15 @@ item above did not take effect.
     --project <project-id> --format="value(bindings.role,bindings.members)"`
   - Expect: `roles/secretmanager.secretAccessor` bound to
     `serviceAccount:gd-<prefix>@<project>.iam.gserviceaccount.com`
+- The kit bucket and its read grant
+  - Command: `gcloud storage buckets describe gs://<prefix>-kit --project
+    <project-id> --format="value(uniformBucketLevelAccess.enabled,
+    publicAccessPrevention)"`, then `gcloud storage buckets get-iam-policy
+    gs://<prefix>-kit --project <project-id>
+    --format="value(bindings.role,bindings.members)"`
+  - Expect: uniform bucket-level access on with public access prevention
+    enforced, and `roles/storage.objectViewer` bound to
+    `serviceAccount:gd-<prefix>@<project>.iam.gserviceaccount.com`
 - Tunnel authorization granted
   - Command: `gcloud projects get-iam-policy <project-id>
     --flatten="bindings[].members"

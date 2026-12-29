@@ -2257,6 +2257,17 @@ def test_a_port_with_nothing_listening_is_reported_closed() -> None:
     assert forwards.port_listening(port) is False
 
 
+def test_a_listening_port_is_reported_listening() -> None:
+    """The one answered "yes": a loopback port with a live listener accepts
+    the probe's connect, which is the answer "listening"."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = int(listener.getsockname()[1])
+
+        assert forwards.port_listening(port) is True
+
+
 def test_main_list_with_no_instances_configured_says_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

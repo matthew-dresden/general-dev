@@ -335,7 +335,7 @@ def test_the_delivery_stays_structurally_parallel_with_azure() -> None:
         _repo_root() / "provider" / "azure" / "modules" / "compute" / "cloud-init.yaml"
     )
     gcp_template = _read(_BOOT_USER_DATA)
-    for name in ("${kit_archive_url}", "${kit_archive_sha256}"):
+    for name in ("${kit_archive_url}", "${kit_archive_sha256}", "${kit_fetch_timeout}"):
         assert name in azure_template and name in gcp_template, (
             f"the boot data on both clouds must carry {name!r}"
         )
@@ -427,6 +427,21 @@ def test_the_boot_fetches_verifies_and_unpacks_before_the_marker() -> None:
         "the gate must verify the fetched archive against the rendered "
         "$KIT_SHA, compared by sha256sum -c"
     )
+    # The bounded propagation wait: the IAM binding google applies before
+    # the instance boots lags the data plane the same way azure's RBAC does,
+    # so the fetch waits a bounded, tunable budget, announces every
+    # refusal, and still fails the boot loudly at the end of it.
+    assert "${kit_fetch_timeout}" in gate, (
+        "the gate must take its propagation budget from the rendered "
+        "kit_fetch_timeout, never a literal number of seconds"
+    )
+    assert 'sleep "$KIT_INTERVAL"' in gate, (
+        "the wait must step in declared intervals, the startup script's own "
+        "readiness pattern, never a single unbounded sleep"
+    )
+    assert gate.index("KIT_WAITED") < gate.index("sleep") and (
+        gate.index("KIT_WAITED") < gate.index("while :")
+    ), "the wait counter must be declared before the loop that spends it"
     assert gate.count("Authorization: Bearer") == 1, (
         "the storage token must reach curl exactly once, through stdin"
     )
@@ -456,7 +471,9 @@ def test_every_gcp_delivery_miss_fails_the_boot_named() -> None:
     gate = [entry for entry in text.split("  - |") if "${kit_archive_url}" in entry][0]
     for fragment in (
         "FATAL: no token document from the metadata server",
-        "FATAL: the kit archive $KIT_URL could not be fetched",
+        "FATAL: the kit archive $KIT_URL could not be fetched within the",
+        "second bounded wait",
+        "last HTTP status $KIT_CODE",
         "objectViewer grant",
         "FATAL: the kit archive $KIT_URL failed its checksum",
         "expected $KIT_SHA, got",
@@ -465,6 +482,10 @@ def test_every_gcp_delivery_miss_fails_the_boot_named() -> None:
         "there is no fallback kit",
     ):
         assert fragment in gate, f"a delivery miss must name it: {fragment!r}"
+    assert "retrying within the bounded wait" in gate, (
+        "every refused attempt inside the budget must be announced in the "
+        "journal, never retried silently"
+    )
     assert "|| true" not in gate and "|| :" not in gate, (
         "the gate must not swallow a failure silently"
     )
@@ -600,6 +621,32 @@ def test_the_root_wires_the_bucket_address_both_ways() -> None:
     assert re.search(r'variable "kit_bucket_name" \{', compute_variables), (
         "the compute module declares no kit_bucket_name input"
     )
+
+
+def test_the_fetch_budget_is_a_tunable_input_not_a_literal() -> None:
+    """The propagation wait's budget flows from a declared input, the same
+    tunable shape the boot marker timeout takes."""
+    composition = _read_code(_ROOT_COMPOSITION)
+    assert re.search(
+        r"kit_fetch_timeout_seconds\s*=\s*var\.kit_fetch_timeout_seconds", composition
+    ), "the root must pass the fetch budget through to the compute submodule"
+    variables = _read(_ROOT_VARIABLES)
+    assert re.search(r'variable "kit_fetch_timeout_seconds" \{', variables), (
+        "the root declares no kit_fetch_timeout_seconds tuning input"
+    )
+    compute_variables = _read(_COMPUTE_DIR / "variables.tf")
+    match = re.search(
+        r'variable "kit_fetch_timeout_seconds" \{(.*?)\n\}',
+        compute_variables,
+        re.DOTALL,
+    )
+    assert match is not None, "the compute module declares no fetch budget input"
+    assert re.search(r"default\s*=\s*300", match.group(1)), (
+        "the fetch budget must declare a default, tunable per deployment"
+    )
+    assert re.search(
+        r"condition\s*=\s*var\.kit_fetch_timeout_seconds > 0", match.group(1)
+    ), "the fetch budget must refuse a non-positive value"
 
 
 def test_the_requirements_doc_states_the_delivery() -> None:

@@ -323,7 +323,7 @@ export TEST_SHARD_COUNT ?=
 # The share of the gd_kit and devcontainer_config code the suite must run, declared once here for
 # every recipe that applies it. pyproject.toml [tool.coverage.report] fail_under holds the same
 # figure for a pytest run by hand, and a test fails if the two differ.
-COVERAGE_FAIL_UNDER := 90
+COVERAGE_FAIL_UNDER := 100
 # Where a slice of `coverage` writes its data file, and the name of the file, built from the
 # template so one line decides it. The name has no leading dot because the artifact upload of a CI
 # runner skips hidden files.

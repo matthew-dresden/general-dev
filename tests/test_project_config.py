@@ -2,7 +2,8 @@
 
 These tests pin the pytest and coverage values pyproject.toml configures:
 the pythonpath entry that makes `import devcontainer_config` resolve, and
-the coverage fail_under = 90 gate that spec decision D15 authorizes.
+the coverage fail_under gate of 100 percent, which holds only while every
+path of both packages is measured.
 
 The `.gitignore` allowlist assertions this module used to carry for
 `pyproject.toml`, `tests/` and `.claude/` (plus the `.claude/

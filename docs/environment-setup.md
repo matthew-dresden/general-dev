@@ -708,7 +708,8 @@ none of them needs more than these steps.
   - The removal is `make clean-leftovers ALL=1 CONFIRM=destroy`, which takes
     the containers this project built before profiles, and the branch-keyed
     volumes nothing mounts, on every engine, behind the same unpushed-work
-    guard a `make clean` runs. A volume nothing mounts is work the guard has
+    guard every teardown of this repository runs. A volume nothing mounts is
+    work the guard has
     looked at through no container, so it also needs
     `ALLOW_UNPUSHED=1`; the refusal names the exact command
     (`make clean-leftovers CONFIRM=destroy ALLOW_UNPUSHED=1`).

@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 from build_support import REPO_CONFIG_DIR, WORKSPACES_ROOT, base_configuration
 from devcontainer_config import legacy, override_config
+from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.executables import resolve_executable
 from gitfixtures import generated_root, init_repo
 from profile_select_support import (
@@ -34,7 +35,8 @@ from profile_support import fixture_document, write_profile
 
 # The bound of every git command this file starts, the same discipline the
 # suites it shares its fixtures with apply.
-_GIT_TIMEOUT_SECONDS = 60.0
+_TIMEOUT_ENV_VAR = "CLI_PROFILE_SUBCOMMANDS_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def _run(
@@ -295,7 +297,7 @@ def test_the_profile_listing_names_the_probe_errors_in_its_summary(
         ],
         check=True,
         capture_output=True,
-        timeout=_GIT_TIMEOUT_SECONDS,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     (root / "remote-instances").mkdir(exist_ok=True)
     instance = f"down-{uuid.uuid4().hex[:6]}"

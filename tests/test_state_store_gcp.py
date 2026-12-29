@@ -1092,3 +1092,101 @@ def test_main_delete_all_with_no_buckets_says_so(
     assert "No state buckets matched this fleet's template." in (
         capsys.readouterr().out
     )
+
+
+def test_two_instances_in_one_project_are_listed_once_and_deleted_each(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project two configured instances share is listed once, and every
+    bucket the fleet's own template matches is deleted once per name; a
+    blank line in gcloud's listing is skipped, not read as a bucket."""
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _git_root_with_root_hcl(tmp_path)
+    first = _instance_name()
+    second = _instance_name()
+    project = _project_id()
+    _seed_gcp_instance(root, first, tmp_path, project)
+    _seed_gcp_instance(root, second, tmp_path, project)
+    ours_first = _expected_name(first, project)
+    ours_second = _expected_name(second, project)
+    runner = _QueueRunner()
+    runner.queue(_ok(f"gs://{ours_first}\n\ngs://{ours_second}\n"))  # the listing
+
+    listings = state_store_gcp.list_buckets(root, runner)
+
+    # The rows follow the instances `discover` orders, which is the instances'
+    # names' own order, not the order they were seeded in.
+    assert [(listing.name, listing.configured) for listing in listings] == [
+        (name, True) for name in sorted((ours_first, ours_second))
+    ]
+    assert all(listing.project_id == project for listing in listings)
+
+    runner.queue(_ok(f"gs://{ours_first}\n\ngs://{ours_second}\n"))  # the listing again
+    runner.queue(_ok("name: x\n"))  # the first bucket probe
+    runner.queue(_ok())  # the first purge
+    runner.queue(_ok())  # the first delete
+    runner.queue(_ok("name: x\n"))  # the second bucket probe
+    runner.queue(_ok())  # the second purge
+    runner.queue(_ok())  # the second delete
+    messages = state_store_gcp.delete_matching_buckets(root, runner)
+
+    assert len(messages) == 2
+    assert all("deleted" in message for message in messages)
+
+
+def test_main_delete_purges_and_deletes_one_instances_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _git_root_with_root_hcl(tmp_path)
+    instance = _instance_name()
+    project = _project_id()
+    _seed_gcp_instance(root, instance, tmp_path, project)
+    ours = _expected_name(instance, project)
+    runner = _QueueRunner()
+    runner.queue(_ok("name: x\n"))  # the bucket probe
+    runner.queue(_ok())  # the object purge
+    runner.queue(_ok())  # the bucket delete
+    monkeypatch.setattr(state_store_gcp, "subprocess_runner", runner)
+    monkeypatch.chdir(root)
+
+    assert state_store_gcp.main(["delete", instance]) == 0
+    printed = capsys.readouterr().out
+    assert "deleted" in printed
+    assert ours in printed
+
+
+def test_a_manifest_that_breaks_between_the_two_walks_is_refused_where_it_is_met(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The listing walks the fleet twice, once for the projects and once for
+    the names: a manifest that becomes unreadable between the two walks is
+    refused by the second walk's own guard, naming the instance, because a
+    walk that quietly skipped it would under-count what is deleted. The
+    instance is the ssh kind, the one kind a manifest declares."""
+    _redirect_docker_config(monkeypatch, tmp_path)
+    root = _git_root_with_root_hcl(tmp_path)
+    project = _project_id()
+    gcp_instance = "a-" + _instance_name()[2:]
+    ssh_instance = "z-" + _instance_name()[2:]
+    _seed_gcp_instance(root, gcp_instance, tmp_path, project)
+    ssh_dir = root / "remote-instances" / ssh_instance
+    ssh_dir.mkdir(parents=True)
+    (ssh_dir / "engine.json").write_text("{}\n", encoding="utf-8")
+    manifest = ssh_dir / "engine.json"
+    real_discover = instances.discover
+    walks = {"count": 0}
+
+    def discovering(root_arg: Path) -> tuple[str, ...]:
+        found = real_discover(root_arg)
+        walks["count"] += 1
+        if walks["count"] == 2:
+            manifest.write_text("{not json", encoding="utf-8")
+        return found
+
+    monkeypatch.setattr(instances, "discover", discovering)
+    runner = _QueueRunner()
+    runner.queue(_ok(""))  # the project's bucket listing, empty
+
+    with pytest.raises(StateStoreGCPError, match=ssh_instance):
+        state_store_gcp.list_buckets(root, runner)

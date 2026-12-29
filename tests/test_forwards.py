@@ -2245,3 +2245,53 @@ def test_main_refresh_reopens_the_recorded_command_and_rewrites_the_record(
     fresh = forwards.read_record("x")
     assert fresh is not None and fresh.pid == _fake_pid(555)
     assert spawner.argv == _child_argv()
+
+
+def test_a_port_with_nothing_listening_is_reported_closed() -> None:
+    """The one answered "no": a bound-then-released loopback port refuses the
+    connection, which is the answer "closed", distinct from the unknown one."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = int(probe.getsockname()[1])
+
+    assert forwards.port_listening(port) is False
+
+
+def test_main_list_with_no_instances_configured_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tmp_path = _git_root(tmp_path)
+    (tmp_path / "remote-instances").mkdir(exist_ok=True)
+    monkeypatch.chdir(tmp_path)
+
+    assert forwards.main(["list"]) == 0
+    assert "No instances configured under remote-instances/" in capsys.readouterr().out
+
+
+def test_main_list_renders_a_listening_forward_as_listening(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The one row a live daemon earns: the record is there, the process
+    answers and the port accepts, so the state column says `listening` and
+    the exit is 0."""
+    tmp_path = _git_root(tmp_path)
+    (tmp_path / "remote-instances" / "x").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "remote-instances" / "x" / "terragrunt.hcl").write_text(
+        'inputs = {\n  instance_name = "x"\n}\n', encoding="utf-8"
+    )
+    _record(tmp_path, "x", pid=_fake_pid(11), port=51368)
+    record = forwards.read_record("x")
+    assert record is not None
+    monkeypatch.setattr(
+        forwards,
+        "status_forward",
+        lambda _instance: forwards.ForwardStatus(
+            instance="x", record=record, process_alive=True, port_listening=True
+        ),
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert forwards.main(["list"]) == 0
+    row = capsys.readouterr().out
+    assert "listening" in row
+    assert "x" in row and "51368" in row

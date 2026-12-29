@@ -1791,6 +1791,43 @@ def test_connect_refuses_a_context_that_names_another_instance() -> None:
     assert _CONTEXT in str(exc_info.value)
 
 
+def test_connect_refuses_an_invalid_instance_name_before_any_read() -> None:
+    """The name is checked before the context is derived or any record is
+    read: a name no instance can carry is refused on its own."""
+    transport_gcp = _import_transport_gcp()
+
+    with pytest.raises(transport_gcp.GCPConfigError, match="invalid"):
+        transport_gcp._validated_pair("../escape", _CONTEXT)
+
+
+def test_a_hold_of_a_child_without_a_stdout_pipe_still_waits_it_out() -> None:
+    """The echo guards on the pipe's presence: a launcher that piped only
+    stderr holds the child by its wait alone, and a self-exit is still the
+    dropped tunnel it is, diagnosed through the tail."""
+    transport_gcp = _import_transport_gcp()
+
+    class _StderrOnly:
+        pid = 4242
+        stderr = io.BytesIO(b"the tunnel refused the backend\n")
+        stdout = None
+        returncode: int | None = None
+
+        def poll(self) -> int | None:
+            return self.returncode
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.returncode = 1
+            return 1
+
+    with pytest.raises(transport_gcp.GAPTunnelError, match="exited"):
+        transport_gcp._run_until_interrupted(
+            _StderrOnly(),
+            transport_gcp._StderrTail(_StderrOnly.stderr),
+            instance=_NAME,
+            port=_free_port(),
+        )
+
+
 def test_a_tunnel_launched_without_a_stderr_pipe_is_refused() -> None:
     """The launcher must always pipe stderr: a child that cannot be drained
     would wedge on a full pipe, so the spawn says the launcher is broken

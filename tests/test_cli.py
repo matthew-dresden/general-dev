@@ -1134,6 +1134,74 @@ def test_instance_status_renders_the_azure_power_in_the_state_column(
     assert row[3] == vm_name
 
 
+def test_instance_status_renders_the_context_a_live_context_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    _instance_docker_config: Path,
+) -> None:
+    """A context the engine answers for is rendered by its own name and the
+    port its record forwards, the row a context that is gone renders as
+    `absent` and an unanswerable one renders as a dash."""
+    instance_ops = _import_instance_ops()
+    instances = importlib.import_module("devcontainer_config.instances")
+    root = _git_root_with_origin(tmp_path)
+    name = _instance_name()
+    directory = root / "remote-instances" / name
+    directory.mkdir(parents=True)
+    (directory / "terragrunt.hcl").write_text("# seeded\n", encoding="utf-8")
+    port = 50000 + uuid.uuid4().int % 4000
+    runner = _InstanceFakeRunner()
+    runner.queue(_instance_ok('{"Parameters": []}\n'))  # describe-parameters
+    runner.queue(_instance_ok("{}\n"))  # docker context inspect: it is there
+    runner.queue(
+        _instance_ok(json.dumps({"docker": {"Host": f"tcp://127.0.0.1:{port}"}}))
+    )  # the forwarded port read out of the same context
+    monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
+
+    exit_code = run_cli(monkeypatch, root, ["instance-status", name])
+
+    out = capsys.readouterr().out
+    assert exit_code == 0
+    row = out.splitlines()[1].split()
+    assert row[-1] == instances.docker_context(root, name), (
+        "the CONTEXT column names the context, not a dash"
+    )
+    assert str(port) in out, "the FORWARD column carries the port the record holds"
+
+
+def test_instance_status_renders_an_unanswerable_context_as_a_dash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    _instance_docker_config: Path,
+) -> None:
+    """A docker the runner cannot start at all leaves the context question
+    unanswered: the row renders a dash and the exit reports the probe."""
+    from gd_kit.executables import ExecutableNotFoundError
+
+    instance_ops = _import_instance_ops()
+    root = _git_root_with_origin(tmp_path)
+    name = _instance_name()
+    directory = root / "remote-instances" / name
+    directory.mkdir(parents=True)
+    (directory / "terragrunt.hcl").write_text("# seeded\n", encoding="utf-8")
+
+    def runner(argv: Sequence[str], stdin: str | None, **_kwargs: object) -> object:
+        if "context" in tuple(argv) and "inspect" in tuple(argv):
+            raise ExecutableNotFoundError("docker was not found on PATH")
+        return _instance_ok('{"Parameters": []}\n')
+
+    monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
+
+    exit_code = run_cli(monkeypatch, root, ["instance-status", name])
+
+    out = capsys.readouterr().out
+    assert exit_code == 1, "an unanswerable probe is reported by the exit"
+    row = out.splitlines()[1].split()
+    assert row[-1] == "-", "the CONTEXT column renders the unanswerable probe as a dash"
+
+
 # A gcp project id and zone, generated/constant so no real project is named.
 _GCP_PROJECT_ID = f"proj-{uuid.uuid4().hex[:10]}"
 _GCP_ZONE = "us-east1-b"

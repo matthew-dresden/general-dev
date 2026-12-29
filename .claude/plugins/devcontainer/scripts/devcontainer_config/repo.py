@@ -275,6 +275,28 @@ def container_name(profile: str) -> str:
     return f"{PROJECT_NAME}-{profile}"
 
 
+# What a ref is folded with when it becomes a docker tag. A tag holds letters, digits,
+# dots, underscores and hyphens, so the slash, the one character of a ref a tag cannot
+# hold, folds to a dot. A ref is a commit, or the tag `profiles/<name>/vX.Y.Z` of a
+# profile folder, and a profile name follows the name grammar, so everything else in
+# it is already a legal tag character.
+REF_TAG_SEPARATOR = "."
+
+
+def image_name(profile: str, profile_ref: str) -> str:
+    """The image a build of `profile` is tagged with: the project, the profile and the
+    ref its folder was at, with each slash of the ref folded to `REF_TAG_SEPARATOR`.
+
+    The two inputs, the profile and the ref, are the whole of it: no folder enters, so
+    two clones of one commit build the same tag whatever their folders are called, and
+    two profiles never share a tag, so a clean of one never removes the tag another
+    container was built from. The container's `devcontainer.profile.ref` label stays
+    where the ref is read from and carries it as it is, slashes included; the tag
+    agrees with it.
+    """
+    return f"{PROJECT_NAME}-{profile}:{profile_ref.replace('/', REF_TAG_SEPARATOR)}"
+
+
 def workspace_volume(profile: str) -> str:
     """The volume that holds the workspace of the container built from `profile`."""
     return f"{PROJECT_NAME}-{profile}"

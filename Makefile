@@ -463,7 +463,7 @@ help:
 	row "make rebuild-no-cache" "both"   "rebuild with the image rebuilt from scratch. Use when a feature or base image changed. PROFILE=<name>"; \
 	row "make clean"            "both"   "Destroy the container, its private volumes (Claude state included) and its image; the image is kept when a sibling uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)"; \
 	printf '\n\033[1mLIFECYCLE\033[0m\n'; \
-	row "make status"           "both"   "Backend, and every container this project owns with its profile, image and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other."; \
+	row "make status"           "both"   "Backend, and every container this project owns with its profile, image, ref and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other."; \
 	row "make reopen"           "both"   "Open the container in VS Code, attached by its name and engine on every engine. PROFILE=<name>"; \
 	row "make exec"             "both"   "A shell inside the container, or one command line with CMD='<command>', which needs no terminal. CONTAINER_SHELL picks the shell. PROFILE=<name>"; \
 	row "make vscode-server"    "both"   "Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>"; \

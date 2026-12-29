@@ -36,6 +36,12 @@ and adds what only a build for one profile knows:
   when the profile declares them, `devcontainer.profile.extensions` and
   `devcontainer.profile.postAttachCommand`, so `docker inspect` answers what the
   profile declared and a rebuild after a field was removed stamps no label;
+- a base that builds a Dockerfile is also given `image`, the name the build is tagged
+  with, which `repo.image_name` composes from the profile and the ref: no folder
+  enters it, so two clones of one commit build the same tag, and two profiles never
+  share one, so a clean of one profile never removes the tag another container was
+  built from. The `devcontainer.profile.ref` label stays where the ref is read from,
+  and the tag agrees with it. A base that builds no Dockerfile keeps its own `image`;
 - the Dockerfile and its context are made absolute, since the override is read from a
   temporary file and not from the folder the paths in the base are relative to. The
   bundles of the profile are also passed to the image build as the build argument
@@ -572,6 +578,11 @@ def build_override(
     declared command is composed after the base's own `postAttachCommand`, and a
     declared field is stamped on the container as a label.
 
+    A base whose configuration builds a Dockerfile is also given the name the build is
+    tagged with, `repo.image_name` of the profile and the ref, so the tag carries no
+    folder and no two profiles share one. A base that builds no Dockerfile keeps its
+    own `image`, carried through as it is.
+
     Raises:
         OverrideConfigError: `configuration` holds a value of the wrong shape, `engine`
             needs a value it was not given or a bundle the profile leaves out, a bundle
@@ -629,6 +640,7 @@ def build_override(
     build = _build_of(configuration, config_dir=config_dir, bundles=bundles)
     if build is not None:
         override["build"] = build
+        override["image"] = repo.image_name(profile, profile_ref)
     return override
 
 

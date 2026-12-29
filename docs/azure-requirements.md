@@ -446,7 +446,11 @@ every step below on it, in order.
     Reader grant, checked against the archive's sha256, and unpacked at
     `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, in the same shape it has
     in the repository -- the listener imports it through a bootstrap that
-    walks up from its own location to `packages/gd-kit/src`. Every fetch,
+    walks up from its own location to `packages/gd-kit/src`. The fetch
+    waits a bounded, tunable budget for the grant to reach the storage
+    data plane (`var.kit_fetch_timeout_seconds`, default 300: azure's role
+    assignments propagate some time after their creation, and a fresh
+    deployment's first boot lands inside that window). Every fetch,
     checksum or unpack miss fails the first boot loudly and the marker
     below is never written: there is no fallback kit. Copy the unit into
     `/etc/systemd/system/`, reload systemd

@@ -150,6 +150,7 @@ def _fixture_argument_values(fixture: Path) -> dict[str, str]:
         "relay_kit_b64": kit_map,
         "kit_archive_url": '"https://fixture.invalid/gd-kit.tar.gz"',
         "kit_archive_sha256": '"' + "0" * 64 + '"',
+        "kit_fetch_timeout": "300",
     }
 
 

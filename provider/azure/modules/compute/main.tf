@@ -173,6 +173,7 @@ resource "azurerm_linux_virtual_machine" "this" {
     relay_unit_b64       = local.relay_unit_b64
     kit_archive_url      = azurerm_storage_blob.relay_kit.url
     kit_archive_sha256   = data.archive_file.relay_kit.output_sha256
+    kit_fetch_timeout    = var.kit_fetch_timeout_seconds
   }))
 
   # The user-assigned identity is how the VM reaches its vault (the

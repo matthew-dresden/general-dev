@@ -219,6 +219,26 @@ variable "kit_bucket_name" {
   }
 }
 
+variable "kit_fetch_timeout_seconds" {
+  description = <<-EOT
+    Seconds the instance's boot waits, retrying at fixed intervals, for the
+    kit bucket's objectViewer binding to reach google's storage data plane
+    before refusing for good. Type number, defaults to 300. IAM bindings
+    propagate to the data plane some time after their creation, and a
+    fresh deployment's first boot lands inside that window; a project with
+    slower propagation raises this in the instance's terragrunt.hcl rather
+    than in the platform. Passed straight to the compute submodule, the
+    same tunable shape var.boot_marker_timeout takes.
+  EOT
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.kit_fetch_timeout_seconds > 0
+    error_message = "var.kit_fetch_timeout_seconds must be a positive number of seconds: the boot's bounded wait needs a real budget."
+  }
+}
+
 # --- Compute inputs -------------------------------------------------------
 
 variable "instance_name" {

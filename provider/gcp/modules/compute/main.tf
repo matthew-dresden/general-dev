@@ -132,6 +132,7 @@ resource "google_compute_instance" "this" {
       data_disk_name       = local.data_disk_name
       kit_archive_url      = "https://storage.googleapis.com/${var.kit_bucket_name}/${google_storage_bucket_object.relay_kit.name}"
       kit_archive_sha256   = data.archive_file.relay_kit.output_sha256
+      kit_fetch_timeout    = var.kit_fetch_timeout_seconds
     })
     startup-script = templatefile("${path.module}/boot-startup-script.sh", {
       secrets_prefix         = var.name_prefix

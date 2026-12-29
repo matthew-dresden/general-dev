@@ -244,6 +244,26 @@ variable "kit_container_id" {
   type        = string
 }
 
+variable "kit_fetch_timeout_seconds" {
+  description = <<-EOT
+    Seconds the boot's kit-fetch gate waits, retrying at fixed intervals,
+    before refusing for good: azure's role assignments reach the storage
+    data plane some time after their creation (measured live: still a 403
+    three minutes in), and the first boot of a fresh deployment lands
+    inside that window. Required to be positive; defaults to 300, which
+    covers the common propagation lag with room. Tunable per deployment:
+    a subscription with slower RBAC propagation raises it in the
+    instance's terragrunt.hcl rather than by editing this module.
+  EOT
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.kit_fetch_timeout_seconds > 0
+    error_message = "kit_fetch_timeout_seconds must be a positive number of seconds: the gate's bounded wait needs a real budget."
+  }
+}
+
 variable "tags" {
   description = <<-EOT
     Common resource tags merged onto the instance, its network interface

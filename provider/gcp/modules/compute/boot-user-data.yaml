@@ -318,13 +318,30 @@ runcmd:
       echo "FATAL: the token document carried no access_token - the instance service account refused the storage audience" | tee /dev/console
       exit 1
     fi
-    if ! curl -fsSL -H @- -o "$KIT_TMP" "$KIT_URL" <<KIT_AUTH
+    # The binding google applied before this instance booted lags the data
+    # plane the same way azure's RBAC does, so the fetch waits a bounded,
+    # tunable budget, announces every refusal, and still fails the boot at
+    # the end of it. The budget is declared data.
+    KIT_BUDGET="${kit_fetch_timeout}"
+    KIT_INTERVAL=10
+    KIT_WAITED=0
+    KIT_CODE=""
+    while :; do
+      KIT_CODE="$(curl -s -o "$KIT_TMP" -w '%%{http_code}' -H @- "$KIT_URL" <<KIT_AUTH
     Authorization: Bearer $KIT_TOKEN
     KIT_AUTH
-    then
-      echo "FATAL: the kit archive $KIT_URL could not be fetched - the object is missing, or the service account's objectViewer grant on its bucket is missing or has not propagated; there is no fallback kit" | tee /dev/console
-      exit 1
-    fi
+    )"
+      if [ "$KIT_CODE" = "200" ]; then
+        break
+      fi
+      if [ "$KIT_WAITED" -ge "$KIT_BUDGET" ]; then
+        echo "FATAL: the kit archive $KIT_URL could not be fetched within the $KIT_BUDGET-second bounded wait (last HTTP status $KIT_CODE) - the object is missing, or the service account's objectViewer grant on its bucket is missing or has not propagated; there is no fallback kit" | tee /dev/console
+        exit 1
+      fi
+      echo "general-dev: kit archive fetch answered HTTP $KIT_CODE; the grant may still be propagating, retrying within the bounded wait"
+      sleep "$KIT_INTERVAL"
+      KIT_WAITED=$((KIT_WAITED + KIT_INTERVAL))
+    done
     echo "general-dev: kit archive fetched from $KIT_URL"
     echo "$KIT_SHA  $KIT_TMP" | sha256sum -c --status || {
       echo "FATAL: the kit archive $KIT_URL failed its checksum: expected $KIT_SHA, got $(sha256sum "$KIT_TMP" | awk '{print $1}'); there is no fallback kit" | tee /dev/console

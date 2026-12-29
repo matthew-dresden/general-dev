@@ -324,8 +324,11 @@ The instance's metadata carries two payloads, and the split is the design:
   same apply that creates the instance uploads it, and the payload's fetch
   gate verifies its sha256 and unpacks it at
   `/opt/gd-relay/packages/gd-kit/src/gd_kit/`, the canonical tree shape,
-  before the marker is written; a miss fails the boot loudly and there is
-  no fallback kit.)
+  before the marker is written. The fetch waits a bounded, tunable budget
+  for the bucket binding to reach the storage data plane
+  (`var.kit_fetch_timeout_seconds`, default 300: google's IAM bindings
+  propagate some time after their creation); a miss fails the boot loudly
+  and there is no fallback kit.)
 - **`startup-script`, plain metadata, runs at every boot:** it waits for the
   provisioning marker (a first boot may still be inside cloud-init), fetches the
   three TLS secrets and the checksum secret through the metadata-server token,

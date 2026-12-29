@@ -245,6 +245,25 @@ variable "kit_bucket_name" {
   type        = string
 }
 
+variable "kit_fetch_timeout_seconds" {
+  description = <<-EOT
+    Seconds the boot's kit-fetch gate waits, retrying at fixed intervals,
+    before refusing for good: google's IAM bindings reach the storage data
+    plane some time after their creation, and the first boot of a fresh
+    deployment lands inside that window. Required to be positive; defaults
+    to 300, which covers the common propagation lag with room. Tunable per
+    deployment: a project with slower IAM propagation raises it in the
+    instance's terragrunt.hcl rather than by editing this module.
+  EOT
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.kit_fetch_timeout_seconds > 0
+    error_message = "kit_fetch_timeout_seconds must be a positive number of seconds: the gate's bounded wait needs a real budget."
+  }
+}
+
 
 variable "boot_marker_timeout" {
   description = "Seconds the every-boot startup script waits for the cloud-init provisioning marker before failing the apply step; the default covers a first boot still installing packages."

@@ -92,6 +92,7 @@ module "compute" {
   relay_namespace           = local.relay_namespace
   hybrid_connection         = local.hybrid_connection
   kit_container_id          = local.kit_container_id
+  kit_fetch_timeout_seconds = var.kit_fetch_timeout_seconds
   tags                      = var.tags
 
   # The instance must not boot before the platform unit's network security

@@ -527,6 +527,7 @@ def test_the_gcp_user_data_stays_under_the_metadata_cap(tmp_path: Path) -> None:
         "data_disk_name": '"fixture-data"',
         "kit_archive_url": '"https://fixture.invalid/gd-kit.tar.gz"',
         "kit_archive_sha256": '"' + "0" * 64 + '"',
+        "kit_fetch_timeout": "300",
     }
     if "relay_kit_b64" in names:
         kit_src = tmp_path / "kit"

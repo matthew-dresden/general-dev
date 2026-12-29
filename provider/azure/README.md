@@ -251,6 +251,15 @@ Four inputs declare no default and are always required regardless of any toggle:
   - Effect: Resource id of an existing private blob container the kit archive
     uploads into and the reused identity reads through its Storage Blob Data
     Reader grant on that container.
+- `kit_fetch_timeout_seconds`
+  - Type: `number`
+  - Required: optional
+  - Default: `300`
+  - Effect: Seconds the boot's kit-fetch gate waits, retrying at fixed
+    intervals, for the container's reader grant to reach the storage data
+    plane before refusing for good; azure's role assignments propagate some
+    time after their creation, and a fresh deployment's first boot lands
+    inside that window.
 - `relay_sender_object_ids`
   - Type: `list(string)`
   - Required: optional

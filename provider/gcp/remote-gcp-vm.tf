@@ -103,6 +103,7 @@ module "compute" {
   docker_repo_base_url      = var.docker_repo_base_url
   docker_repo_channel       = var.docker_repo_channel
   boot_marker_timeout       = var.boot_marker_timeout
+  kit_fetch_timeout_seconds = var.kit_fetch_timeout_seconds
   tags                      = var.tags
 
   # The instance must not boot before the platform unit's secretAccessor

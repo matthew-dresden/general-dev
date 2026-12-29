@@ -257,6 +257,15 @@ toggle: `region`, `instance_name`, `vm_size`, `root_volume_size_gb`,
   - Default: `null`
   - Effect: Name of an existing bucket the kit archive uploads into and the
     reused account reads through its objectViewer grant on that bucket.
+- `kit_fetch_timeout_seconds`
+  - Type: `number`
+  - Required: optional
+  - Default: `300`
+  - Effect: Seconds the boot's kit-fetch gate waits, retrying at fixed
+    intervals, for the bucket's objectViewer binding to reach the storage
+    data plane before refusing for good; google's IAM bindings propagate
+    some time after their creation, and a fresh deployment's first boot
+    lands inside that window.
 - `instance_name`
   - Type: `string`
   - Required: always required

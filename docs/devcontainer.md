@@ -112,8 +112,8 @@ a container on this machine's engine or on a remote instance's.
     its file, which is then `{}`.
   - `aws` is aws-cli, the Session Manager plugin (a Dockerfile step) and
     `aws-sso-util` (a pipx tool). `azure` is azure-cli. `gcp` is the Google
-    Cloud CLI (a Dockerfile step). `google-workspace` is the `gws` CLI,
-    installed from its GitHub release by the `gh-release` feature. `k8s` is
+    Cloud CLI (a Dockerfile step). `google-workspace` is the `gws` CLI (a
+    Dockerfile step). `k8s` is
     kubectl + helm (minikube disabled via `"minikube": "none"`). `node` is
     TypeScript and ESLint, each feature and each npm package at `latest`
     ([Versions](#versions)). `python` is ruff, mypy, pytest, bandit, pipenv and
@@ -141,10 +141,11 @@ a container on this machine's engine or on a remote instance's.
     build reads the bundle files of its config. [The two rules a
     build adds](profiles.md#cross-field-rules), one for such a config and one
     for an EC2 engine, are in the profile reference.
-  - The tools the Dockerfile installs, `gcloud` and the AWS session-manager
-    plugin, are in a container only when its profile selects the bundle that
-    owns them, `gcp` or `aws` ([`bundles`](profiles.md#bundles) says what a
-    profile gets when it lists none).
+  - The tools the Dockerfile installs, `gws`, `gcloud` and the AWS
+    session-manager plugin, are in a container only when its profile selects
+    the bundle that owns them, `google-workspace`, `gcp` or `aws`
+    ([`bundles`](profiles.md#bundles) says what a profile gets when it lists
+    none).
 - The AWS `session-manager-plugin` is installed by the Dockerfile's second `RUN`
   layer, for the `aws` bundle, rather than by a devcontainer Feature: no
   registry Feature for it exists.
@@ -177,6 +178,20 @@ a container on this machine's engine or on a remote instance's.
     a registry feature for it exists,
     `ghcr.io/devcontainers/features/azure-cli:latest`, and the `azure` bundle
     above carries it.
+- The `gws` CLI of the `google-workspace` bundle is installed by the
+  Dockerfile's step for it, not by a feature: the `gh-release` feature that
+  installed it checked nothing.
+  - The step fetches the release archive over TLS from the release's own
+    download address together with the checksum file its release publishes,
+    and runs `sha256sum -c` on the published file before anything is
+    installed, so an archive that no longer matches its release's own
+    checksum fails the build. This is integrity, not authenticity (decision
+    D52): a release that replaces the archive and its checksum file together
+    passes, which is the limit a checksum of the release's own making has.
+  - No version is pinned: the download always targets the release's
+    `releases/latest/download/` address, whose asset names carry no version,
+    and the step maps the machine's architecture to the machine name of the
+    asset (`amd64` to `x86_64`, `arm64` to `aarch64`), refusing any other.
 - The IaC engine is Terraform, licensed BUSL-1.1. Where the `terraform` bundle
   is selected, the installed Terraform and Terragrunt versions satisfy the
   floors `>= 1.10` and `>= 1.1.3` respectively.
@@ -199,16 +214,11 @@ a container on this machine's engine or on a remote instance's.
     `python` bundle brings it. [The profile
     reference](profiles.md#bundles) says what a profile without that bundle
     has.
-- `devcontainer-lock.json` is not tracked.
-  - The CLI writes it when it resolves a feature it has no entry for, so a
-    tracked copy left `.devcontainer` dirty after the first build with a new
-    feature, and the build guard then refused the next build: it clones from
-    origin, where a locally written lock would not be.
-  - The file is an output, not an input; builds resolve features from the tags
-    in `devcontainer.json` and the bundle files without it.
-  - Neither that file nor this one holds a feature at a release: every feature
-    is at its `latest` tag, and the Python feature's `version` option is the one
-    pin ([Versions](#versions)).
+- The versions a build resolves are the committed feature lockfile's,
+  `.devcontainer/devcontainer-lock.json` ([The feature
+  lockfile](#the-feature-lockfile)). Neither that file nor this one holds a
+  feature at a release: every feature is at its `latest` tag, and the Python
+  feature's `version` option is the one pin ([Versions](#versions)).
 - uv is a feature because `make lint` runs every linter through `uvx` or
   `uv run`, so without it the target fails at the tool rather than on findings,
   and nothing else installed it: not a feature, not `project-setup.sh`.
@@ -469,11 +479,12 @@ Every tool the container installs is the latest at build time, except that the
 base image and Node are the latest LTS, which is not always the newest release,
 and that Python is the newest line its feature can verify ([the Python line
 section](#the-python-line-is-the-newest-one-its-feature-verifies) says which and
-why). Nothing else in this repository pins a version, so what a build resolves
-is whatever is current when it runs and is not recorded here. A `tool_ref`
-pins the definition of the container, the files of one release, and
-not the image, since a feature at `latest` still resolves when the image is
-built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
+why). No file of this repository pins a version: what a build resolves is what
+the feature lockfile records ([The feature
+lockfile](#the-feature-lockfile)). A `tool_ref`
+pins the definition of the container, the files of one release, and the
+versions those files resolve to, since the release carries its own lockfile
+([A pinned `tool_ref`](#a-pinned-tool_ref)).
 
 - The base is the latest Ubuntu LTS,
   `mcr.microsoft.com/devcontainers/base:ubuntu`, which is published for arm64
@@ -500,17 +511,52 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   where it does not, which is every Node release from 25 on. The Node LTS of a
   build is one of them, so yarn is Yarn Classic, at the release npm resolves for
   it.
-- The Dockerfile steps that install the Session Manager plugin and `gcloud`
-  fetch what their vendors publish at that moment, and pin only the key that
-  signs it.
-- The tools that a feature installs, `gws`, `eslint` and `typescript` among
+- The Dockerfile steps that install the Session Manager plugin, `gws` and
+  `gcloud` fetch what their vendors publish at that moment, and check what
+  they install ([Definition](#definition)).
+- The tools that a feature installs, `eslint` and `typescript` among
   them, are not checked against a signature by this repository's code, unlike
-  the two Dockerfile steps above, which check one against the key they pin.
+  the Dockerfile steps above, which check what they install.
 - The engine VM that hosts Docker on a remote engine runs its own Ubuntu
   release, which its requirements page names ([EC2](ec2-requirements.md),
   [azure](azure-requirements.md), [gcp](gcp-requirements.md)), and that release
   is independent of the container base image, so a container of a newer Ubuntu
   runs on an older host.
+
+### The feature lockfile
+
+`.devcontainer/devcontainer-lock.json` is committed, and it is the record of
+what `latest` resolved to when it was last updated: the `version`, the
+`resolved` reference and the `integrity` digest of every feature
+`devcontainer.json` and the bundle files request, written by the devcontainer
+CLI and never by hand. The files still ask for `latest`; the lock is the
+record, not a pin, and it is brought back in step with the files through a
+reviewed pull request.
+
+Every build honors it. The build hands the CLI a copy of the configuration
+with the subset of the lock that this build resolves beside it
+(`devcontainer_config.cli lock-subset`), and passes `--frozen-lockfile`, so
+the CLI installs exactly the recorded versions and refuses the build when the
+lock it computes for the features it resolves differs from the file it was
+given: a feature missing from the lock fails the build, and so does an entry
+the build does not resolve. The CLI reads a lockfile from beside the
+configuration it is given, and a subset of the union can never match the
+union file, which is why the build materializes the subset beside a copy and
+never points the CLI at the committed file itself, and why nothing it does
+writes into the checkout or into the export of a pinned `tool_ref`. A feature
+missing from the lock fails the consistency tests as well, and so does an
+entry no file requests: removing a feature from a configuration file removes
+it from the lock in the same change.
+
+To regenerate the lock, make a throwaway copy of `.devcontainer` whose
+`devcontainer.json` declares the union of the features, the core file's
+`features` plus each bundle file's, which is the same set the consistency
+tests read, and build it once with the CLI: the CLI writes the lock beside
+the configuration when it resolves, before the build installs anything, so
+the copy's `devcontainer-lock.json` is there to commit even when the build
+itself is stopped. Commit that file as the pull request's only change, and
+CI builds it: both CI selections of bundles resolve their features under
+`--frozen-lockfile`, so a resolved version that fails to build never lands.
 
 ### npm is the one that ships with Node
 
@@ -1960,9 +2006,13 @@ machine. The decision record says why those keys are not refused.
   `reopen`, since each resolves the ref again.
 - `devcontainer read-configuration`, the `CONFIG_DIR` of the override and
   `devcontainer up --workspace-folder` all name the folder of the export, so the
-  image is built from the files of the ref. The build passes `--no-lockfile` to
-  `devcontainer up`, so the CLI writes no `devcontainer-lock.json` into the
-  export, and the resolver refuses an export that holds one as changed.
+  image is built from the files of the ref. The build honors the lockfile the
+  exported ref carries, the way any build does: it hands the CLI a copy of the
+  export's configuration with the subset of the export's own
+  `devcontainer-lock.json` beside it, and passes `--frozen-lockfile`. A ref
+  released before the lockfile existed carries none, and its build passes
+  `--no-lockfile` instead, so the CLI writes no `devcontainer-lock.json` into
+  the export, and the resolver refuses an export that holds one as changed.
 - The `reopen` target, and the end of `up` that calls it, read the workspace
   folder of the window from that configuration too, so they ask the resolver
   once per run as a build does, and the window opens on the `workspaceFolder` of

@@ -72,7 +72,6 @@
 # ---------------------------------------------------------------------------
 /shell.env
 /devcontainer-environment-variables.json
-.devcontainer/devcontainer-lock.json
 .claude/settings.local.json
 
 # Environment files

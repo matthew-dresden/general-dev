@@ -161,14 +161,17 @@ def test_certs_sh_azure_install_reaches_the_azure_transport() -> None:
     # The arm's call, read across its continuations and through the one
     # collapse `markdown_blocks` defines, is byte for byte what release 6.0.0
     # shipped: the transport owns every flag, so a flag added beside the call
-    # would be a second writer of the TLS surface.
+    # would be a second writer of the TLS surface. The slice runs from the
+    # call's first token to the arm's next statement, and the assert is
+    # equality, not containment: a flag appended after the last one must
+    # fail the pin.
     flattened = collapse(azure_arm.replace("\\\n", " "))
-    assert (
-        "python3 -m devcontainer_config.transport_azure install-material "
+    call = flattened[flattened.index("PYTHONPATH=") : flattened.index(" rd_ok ")]
+    assert call == (
+        'PYTHONPATH="$RD_PYTHONPATH" python3 '
+        "-m devcontainer_config.transport_azure install-material "
         '--instance "$INSTANCE" --daemon-user "$REMOTE_DAEMON_USER"'
-    ) in flattened, (
-        "the azure install arm's call is exactly the bare transport dispatch"
-    )
+    ), "the azure install arm's call is exactly the bare transport dispatch"
     # The ec2 arm keeps its exact shape.
     assert "devcontainer_config.transport install-material" in ec2_arm
     assert '--instance-id "$REMOTE_INSTANCE_ID"' in ec2_arm

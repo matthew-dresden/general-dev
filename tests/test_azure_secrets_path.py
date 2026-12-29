@@ -15,20 +15,19 @@ The invariants under test, per entry point:
   ambiently logged in), and install reaches the azure transport with the
   daemon user alone; the ec2 arms keep their byte-identical lines.
 - `push-secrets.sh`'s azure branch sits between the ssh branch (which still
-  exits first) and the EC2 branch (whose `SSM_PREFIX` dereference must never
-  see an azure run, because the resolver's azure block carries no
-  `PARAMETER_PREFIX` line), publishes the shared transform's output as the
-  `shell-env` secret through `--file`, never argv, and names `az login` on
-  failure.
-- `container.sh` clears `DEVCONTAINER_SSM_PREFIX` for azure where ssh clears
-  it, exports the azure pair the build and the container read, and the build
-  hands the override command the resolved kind and the vault (the patch
-  itself is the override command's); the staleness probe reads Key Vault's
-  `attributes.updated` into the same comparison the ec2 arm has always run.
+  exits first) and the EC2 refusal (the EC2 engine has no store to publish
+  to: its container is seeded at build time), publishes the shared
+  transform's output as the `shell-env` secret through `--file`, never argv,
+  and names `az login` on failure.
+- `container.sh` exports the azure pair the build and the container read and
+  no Parameter Store prefix anywhere, and the build hands the override
+  command the resolved kind and the vault (the patch itself is the override
+  command's); the staleness probe reads Key Vault's `attributes.updated`
+  into the one comparison the store kinds share.
 - `postcreate-wrapper.sh` selects the Key Vault bootstrap mode on
-  `DEVCONTAINER_ENGINE_KIND=azure` before the aws arm, fetches through the
-  managed-identity endpoint with the same umask and remedy discipline, and
-  the aws arm keeps its own IMDS variables untouched.
+  `DEVCONTAINER_ENGINE_KIND=azure`, fetches through the managed-identity
+  endpoint with the same umask and remedy discipline, and no aws arm
+  remains behind it: an EC2 container reads the file its build seeded.
 
 The behavioral run drives a stand-in resolver (answering both
 `resolve-instance` and `secrets-vault`) and an `az` stub that records every
@@ -49,6 +48,7 @@ from build_support import bundle_features, static_features
 from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.profile.bundles import DEFAULT_BUNDLES
+from superseded_terms import hits_in
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -153,19 +153,22 @@ def test_certs_sh_azure_install_reaches_the_azure_transport() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_push_secrets_azure_branch_sits_between_ssh_and_the_ec2_publish() -> None:
+def test_push_secrets_azure_branch_sits_between_ssh_and_the_ec2_refusal() -> None:
     text = _push_secrets_text()
     ssh_branch_at = text.index('if [ "${KIND:-}" = "ssh" ]')
     ssh_exit_at = text.index("exit 0", ssh_branch_at)
     azure_branch_at = text.index('if [ "${KIND:-}" = "azure" ]')
     azure_exit_at = text.index("exit 0", azure_branch_at)
-    ssm_prefix_at = text.index('SSM_PREFIX="${PARAMETER_PREFIX%/}"')
+    refusal_at = text.index("an EC2 engine has no store")
+    assert refusal_at < ssh_branch_at, (
+        "the EC2 refusal is decided from the resolved kind before any branch "
+        "delivers or publishes"
+    )
     assert ssh_branch_at < ssh_exit_at < azure_branch_at, (
         "the ssh branch must exit first"
     )
-    assert azure_branch_at < azure_exit_at < ssm_prefix_at, (
-        "the azure branch must exit before the EC2-only SSM_PREFIX dereference, "
-        "which would end an azure run under set -u"
+    assert azure_exit_at < text.index('if [ "${KIND:-}" = "gcp" ]'), (
+        "the azure branch exits before the gcp branch"
     )
 
 
@@ -344,7 +347,6 @@ def test_push_secrets_azure_delivery_publishes_the_shared_transform(
         "KIND",
         "ENGINE",
         "REMOTE_INSTANCE_ID",
-        "PARAMETER_PREFIX",
         "REMOTE_AWS_PROFILE",
         "REMOTE_AWS_REGION",
     ):
@@ -401,20 +403,14 @@ def _container_dispatch_text() -> str:
     return text[text.index('RDC_COMMAND="${1:-}"') :]
 
 
-def test_container_prelude_clears_the_prefix_and_sets_the_azure_pair() -> None:
+def test_container_prelude_sets_the_azure_pair_and_no_store_prefix() -> None:
     dispatch = _container_dispatch_text()
-    ssh_arm_at = dispatch.index('if [ "$(rd_engine_kind)" = "ssh" ]; then')
-    azure_arm_at = dispatch.index('elif [ "$(rd_engine_kind)" = "azure" ]; then')
-    ec2_arm_at = dispatch.index('DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX%/}"')
-    assert ssh_arm_at < azure_arm_at < ec2_arm_at, (
-        "the azure arm sits between the ssh arm and the ec2 arm, reading the same "
-        "resolved kind the other dispatchers read"
+    azure_arm_at = dispatch.index('if [ "$(rd_engine_kind)" = "azure" ]; then')
+    assert azure_arm_at > dispatch.index("if rd_resolve_instance_quiet; then"), (
+        "the azure arm reads the same resolved kind the other dispatchers read"
     )
-    azure_arm = dispatch[azure_arm_at:ec2_arm_at]
-    assert "unset DEVCONTAINER_SSM_PREFIX" in azure_arm, (
-        "no EC2 value may survive for an azure engine, the same rule the ssh arm "
-        "applies"
-    )
+    gcp_arm_at = dispatch.index('elif [ "$(rd_engine_kind)" = "gcp" ]')
+    azure_arm = dispatch[azure_arm_at:gcp_arm_at]
     assert "DEVCONTAINER_ENGINE_KIND=azure" in azure_arm
     assert "export DEVCONTAINER_ENGINE_KIND" in azure_arm
     assert "secrets-vault" in azure_arm, "the vault comes from the record's one reader"
@@ -423,9 +419,6 @@ def test_container_prelude_clears_the_prefix_and_sets_the_azure_pair() -> None:
     assert "make instance-deploy" in azure_arm, (
         "a missing record names the deploy that writes it"
     )
-    # The ec2 arm keeps its exact shape.
-    assert 'DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX%/}"' in dispatch[ec2_arm_at:]
-    assert "export DEVCONTAINER_SSM_PREFIX" in dispatch[ec2_arm_at:]
 
 
 def test_container_build_override_hands_the_azure_vault_to_the_override_command() -> (
@@ -455,10 +448,9 @@ def test_container_build_override_hands_the_azure_vault_to_the_override_command(
 def test_staleness_probe_reads_the_vault_timestamp_into_the_shared_comparison() -> None:
     body = _sh_function_body("rdc_ensure_secrets_current", _container_text())
     assert body.count('rd_engine_kind)" = "azure"') == 1
-    azure_at = body.index('rd_engine_kind)" = "azure"')
-    aws_at = body.index("rd_require_cmd aws")
-    assert azure_at < aws_at, (
-        "the azure arm must run before the ec2 arm's aws requirement"
+    assert "rd_require_cmd aws" not in body, (
+        "no arm of the probe demands the aws CLI: the EC2 arm that did is "
+        "removed with its store"
     )
     assert "az keyvault secret show --vault-name" in body
     assert "--query attributes.updated" in body
@@ -488,19 +480,24 @@ def test_staleness_probe_reads_the_vault_timestamp_into_the_shared_comparison() 
 # ---------------------------------------------------------------------------
 
 
-def test_postcreate_selects_azure_before_the_aws_bootstrap() -> None:
+def test_postcreate_selects_azure_before_the_seeded_kinds_fail() -> None:
     body = _sh_function_body("bootstrap_secrets", _postcreate_text())
     file_present_at = body.index('if [ -f "${SHELL_ENV}" ]')
     azure_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "azure" ]')
-    aws_at = body.index(
-        'log_info "shell.env not found, bootstrapping from Parameter Store'
+    gcp_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "gcp" ]')
+    assert file_present_at < azure_at < gcp_at, (
+        "the file-present branch wins first, azure next, gcp next"
     )
-    assert file_present_at < azure_at < aws_at, (
-        "the file-present branch wins first, azure next, and the aws arm runs only "
-        "when neither applied -- its IMDS variables stay untouched for azure"
-    )
-    azure_arm = body[azure_at:aws_at]
+    azure_arm = body[azure_at:gcp_at]
     assert "bootstrap_secrets_from_key_vault" in azure_arm
+    # No aws arm follows: a container of a kind that seeds reads the file its
+    # build put in the volume, and one that finds none is failed, not sent to
+    # a store.
+    assert "Parameter Store" not in body
+    failure = _sh_function_body("fail_bootstrap", _postcreate_text())
+    assert "rebuild" in failure, (
+        "the fall-through's remedy names the rebuild that seeds the file"
+    )
 
 
 def test_postcreate_azure_bootstrap_pulls_through_the_managed_identity() -> None:
@@ -551,18 +548,15 @@ def test_postcreate_azure_bootstrap_pulls_through_the_managed_identity() -> None
     )
 
 
-def test_postcreate_aws_bootstrap_keeps_its_own_imds_variables() -> None:
+def test_postcreate_declares_the_azure_knobs_and_no_aws_imds_ones() -> None:
     text = _postcreate_text()
-    assert 'curl -sf -X PUT "${DEVCONTAINER_IMDS_ENDPOINT}/latest/api/token"' in text, (
-        "the aws IMDSv2 PUT is untouched"
+    assert hits_in(text) == [], (
+        "postcreate-wrapper.sh names no interface the profile build superseded: "
+        "the aws IMDS endpoint and token ttl are gone with the aws arm, no "
+        "default declaring a store read no container makes (the list is "
+        "tests/data/superseded-references.txt)"
     )
-    assert (
-        "X-aws-ec2-metadata-token-ttl-seconds: ${DEVCONTAINER_IMDS_TOKEN_TTL_SECONDS}"
-        in text
-    )
-    assert '"${DEVCONTAINER_SSM_PREFIX}/${name}"' in text, (
-        "the aws arm fetches the same Parameter Store prefix it always did"
-    )
+    assert "aws ssm" not in text
     for azure_var in (
         "DEVCONTAINER_AZURE_IMDS_ENDPOINT",
         "DEVCONTAINER_AZURE_IMDS_API_VERSION",

@@ -125,10 +125,8 @@ PERSIST_LABEL_FORMAT = '{{index .Labels "devcontainer.persist"}}'
 # a suite about a build or a target answers with a stand-in `python3` and does not run.
 PROFILE_COMMANDS = ("profile-push", "profile-verify", "profile-diff", "creds-init")
 
-# The context a remote engine's docker answers to, and the Parameter Store prefix of an
-# EC2 one.
+# The context a remote engine's docker answers to.
 REMOTE_CONTEXT = "remote-engine-context"
-SSM_PREFIX = "/devcontainer/instance-prefix"
 
 # The container a build leaves, as the engine's stand-in names it once the build has
 # made it.
@@ -270,15 +268,16 @@ def core_golden_features() -> dict[str, object]:
     return {str(feature): options for feature, options in document.items()}
 
 
-def a_checkout_config(tmp_path: Path) -> Path:
-    """The `.devcontainer` folder of a checkout called `CHECKOUT` under `tmp_path`.
+def a_checkout_config(tmp_path: Path, folder: str = CHECKOUT) -> Path:
+    """The `.devcontainer` folder of a checkout named by `folder` under `tmp_path`.
 
     It holds a copy of this repository's bundle files and Dockerfile, which is what a
     build reads beside `devcontainer.json`, in a folder that is not called
     `general-dev`, so a case that builds over it shows that nothing a build names
-    depends on the folder of the checkout.
+    depends on the folder of the checkout. `folder` names that folder, so a case can
+    make two checkouts whose folders are named apart.
     """
-    config = tmp_path / CHECKOUT / ".devcontainer"
+    config = tmp_path / folder / ".devcontainer"
     shutil.copytree(REPO_CONFIG_DIR / "bundles", config / "bundles")
     shutil.copy2(REPO_CONFIG_DIR / "Dockerfile", config / "Dockerfile")
     return config
@@ -650,7 +649,7 @@ def resolver_block(kind: str, certs_dir: Path) -> str:
             "ENGINE_USER=dev\nENGINE_DOCKER_ADDR=/var/run/docker.sock\n"
             "ENGINE_ENDPOINT=ssh://dev@engine.example.invalid:22\n"
         )
-    return f"{common}PARAMETER_PREFIX={SSM_PREFIX}/\n"
+    return common
 
 
 def resolver_bin(tmp_path: Path, block: str) -> Path:

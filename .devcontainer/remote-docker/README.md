@@ -23,13 +23,16 @@ flowchart LR
     dockerd["rootless dockerd\n(data on the data volume)"]
     ctr["devcontainer per profile\n(source in named volume)"]
   end
-  ps["SSM Parameter Store"]
 
   cli -- "client certificate (mTLS)" --> ssm
   ssm -- "port forward (IAM-authorized session)" --> fwd
   fwd --> tls --> dockerd --> ctr
-  ps -- "read at container create\nvia instance role (IMDSv2)" --> ctr
 ```
+
+`ps` (the Parameter Store the instance role reads) is not part of this
+diagram anymore: an EC2 container reads the `shell.env` its build seeded into
+the workspace volume, and the store behind the instance now holds only the
+TLS material the certs feature publishes and the instance fetches.
 
 - **No inbound access:** the security group has zero inbound rules. All
   connectivity is outbound SSM.
@@ -55,13 +58,11 @@ flowchart LR
   containers running when VS Code detaches; `live-restore` keeps them running
   across dockerd restarts; source lives in Docker volumes on the instance.
 - **Secrets:** never in git.
-  - `push-secrets.sh` publishes the local gitignored `shell.env`
-    to SSM Parameter Store per project; the postcreate wrapper fetches it on
-    the instance via the instance role.
-  - An SSH engine (a `remote-instances/<name>/engine.json` manifest) runs with
-    zero AWS: the same transform is seeded into the workspace volume at build
-    time and refreshable in the running container with `make push-secrets`, and
-    Parameter Store is never involved.
+  - An EC2 container reads the `shell.env` its build seeds into the workspace
+    volume at build time, fresh on every rebuild; an SSH engine (a
+    `remote-instances/<name>/engine.json` manifest) does the same, and its
+    running container is refreshable with `make push-secrets`. Parameter Store
+    is never involved in either.
   - An azure engine's copy publishes to the instance's own Key Vault instead,
     and the container fetches it with the VM's managed identity, with no
     stored credential anywhere on the azure path.
@@ -160,14 +161,14 @@ operation and both entry points stay in step.
   daemon that returns once docker answers), and `make up PROFILE=<name>`
   reopens a dead forward through the same idempotent opener.
 - `push-secrets.sh`: Transform local `shell.env` for remote use (the shared
-  rules in `config-payload.sh`) and publish it to SSM Parameter
-  Store (`/devcontainer/<project>/…`). Against an SSH engine (`engine.json`)
-  there is no Parameter Store: the same transform seeds the workspace volume at
-  build time, and this script refreshes `shell.env` in the running container
-  instead.
+  rules in `config-payload.sh`) and publish it to a store kind's store. Against
+  an SSH engine (`engine.json`) there is no store: the same transform seeds the
+  workspace volume at build time, and this script refreshes `shell.env` in the
+  running container instead. An EC2 engine is refused: its container is seeded
+  at build time, so there is nothing to publish and nothing to refresh.
 - `config-payload.sh`: The remote transform of `shell.env`, rendered once and
-  consumed by both channels: the Parameter Store publish
-  (EC2) and the build-time volume seed (SSH engines).
+  consumed by every channel: the build-time volume seed (local, SSH and EC2
+  engines) and the two store publishes (azure, gcp).
 - `container.sh`: Container lifecycle for a profile: build, status,
   start/stop/restart, unpushed-work check, teardown, rebuild report, the profile
   push and its verification, and seeding the VS Code server (`vscode-server`,
@@ -204,12 +205,15 @@ created, checked and saved as steps 6 to 10 of
 
 1. Push this repository's branch to GitHub: a remote engine clones origin. (A
    profile that pins a `tool_ref` needs that ref on origin instead.)
-2. `make push-secrets INSTANCE=<name>`, once per instance (re-run after token
-   rotation or template changes). The project is `general-dev`, pinned: its name
-   is not taken from the folder of the checkout or from `PROJECT_NAME`.
+2. On an azure or gcp instance, `make push-secrets INSTANCE=<name>`, once per
+   instance (re-run after token rotation or template changes). An EC2 or SSH
+   engine needs no push: the build seeds `shell.env` into the workspace volume.
+   The project is `general-dev`, pinned: its name is not taken from the folder
+   of the checkout or from `PROJECT_NAME`.
 3. `make up PROFILE=<name>`, which opens the instance's forward, builds the
-   container (cloning origin into a volume on the engine, where the postcreate
-   wrapper bootstraps `shell.env` from Parameter Store), pushes the profile and
+   container (cloning origin into a volume on the engine; the build seeds
+   `shell.env` into it, and the azure and gcp wrappers fetch their store copy
+   when the seeded file is absent), pushes the profile and
    opens VS Code attached to the container. The same steps by hand are
    `make connect-start INSTANCE=<name>`, `make build PROFILE=<name>` and
    `make reopen PROFILE=<name>`.
@@ -433,9 +437,10 @@ What this does and does not survive:
 - `make stop PROFILE=<name>` / `make restart PROFILE=<name>` / container
   recreate: **no**, the tmux server dies with the container
 
-tmux is installed via `EXTRA_APT_PACKAGES` in `shell.env`, so it is published to
-Parameter Store by `make push-secrets` and installed by postCreate. A container
-built before that variable was set will not have it.
+tmux is installed via `EXTRA_APT_PACKAGES` in `shell.env`, which every build
+seeds into the workspace volume (on azure and gcp also published beside the
+store copy), and which postCreate installs from. A container built before that
+variable was set will not have it: rebuild it.
 
 ## Stopping and rebuilding a project container
 
@@ -507,8 +512,9 @@ Each profile owns one container, the image it runs, and three volumes:
 - container: `general-dev-<profile>`, carrying the labels
   `devcontainer.project=general-dev`, `devcontainer.profile=<profile>` and
   `devcontainer.profile.ref`
-- image: `vsc-<project>-<hash>-features`, which a clean keeps while another
-  container still uses it
+- image: `general-dev-<profile>:<the profile's ref as a tag>`, which a clean keeps
+  while another container still uses it ([how the image is
+  named](../../docs/devcontainer.md#one-container-for-each-profile))
 - workspace volume: `general-dev-<profile>`
 - Claude state volume: `general-dev-<profile>-claude`, labeled
   `devcontainer.persist=claude`
@@ -636,7 +642,7 @@ It refuses to start, before anything is made or removed, when:
     commits, so the container would not contain the config that built it
   - Override: `ALLOW_UNSAVED=1`, or commit the change; a path marked `??` that
     no current release makes is deleted
-- `shell.env` is not readable (the local engine and an SSH engine)
+- `shell.env` is not readable (the local, SSH and EC2 engines)
   - Why: the build seeds it into the workspace volume
   - Fix: `make init`
 - This checkout has no `origin` remote, or this machine holds no git credential
@@ -658,14 +664,15 @@ It refuses to start, before anything is made or removed, when:
     container](../../docs/devcontainer.md#a-volume-with-no-container) says what
     removes it
 
-A build on an EC2, azure or gcp engine also publishes `shell.env` when this
+A build on an azure or gcp engine also publishes `shell.env` when this
 machine's copy is newer than the one in the engine's store, since postCreate
 bootstraps it from there and the container would otherwise come up with stale
 configuration. It publishes and does not refuse, and it removes nothing from the
 store: it passes `SECRETS_PUBLISH_ONLY=1` to `push-secrets.sh`, so the removal that
 `make push-secrets` and `make instance-deploy` run ([the profile map that earlier
 releases published](../../docs/environment-setup.md#upgrading-from-before-profiles))
-cannot fail a build. `SKIP_SECRETS_CHECK=1` leaves the store alone.
+cannot fail a build. `SKIP_SECRETS_CHECK=1` leaves the store alone. An EC2 or SSH
+build has no store copy to compare against: its seed is fresh on every rebuild.
 
 - A build blocks, reports an exit code and can be scripted. Every container of
   this project is built from a profile; the containers VS Code's own
@@ -797,11 +804,12 @@ relayed together or not at all.
   `gcloud compute instances get-serial-port-output <vm> --zone <zone>`.
 - **Instance not Online in SSM:** check instance state and
   `aws ssm describe-instance-information` in us-east-1.
-- **postCreate fails with "shell.env not found … SSM bootstrap failed":**
-  `make push-secrets INSTANCE=<name>` wasn't run for this instance, or the
-  parameter prefix differs; an EC2 build gives the container
-  `DEVCONTAINER_SSM_PREFIX`, which is `/devcontainer/general-dev` because the
-  project name is pinned.
+- **postCreate fails with "shell.env not found … the store bootstrap failed":**
+  on an azure or gcp instance `make push-secrets INSTANCE=<name>` wasn't run for
+  it, or its record is missing the store addressing the wrapper reads; on an
+  EC2 instance the build seeds `shell.env` into the volume, so the container
+  carries no store addressing at all and the remedy is the rebuild the failure
+  names.
 - **Back to local development:** `make disconnect`, switches to the local
   engine's context: `LOCAL_DOCKER_CONTEXT` from `config.env` when it is set,
   otherwise the context `docker context show` names active.

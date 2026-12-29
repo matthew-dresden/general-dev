@@ -37,7 +37,6 @@ from deep_json import (
 from devcontainer_config import containers, override_config, profile_select, repo
 from gd_kit.nesting import MAX_NESTING_DEPTH
 from gd_kit.profile.bundles import (
-    BUNDLE_COMMANDS,
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
     TOOL_REF_ENV,
@@ -219,14 +218,18 @@ def test_what_the_container_is_told_has_no_value_in_it() -> None:
 # the features and the record of the selection
 # ---------------------------------------------------------------------------
 
-EC2 = override_config.EngineEnvironment(
-    kind="ec2",
-    values={override_config.SSM_PREFIX_VARIABLE: "/devcontainer/general-dev"},
-)
+EC2 = override_config.EngineEnvironment(kind="ec2", values={})
 
 
-def test_the_ec2_engine_bundle_is_the_one_that_puts_the_aws_cli_on_the_path() -> None:
-    assert "aws" in BUNDLE_COMMANDS[override_config.AWS_BUNDLE]
+def test_an_ec2_engine_installs_what_the_profile_lists_with_no_forced_bundle() -> None:
+    """The aws bundle was forced on an EC2 profile so the container's postCreate
+    could read its store; the container reads the seeded file now, so the profile's
+    own `bundles` list is the whole decision."""
+    override = override_for(engine=EC2, bundles=("terraform",))
+
+    features = override["features"]
+    assert isinstance(features, dict)
+    assert set(features) == {*core_features(), *bundle_features("terraform")}
 
 
 def test_the_override_installs_the_core_and_given_bundles_and_records_them() -> None:
@@ -307,16 +310,6 @@ def test_a_config_folder_the_disk_refuses_is_named_and_is_not_one_with_no_bundle
     assert str(config / "bundles") in str(error)
     assert os.strerror(errno.ENAMETOOLONG) in str(error)
     assert "has no bundles folder" not in str(error)
-
-
-def test_an_ec2_engine_is_refused_without_the_aws_bundle_and_built_with_it() -> None:
-    with pytest.raises(override_config.OverrideConfigError, match="ec2.*aws"):
-        override_for(engine=EC2, bundles=("terraform",))
-
-    override = override_for(engine=EC2, bundles=(override_config.AWS_BUNDLE,))
-
-    assert isinstance(override["features"], dict)
-    assert set(bundle_features(override_config.AWS_BUNDLE)) <= set(override["features"])
 
 
 def test_a_bundle_file_that_cannot_be_used_is_an_override_error_that_names_it(

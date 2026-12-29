@@ -7,7 +7,9 @@ run `container.sh build` as `make` would, with the selection it exports, and a s
 resolver that says the engine is an EC2 or an SSH one. The stand-ins for `docker` and
 `devcontainer` record what the build asked of the engine, so what is observed is which
 volume was seeded from where, what the container was told, and that no value of a
-credential or of `shell.env` is on a command line.
+credential or of `shell.env` is on a command line. An EC2 engine is seeded like an SSH
+one: its build requires `shell.env`, seeds the transformed payload into the workspace
+volume, and carries no store prefix in the container environment.
 """
 
 from __future__ import annotations
@@ -24,7 +26,6 @@ from build_support import (
     PROFILE,
     PROFILE_COMMANDS,
     PROJECT,
-    SSM_PREFIX,
     TOOL_RESOLVE,
     TOOL_RESOLVE_ENVIRONMENT,
     WORKSPACE_VOLUME,
@@ -313,34 +314,28 @@ def test_a_remote_build_pushes_the_profile_once_the_container_is_up(
     assert pushes[0].seen[-1] == "up", "the push is the step after the container is up"
 
 
-def test_an_ssh_engine_is_given_the_transformed_shell_env_and_no_profile_map(
-    tmp_path: Path,
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_seeded_engine_is_given_the_transformed_shell_env_and_no_store_prefix(
+    tmp_path: Path, kind: str
 ) -> None:
-    build = RemoteBuild(tmp_path, "ssh")
+    build = RemoteBuild(tmp_path, kind)
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
     seeds = [call for call in build.runs() if call.stdin == TRANSFORMED]
     assert len(seeds) == 1, (
-        "the remote flavor of shell.env is seeded, once, on standard input"
+        f"the remote flavor of shell.env is seeded, once, on standard input, for a "
+        f"{kind} engine too"
     )
     assert all(not hits_in(call.line) for call in build.kit.docker.calls())
     assert all(not hits_in(call.stdin or "") for call in build.kit.docker.calls()), (
         "no profile map, and nothing else a profile superseded, rides in with it"
     )
-    assert build.container_env()["DEVCONTAINER_SSM_PREFIX"] == ""
+    assert hits_in(json.dumps(build.container_env())) == [], (
+        f"a {kind} engine's container is told no Parameter Store prefix: its copy "
+        "of shell.env is the seeded one (the list is "
+        "tests/data/superseded-references.txt)"
+    )
     assert "DEVCONTAINER_ENGINE_KIND" not in build.container_env()
-
-
-def test_an_ec2_engine_is_told_its_prefix_and_seeded_nothing_of_shell_env(
-    tmp_path: Path,
-) -> None:
-    build = RemoteBuild(tmp_path, "ec2")
-
-    assert build.done.returncode == 0, build.done.stderr[-800:]
-    assert [
-        call for call in build.runs() if call.stdin in (SHELL_ENV, TRANSFORMED)
-    ] == [], "its container bootstraps shell.env from Parameter Store at postCreate"
-    assert build.container_env()["DEVCONTAINER_SSM_PREFIX"] == SSM_PREFIX
 
 
 @pytest.mark.parametrize("kind", ["ssh", "ec2"])
@@ -402,23 +397,18 @@ def test_a_remote_build_refuses_a_branch_that_is_not_on_origin(tmp_path: Path) -
     assert build.kit.devcontainer.calls() == [], "it stopped before the CLI was reached"
 
 
-def test_an_ssh_engine_build_with_no_shell_env_is_refused_before_a_volume_is_created(
-    tmp_path: Path,
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_seeded_engine_build_with_no_shell_env_is_refused_before_a_volume_is_created(
+    tmp_path: Path, kind: str
 ) -> None:
-    build = RemoteBuild(tmp_path, "ssh", shell_env=False)
+    build = RemoteBuild(tmp_path, kind, shell_env=False)
 
     assert build.done.returncode != 0
     assert "shell.env" in build.done.stderr, build.done.stderr
     assert engine_changes(build.kit) == [], (
-        "the ssh engine seeds the payload it renders from shell.env, so it needs the "
-        "file before the clone makes a volume"
+        f"the {kind} engine seeds the payload it renders from shell.env, so it needs "
+        "the file before the clone makes a volume"
     )
-
-
-def test_an_ec2_engine_build_does_not_need_shell_env(tmp_path: Path) -> None:
-    build = RemoteBuild(tmp_path, "ec2", shell_env=False)
-
-    assert build.done.returncode == 0, build.done.stderr[-800:]
 
 
 def test_an_ssh_engine_whose_payload_cannot_be_seeded_removes_the_volume_it_made(

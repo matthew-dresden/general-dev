@@ -734,18 +734,20 @@ none of them needs more than these steps.
   those releases wrote it to the store of an EC2, Azure or Google Cloud engine
   as a Parameter Store parameter, a Key Vault secret or a Secret Manager
   secret, beside `shell.env`. Nothing reads it. The `make push-secrets` of this
-  release removes that one entry, by its exact name, once it has published
+  release removes that one entry, by its exact name, from the stores it still
+  publishes to (Key Vault and Secret Manager), once it has published
   `shell.env`, and prints one line that says `removed` or, when the entry is
   not there, `absent`, so a second run is safe. `make instance-deploy` runs it
-  too. An SSH engine has no store, and none of this runs for it.
+  too. An SSH engine has no store, and none of this runs for it; an EC2
+  instance's store is no longer written at all, and the entry an existing EC2
+  instance still holds is the work of issue #84, which owns the leftovers in
+  existing instances.
   - A build or a rebuild that publishes `shell.env` removes nothing, so a store
     that refuses the removal cannot fail it. `SECRETS_PUBLISH_ONLY=1 make
     push-secrets` publishes and removes nothing in the same way, for an operator
     who may not delete the entry; any other value than 0 or 1 stops the run.
   - It needs the permission to delete that one entry (and, in a Key Vault, to
-    list the secrets by name). On EC2 it deletes as the AWS profile
-    `REMOTE_AWS_PROFILE` names, the one the publish uses, whatever access keys
-    the shell exports. A store that answers with a failure, such as a
+    list the secrets by name). A store that answers with a failure, such as a
     denied permission, stops the run with the cause and exits non-zero after the
     publish has succeeded, and is never reported as `absent`. Fix the cause and
     run `make push-secrets INSTANCE=<name>` again.
@@ -996,9 +998,9 @@ The lifecycle is five targets:
 - Retire: `make engine-remove INSTANCE=<name> CONFIRM=remove`, refused while a
   project container still exists on the engine
 
-- Configuration reaches such an engine's container through the volume, not
-  Parameter Store: the build seeds the same transformed payload the EC2 path
-  publishes straight into the freshly cloned workspace (fresh on every rebuild).
+- Configuration reaches such an engine's container through the volume, not a
+  store: the build seeds the transformed payload straight into the freshly
+  cloned workspace (fresh on every rebuild), the same way an EC2 build seeds it.
 - `make push-secrets` refreshes `shell.env` in the running container over
   stdin, so a config change needs no rebuild.
 - Both channels and their guarantees are in [devcontainer.md](devcontainer.md)'s

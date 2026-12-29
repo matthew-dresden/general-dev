@@ -16,20 +16,19 @@ The invariants under test, per entry point:
   boot-applied flow, because a gcp VM has no run-command channel for this
   script to drive.
 - `push-secrets.sh`'s gcp branch sits between the ssh and azure branches
-  (both of which still exit first) and the EC2 branch (whose `SSM_PREFIX`
-  dereference must never see a gcp run), publishes the shared transform's
-  output as `<prefix>-shell-env` through `--data-file`, never argv,
-  decides create versus version-add from the explicit
-  `gcloud secrets describe` probe, and names `gcloud auth login` on
+  (both of which still exit first) and the EC2 refusal (the EC2 engine has
+  no store to publish to: its container is seeded at build time), publishes
+  the shared transform's output as `<prefix>-shell-env` through
+  `--data-file`, never argv, decides create versus version-add from the
+  explicit `gcloud secrets describe` probe, and names `gcloud auth login` on
   failure.
-- `container.sh` clears `DEVCONTAINER_SSM_PREFIX` for gcp where ssh and
-  azure clear it, exports the gcp trio the build and the container read,
-  the build hands the override command the resolved kind, the project and
-  the prefix (the patch itself is the override command's), and the staleness
-  probe reads Secret Manager's `createTime` into the same comparison the
-  other kinds have always run.
+- `container.sh` exports the gcp trio the build and the container read and
+  no Parameter Store prefix anywhere, the build hands the override command
+  the resolved kind, the project and the prefix (the patch itself is the
+  override command's), and the staleness probe reads Secret Manager's
+  `createTime` into the one comparison the store kinds share.
 - `postcreate-wrapper.sh` selects the Secret Manager bootstrap mode on
-  `DEVCONTAINER_ENGINE_KIND=gcp` before the aws arm, fetches through the
+  `DEVCONTAINER_ENGINE_KIND=gcp`, fetches through the
   metadata-server token with the same umask and remedy discipline, and the
   aws arm keeps its own IMDS variables untouched.
 
@@ -138,7 +137,7 @@ def test_certs_sh_gcp_install_refuses_naming_the_make_target() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_push_secrets_gcp_branch_sits_between_azure_and_the_ec2_publish() -> None:
+def test_push_secrets_gcp_branch_sits_between_azure_and_the_ec2_refusal() -> None:
     text = _push_secrets_text()
     ssh_branch_at = text.index('if [ "${KIND:-}" = "ssh" ]')
     ssh_exit_at = text.index("exit 0", ssh_branch_at)
@@ -146,16 +145,19 @@ def test_push_secrets_gcp_branch_sits_between_azure_and_the_ec2_publish() -> Non
     azure_exit_at = text.index("exit 0", azure_branch_at)
     gcp_branch_at = text.index('if [ "${KIND:-}" = "gcp" ]')
     gcp_exit_at = text.index("exit 0", gcp_branch_at)
-    ssm_prefix_at = text.index('SSM_PREFIX="${PARAMETER_PREFIX%/}"')
+    refusal_at = text.index("an EC2 engine has no store")
+    assert refusal_at < ssh_branch_at, (
+        "the EC2 refusal is decided from the resolved kind before any branch "
+        "delivers or publishes"
+    )
     assert ssh_branch_at < ssh_exit_at < azure_branch_at, (
         "the ssh branch must exit first"
     )
     assert azure_branch_at < azure_exit_at < gcp_branch_at, (
         "the azure branch exits before gcp"
     )
-    assert gcp_branch_at < gcp_exit_at < ssm_prefix_at, (
-        "the gcp branch must exit before the EC2-only SSM_PREFIX dereference, "
-        "which would end a gcp run under set -u"
+    assert 'if [ "${KIND:-}"' not in text[gcp_exit_at:], (
+        "the gcp branch is the last kind branch: no fourth arm follows it"
     )
 
 
@@ -374,7 +376,6 @@ def test_push_secrets_gcp_delivery_publishes_the_shared_transform(
         "KIND",
         "ENGINE",
         "REMOTE_INSTANCE_ID",
-        "PARAMETER_PREFIX",
         "REMOTE_AWS_PROFILE",
         "REMOTE_AWS_REGION",
     ):
@@ -455,7 +456,6 @@ def test_push_secrets_gcp_delivery_adds_a_version_to_a_secret_that_exists(
         "KIND",
         "ENGINE",
         "REMOTE_INSTANCE_ID",
-        "PARAMETER_PREFIX",
         "REMOTE_AWS_PROFILE",
         "REMOTE_AWS_REGION",
     ):
@@ -501,21 +501,14 @@ def test_push_secrets_gcp_delivery_adds_a_version_to_a_secret_that_exists(
 # ---------------------------------------------------------------------------
 
 
-def test_container_prelude_clears_the_prefix_and_sets_the_gcp_trio() -> None:
+def test_container_prelude_sets_the_gcp_trio_and_no_store_prefix() -> None:
     dispatch = _container_text()
     dispatch = dispatch[dispatch.index('RDC_COMMAND="${1:-}"') :]
-    ssh_arm_at = dispatch.index('if [ "$(rd_engine_kind)" = "ssh" ]; then')
-    azure_arm_at = dispatch.index('elif [ "$(rd_engine_kind)" = "azure" ]; then')
-    gcp_arm_at = dispatch.index('elif [ "$(rd_engine_kind)" = "gcp" ]; then')
-    ec2_arm_at = dispatch.index('DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX%/}"')
-    assert ssh_arm_at < azure_arm_at < gcp_arm_at < ec2_arm_at, (
-        "the gcp arm sits between the azure arm and the ec2 arm, reading the same "
-        "resolved kind the other dispatchers read"
+    gcp_arm_at = dispatch.index('if [ "$(rd_engine_kind)" = "gcp" ]; then')
+    assert gcp_arm_at > dispatch.index("if rd_resolve_instance_quiet; then"), (
+        "the gcp arm reads the same resolved kind the other dispatchers read"
     )
-    gcp_arm = dispatch[gcp_arm_at:ec2_arm_at]
-    assert "unset DEVCONTAINER_SSM_PREFIX" in gcp_arm, (
-        "no EC2 value may survive for a gcp engine, the same rule the ssh arm applies"
-    )
+    gcp_arm = dispatch[gcp_arm_at : dispatch.index("\n  fi\n", gcp_arm_at)]
     assert "DEVCONTAINER_ENGINE_KIND=gcp" in gcp_arm
     assert "export DEVCONTAINER_ENGINE_KIND" in gcp_arm
     assert "gcp-project-id" in gcp_arm, "the project comes from the record's one reader"
@@ -529,9 +522,6 @@ def test_container_prelude_clears_the_prefix_and_sets_the_gcp_trio() -> None:
     assert "make instance-deploy" in gcp_arm, (
         "a missing record names the deploy that writes it"
     )
-    # The ec2 arm keeps its exact shape.
-    assert 'DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX%/}"' in dispatch[ec2_arm_at:]
-    assert "export DEVCONTAINER_SSM_PREFIX" in dispatch[ec2_arm_at:]
 
 
 def test_container_build_override_hands_the_gcp_trio_to_the_override_command() -> None:
@@ -554,9 +544,8 @@ def test_container_build_override_hands_the_gcp_trio_to_the_override_command() -
 
 def test_staleness_probe_reads_the_create_time_into_the_shared_comparison() -> None:
     body = _sh_function_body("rdc_ensure_secrets_current", _container_text())
-    gcp_at = body.index('rd_engine_kind)" = "gcp"')
-    gcp_arm = body[gcp_at : body.index("else", gcp_at)]
-    assert "rd_require_cmd gcloud" in gcp_arm
+    gcp_at = body.index("rd_require_cmd gcloud")
+    gcp_arm = body[gcp_at : body.index("published >=", gcp_at)]
     assert "gcp-secrets-prefix" in gcp_arm and "gcp-project-id" in gcp_arm
     assert 'gcloud secrets describe "${prefix}-shell-env"' in gcp_arm
     assert '--format="value(createTime)"' in gcp_arm
@@ -564,7 +553,7 @@ def test_staleness_probe_reads_the_create_time_into_the_shared_comparison() -> N
         "an authentication failure names the sign-in remedy"
     )
     assert "make instance-deploy" in gcp_arm
-    # The comparison and the re-publish are shared across all three kinds.
+    # The comparison and the re-publish are shared across the two store kinds.
     assert body.count("fromisoformat") == 1, (
         "the one python3 heredoc serves every kind; a second copy would drift"
     )
@@ -584,20 +573,24 @@ def test_staleness_probe_reads_the_create_time_into_the_shared_comparison() -> N
 # ---------------------------------------------------------------------------
 
 
-def test_postcreate_selects_gcp_before_the_aws_bootstrap() -> None:
+def test_postcreate_selects_gcp_and_fails_the_seeded_kinds_fast() -> None:
     body = _sh_function_body("bootstrap_secrets", _postcreate_text())
     file_present_at = body.index('if [ -f "${SHELL_ENV}" ]')
     azure_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "azure" ]')
     gcp_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "gcp" ]')
-    aws_at = body.index(
-        'log_info "shell.env not found, bootstrapping from Parameter Store'
+    assert file_present_at < azure_at < gcp_at, (
+        "the file-present branch wins first, azure next, gcp next"
     )
-    assert file_present_at < azure_at < gcp_at < aws_at, (
-        "the file-present branch wins first, azure next, gcp next, and the aws arm "
-        "runs only when none applied -- its IMDS variables stay untouched for gcp"
-    )
-    gcp_arm = body[gcp_at:aws_at]
+    gcp_arm = body[gcp_at:]
     assert "bootstrap_secrets_from_secret_manager" in gcp_arm
+    # No aws arm follows: a container of a kind that seeds reads the file its
+    # build put in the volume, and one that finds none is failed, not sent to
+    # a store.
+    assert "Parameter Store" not in body
+    failure = _sh_function_body("fail_bootstrap", _postcreate_text())
+    assert "rebuild" in failure, (
+        "the fall-through's remedy names the rebuild that seeds the file"
+    )
 
 
 def test_postcreate_gcp_bootstrap_pulls_through_the_metadata_server() -> None:

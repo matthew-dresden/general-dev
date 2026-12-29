@@ -196,8 +196,8 @@ runcmd:
     DAEMON_UID=$(id -u ${daemon_user})
     runuser -u ${daemon_user} -- env HOME=/home/${daemon_user} XDG_RUNTIME_DIR=/run/user/$DAEMON_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$DAEMON_UID/bus PATH=/usr/bin:/usr/sbin:/bin:/sbin dockerd-rootless-setuptool.sh install
     runuser -u ${daemon_user} -- env HOME=/home/${daemon_user} XDG_RUNTIME_DIR=/run/user/$DAEMON_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$DAEMON_UID/bus systemctl --user stop docker.service
-  # The AWS CLI, which the instance needs to read its own TLS material and
-  # secrets from Parameter Store through its instance role over IMDSv2. The
+  # The AWS CLI, which the instance needs to read its own TLS material from
+  # Parameter Store through its instance role over IMDSv2. The
   # security module already grants that role ssm:GetParameter on
   # /devcontainer/<instance>/*; without a client for it that grant is
   # unusable, and Ubuntu 24.04 offers no awscli apt candidate, so the archive

@@ -53,6 +53,14 @@ TOOL_REF_MAX_LENGTH = 200
 _TOOL_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*")
 _LOCK_ENDING = ".lock"
 
+# A VS Code extension id: publisher and name, each part letters and digits with single
+# internal hyphens, one dot between the parts, the case the file writes kept. The
+# editor reads an id without regard to case, which is why the validator refuses two
+# that differ only by it, and the `-` that excludes an extension is a mark of the core
+# and of a bundle, which the grammar refuses here with everything else an id does not
+# hold.
+_EXTENSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9-]*")
+
 
 def github_username_problem(value: str) -> str | None:
     if len(value) > _GITHUB_MAX_LENGTH or _GITHUB_USER.fullmatch(value) is None:
@@ -159,6 +167,24 @@ def tool_ref_problem(value: str) -> str | None:
             f"with a letter or digit, use at most {TOOL_REF_MAX_LENGTH} characters, "
             "and do not use '..', '//', a trailing '/' or '.', a part between slashes "
             f"that starts with '.', or one that ends with '{_LOCK_ENDING}'"
+        )
+    return None
+
+
+def extension_id_problem(value: str) -> str | None:
+    """Why `value` cannot be an extension id a profile adds, or None when it can.
+
+    The id is `publisher.name`, the shape the editor names an extension with, held in
+    the case the file writes it. A `-` entry, which excludes an extension, is not one:
+    the field holds the names a profile adds, and excluding one is the mark of the
+    core or of a bundle, which own what they install.
+    """
+    if _EXTENSION_ID.fullmatch(value) is None:
+        return (
+            "is not an extension id; it is publisher.name, two parts of letters and "
+            "digits with single hyphens between them and one dot between the parts, "
+            "and a profile adds ids without the '-', which is how a bundle or the "
+            "core excludes one"
         )
     return None
 

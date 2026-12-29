@@ -57,10 +57,14 @@ def override_for(
     bundles: Sequence[str] = DEFAULT_BUNDLES,
     tool_ref: str | None = None,
     config_dir: str = str(REPO_CONFIG_DIR),
+    extensions: Sequence[str] = (),
+    post_attach_command: str | None = None,
 ) -> override_config.JsonObject:
     """The override for `profile`, by default over this repository's own config folder,
     which holds the core in its `devcontainer.json` and the files of the bundles in its
-    `bundles` folder, and the four default bundles.
+    `bundles` folder, and the four default bundles. `extensions` and
+    `post_attach_command` are what the profile declared for the editor, none by
+    default.
 
     The base is what `read-configuration` prints for that folder unless the case gives
     its own keys, which are added to the features of the core."""
@@ -79,6 +83,8 @@ def override_for(
         engine=engine,
         config_dir=config_dir,
         workspaces_root=WORKSPACES_ROOT,
+        extensions=extensions,
+        post_attach_command=post_attach_command,
     )
 
 

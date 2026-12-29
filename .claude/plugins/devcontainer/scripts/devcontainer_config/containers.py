@@ -46,6 +46,14 @@ PROJECT_LABEL = "devcontainer.project"
 PROFILE_LABEL = "devcontainer.profile"
 PROFILE_REF_LABEL = "devcontainer.profile.ref"
 
+# The labels that carry what the profile declared for the editor: the extension ids
+# it adds and the one command it runs at attach. A build stamps one only when the
+# profile declares it, so a container of a profile that declares neither carries
+# none, and a rebuild after a field was removed does not stamp it again. Nothing
+# here reads them; `docker inspect` answers what the profile declared.
+PROFILE_EXTENSIONS_LABEL = "devcontainer.profile.extensions"
+PROFILE_COMMAND_LABEL = "devcontainer.profile.postAttachCommand"
+
 # docker ps --format template: one tab-separated line per container, the six
 # fields the table columns carry. Tab is the separator because a space inside
 # a container name (legal, discouraged) would otherwise split a field. A label

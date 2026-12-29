@@ -21,10 +21,21 @@ and adds what only a build for one profile knows:
   the base's `features` and a bundle left out is not installed. The pipx tools of the
   bundles are installed by the Python feature of the core, whose options the override
   sets, and the extensions and settings the bundles own are merged into the base's
-  `customizations.vscode` (the rules are `bundle_merge`'s). A config folder with no
+  `customizations.vscode` (the rules are `bundle_merge`'s), with the ids of the
+  profile's own `extensions` after them, each once. A config folder with no
   `bundles` folder is refused, naming the folder, since every build reads the bundle
   files of its config. An `ec2` engine needs the `aws` bundle, because the bootstrap
   that reads its store runs the AWS CLI;
+- the `postAttachCommand` of a profile that declares one is the base's own value,
+  whatever hooks it runs, then the profile's command, joined with `&&`: the steps the
+  definition runs keep running first, and the profile's command runs only when they
+  succeeded. A profile that declares none leaves the key as the base holds it. A base
+  whose value is not one command line is refused, naming the key, when the profile
+  declares a command;
+- the labels a profile's editor declarations add are stamped on the container only
+  when the profile declares them, `devcontainer.profile.extensions` and
+  `devcontainer.profile.postAttachCommand`, so `docker inspect` answers what the
+  profile declared and a rebuild after a field was removed stamps no label;
 - the Dockerfile and its context are made absolute, since the override is read from a
   temporary file and not from the folder the paths in the base are relative to. The
   bundles of the profile are also passed to the image build as the build argument
@@ -119,6 +130,11 @@ _ENGINE_VALUES = (
 
 CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
 
+# The key of the base configuration that holds the steps the definition runs at
+# attach. A profile that declares a command of its own is composed after them, read
+# from here and never restated.
+POST_ATTACH_COMMAND = "postAttachCommand"
+
 # What the container records of its profile's selection, which only a rebuild changes,
 # is `BUNDLES_ENV` and `TOOL_REF_ENV`. Both are set on every build, empty when there is
 # nothing to say (no bundles, no `tool_ref`), so a container that has the variable empty
@@ -139,7 +155,13 @@ _MOUNT_SEPARATORS: Mapping[str, str] = {",": "comma", '"': "quote"}
 
 # The labels the build owns, which it replaces in what the base carries in `runArgs`.
 _OWNED_LABELS = frozenset(
-    {containers.PROJECT_LABEL, containers.PROFILE_LABEL, containers.PROFILE_REF_LABEL}
+    {
+        containers.PROJECT_LABEL,
+        containers.PROFILE_LABEL,
+        containers.PROFILE_REF_LABEL,
+        containers.PROFILE_EXTENSIONS_LABEL,
+        containers.PROFILE_COMMAND_LABEL,
+    }
 )
 
 _READ_CONFIGURATION = "devcontainer read-configuration --workspace-folder <checkout>"
@@ -411,13 +433,14 @@ def _bundled(
     config_dir: str,
     bundles: Sequence[str],
     tool_ref: str | None,
+    extensions: Sequence[str],
 ) -> JsonObject:
     """What the bundles the profile lists set in the override, in place of what the base
     holds.
 
     That is the `features` of the core and the bundles, whose Python feature installs
     their pipx tools, and the `customizations` with their extensions and settings merged
-    in.
+    in and the profile's own ids after them.
 
     Raises:
         OverrideConfigError: `config_dir` has no `bundles` folder, its `bundles` folder
@@ -434,20 +457,23 @@ def _bundled(
             bundle_merge.merged_features(core, selected),
             bundle_merge.pipx_tools(selected),
         )
-        customizations = _customizations(configuration, selected)
+        customizations = _customizations(configuration, selected, extensions)
     except bundle_files.BundleError as error:
         raise OverrideConfigError(f"ERROR: {error}") from error
     return {"features": features, **customizations}
 
 
 def _customizations(
-    configuration: Mapping[str, object], bundles: Sequence[bundle_files.Bundle]
+    configuration: Mapping[str, object],
+    bundles: Sequence[bundle_files.Bundle],
+    extensions: Sequence[str],
 ) -> JsonObject:
     """The `customizations` of the container, or nothing when it has none.
 
     They are the base's, whose `vscode` extensions and settings have those of `bundles`
-    merged in, and whatever else the base holds there is kept. A base with no
-    customizations and bundles that add none gives none.
+    merged in and the ids of the profile's own `extensions` after them, and whatever
+    else the base holds there is kept. A base with no customizations and bundles that
+    add none gives none.
 
     Raises:
         OverrideConfigError: the base holds `customizations`, its `vscode`, the
@@ -467,7 +493,7 @@ def _customizations(
             "is not a string"
         )
     core_settings = _object_of(vscode, "settings", "customizations.vscode.settings")
-    extensions = bundle_merge.merged_extensions(core_extensions, bundles)
+    extensions = bundle_merge.merged_extensions(core_extensions, bundles, extensions)
     settings = bundle_merge.merged_settings(core_settings, bundles)
     if extensions or "extensions" in vscode:
         vscode["extensions"] = extensions
@@ -530,6 +556,8 @@ def build_override(
     engine: EngineEnvironment,
     config_dir: str,
     workspaces_root: str,
+    extensions: Sequence[str],
+    post_attach_command: str | None,
 ) -> JsonObject:
     """The configuration that builds the container of `profile` on `engine`.
 
@@ -537,8 +565,12 @@ def build_override(
     Everything in it that this function does not name is carried through unchanged,
     except what the bundles of the profile set (`_bundled`): `features`, which the
     override sets to the core it holds and the bundles, in `bundles`' order, and
-    `customizations`, which gets their extensions and settings. That is the canonical
-    order `Profile.bundles` has, and is what the container is told it was built with.
+    `customizations`, which gets their extensions and settings and the profile's own
+    ids after them. That is the canonical order `Profile.bundles` has, and is what the
+    container is told it was built with. `extensions` and `post_attach_command` are
+    what the profile declared for the editor, empty and None when it declared none: a
+    declared command is composed after the base's own `postAttachCommand`, and a
+    declared field is stamped on the container as a label.
 
     Raises:
         OverrideConfigError: `configuration` holds a value of the wrong shape, `engine`
@@ -551,9 +583,16 @@ def build_override(
     }
     override.update(
         _bundled(
-            configuration, config_dir=config_dir, bundles=bundles, tool_ref=tool_ref
+            configuration,
+            config_dir=config_dir,
+            bundles=bundles,
+            tool_ref=tool_ref,
+            extensions=extensions,
         )
     )
+    command = _post_attach_command(configuration, post_attach_command)
+    if command is not None:
+        override[POST_ATTACH_COMMAND] = command
     override["workspaceMount"] = (
         f"source={repo.workspace_volume(profile)},target={workspaces_root},type=volume"
     )
@@ -576,6 +615,7 @@ def build_override(
             (containers.PROJECT_LABEL, repo.PROJECT_NAME),
             (containers.PROFILE_LABEL, profile),
             (containers.PROFILE_REF_LABEL, profile_ref),
+            *_editor_labels(extensions, post_attach_command),
         ),
     ]
     override["mounts"] = [
@@ -590,6 +630,54 @@ def build_override(
     if build is not None:
         override["build"] = build
     return override
+
+
+def _post_attach_command(
+    configuration: Mapping[str, object], declared: str | None
+) -> str | None:
+    """The `postAttachCommand` of the override, or None for one the base already holds
+    as it is.
+
+    A profile that declares a command runs it after the steps the definition runs,
+    which are read from the base's own value: the two are joined with `&&`, so the
+    definition's hooks run first and the profile's command runs only when they
+    succeeded. A base that holds none gives the profile's command alone, and one that
+    holds something else there is refused, since two commands cannot run in a row if
+    one of them is not a command.
+
+    Raises:
+        OverrideConfigError: the base holds `postAttachCommand` in a shape that is not
+            one command line, and the profile declares one.
+    """
+    if declared is None:
+        return None
+    held = configuration.get(POST_ATTACH_COMMAND)
+    if held is None:
+        return declared
+    if not isinstance(held, str):
+        raise OverrideConfigError(
+            f"ERROR: `{POST_ATTACH_COMMAND}` in the configuration is not one command "
+            "line\n"
+            "The command the profile declares runs after what the configuration "
+            "holds, so both are one command line each."
+        )
+    return f"{held} && {declared}"
+
+
+def _editor_labels(
+    extensions: Sequence[str], post_attach_command: str | None
+) -> tuple[tuple[str, str], ...]:
+    """The labels that carry what the profile declared, each only when it declares it.
+
+    A profile that declares neither adds none, so its container is labeled as it
+    always was, and one whose field is gone is not labeled again.
+    """
+    labels: list[tuple[str, str]] = []
+    if extensions:
+        labels.append((containers.PROFILE_EXTENSIONS_LABEL, ",".join(extensions)))
+    if post_attach_command is not None:
+        labels.append((containers.PROFILE_COMMAND_LABEL, post_attach_command))
+    return tuple(labels)
 
 
 def _build_of(
@@ -661,7 +749,8 @@ def override_from(arguments: Sequence[str], standard_input: str) -> str:
     printed.
 
     The profile file is read here: its bundles and `tool_ref` are what the container is
-    told, and its bundles decide which of the config's bundle files are installed.
+    told, its bundles decide which of the config's bundle files are installed, and its
+    `extensions` and `postAttachCommand` are what the editor of the container gets.
 
     Raises:
         OverrideConfigError: an argument cannot be used, the input is not a
@@ -681,5 +770,7 @@ def override_from(arguments: Sequence[str], standard_input: str) -> str:
             engine=settings.engine,
             config_dir=settings.config_dir,
             workspaces_root=settings.workspaces_root,
+            extensions=profile.extensions,
+            post_attach_command=profile.post_attach_command,
         )
     )

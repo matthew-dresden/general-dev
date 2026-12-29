@@ -203,7 +203,10 @@ class Profile:
     and empty for the core only. `tool_ref` is the git ref the container's tooling comes
     from, or None when the profile names none. `setup` is the path, within the profile
     folder, of the setup script the push delivers into the container and runs there, or
-    None when the profile names none.
+    None when the profile names none. `extensions` are the VS Code extension ids the
+    container adds to the core's and its bundles', empty when the profile declares
+    none, and `post_attach_command` is the one command the editor runs at attach after
+    the hooks the container definition runs, or None when the profile declares none.
     """
 
     name: str
@@ -216,3 +219,5 @@ class Profile:
     bundles: tuple[str, ...]
     tool_ref: str | None
     setup: str | None
+    extensions: tuple[str, ...]
+    post_attach_command: str | None

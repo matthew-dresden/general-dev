@@ -1425,3 +1425,26 @@ def test_block_unexpired_aws_fragment_exports_the_credentials(
 
     assert result.returncode == 0, result.stderr
     assert f"SK=[{secret}]" in result.stdout
+
+
+# ---------------------------------------------------------------------------
+# The json and the name boundaries of the aws export session.
+# ---------------------------------------------------------------------------
+
+
+def test_an_aws_export_answer_that_is_not_an_object_is_refused() -> None:
+    hostcreds = _import_hostcreds()
+
+    with pytest.raises(hostcreds.ResolutionError, match="not a JSON object"):
+        hostcreds._aws_export_payload(
+            "a-profile", ("aws", "configure", "export-credentials"), '["a list"]'
+        )
+
+
+def test_the_export_name_keeps_only_variable_safe_characters() -> None:
+    hostcreds = _import_hostcreds()
+
+    name = hostcreds.aws_export_name("the profile!")
+
+    assert name.startswith(hostcreds.AWS_EXPORT_NAME_PREFIX)
+    assert re.fullmatch(r"AWS_EXPORT_[A-Z0-9_]+", name), name

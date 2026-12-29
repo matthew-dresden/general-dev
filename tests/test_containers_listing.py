@@ -451,3 +451,31 @@ def test_the_production_runner_with_no_docker_on_path_raises_the_error_naming_it
         containers.subprocess_runner(("docker", "ps"), None)
 
     assert started == []
+
+
+def test_the_listing_defaults_to_the_module_runner_when_none_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    containers = _import_containers()
+    calls: list[tuple[str, ...]] = []
+
+    def runner(
+        argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        del stdin
+        calls.append(tuple(argv))
+        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(containers, "subprocess_runner", runner)
+
+    listed = containers.list_containers(tmp_path, "the-local-context")
+
+    assert [entry.engine for entry in listed] == ["local"]
+    assert listed[0].containers == []
+    assert calls, "the module's own runner answered the docker probe"
+
+
+def test_the_ps_parse_skips_the_blank_lines_the_formats_emit() -> None:
+    containers = _import_containers()
+
+    assert containers._parse_ps_output("\n\n") == []

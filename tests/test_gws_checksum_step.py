@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -187,8 +188,13 @@ def run_the_step(
         "GWS_STUB_INSTALL_ROOT": str(target),
         "GWS_STUB_REQUESTS": str(requests),
     }
+    # bash is looked up on the child's own PATH, the way the child's exec would, so a
+    # stand-in first on it is the bash that runs; nothing found is a failure.
+    bash = shutil.which("bash", path=environment["PATH"])
+    if bash is None:
+        raise FileNotFoundError(f"bash was not found on {environment['PATH']}")
     done = subprocess.run(
-        ["bash", "-c", _gws_step()],
+        [bash, "-c", _gws_step()],
         env=environment,
         capture_output=True,
         text=True,

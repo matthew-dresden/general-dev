@@ -68,9 +68,29 @@ def _load_lock() -> dict[str, Any]:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
-def test_coverage_fail_under_is_90() -> None:
+def test_coverage_fail_under_is_100() -> None:
     data = _load_pyproject()
-    assert data["tool"]["coverage"]["report"]["fail_under"] == 90
+    assert data["tool"]["coverage"]["report"]["fail_under"] == 100
+
+
+def test_coverage_runs_no_omitted_or_excluded_path() -> None:
+    """Coverage measures every path of both packages, and rules nothing out.
+
+    The gate is 100 only while nothing under the two `source` entries is
+    omitted or excluded: an `omit` entry would name lines the gate never
+    counts, and an `exclude_lines`/`exclude_also` entry would name lines the
+    report never counts. Coverage's own defaults (a protocol stub body, an
+    `@overload`, an `if TYPE_CHECKING:` block) stay out of the measured
+    statements without a declaration here, so the file holds no such entry,
+    and this test fails the day one is added.
+    """
+    run = _load_pyproject()["tool"]["coverage"]["run"]
+    report = _load_pyproject()["tool"]["coverage"]["report"]
+    for key in ("omit", "exclude_lines", "exclude_also"):
+        assert key not in run, f"[tool.coverage.run] {key} omits code from the gate"
+        assert key not in report, (
+            f"[tool.coverage.report] {key} leaves code the gate never counts"
+        )
 
 
 def test_coverage_branch_is_enabled() -> None:

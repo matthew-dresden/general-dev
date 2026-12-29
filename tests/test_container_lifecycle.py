@@ -223,18 +223,22 @@ def orphan_volumes(
     *,
     workspace: str | None = "",
     claude: str | None = "claude",
+    server: str | None = None,
+    extensions: str | None = None,
 ) -> None:
     """Answer as an engine does that holds the volumes of `profile` and no container of
     it.
 
-    `workspace` and `claude` are the `devcontainer.persist` label each volume carries
-    (an empty one is no label), or `None` for a volume the engine does not hold. A
-    volume is there until it is removed (`volume rm`).
+    `workspace`, `claude`, `server` and `extensions` are the `devcontainer.persist`
+    label each volume carries (an empty one is no label), or `None` for a volume the
+    engine does not hold. A volume is there until it is removed (`volume rm`).
     """
     docker = build.kit.docker
     held = (
         (f"{PROJECT}-{profile}", workspace),
         (f"{PROJECT}-{profile}-claude", claude),
+        (f"vscode-server-{PROJECT}-{profile}", server),
+        (f"vscode-extensions-cache-{PROJECT}-{profile}", extensions),
     )
     for volume, label in held:
         if label is None:
@@ -576,12 +580,60 @@ def test_rebuild_with_allow_unpushed_and_no_container_removes_the_orphaned_volum
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path)
-    orphan_volumes(build)
+    orphan_volumes(build, server="vscode-server", extensions="vscode-extensions-cache")
 
     done = build.make("rebuild", ALLOW_UNPUSHED="1")
 
     assert done.returncode == 0, done.stderr[-600:]
-    assert removals(build, "volume") == [WORKSPACE_VOLUME]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME], (
+        "a rebuild keeps every volume that holds the profile's state, however it was "
+        "left"
+    )
+
+
+def test_a_clean_with_no_container_removes_the_orphaned_vscode_volumes_too(
+    tmp_path: Path,
+) -> None:
+    """A profile whose container is gone still leaves its two VS Code volumes beside
+    the workspace and Claude ones, and they hold the server builds and the cached
+    packages, which are fetched again and nothing that exists nowhere else, so the
+    clean takes them unasked with the Claude state volume and the inventory says so:
+    nothing of the profile is left on the engine."""
+    build = Build(tmp_path)
+    orphan_volumes(build, server="vscode-server", extensions="vscode-extensions-cache")
+
+    done = build.make("clean", ALLOW_UNPUSHED="1")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [
+        WORKSPACE_VOLUME,
+        CLAUDE_VOLUME,
+        VSCODE_SERVER_VOLUME,
+        VSCODE_EXTENSIONS_VOLUME,
+    ]
+    inventory = next(
+        line
+        for line in done.stdout.splitlines()
+        if "removed the orphaned volumes" in line
+    )
+    for volume in (VSCODE_SERVER_VOLUME, VSCODE_EXTENSIONS_VOLUME):
+        assert volume in inventory, f"the inventory names {volume}"
+
+
+def test_a_clean_refuses_an_orphaned_vscode_volume_that_says_otherwise(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build, server="workspace")
+
+    done = build.make("clean", ALLOW_UNPUSHED="1")
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert VSCODE_SERVER_VOLUME in done.stderr and "devcontainer.persist" in done.stderr
+    assert removals(build, "volume") == [], (
+        "every check comes before the first removal, so the volume that says "
+        "otherwise leaves the others as they were"
+    )
 
 
 # ---------------------------------------------------------------------------

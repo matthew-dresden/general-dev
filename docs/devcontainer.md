@@ -1053,8 +1053,8 @@ that runs on the Mac, or by organization policy.
 `postCreateCommand` → `postcreate-wrapper.sh` → `.devcontainer.postcreate.sh`:
 
 1. **Wrapper: secrets.** The build seeded `shell.env` into the workspace volume;
-   the wrapper sources the local file, and the gcp kind bootstraps from its
-   store when the seeded file is absent (see below). It configures
+   the wrapper sources the local file, and fails fast naming the rebuild when
+   the seeded file is absent. It configures
    the apt proxy when `HTTP_PROXY` is set, and fails fast on any missing input.
 2. **Postcreate: configuration.** Installs nothing; everything installable is a
    feature.
@@ -1261,7 +1261,7 @@ then.
   what a file holds.
 - It looks at the clone in the container and at nothing on this Mac. Unless the
   profile pins a `tool_ref`, the local seed carries the checked-out branch only
-  ([Creating the container](#creating-the-container), step 6), so a branch that
+  ([Creating the container](#creating-the-container), step 5), so a branch that
   is only on this Mac is not in the container and is not flagged.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
   something is not, an `UNCHECKED` repository included, and 2 when it could not
@@ -1686,9 +1686,8 @@ PROFILE=<name>` followed by it. It runs, in this order:
      file an earlier release made, is read by nothing, so delete it. A change
      made on purpose is committed. `ALLOW_UNSAVED=1` builds with the files as
      they are.
-   - `shell.env` must be readable, on every engine: every build seeds it, the
-     local, SSH, EC2 and azure engines at build time, and the gcp engine's
-     store copy is refreshed from the same file.
+   - `shell.env` must be readable, on every engine: every build seeds it into
+     the workspace volume, fresh on every rebuild.
    - A remote engine also needs an `origin` remote and this machine's credential
      for it.
    - A profile that sets a `tool_ref` is built from that ref and not from this
@@ -1705,11 +1704,7 @@ PROFILE=<name>` followed by it. It runs, in this order:
    of the profile's `tool_ref`. That output echoes `devcontainer.json`, so the
    command refuses it with one error, and no stack trace, when it nests past
    [the limit on nesting](profiles.md#schema-reference).
-4. On a gcp engine, `shell.env` is published to the engine's store
-   when this machine's copy is newer than the published one, so the container
-   bootstraps from the file as it is now. Every other engine has no store read
-   at build time: their container reads the copy the build seeds.
-5. The volume `general-dev-<name>-claude`, which holds Claude's state. It is
+4. The volume `general-dev-<name>-claude`, which holds Claude's state. It is
    created with the label `devcontainer.persist=claude` when it does not exist,
    handed to `vscode` on every build, and kept when it does exist. It is made
    before the workspace volume, so a failure to prepare it leaves nothing that
@@ -1717,7 +1712,7 @@ PROFILE=<name>` followed by it. It runs, in this order:
    way beside it, each with the label naming what it holds, and they need no
    chown: the image owns the directories they mount, and docker fills an empty
    volume from it when the container is created.
-6. The seed of the workspace volume `general-dev-<name>`, from the cached base
+5. The seed of the workspace volume `general-dev-<name>`, from the cached base
    image, then handed to the container's uid. The volume this build made is
    removed when the run ends before a container exists for the profile, whether
    the seed failed, `devcontainer up` failed or the run was interrupted, so a
@@ -1750,15 +1745,13 @@ PROFILE=<name>` followed by it. It runs, in this order:
      longer exists.
    - `shell.env` is not tracked, so a clone does not carry it. The local and SSH
      engines write the file into the volume as it is, over the seed container's
-     standard input, so no value is on a command line. An SSH, EC2 or azure
-     engine is given the transformed `shell.env`, since none holds a store the
-     build reads.
+     standard input, so no value is on a command line. A remote engine is given
+     the transformed `shell.env`, since no kind holds a store the build reads.
    - Nothing else untracked comes with the clone, so a container sees no
      untracked file of this checkout.
    - A remote engine cannot read this checkout, so it clones **origin**, with
-     this machine's git credential on the seed container's standard input. The
-     gcp engine bootstraps `shell.env` from its store at postCreate; the EC2
-     and azure engines' containers read the copy their builds seed.
+     this machine's git credential on the seed container's standard input.
+     Every remote engine's container reads the copy its build seeds.
    - Every build that clones origin asks this machine's git credential helper
      for the credential of origin with its checks, before it makes or removes
      anything, so that a credential that is missing is refused here and not on
@@ -1799,13 +1792,13 @@ PROFILE=<name>` followed by it. It runs, in this order:
    - A profile that pins a `tool_ref` clones **origin** at that ref on every
      engine, the local one included ([A pinned
      `tool_ref`](#a-pinned-tool_ref)).
-7. `devcontainer up --override-config …`, which blocks through the image build
+6. `devcontainer up --override-config …`, which blocks through the image build
    and postCreate and ends the build with its exit code, except that an image
    whose Python interpreter the feature did not verify is refused
    ([the refusal](#a-build-refuses-an-interpreter-the-feature-did-not-verify)).
-8. The profile push step, which is last.
+7. The profile push step, which is last.
 
-A rebuild runs the checks, the override config, the store check and [the label
+A rebuild runs the checks, the override config and [the label
 check of the Claude state volume](#a-volume-with-no-container) first, so nothing
 is removed for a build that could not start. Then it tears the
 container down, which [One container for each
@@ -1840,10 +1833,9 @@ What the override holds:
   target to the last of them and says nothing, so the override refuses a
   duplicate instead of relying on the order
   ([Definition](#definition) says what each volume holds).
-- `containerEnv` carries what the engine's kind adds: for gcp
-  `DEVCONTAINER_ENGINE_KIND`, `DEVCONTAINER_GCP_PROJECT` and
-  `DEVCONTAINER_SECRETS_PREFIX`. The local, SSH, EC2 and azure engines add
-  nothing: no store address reaches any container of those kinds.
+- `containerEnv` carries what every build adds and nothing per kind: no engine
+  kind adds store addressing, because every kind's container reads the seeded
+  copy of `shell.env`.
 - `features` is the core of the base configuration, whose Python feature
   installs the pipx tools of the profile's bundles, and the features of each of
   those [`bundles`](profiles.md#bundles). `customizations` is the base's, with
@@ -2477,8 +2469,8 @@ Two halves, deliberately separate.
 
 - Configuration, meaning `shell.env`, is per-developer setup with no credential
   in it. A build seeds it into the container's fresh workspace volume on every
-  engine; the one kind that still holds a store copy (gcp) has its copy
-  published so its container can bootstrap itself from the store.
+  engine, fresh on every rebuild; no engine kind holds a store copy of it, and
+  nothing fetches one.
 - Credentials never touch any store at all: each one is resolved on the
   developer's machine, from a source only that machine holds, and pushed over
   the docker context of the engine the profile names straight into the
@@ -2492,7 +2484,6 @@ flowchart LR
     gitcred["git credential helper"]
     sso["aws SSO session\n(aws configure export-credentials)"]
   end
-  store["the gcp store\n(shell.env copy,\nno credentials)"]
   subgraph container["container"]
     frag["~/.hostcreds/*.env\n(one fragment per credential)"]
     startup["shell startup block\nexports each named variable"]
@@ -2506,7 +2497,6 @@ flowchart LR
       pipe over docker stdin
       (never on a command line)`" --> frag
   frag --> startup
-  store -- "postCreate fetch\n(gcp)" --> container
 ```
 
 The configuration half:
@@ -2520,42 +2510,26 @@ shell.env (local, gitignored)
     │  the build seeds the transformed payload
     ▼
 shell.env in the workspace volume
-    (gcp: push-secrets.sh publishes the
-     same payload to the store, and postCreate
-     fetches it when the seeded file is absent)
+    (every kind: the container reads the seeded copy,
+     and postCreate sources it as it is)
 ```
 
 - Local mode: the file exists on disk (created by `make init`), and the build
   writes it into the workspace volume as it is, over standard input.
 - Remote mode: a build clones origin into the volume, which carries no
   gitignored file, so the build seeds the transformed payload straight after
-  the clone, fresh on every rebuild. The gcp kind also keeps a store copy its
-  container's postCreate reads when the seeded file is absent.
-- Seeded-engine mode (local, SSH, EC2 and azure): the wrapper finds `shell.env`
-  on disk and sources it; no store is consulted, and a container of one of
-  these kinds that somehow has no file is failed with the rebuild remedy, never
+  the clone, fresh on every rebuild.
+- Seeded-engine mode (every engine): the wrapper finds `shell.env`
+  on disk and sources it; no store is consulted, and a container of any kind
+  that somehow has no file is failed with the rebuild remedy, never
   sent to a store.
   - `make push-secrets` against an SSH instance refreshes `shell.env` in the
     running container over stdin, so a config change needs no rebuild; on an
-    EC2 or an azure instance the same command refuses, naming the rebuild that
-    reseeds the container.
+    EC2, an azure or a gcp instance the same command refuses, naming the
+    rebuild that reseeds the container.
   - Every channel renders through one shared transform
     (`.devcontainer/remote-docker/config-payload.sh`), so the seed and the
-    store publish are byte-identical flavors.
-- Gcp-engine mode: the one engine kind that keeps a store. The instance's
-  configuration file lives in Secret Manager in the project the engine address
-  record names, as `<prefix>-shell-env` under the record's secrets prefix.
-  - The build injects `DEVCONTAINER_ENGINE_KIND=gcp`, the project
-    (`DEVCONTAINER_GCP_PROJECT`) and the prefix (`DEVCONTAINER_SECRETS_PREFIX`),
-    both read from the address record the deploy wrote.
-  - The postcreate wrapper, seeing the gcp kind, exchanges a metadata-server
-    token for the VM's default service account, then reads the secret over
-    Secret Manager's REST endpoint and decodes its base64 payload, with the
-    same umask and remedy discipline the other modes apply.
-  - The VM's default service account carries read access to its own project's
-    secrets, so the container's bootstrap can never rewrite what the laptop
-    publishes; a build on a gcp engine with no project or prefix resolved is
-    refused before anything runs.
+    running-copy refresh are byte-identical flavors.
 - The pushed `shell.env` is the local one transformed for remote: proxy disabled
   and removed (no laptop tinyproxy on a remote engine), `BASH_ENV` pointed at the
   remote workspace path, stale PATH prepends dropped.
@@ -2628,10 +2602,9 @@ ordered setup sequence, with a verification step after each stage, is
 - `shell.env` + `devcontainer-environment-variables.json` come from `make init`
   (or the `gd-env-setup-local` interview, whose `render` step writes the same
   files from your answers).
-  - After changing either, re-run `make push-secrets` on a gcp
-    instance so the store copy matches (an SSH instance takes a running-copy
-    refresh; an EC2 and an azure build seed the file fresh, so they need no
-    push at all).
+  - After changing either, an SSH instance takes a running-copy refresh with
+    `make push-secrets`; every other kind's build seeds the file fresh, so
+    they need no push at all.
 - The two secret-file entries in `.gitignore` are committed here; any new
   private file joins them the same way.
 

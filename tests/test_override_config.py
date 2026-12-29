@@ -57,23 +57,13 @@ from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 from markdown_blocks import collapse
 from profile_select_support import child_environment
 from profile_support import changed, fixture_document, write_profile
+from superseded_terms import assigned_variable
 
 _TIMEOUT_ENV_VAR = "OVERRIDE_CONFIG_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 60.0
 
 PROFILE = "demo"
 REF = "profiles/demo/v1.2.3"
-
-# The values an engine's patch is made from, named as the container's own environment
-# names them. An EC2 engine and an azure engine take no value: their containers are
-# seeded the payload, and no store address reaches any container of those kinds.
-GCP_PROJECT = "project-for-an-instance"
-SECRETS_PREFIX = "prefix-for-an-instance"
-
-ENGINE_VALUES = {
-    "DEVCONTAINER_GCP_PROJECT": GCP_PROJECT,
-    "DEVCONTAINER_SECRETS_PREFIX": SECRETS_PREFIX,
-}
 
 
 # ---------------------------------------------------------------------------
@@ -429,29 +419,24 @@ def test_a_mount_whose_target_is_not_text_is_refused(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 8: the cloud engines keep the patch they always had
+# 8: no engine kind carries a patch
 # ---------------------------------------------------------------------------
 
 # What each kind adds to the container's environment, besides what every build adds.
-# An engine whose container reads the seeded copy (local, ssh, ec2, azure) adds
-# nothing: no store address reaches any container of those kinds. The one kind whose
-# container still bootstraps from its store is told its own addressing.
-ENGINE_PATCHES = {
+# Every kind's container reads the seeded copy of `shell.env`, so no kind adds
+# anything: no store address of any kind reaches any container.
+ENGINE_PATCHES: dict[str, dict[str, str]] = {
     "local": {},
     "ec2": {},
     "ssh": {},
     "azure": {},
-    "gcp": {
-        "DEVCONTAINER_ENGINE_KIND": "gcp",
-        "DEVCONTAINER_GCP_PROJECT": GCP_PROJECT,
-        "DEVCONTAINER_SECRETS_PREFIX": SECRETS_PREFIX,
-    },
+    "gcp": {},
 }
 
 
 @pytest.mark.parametrize("kind", sorted(ENGINE_PATCHES))
 def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
-    override = override_of(tmp_path, kind=kind, values=ENGINE_VALUES)
+    override = override_of(tmp_path, kind=kind)
 
     added = {
         key: value
@@ -592,9 +577,7 @@ def test_the_container_user_keeps_the_images_uid_on_every_engine(
         {} if in_the_base is None else {"updateRemoteUserUID": in_the_base}
     )
 
-    override = override_of(
-        tmp_path, base=base_configuration(**said), kind=kind, values=ENGINE_VALUES
-    )
+    override = override_of(tmp_path, base=base_configuration(**said), kind=kind)
 
     assert override["updateRemoteUserUID"] is False, (
         "the host's uid must not matter to a container whose files a named volume holds"
@@ -605,25 +588,30 @@ def test_the_container_user_keeps_the_images_uid_on_every_engine(
 
 
 @pytest.mark.parametrize(
-    ("kind", "missing"),
-    [
-        ("gcp", "DEVCONTAINER_GCP_PROJECT"),
-        ("gcp", "DEVCONTAINER_SECRETS_PREFIX"),
-    ],
+    "setting_term",
+    ["gcp-store-project-setting", "gcp-store-prefix-setting"],
 )
-def test_a_cloud_engine_without_a_value_it_needs_fails_naming_it(
-    tmp_path: Path, kind: str, missing: str
+def test_a_store_setting_the_command_no_longer_knows_is_refused(
+    tmp_path: Path, setting_term: str
 ) -> None:
-    values = {key: value for key, value in ENGINE_VALUES.items() if key != missing}
+    """No kind's container reads a store address, so the settings that carried
+    one are not settings any more: a build or an operator still passing one is
+    refused, naming the settings there are, instead of the value passing
+    through in silence. The names are read from the superseded list's
+    assignment forms; this file spells none of them."""
+    setting = assigned_variable(setting_term)
+    settings = settings_for(a_profile(tmp_path))
+    settings[setting] = f"value-for-{setting.lower()}"
 
     done = run_override(
         json.dumps(base_configuration()),
-        settings_for(a_profile(tmp_path), kind, **values),
+        settings,
     )
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
     assert done.stdout == ""
-    assert missing in done.stderr, done.stderr
+    assert "is not a setting" in done.stderr, done.stderr
+    assert setting in done.stderr, done.stderr
 
 
 @pytest.mark.parametrize(

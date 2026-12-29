@@ -108,6 +108,13 @@ def _legacy_gcp_secret_id(prefix: str) -> str:
     return str(registry[kind].name_under(prefix))
 
 
+def _retired_gcp_shell_env_id(prefix: str) -> str:
+    """The id of the configuration-payload secret an earlier release published
+    under `prefix`, composed by the one rule the retired leaves compose by."""
+    certs = _import_certs()
+    return str(certs.gcp_secret_id(prefix, certs.GCP_SHELL_ENV_ID))
+
+
 def _import_gitignore_check() -> ModuleType:
     """Import tests/gitignore_check from inside a function body."""
     return importlib.import_module("gitignore_check")
@@ -3269,6 +3276,7 @@ def test_cleanup_gcp_a_missing_record_deletes_nothing_and_names_the_manual_delet
     message = str(exc_info.value)
     for secret_id in (
         *certs.gcp_instance_secret_ids(name),
+        _retired_gcp_shell_env_id(name),
         _legacy_gcp_secret_id(name),
     ):
         assert f"gcloud secrets delete {secret_id} --project {project}" in message
@@ -3311,6 +3319,7 @@ def test_cleanup_gcp_an_unreadable_record_preserves_it_and_names_the_manual_dele
     message = str(exc_info.value)
     for secret_id in (
         *certs.gcp_instance_secret_ids(name),
+        _retired_gcp_shell_env_id(name),
         _legacy_gcp_secret_id(name),
     ):
         assert f"gcloud secrets delete {secret_id} --project {project}" in message
@@ -3530,8 +3539,9 @@ def test_cleanup_gcp_a_failed_enumeration_names_every_secret_to_delete_by_hand(
     tmp_path: Path,
 ) -> None:
     """With a usable record but a listing that failed, nothing is known to be deleted,
-    so the remedy names the five secrets of the instance and the one an earlier release
-    published, in the record's project."""
+    so the remedy names the secrets of the instance, the configuration-payload secret
+    an earlier release published, and the legacy entry beside it, in the record's
+    project."""
     ops = _import_instance_ops()
     certs = _import_certs()
     instances = _import_instances()
@@ -3548,6 +3558,7 @@ def test_cleanup_gcp_a_failed_enumeration_names_every_secret_to_delete_by_hand(
     message = str(exc_info.value)
     for secret_id in (
         *certs.gcp_instance_secret_ids(name),
+        _retired_gcp_shell_env_id(name),
         _legacy_gcp_secret_id(name),
     ):
         assert f"gcloud secrets delete {secret_id} --project {project}" in message

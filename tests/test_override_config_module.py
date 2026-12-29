@@ -47,7 +47,7 @@ from refusal_support import name_too_long, raised_error
 
 PROFILE = "demo"
 REF = "profiles/demo/v1.0.0"
-LOCAL = override_config.EngineEnvironment(kind="local", values={})
+LOCAL = override_config.EngineEnvironment(kind="local")
 
 
 def override_for(
@@ -197,20 +197,18 @@ def test_every_problem_with_the_arguments_is_in_the_one_failure() -> None:
 
 def test_an_engine_that_names_no_kind_is_refused_by_the_patch_itself() -> None:
     with pytest.raises(override_config.OverrideConfigError, match="not a kind"):
-        override_config.engine_patch(
-            override_config.EngineEnvironment(kind="moon", values={})
-        )
+        override_config.engine_patch(override_config.EngineEnvironment(kind="moon"))
 
 
 def test_what_the_container_is_told_is_the_seeded_kinds_empty_patch() -> None:
-    """An azure engine's patch is empty, like an ec2 one's.
+    """An azure engine's patch is empty, like an ec2 or a gcp one's.
 
-    The azure container reads the copy its build seeds, so no store address is
-    stamped into its environment: the kind is told nothing, and a value given
+    Every container reads the copy its build seeds, so no store address is
+    stamped into any environment: the kind is told nothing, and a value given
     for a key no patch needs is not passed on.
     """
     environment = override_config.engine_patch(
-        override_config.EngineEnvironment(kind="azure", values={})
+        override_config.EngineEnvironment(kind="azure")
     )
 
     assert environment == {}
@@ -220,7 +218,7 @@ def test_what_the_container_is_told_is_the_seeded_kinds_empty_patch() -> None:
 # the features and the record of the selection
 # ---------------------------------------------------------------------------
 
-EC2 = override_config.EngineEnvironment(kind="ec2", values={})
+EC2 = override_config.EngineEnvironment(kind="ec2")
 
 
 def test_an_ec2_engine_installs_what_the_profile_lists_with_no_forced_bundle() -> None:
@@ -429,7 +427,7 @@ def test_parse_settings_returns_the_settings_the_arguments_give() -> None:
     assert settings.profile_ref == REF
     assert settings.config_dir == str(REPO_CONFIG_DIR)
     assert settings.workspaces_root == WORKSPACES_ROOT
-    assert settings.engine == override_config.EngineEnvironment(kind="azure", values={})
+    assert settings.engine == override_config.EngineEnvironment(kind="azure")
 
 
 def test_parse_settings_refuses_a_setting_it_does_not_know() -> None:
@@ -496,31 +494,39 @@ def test_configuration_of_refuses_a_dump_with_no_configuration_object(
     assert "standard input is not what" in str(error), dump
 
 
-def test_an_engine_patch_refuses_a_kind_missing_its_value() -> None:
+def test_an_engine_patch_refuses_a_kind_that_is_not_one() -> None:
     error = raised_error(
         lambda: override_config.engine_patch(
-            override_config.EngineEnvironment(kind="gcp", values={})
+            override_config.EngineEnvironment(kind="kubernetes")
         ),
         override_config.OverrideConfigError,
     )
 
     message = str(error)
-    assert (
-        "the gcp engine needs DEVCONTAINER_GCP_PROJECT, DEVCONTAINER_SECRETS_PREFIX"
-        in message
+    assert "ENGINE_KIND=kubernetes is not a kind" in message
+    assert "the kinds are" in message
+    assert "make list-instances" not in message, (
+        "nothing is configured for a patch any more: the refusal names the "
+        "kinds there are, and no store address a record would carry"
     )
-    assert "make list-instances" in message
 
 
-def test_an_engine_patch_gives_the_seeded_kinds_nothing() -> None:
-    """The kinds whose container reads the seeded copy of `shell.env` add no
-    store addressing: an azure engine with no values composes an empty patch."""
-    assert (
-        override_config.engine_patch(
-            override_config.EngineEnvironment(kind="azure", values={})
-        )
-        == {}
-    )
+@pytest.mark.parametrize(
+    "kind",
+    [
+        override_config.KIND_LOCAL,
+        override_config.KIND_EC2,
+        override_config.KIND_SSH,
+        override_config.KIND_AZURE,
+        override_config.KIND_GCP,
+    ],
+)
+def test_an_engine_patch_gives_every_kind_nothing(kind: str) -> None:
+    """Every kind's container reads the seeded copy of `shell.env`, so no kind
+    adds store addressing: the patch of each is empty."""
+    patch = override_config.engine_patch(override_config.EngineEnvironment(kind=kind))
+
+    assert patch == {}
 
 
 def test_the_run_args_the_build_owns_are_dropped_in_both_spellings() -> None:
@@ -750,7 +756,7 @@ def test_override_from_builds_the_same_override_build_override_does(
         profile_ref=REF,
         bundles=profile.bundles,
         tool_ref=profile.tool_ref,
-        engine=override_config.EngineEnvironment(kind="local", values={}),
+        engine=override_config.EngineEnvironment(kind="local"),
         config_dir=str(REPO_CONFIG_DIR),
         workspaces_root=WORKSPACES_ROOT,
         extensions=profile.extensions,

@@ -160,7 +160,12 @@ def test_every_python_path_assignment_in_a_remote_docker_script_uses_the_one_def
 
     values = re.findall(r'\bPYTHONPATH=("[^"]*"|\S+)', text)
 
-    assert values or name == "lib.sh", f"{name} no longer sets PYTHONPATH anywhere"
+    # lib.sh defines the one path, and push-secrets.sh runs no python3 at
+    # all any more: its store publish and the CLI reads it made are gone
+    # with the last store kind, so it has no path to set.
+    assert values or name in ("lib.sh", "push-secrets.sh"), (
+        f"{name} no longer sets PYTHONPATH anywhere"
+    )
     assert set(values) <= {'"$RD_PYTHONPATH"'}, (
         f"{name} builds its own path: {sorted(set(values))}"
     )

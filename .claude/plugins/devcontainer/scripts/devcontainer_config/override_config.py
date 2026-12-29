@@ -20,8 +20,8 @@ and adds what only a build for one profile knows:
 - the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the
   mount point of the profile's `-claude` volume (decision D17), records the profile's
   bundles and `tool_ref` (under the names `gd_kit.profile.bundles` gives, which only a
-  rebuild changes) and carries the store addressing the gcp kind's postCreate
-  bootstrap reads;
+  rebuild changes) and carries no store addressing: every engine kind's container
+  reads the seeded copy of `shell.env`;
 - the features are the core, which the base holds, and the bundles the profile lists,
   from the files of the `bundles` folder of the config. The Dev Containers CLI reads the
   override in place of `devcontainer.json`, it does not merge the two, so this replaces
@@ -65,11 +65,11 @@ The command is `python3 -m devcontainer_config.cli profile-override KEY=VALUE...
 standard output. That output echoes `devcontainer.json`, so it is refused, in one error,
 when it nests past the limit of `gd_kit.nesting`, as any file an operator owns is. The
 settings are `PROFILE_FILE`, `PROFILE_REF`, `ENGINE_KIND`, `CONFIG_DIR` and
-`CONTAINER_WORKSPACES_ROOT`, and the values an engine kind's patch is made from, named
-as the container's own environment names them. `CONTAINER_WORKSPACES_ROOT` is one
+`CONTAINER_WORKSPACES_ROOT`; no kind takes values beyond those five, because no
+kind's container carries a store address any more. `CONTAINER_WORKSPACES_ROOT` is one
 absolute path with no comma, quote or control character, because it is written into the
-workspace mount. Nothing here reads a value: a profile holds names only, and the
-environment of an engine holds the names of its stores.
+workspace mount. Nothing here reads a value: a profile holds names only, and no
+container environment names a store.
 """
 
 from __future__ import annotations
@@ -98,39 +98,18 @@ KIND_SSH = "ssh"
 KIND_AZURE = "azure"
 KIND_GCP = "gcp"
 
-# The environment a container reads to find its store, by the names it reads them under.
-ENGINE_KIND_VARIABLE = "DEVCONTAINER_ENGINE_KIND"
-GCP_PROJECT_VARIABLE = "DEVCONTAINER_GCP_PROJECT"
-SECRETS_PREFIX_VARIABLE = "DEVCONTAINER_SECRETS_PREFIX"
+# Every kind's container reads the copy of shell.env its build seeds into the
+# workspace volume, so no kind adds store addressing: the kinds are one table
+# and the patch of each is empty.
+_ENGINE_KINDS = (KIND_LOCAL, KIND_EC2, KIND_SSH, KIND_AZURE, KIND_GCP)
 
-# What each kind adds to the container's environment: the entries it always has, and the
-# values it needs from the caller, which go in under the names they are given by. The
-# kinds whose container reads the seeded copy of shell.env (local, ssh, ec2, azure) add
-# nothing: no store addressing of any kind reaches their containers. The one kind whose
-# container still bootstraps from its store is told its own addressing.
-_ENGINE_PATCHES: Mapping[str, tuple[Mapping[str, str], tuple[str, ...]]] = {
-    KIND_LOCAL: ({}, ()),
-    KIND_EC2: ({}, ()),
-    KIND_SSH: ({}, ()),
-    KIND_AZURE: ({}, ()),
-    KIND_GCP: (
-        {ENGINE_KIND_VARIABLE: KIND_GCP},
-        (GCP_PROJECT_VARIABLE, SECRETS_PREFIX_VARIABLE),
-    ),
-}
-
-# The settings the command takes. The first five are required, and an engine's values
-# are optional beyond what its kind needs.
+# The settings the command takes. All five are required, and no kind takes more.
 PROFILE_FILE = "PROFILE_FILE"
 PROFILE_REF = "PROFILE_REF"
 ENGINE_KIND = "ENGINE_KIND"
 CONFIG_DIR = "CONFIG_DIR"
 WORKSPACES_ROOT = "CONTAINER_WORKSPACES_ROOT"
 _REQUIRED = (PROFILE_FILE, PROFILE_REF, ENGINE_KIND, CONFIG_DIR, WORKSPACES_ROOT)
-_ENGINE_VALUES = (
-    GCP_PROJECT_VARIABLE,
-    SECRETS_PREFIX_VARIABLE,
-)
 
 CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
 
@@ -173,11 +152,13 @@ class OverrideConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class EngineEnvironment:
-    """The engine a build is for: its kind, and the values the kind's patch is made
-    from."""
+    """The engine a build is for, named by its kind.
+
+    The kind is the only fact a build carries about the engine: every kind's
+    container reads the seeded copy of `shell.env`, so no value accompanies
+    it."""
 
     kind: str
-    values: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -207,7 +188,7 @@ def parse_settings(arguments: Sequence[str]) -> Settings:
     """
     given: dict[str, str] = {}
     problems: list[str] = []
-    known = (*_REQUIRED, *_ENGINE_VALUES)
+    known = _REQUIRED
     for argument in arguments:
         key, separator, value = argument.partition("=")
         if not separator:
@@ -226,7 +207,7 @@ def parse_settings(arguments: Sequence[str]) -> Settings:
         if not given.get(key)
     )
     kind = given.get(ENGINE_KIND)
-    if kind and kind not in _ENGINE_PATCHES:
+    if kind and kind not in _ENGINE_KINDS:
         problems.append(f"{ENGINE_KIND}={kind} is not a kind; the kinds are {_kinds()}")
     problems.extend(_workspaces_root_problems(given.get(WORKSPACES_ROOT)))
     if problems:
@@ -239,15 +220,12 @@ def parse_settings(arguments: Sequence[str]) -> Settings:
         profile_ref=given[PROFILE_REF],
         config_dir=given[CONFIG_DIR],
         workspaces_root=given[WORKSPACES_ROOT],
-        engine=EngineEnvironment(
-            kind=given[ENGINE_KIND],
-            values={key: given[key] for key in _ENGINE_VALUES if key in given},
-        ),
+        engine=EngineEnvironment(kind=given[ENGINE_KIND]),
     )
 
 
 def _kinds() -> str:
-    return ", ".join(_ENGINE_PATCHES)
+    return ", ".join(_ENGINE_KINDS)
 
 
 def _workspaces_root_problems(value: str | None) -> list[str]:
@@ -352,30 +330,22 @@ def _list_of(
 
 
 def engine_patch(engine: EngineEnvironment) -> dict[str, str]:
-    """What `engine`'s kind adds to the container's environment.
+    """What `engine`'s kind adds to the container's environment: nothing.
+
+    Every kind's container reads the seeded copy of `shell.env`, so no store
+    address of any kind is stamped into any container environment. The kind
+    is still validated, because a build that names no kind of this repository
+    is refused here as it is refused at the settings.
 
     Raises:
-        OverrideConfigError: the kind is not one of the kinds, or a value it needs is
-            empty.
+        OverrideConfigError: the kind is not one of the kinds.
     """
-    if engine.kind not in _ENGINE_PATCHES:
+    if engine.kind not in _ENGINE_KINDS:
         raise OverrideConfigError(
             f"ERROR: {ENGINE_KIND}={engine.kind} is not a kind; the kinds are "
             f"{_kinds()}"
         )
-    fixed, needed = _ENGINE_PATCHES[engine.kind]
-    missing = [name for name in needed if not engine.values.get(name)]
-    if missing:
-        raise OverrideConfigError(
-            f"ERROR: the {engine.kind} engine needs {', '.join(missing)}, "
-            "which is empty\n"
-            "The container's postCreate reads it to find the store its configuration "
-            "is in. It comes from the engine's resolved address block; a gcp "
-            "engine's is in the record that `make instance-deploy INSTANCE=<name>` "
-            "writes.\n"
-            "What is configured:  make list-instances"
-        )
-    return {**fixed, **{name: engine.values[name] for name in needed}}
+    return {}
 
 
 def _without_owned_arguments(run_args: Sequence[object]) -> list[str]:

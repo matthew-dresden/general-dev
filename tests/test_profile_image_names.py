@@ -59,7 +59,7 @@ COMMIT = "e5e49df2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8"
 # of a ref a docker tag cannot hold.
 IMAGE = f"{PROJECT}-demo:profiles.demo.v1.0.0"
 
-LOCAL = override_config.EngineEnvironment(kind="local", values={})
+LOCAL = override_config.EngineEnvironment(kind="local")
 
 # The second profile of the clean case, and the container its build made.
 OTHER = "trial"

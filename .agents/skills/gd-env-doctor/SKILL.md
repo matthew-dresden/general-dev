@@ -251,26 +251,11 @@ by side:
     since the setup skills always call `render.write_all` with
     `overwrite=False`, so it refuses and names every existing path rather than
     replacing one already on disk), then re-run `gd-env-doctor`.
-- The Key Vault and Parameter Store copies of the configuration no longer
-  exist for their kinds
-  - Source: `NOT RUN`. An azure engine's container reads the copy its build
-    seeds, exactly as an EC2 engine does, so neither kind has a store copy of
+- No store copy of the configuration exists for any kind
+  - Source: `NOT RUN`. Every engine kind's container reads the copy its build
+    seeds, exactly as a local engine does, so no kind has a store copy of
     `shell.env` to compare against, and this finding names no work unit.
   - Remedy: none needed; a finding here would mean the release regressed.
-- The Secret Manager copy of the configuration secrets agrees with the local
-  files (gcp engines)
-  - Source: `NOT RUN`. Nothing today reads `shell-env` back
-    out of a gcp engine's Secret Manager for comparison; the publish writes it
-    (beside the TLS material's three and their checksum) and the
-    container-create bootstrap fetches it once through the VM service
-    account's metadata token, but neither compares the two against the local
-    file. This finding names a future work unit as the owner of that
-    comparison, the one store kind's finding now that no other kind holds a
-    copy.
-  - Remedy: Once the comparison itself is implemented: the publish behind
-    `make push-secrets` (gcp: the Secret Manager secret) already rewrites the
-    copy, so a finding here is resolved the same way, then re-run
-    `gd-env-doctor`.
 - The active docker context's certificate paths match the material on disk
   - Source: `NOT RUN`. Owned by the `certs` module (spec Section 4.5):
     `certs.py` (E6-F1-S1-T1, E6-F1-S1-T2) now implements both generation and the
@@ -391,10 +376,8 @@ CONTAINER STATE
 DRIFT
   every .example variable is present in the rendered file
       NOT RUN  (verify: not implemented yet)
-  Key Vault copy of the configuration secrets agrees with local
-      NOT RUN  (comparison: not implemented yet)
-  Secret Manager copy of the configuration secrets agrees with local
-      NOT RUN  (comparison: not implemented yet)
+  no store copy of the configuration exists for any kind
+      NOT RUN  (comparison: not applicable; every container reads the seed)
   active docker context certificate paths match the material on disk
       NOT RUN  (certs: comparison not implemented yet)
   hooks installed on the host are also installed in the container

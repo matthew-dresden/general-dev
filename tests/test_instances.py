@@ -1546,11 +1546,28 @@ def test_the_gcp_secrets_prefix_refuses_one_that_does_not_round_trip(
 ) -> None:
     """The record's prefix must be the sanitizer's own output: a value the
     sanitizer would not produce composes secret ids no publish ever wrote, so
-    the refusal names the redeploy that rewrites it."""
+    the refusal names the redeploy that rewrites it. A trailing hyphen passes
+    the non-empty shape check and reaches the sanitizer, which refuses it:
+    that is the branch this test is here for."""
     instances = _import_instances()
     root = generated_root(tmp_path)
     name = "gcp-prefix"
-    instances.write_engine_address(root, name, {"secrets_prefix": "Not_Sanitized"})
+    instances.write_engine_address(root, name, {"secrets_prefix": "trailing-"})
 
     with pytest.raises(instances.EngineAddressError, match="malformed"):
+        instances.gcp_secrets_prefix(root, name)
+
+
+def test_the_gcp_secrets_prefix_refuses_one_the_sanitizer_would_change(
+    tmp_path: Path,
+) -> None:
+    """A value the sanitizer accepts but would rewrite is refused too: the
+    record must carry the already-sanitized form, and a value that sanitizes
+    to something else composes ids under a prefix no publish used."""
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    name = "gcp-case"
+    instances.write_engine_address(root, name, {"secrets_prefix": "Mixed-Case"})
+
+    with pytest.raises(instances.EngineAddressError, match="sanitized form"):
         instances.gcp_secrets_prefix(root, name)

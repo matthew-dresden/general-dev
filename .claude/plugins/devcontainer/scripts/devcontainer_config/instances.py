@@ -1290,11 +1290,13 @@ def gcp_secrets_prefix(root: Path, name: str) -> str:
     the sanitized instance name (`instances.sanitize_gcp_name`) the deploy
     minted, and the record must carry it in exactly that already-sanitized
     form: a value that does not round-trip through the sanitizer unchanged
-    would compose secret ids no publish ever wrote, read as the
+    would compose secret ids no publication ever wrote, read as the
     not-yet-deployed state it effectively is, and the refusal names the
     redeploy that rewrites the record -- the same round-trip discipline
     `devcontainer_config.transport_gcp.gcp_values` applies to the record's
-    `instance_name`.
+    `instance_name`. The certificate publication composes its ids from this
+    prefix; the configuration-payload id an earlier release published
+    composes from it too, in the cleanup arm's by-hand list.
 
     Raises:
         InvalidInstanceNameError: `name` fails `validate_name`.

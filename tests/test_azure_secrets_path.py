@@ -20,26 +20,24 @@ The invariants under test, per entry point:
   keep their byte-identical lines. No arm of the certs dispatcher names the
   `shell-env` secret: the TLS material is the only thing the vault holds for the
   daemon now.
-- `push-secrets.sh` refuses an azure instance beside the EC2 one, from the
-  resolved kind, before any remote requirement: an azure engine has no store to
-  publish to (its container is seeded at build time), the refusal names the
+- `push-secrets.sh` refuses an azure instance beside the EC2 and gcp ones, from
+  the resolved kind, before any remote requirement: an azure engine has no store
+  to publish to (its container is seeded at build time), the refusal names the
   rebuild that reseeds the container, and no az call and no legacy-entry removal
-  runs. The ssh branch still exits first and the gcp branch still publishes to
-  Secret Manager and removes the legacy entry.
-- `container.sh` assigns the gcp trio alone in the dispatch prelude, hands no
-  azure value to the override command, seeds the azure engine's payload like the
-  ssh and ec2 ones, and the staleness probe has no azure arm: an azure build
-  returns from the seeded branch before any store is probed.
-- `postcreate-wrapper.sh` has no azure bootstrap at all: a container of a kind
-  whose build seeds the file fails fast naming the rebuild, and only the gcp kind
-  bootstraps from a store.
+  runs. The ssh branch still exits first and no store branch follows it.
+- `container.sh` assigns nothing per kind in the dispatch prelude, hands no
+  azure value to the override command, seeds the azure engine's payload like
+  the ssh and ec2 ones, and runs no staleness probe for any kind: an azure
+  build, like every build, seeds the payload fresh.
+- `postcreate-wrapper.sh` has no azure bootstrap and no store bootstrap of any
+  kind: a container of a kind whose build seeds the file fails fast naming the
+  rebuild.
 - the TLS surface is untouched: the certs dispatcher's azure arms, the record's
   vault key and its accessor, the publication client's publishable set, the
   status probe and the platform unit's role grants are exactly what release 6.0.0
   shipped.
 - `make help`, the lifecycle skill and the docs name azure among the kinds the
-  build seeds, and the one store kind that keeps a credential-dependent refresh
-  step is gcp.
+  build seeds, and no kind keeps a credential-dependent refresh step.
 """
 
 from __future__ import annotations
@@ -54,7 +52,7 @@ from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.profile.bundles import DEFAULT_BUNDLES
 from markdown_blocks import collapse
-from superseded_terms import COMMAND, hits_in, terms_of
+from superseded_terms import hits_in
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -225,8 +223,8 @@ def test_push_secrets_refuses_an_azure_instance_beside_the_ec2_one() -> None:
         "requirements, whose settings would serve a store no seeded kind has"
     )
     refusal = text[refusal_at : text.index(";;", refusal_at)]
-    assert "ec2 | azure)" in refusal, (
-        "one refusal serves both kinds whose container the build seeds"
+    assert "ec2 | azure | gcp)" in refusal, (
+        "one refusal serves every kind whose container the build seeds"
     )
     assert "no store" in refusal, "the refusal says why: there is no store"
     assert "rebuild" in refusal, (
@@ -243,28 +241,14 @@ def test_push_secrets_refuses_an_azure_instance_beside_the_ec2_one() -> None:
         "no azure branch remains: the kind is refused before the branches run"
     )
     assert 'if [ "${KIND:-}" = "ssh" ]' in text, "the ssh delivery keeps its branch"
-    assert 'if [ "${KIND:-}" = "gcp" ]' in text, "the gcp publish keeps its branch"
+    assert 'if [ "${KIND:-}" = "gcp" ]' not in text, (
+        "no gcp branch remains either: every kind that held a store is refused "
+        "before the branches run"
+    )
     assert hits_in(text) == [], (
         "push-secrets.sh names no interface the profile build superseded (the "
         "list is tests/data/superseded-references.txt)"
     )
-
-
-def test_the_gcp_branch_keeps_its_publish_and_the_legacy_removal() -> None:
-    """The one store kind that keeps a shell.env publish keeps its removal too.
-
-    The legacy entry an earlier release published is removed after the gcp
-    publish, as before; an existing azure instance's entry is issue #84's
-    work, reachable through the removal command directly.
-    """
-    text = _push_secrets_text()
-    gcp_branch_at = text.index('if [ "${KIND:-}" = "gcp" ]')
-    gcp_branch = text[gcp_branch_at:]
-    assert "rd_publish_config_payload_to_secret_manager" in gcp_branch
-    assert "rd_remove_legacy_store_entry" in gcp_branch
-    assert '"${prefix}-shell-env"' in text, "the gcp secret keeps its name"
-    removal = _sh_function_body("rd_remove_legacy_store_entry", text)
-    assert "instance-legacy-remove" in removal
 
 
 # ---------------------------------------------------------------------------
@@ -388,13 +372,13 @@ def test_push_secrets_refuses_an_azure_instance_before_any_call(tmp_path: Path) 
 # ---------------------------------------------------------------------------
 
 
-def test_container_prelude_assigns_only_the_gcp_trio() -> None:
-    """The dispatch prelude carries no azure pair and no store prefix.
+def test_container_prelude_assigns_nothing_per_kind() -> None:
+    """The dispatch prelude carries no azure pair and no store address of any kind.
 
     The vault name's readers were the removed publish, the removed staleness
-    probe and the removed container environment entry, so the prelude assigns
-    only what the gcp container's postCreate bootstrap reads: the gcp trio,
-    from the engine address record the deploy wrote.
+    probe and the removed container environment entry; the gcp trio's were the
+    same three surfaces on the gcp side. All are gone with their stores, so
+    the prelude assigns nothing per kind.
     """
     text = _container_text()
     prelude_at = text.index("if rd_resolve_instance_quiet; then")
@@ -412,29 +396,20 @@ def test_container_prelude_assigns_only_the_gcp_trio() -> None:
         "container.sh names no interface the profile build superseded anywhere "
         "in it (the list is tests/data/superseded-references.txt)"
     )
-    gcp_arm_at = prelude.index('[ "$(rd_engine_kind)" = "gcp" ]')
-    gcp_arm = prelude[gcp_arm_at:]
-    assert "DEVCONTAINER_ENGINE_KIND=gcp" in gcp_arm
-    assert "gcp-project-id" in gcp_arm and "gcp-secrets-prefix" in gcp_arm, (
-        "the gcp trio comes from the engine address record's one reader"
-    )
 
 
-def test_container_build_override_hands_the_gcp_trio_alone() -> None:
+def test_container_build_override_hands_no_store_value_for_any_kind() -> None:
     """The resolved kind picks what the override command is told; no azure value.
 
-    What the gcp patch contains is `tests/test_override_config.py`'s case. Here
-    the build is pinned to carry no vault name for any kind: the azure case is
-    gone, and the one case left is gcp's.
+    The build carries no store address for any kind: no case of the override
+    is keyed on a kind, so an azure build hands the command the settings
+    every build hands it and nothing more.
     """
     body = _sh_function_body("rdc_write_override_config", _container_text())
     assert "azure" not in body, (
         "no case of the build override is keyed on azure: the override carries "
         "no store address for an azure engine's container"
     )
-    gcp_arm = body[body.index("gcp)") : body.index("esac")]
-    assert '"DEVCONTAINER_GCP_PROJECT=${DEVCONTAINER_GCP_PROJECT:-}"' in gcp_arm
-    assert '"DEVCONTAINER_SECRETS_PREFIX=${DEVCONTAINER_SECRETS_PREFIX:-}"' in gcp_arm
     assert '"ENGINE_KIND=${kind}"' in body
     assert "profile-override" in body, "the patch is made by the one override command"
     assert "jq" not in body, (
@@ -445,19 +420,15 @@ def test_container_build_override_hands_the_gcp_trio_alone() -> None:
 def test_the_seed_and_the_prerequisites_carry_no_azure_branch() -> None:
     """An azure build runs the seed an ssh and an ec2 build run.
 
-    The payload seed is one mechanism: the remote arm's case excuses only the
-    kind whose container still bootstraps from its store (gcp), and the build
-    requires `shell.env` on every engine but a remote gcp one. No branch of
-    either body is keyed on azure.
+    The payload seed is one mechanism: the remote arm takes the shared call
+    for every kind, and the build requires `shell.env` on every engine. No
+    branch of either body is keyed on azure, and none is keyed on any kind.
     """
     container = _container_text()
     environment = _sh_function_body("rdc_seed_environment", container)
     assert "azure" not in environment, (
         "the seed path carries no azure branch: an azure build takes the same "
         "seed the ssh and ec2 builds take"
-    )
-    assert "gcp" in environment, (
-        "the case still excuses the one kind that bootstraps from its store"
     )
     assert "rdc_seed_config_payload" in environment, (
         "the seed is the shared mechanism, not a second spelling"
@@ -470,58 +441,31 @@ def test_the_seed_and_the_prerequisites_carry_no_azure_branch() -> None:
     assert "rdc_require_shell_env" in prereqs
 
 
-def test_staleness_probe_has_no_azure_arm() -> None:
-    """An azure build returns from the seeded branch before any store is probed.
+def test_no_build_step_carries_an_azure_staleness_probe() -> None:
+    """An azure build, like every build, seeds the payload and probes no store.
 
-    The early return covers the kinds whose container is seeded at build time
-    (ssh, ec2 and azure), so the probe below it belongs to the gcp store alone:
-    no Key Vault read, no az requirement, no vault reader of the removed
-    accessor, and the shared comparison and republish unchanged behind it.
+    The freshness comparison existed to refresh a store copy of shell.env; no
+    kind holds one now, so the probe is gone whole from the script and no Key
+    Vault word of any spelling remains in it.
     """
-    body = _sh_function_body("rdc_ensure_secrets_current", _container_text())
-    require_at = body.index("rd_require_remote_config")
-    case_at = body.index('case "$(rd_engine_kind)" in')
-    seeded_at = body.index("ssh | ec2 | azure)")
-    skip_at = body.index("SKIP_SECRETS_CHECK")
-    gcp_at = body.index("rd_require_cmd gcloud")
-    assert require_at < case_at < seeded_at < skip_at < gcp_at, (
-        "the seeded kinds return from one branch that sits between the remote "
-        "requirements and the store probe, and the skip guard behind it guards "
-        "the store comparison only"
+    text = _container_text()
+    assert hits_in(text) == [], (
+        "container.sh names no interface the profile build superseded: the "
+        "staleness probe and the azure read it served are on that list (the "
+        "list is tests/data/superseded-references.txt)"
     )
-    seeded_branch = body[seeded_at : body.index(";;", seeded_at)]
-    assert "volume" in seeded_branch, (
-        "the branch states that config seeds into the volume at build time"
-    )
-    assert "rebuild" in seeded_branch, (
-        "the branch states the payload is fresh on every rebuild"
-    )
-    store_words = ("keyvault", "vault", "az keyvault", "az login", "rd_require_cmd az")
-    for store_word in store_words:
-        assert store_word not in body, (
-            f"no arm of the probe reaches a Key Vault ({store_word!r} found): the "
-            "azure arm is removed with its store"
+    azure_store_words = ("keyvault", "az keyvault", "rd_require_cmd az")
+    for azure_store_word in azure_store_words:
+        assert azure_store_word not in text, (
+            f"no arm of any build step reaches a Key Vault "
+            f"({azure_store_word!r} found): the azure arm is removed with its "
+            "store"
         )
-    assert all(not term.holds(body) for term in terms_of(COMMAND)), (
-        "the probe names no removed subcommand: it reads no vault through the "
-        "accessor the retirement deleted"
-    )
-    assert "describe-parameters" not in body, (
-        "no arm of the case describes parameters; the store kinds probe their "
-        "own stores alone"
-    )
-    assert 'gcloud secrets describe "${prefix}-shell-env"' in body, (
-        "the gcp arm keeps its probe"
-    )
-    assert body.count("fromisoformat") == 1, (
-        "the one python3 heredoc serves the store kinds; a second copy would drift"
-    )
-    assert "published >= local_mtime" in body
-    assert body.count("push-secrets.sh") == 1, (
-        "the one publish call is the shared tail's, reached by the store kind only"
-    )
-    assert "store_label" in body, (
-        "the store's name in the verdict line follows the kind"
+    # The one az word left is the connect path's relay remedy, not a store
+    # probe; pinning it keeps the removal above honest: a store probe
+    # reinstated for any kind adds an az line the transport does not own.
+    assert text.count("az login") == 1, (
+        "the one az line is the connect path's relay remedy, not a store probe"
     )
 
 
@@ -531,11 +475,12 @@ def test_staleness_probe_has_no_azure_arm() -> None:
 
 
 def test_postcreate_has_no_azure_bootstrap() -> None:
-    """The kinds whose build seeds the file fail fast; only gcp bootstraps.
+    """The kinds whose build seeds the file fail fast; no kind bootstraps.
 
     The azure arm, its token fetch and its vault fetch are gone with the store
-    they read: a container of a seeded kind that finds no file is failed with
-    the rebuild remedy, never sent to a vault.
+    they read, and no store arm of any kind replaced them: a container of any
+    kind that finds no file is failed with the rebuild remedy, never sent to
+    a store.
     """
     text = _postcreate_text()
     assert hits_in(text) == [], (
@@ -543,15 +488,10 @@ def test_postcreate_has_no_azure_bootstrap() -> None:
         "(the list is tests/data/superseded-references.txt)"
     )
     body = _sh_function_body("bootstrap_secrets", text)
-    file_present_at = body.index('if [ -f "${SHELL_ENV}" ]')
-    gcp_at = body.index('if [ "${DEVCONTAINER_ENGINE_KIND}" = "gcp" ]')
-    assert file_present_at < gcp_at, "the file-present branch wins first"
+    assert 'if [ -f "${SHELL_ENV}" ]' in body, "the file-present branch wins first"
     assert "azure" not in body, (
         "no arm of the bootstrap is keyed on azure: an azure container reads "
         "the copy its build seeded"
-    )
-    assert "bootstrap_secrets_from_secret_manager" in body, (
-        "the gcp arm keeps its store bootstrap"
     )
     assert "Parameter Store" not in body and "Key Vault" not in body, (
         "no bootstrap fetches shell.env from either retired store"
@@ -560,35 +500,21 @@ def test_postcreate_has_no_azure_bootstrap() -> None:
     assert "rebuild" in failure, (
         "the fall-through's remedy names the rebuild that seeds the file"
     )
-    assert "gcp" in failure, (
-        "the remedy still names the sign-in path of the one kind that "
-        "bootstraps from a store"
-    )
 
 
-def test_postcreate_declares_the_gcp_knobs_and_no_azure_ones() -> None:
-    """The wrapper declares the gcp bootstrap's knobs and nothing azure.
+def test_postcreate_declares_no_store_knob_of_any_kind() -> None:
+    """The wrapper declares no store knob and nothing azure.
 
     The azure platform constants declared the store read no azure container
-    makes any more; the gcp ones declare the read its container still makes,
-    and the identity timeout they share stays. The removed azure knobs are on
-    the superseded list, so the repository-wide scan pins their absence; this
-    test reads that list instead of spelling any of it.
+    makes any more, and the gcp ones declared the read its container stopped
+    making in this change, so neither remains: the removed knobs are on the
+    superseded list, and this test reads that list instead of spelling any of
+    it.
     """
     text = _postcreate_text()
     assert hits_in(text) == [], (
         "the wrapper names no interface the profile build superseded (the list "
         "is tests/data/superseded-references.txt)"
-    )
-    for gcp_var in (
-        "DEVCONTAINER_GCP_METADATA_ENDPOINT",
-        "DEVCONTAINER_GCP_METADATA_TOKEN_PATH",
-        "DEVCONTAINER_SECRET_MANAGER_ENDPOINT",
-        "DEVCONTAINER_GCP_METADATA_FLAVOR",
-    ):
-        assert gcp_var in text, f"the gcp bootstrap's own knob {gcp_var} is declared"
-    assert "DEVCONTAINER_IMDS_TIMEOUT_SECONDS" in text, (
-        "the connect timeout the gcp fetch bounds stays"
     )
     assert "aws ssm" not in text
 
@@ -674,49 +600,38 @@ def test_the_platform_unit_keeps_the_vault_and_its_four_grants() -> None:
 
 
 def test_the_help_rows_name_azure_among_the_seeded_kinds() -> None:
-    """The help surface says which kinds seed and which one keeps a store.
+    """The help surface says every kind seeds and no kind keeps a store.
 
-    The deploy row names the store publish as gcp's alone and azure as seeded
-    at build; the push-secrets row names EC2 and azure as the kinds with no
-    store, and the deploy recipe runs the publish for gcp only.
+    The deploy row names no store publish and the push-secrets row names the
+    kinds whose container the build seeds; the deploy recipe runs no publish
+    step at all.
     """
     text = _MAKEFILE.read_text(encoding="utf-8")
-    assert "store publish (gcp only; others seed at build)" in text, (
-        "the instance-deploy row names the one store kind and the seeded kinds"
+    assert "store publish" not in text, (
+        "no help row names a store publish: no kind keeps one"
     )
-    assert "EC2 and azure have no store: the build seeds them" in text, (
-        "the push-secrets row names both kinds whose container the build seeds"
+    assert "EC2, azure and gcp have no store: the build seeds them" in text, (
+        "the push-secrets row names every kind whose container the build seeds"
     )
-    assert "(Secret Manager)" in text, (
-        "the push-secrets row names the one store that keeps a publish"
-    )
-    publish_at = text.index('make --no-print-directory push-secrets INSTANCE="$$name"')
-    guard_at = text.rindex("if ", 0, publish_at)
-    guard = text[guard_at:publish_at]
-    assert '[ "$$kind" = "gcp" ]' in guard, (
-        "the deploy recipe runs the publish behind the store kind's guard"
-    )
-    assert "azure" not in guard, (
-        "no guard of the deploy runs the publish for a seeded kind"
+    assert 'push-secrets INSTANCE="$$name"' not in text, (
+        "the deploy recipe runs no secrets publish: every container is seeded "
+        "at build time"
     )
 
 
 def test_the_lifecycle_skill_names_azure_among_the_seeded_engines() -> None:
-    """The skill's engine sections carry the one path and the one store kind.
+    """The skill's engine sections carry the one path and no store kind.
 
     The build-prerequisites guarantee names azure among the engines that
-    require `shell.env` because they seed it, and the credential-needed step
-    names gcp alone.
+    require `shell.env` because they seed it, and no step names a kind whose
+    store copy a build refreshes.
     """
     skill = _LIFECYCLE_SKILL.read_text(encoding="utf-8")
-    assert "(local, ssh, ec2 and azure)" in skill, (
+    assert "(local, ssh, ec2, azure and gcp)" in skill, (
         "the prerequisites guarantee names every engine whose build seeds the file"
     )
-    assert "gcp kind, whose store copy" in skill, (
-        "the credential-needed step names the one kind that keeps a store copy"
-    )
-    assert "azure and gcp kinds, whose store copy" not in skill, (
-        "no sentence of the skill still says azure keeps a store copy"
+    assert "store copy" not in skill, (
+        "no sentence of the skill says any kind keeps a store copy"
     )
     assert hits_in(skill) == [], (
         "the skill names no interface the profile build superseded (the list is "

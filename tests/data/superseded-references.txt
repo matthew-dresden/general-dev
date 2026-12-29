@@ -231,3 +231,41 @@ command	secrets-vault
 pattern	azure-shell-env-bootstrap-message	Bootstrapped shell\.env from Key Vault	Bootstrapped shell.env from Key Vault	The daemon material installed
 pattern	azure-shell-env-secret-show	keyvault secret show --vault-name "\$vault" --name shell-env	az keyvault secret show --vault-name "$vault" --name shell-env	az keyvault secret show --vault-name "$vault" --name tls-server-key
 pattern	azure-shell-env-secret-set	keyvault secret set --vault-name "\$vault" --name shell-env	az keyvault secret set --vault-name "$vault" --name shell-env	az keyvault secret set --vault-name "$vault" --name tls-server-key
+
+# The gcp shell.env store path: the Secret Manager read the container's postCreate
+# made through the VM's metadata identity, the publish `make push-secrets` made to
+# the same entry, the staleness probe the build compared against, and the addressing
+# the build override and the dispatch prelude carried for that read. The gcp engine's
+# container is seeded the transformed shell.env at build time like an ssh, an ec2 and
+# an azure one's, so a build on it is one path with every other kind that seeds. The
+# certificates feature keeps its Secret Manager writer and reader, so the words it
+# uses (SecretManagerClient, GCP_PUBLISHABLE, gcp_secrets_prefix, gcp_project_id,
+# secrets_prefix, the accessor role) carry no entry here; GCP_SHELL_ENV_ID stays as
+# the retired leaf the absent-record cleanup arm names beside the legacy one, and
+# `gcloud secrets describe` stays legal for a TLS id.
+pattern	gcp-store-project-setting	DEVCONTAINER_GCP_PROJECT=	DEVCONTAINER_GCP_PROJECT=project-for-an-instance	CONTAINER_WORKSPACES_ROOT=/workspaces/general-dev
+pattern	gcp-store-project-default	DEVCONTAINER_GCP_PROJECT:	: "${DEVCONTAINER_GCP_PROJECT:=}"	: "${DEVCONTAINER_USER:=vscode}"
+pattern	gcp-store-prefix-setting	DEVCONTAINER_SECRETS_PREFIX=	DEVCONTAINER_SECRETS_PREFIX=prefix-for-an-instance	CONTAINER_WORKSPACES_ROOT=/workspaces/general-dev
+pattern	gcp-store-prefix-default	DEVCONTAINER_SECRETS_PREFIX:	: "${DEVCONTAINER_SECRETS_PREFIX:=}"	: "${DEVCONTAINER_USER:=vscode}"
+identifier	DEVCONTAINER_ENGINE_KIND
+identifier	DEVCONTAINER_GCP_METADATA_ENDPOINT
+identifier	DEVCONTAINER_GCP_METADATA_TOKEN_PATH
+identifier	DEVCONTAINER_SECRET_MANAGER_ENDPOINT
+identifier	DEVCONTAINER_GCP_METADATA_FLAVOR
+identifier	DEVCONTAINER_IMDS_TIMEOUT_SECONDS
+identifier	DEVCONTAINER_SECRET_UMASK
+identifier	gcp_metadata_token
+identifier	fetch_secret_manager_secret
+identifier	bootstrap_secrets_from_secret_manager
+identifier	rd_publish_config_payload_to_secret_manager
+identifier	rd_gcp_put_secret
+identifier	rd_remove_legacy_store_entry
+identifier	rdc_ensure_secrets_current
+identifier	SKIP_SECRETS_CHECK
+identifier	SECRETS_PUBLISH_ONLY
+identifier	GCP_PROJECT_VARIABLE
+identifier	SECRETS_PREFIX_VARIABLE
+command	gcp-secrets-prefix
+pattern	gcp-shell-env-describe	secrets describe "\$\{prefix\}-shell-env"	gcloud secrets describe "${prefix}-shell-env" --project "$project"	gcloud secrets describe "${prefix}-tls-checksum" --project "$project"
+pattern	gcp-shell-env-bootstrapped	Bootstrapped shell\.env from Secret Manager	log_success "Bootstrapped shell.env from Secret Manager"	log_success "Setup complete. View logs: cat /tmp/devcontainer-setup.log"
+pattern	gcp-shell-env-terraform-leaf	(?m)^\s+"shell-env",$	    "shell-env",	    "tls-checksum",

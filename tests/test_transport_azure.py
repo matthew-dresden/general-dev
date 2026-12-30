@@ -1323,6 +1323,34 @@ class _FakeBridgeWebSocket:
         self.close_calls += 1
 
 
+class _EOFNotingBridgeWebSocket(_FakeBridgeWebSocket):
+    """A double that plays the pump's own EOF forward before the sentinel read.
+
+    The loop's both-directions arm needs the TCP direction's EOF to have
+    landed by the time the peer's empty binary sentinel reaches the loop.
+    The real pump signals it from another thread, so whether it wins that
+    race is scheduling -- the seam where a coverage run's union lost the
+    arm while each side's own run had hit it. Here the same thread takes
+    its turns in order: the second read forwards the EOF first and then
+    returns the sentinel, so the arm is reached with no interleaving in it.
+    """
+
+    def __init__(self, messages: list[tuple[int, bytes] | None], registry: Any) -> None:
+        super().__init__(messages)
+        self._registry = registry
+        self.read_calls = 0
+
+    def recv_message(self) -> tuple[int, bytes] | None:
+        self.read_calls += 1
+        if self.read_calls == 2:
+            # One bridge in the set: bridge_connection added it before the
+            # loop's first read. The registry has no public read, and this
+            # file's pins reach the module's internals by name throughout.
+            bridge = next(iter(self._registry._bridges))
+            bridge.forward_tcp_eof()
+        return super().recv_message()
+
+
 def test_pump_forwards_tcp_eof_as_one_empty_frame_and_keeps_the_pipe_alive() -> None:
     """The client's stdin ending sends exactly one sentinel and ends the pump
     thread -- never a close frame, never a shutdown of the loopback socket,
@@ -1406,6 +1434,64 @@ def test_bridge_half_closes_the_client_when_the_peer_sends_the_sentinel() -> Non
         assert remote.recv(65536) == b"stdout-payload"
         assert remote.recv(1) == b"", "the sentinel half-closes the client's write side"
         assert websocket.close_calls == 1, "the later peer close tears the pipe down"
+    finally:
+        local.close()
+        remote.close()
+
+
+def test_the_peer_sentinel_breaks_the_loop_once_both_directions_have_ended() -> None:
+    """Both directions having ended is the pipe's end: the loop breaks, and the
+    finally's removal and `finish` tear the bridge down.
+
+    The break under the both-EOF arm was the union-coverage gap on the
+    merged tree: each side's suite reached it only through a
+    thread-scheduling interleaving the other side's run did not reproduce.
+    This drive takes the same thread's turns in order -- the second read
+    forwards the local EOF, then hands the peer's empty binary sentinel to
+    the loop -- so `note_peer_eof` answers True and the break is taken,
+    with no scheduling in it.
+    """
+    transport_azure = _import_transport_azure()
+    local, remote = socket.socketpair()
+    registry = transport_azure._BridgeRegistry()
+    websocket = _EOFNotingBridgeWebSocket(
+        [
+            (transport_azure._OP_BINARY, b"stdout-tail"),
+            (transport_azure._OP_BINARY, b""),
+        ],
+        registry,
+    )
+    try:
+        transport_azure.bridge_connection(
+            local,
+            sender_opener=lambda: websocket,
+            registry=registry,
+            namespace=_NAMESPACE,
+        )
+        remote.settimeout(_HANG_GUARD_SECONDS)
+        assert remote.recv(65536) == b"stdout-tail", (
+            "the payload crossed the bridge before the sentinel"
+        )
+        assert remote.recv(1) == b"", (
+            "the sentinel half-closed the loopback write side toward the CLI"
+        )
+        assert websocket.read_calls == 2, (
+            "the loop broke on the both-EOF sentinel and read no further message"
+        )
+        assert websocket.frames == [
+            (transport_azure._OP_BINARY, b""),
+            (0x8, struct.pack("!H", transport_azure._CLOSE_NORMAL)),
+        ], (
+            "the local EOF went out as exactly one empty binary sentinel, and "
+            "the close frame is the finish the finally ran; the peer's payload "
+            "went to the loopback socket, never back as a frame"
+        )
+        assert websocket.close_calls == 1, (
+            "the break ends the pipe through the finally's finish"
+        )
+        assert registry._bridges == set(), (
+            "the finally removed the bridge from the registry"
+        )
     finally:
         local.close()
         remote.close()

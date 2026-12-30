@@ -49,7 +49,7 @@ import pytest
 from data.gitignore_stale_existence_phrases import STALE_EXISTENCE_PHRASES
 from devcontainer_config import repo
 from gitfixtures import generated_root, init_repo, stage_text
-from gitignore_check import GitIgnoreQueryError, check_ignore
+from gitignore_check import GitIgnoreQueryError, check_ignore, ignored_paths
 
 NOT_IGNORED_PATHS: tuple[str, ...] = (
     ".agents",
@@ -255,3 +255,23 @@ def test_gitignore_reincludes_comment_states_no_existence_claim() -> None:
             "are allowlisted ahead of their first commit instead of whether either "
             "currently exists"
         )
+
+
+def test_ignored_paths_refuses_a_root_that_is_no_checkout(tmp_path: Path) -> None:
+    """`ignored_paths` answers with git's own classification, so a root outside any
+    repository is a broken query, not an empty answer: it is refused, naming git's
+    own complaint rather than reading as if nothing there were ignored."""
+    root = generated_root(tmp_path)
+    candidate = root / "docs" / "note.md"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_text("text\n", encoding="utf-8")
+
+    with pytest.raises(GitIgnoreQueryError, match="not a git repository"):
+        ignored_paths(root, [candidate])
+
+
+def test_ignored_paths_answers_an_empty_candidate_set_with_an_empty_set() -> None:
+    """An empty candidate set asks git nothing: git reads even a lone NUL separator
+    as an empty pathspec and exits 128 on it, so the batch is answered empty
+    without a query at all."""
+    assert ignored_paths(gitignore_check.repo_root(), []) == frozenset()

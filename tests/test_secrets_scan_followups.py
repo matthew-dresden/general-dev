@@ -28,6 +28,7 @@ from gd_kit.executables import resolve_executable
 from gitfixtures import (
     commit_text,
     credential_line,
+    generated_repository,
     generated_root,
     import_secrets,
     import_secrets_scan,
@@ -35,6 +36,7 @@ from gitfixtures import (
     rev_parse,
     stage_text,
 )
+from gitignore_check import ignored_paths
 from markdown_blocks import collapse
 from signed_commit_support import (
     OUTPUT_SETTINGS,
@@ -346,15 +348,20 @@ def _documents_stating_the_procedure(root: Path) -> list[str]:
     """The markdown under `root` that states the leaked-secret procedure, as paths
     relative to `root`, sorted.
 
-    A holder is a document this repository owns. Agent worktrees stand under
-    `.claude/worktrees`, and the workspace keeps the repositories it clones beside
-    this one under `repos/` (`.gitignore`): either may restate the procedure, and
-    that copy is its own repository's to keep in step, so both are walked past.
+    A holder is a document this repository owns. The walk asks git, at `root`, which
+    candidates are ignored and counts none of those: a warm Terragrunt cache under a
+    per-instance scaffold, ignored by `remote-instances/*/.terragrunt-cache/`, carries
+    a full copy of the repository, docs included, and a clone the workspace keeps
+    beside this one under `repos/`, ignored by `/repos/*`, is its own repository's to
+    keep in step. Agent worktrees stand under `.claude/worktrees`; a copy there is the
+    worktree's own too, and git need not name that tree for the walk to pass it.
     """
+    candidates = sorted(root.rglob("*.md"))
+    ignored = ignored_paths(root, candidates)
     holders: list[str] = []
-    for path in sorted(root.rglob("*.md")):
+    for path in candidates:
         shown = str(path.relative_to(root))
-        if shown.split("/")[0] == "repos" or ".claude/worktrees" in shown:
+        if path in ignored or ".claude/worktrees" in shown:
             continue
         if "git filter-repo" in path.read_text(encoding="utf-8"):
             holders.append(shown)
@@ -363,31 +370,79 @@ def _documents_stating_the_procedure(root: Path) -> list[str]:
 
 def test_a_worktree_of_an_agent_is_no_holder_of_the_procedure(tmp_path: Path) -> None:
     """A worktree under .claude/worktrees may restate the procedure; its copy is the
-    worktree's own, so the walk counts only what the repository owns."""
-    owned = tmp_path / "docs" / "environment-files.md"
+    worktree's own, so the walk counts only what the repository owns. Git need not
+    ignore that tree for this: the walk passes it by its path alone."""
+    root = generated_repository(tmp_path)
+    owned = root / "docs" / "environment-files.md"
     owned.parent.mkdir(parents=True)
     owned.write_text("the remedy names git filter-repo\n", encoding="utf-8")
-    worktree = tmp_path / ".claude" / "worktrees" / "a-branch" / "docs" / "note.md"
+    worktree = root / ".claude" / "worktrees" / "a-branch" / "docs" / "note.md"
     worktree.parent.mkdir(parents=True)
     worktree.write_text("git filter-repo\n", encoding="utf-8")
 
-    assert _documents_stating_the_procedure(tmp_path) == ["docs/environment-files.md"]
+    assert _documents_stating_the_procedure(root) == ["docs/environment-files.md"]
 
 
 def test_a_clone_beside_the_workspace_is_no_holder_of_the_procedure(
     tmp_path: Path,
 ) -> None:
     """The workspace clones other repositories beside this one and keeps them under
-    `repos/` (`.gitignore`), so a clone may restate the procedure too, and its copy is
-    that repository's to keep in step, never a holder of this repository's rule."""
-    owned = tmp_path / "docs" / "environment-files.md"
-    owned.parent.mkdir(parents=True)
-    owned.write_text("the remedy names git filter-repo\n", encoding="utf-8")
-    clone = tmp_path / "repos" / "another-repository" / "docs" / "runbook.md"
+    `repos/`, where `/repos/*` in `.gitignore` ignores them, so a clone may restate
+    the procedure too, and its copy is that repository's to keep in step, never a
+    holder of this repository's rule."""
+    root = generated_repository(tmp_path)
+    commit_text(
+        root,
+        ".gitignore",
+        "/repos/*\n",
+        "ignore the clones beside the workspace",
+    )
+    commit_text(
+        root,
+        "docs/environment-files.md",
+        "the remedy names git filter-repo\n",
+        "state the procedure once",
+    )
+    clone = root / "repos" / "another-repository" / "docs" / "runbook.md"
     clone.parent.mkdir(parents=True)
     clone.write_text("git filter-repo\n", encoding="utf-8")
 
-    assert _documents_stating_the_procedure(tmp_path) == ["docs/environment-files.md"]
+    assert _documents_stating_the_procedure(root) == ["docs/environment-files.md"]
+
+
+def test_a_terragrunt_cache_copy_of_the_docs_is_no_holder_of_the_procedure(
+    tmp_path: Path,
+) -> None:
+    """A warm Terragrunt cache under a per-instance scaffold carries a full copy of
+    the repository, docs included (`remote-instances/*/.terragrunt-cache/` in
+    `.gitignore`), so a cache copy of the procedure is debris and never a holder."""
+    root = generated_repository(tmp_path)
+    commit_text(
+        root,
+        ".gitignore",
+        "remote-instances/*/.terragrunt-cache/\n",
+        "ignore the terragrunt caches",
+    )
+    commit_text(
+        root,
+        "docs/environment-files.md",
+        "the remedy names git filter-repo\n",
+        "state the procedure once",
+    )
+    cache_copy = (
+        root
+        / "remote-instances"
+        / "u197"
+        / ".terragrunt-cache"
+        / f"{uuid.uuid4().hex}"
+        / "module"
+        / "docs"
+        / "environment-files.md"
+    )
+    cache_copy.parent.mkdir(parents=True)
+    cache_copy.write_text("git filter-repo\n", encoding="utf-8")
+
+    assert _documents_stating_the_procedure(root) == ["docs/environment-files.md"]
 
 
 def test_the_procedure_the_remedy_links_to_is_stated_once_in_the_scanner_docs() -> None:

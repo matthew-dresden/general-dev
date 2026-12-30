@@ -46,11 +46,18 @@ they are not interchangeable:
 `git check-ignore`, so both modules resolve the repository root the same
 way -- through `devcontainer_config.repo.find_root` -- rather than one of
 them keeping an independent copy of that resolution.
+
+The docs-DRY walk in `tests/test_secrets_scan_followups.py` shares this
+module too, through `ignored_paths` below: a batch form of the same query
+for the many candidates a document walk holds at once, whose answer is
+git's own classification of each candidate rather than the single matched
+pattern a real-path query reads.
 """
 
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,7 +71,7 @@ _DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 class GitIgnoreQueryError(RuntimeError):
-    """Raised when a real-path `check_ignore` query cannot be answered.
+    """Raised when a `check_ignore` or `ignored_paths` query cannot be answered.
 
     Real-path queries this module makes fall into two groups. A root-level
     path (`.claude`, `pyproject.toml`, `tests`) is decided by `.gitignore`
@@ -79,6 +86,12 @@ class GitIgnoreQueryError(RuntimeError):
     no entry of its own deciding it) rather than a genuine "not ignored"
     result. Raising here, instead of guessing, is what keeps that class of
     defect from silently reading as a pass.
+
+    The batch `ignored_paths` query raises the same class when git itself
+    fails, any exit other than 0 or 1 (a root that is no checkout is the
+    usual cause); it never raises for a candidate that matches no rule,
+    because "matched nothing" is a genuine not-ignored answer for a nested
+    path in a document walk.
     """
 
 
@@ -213,3 +226,49 @@ def check_ignore(path: str, *, as_directory: bool = False) -> CheckIgnoreResult:
     source_and_pattern, _, _ = matched.partition("\t")
     _, _, pattern = source_and_pattern.rpartition(":")
     return CheckIgnoreResult(ignored=not pattern.startswith("!"), evidence=pattern)
+
+
+def ignored_paths(root: Path, candidates: Iterable[Path]) -> frozenset[Path]:
+    """The subset of `candidates` that git, at the checkout `root`, ignores.
+
+    One batch query answers for every candidate at once: the candidates go
+    to `git check-ignore --stdin -z` as NUL-separated paths relative to
+    `root`, and the NUL-separated paths git prints back are exactly the
+    ignored ones. `root` must be a checkout and every candidate must sit
+    under it; git refuses a query run outside any repository and
+    `relative_to` refuses a candidate outside the root, and both refusals
+    surface as the errors they are instead of reading as an empty answer.
+
+    The query is deliberately without `--no-index`: a path tracked in the
+    index is owned by the checkout whatever the patterns say, which is
+    exactly the boundary a document walk wants, so git's own
+    classification -- the same one `git status` draws -- is asked for and
+    taken as printed. Measured on git 2.56.1: a staged file whose name a
+    pattern now covers is still not reported, while its untracked neighbor
+    under the same pattern is. An empty candidate set asks git nothing,
+    because git reads even a lone NUL separator as an empty pathspec and
+    exits 128 on it; it is answered empty instead.
+    """
+    shown_to_path = {path.relative_to(root).as_posix(): path for path in candidates}
+    if not shown_to_path:
+        return frozenset()
+    done = subprocess.run(
+        [resolve_executable("git"), "check-ignore", "--stdin", "-z"],
+        cwd=root,
+        input="\0".join(shown_to_path) + "\0",
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+    )
+    if done.returncode not in (0, 1):
+        raise GitIgnoreQueryError(
+            f"ERROR: git check-ignore exited {done.returncode} for a batch of "
+            f"{len(shown_to_path)} path(s) under {root}\n"
+            f"Stderr: {done.stderr.strip()}\n"
+            "Expected exit 0 (at least one ignored) or 1 (none ignored); any "
+            "other code means git itself failed, most likely because root is "
+            "not a checkout of a git repository."
+        )
+    shown_ignored = set(filter(None, done.stdout.split("\0")))
+    return frozenset(shown_to_path[shown] for shown in shown_ignored)

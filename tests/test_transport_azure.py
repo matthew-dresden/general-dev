@@ -879,6 +879,81 @@ def test_open_relay_sender_diagnoses_the_refusal_naming_the_instance(
     assert f"make connect-refresh INSTANCE={_NAME}" in str(exc_info.value)
 
 
+def test_the_sender_factory_opens_a_fresh_sender_per_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The accept loop's factory dials once per call: one token cache, fresh budget.
+
+    The factory is the one piece of the dial path no bridge test reaches:
+    the loopback drives hand `serve_until_stopped` a test double, and the
+    connect and verify handlers only construct the factory, never invoke
+    what it returns. This drive invokes the production factory's returned
+    callable with the dial mocked, so the closure runs by construction
+    instead of by the verify tests' port probe racing the acceptor's close
+    -- the race whose loss cost the shard-combined coverage the line.
+    """
+    transport_azure = _import_transport_azure()
+    dials: list[dict[str, object]] = []
+    sentinels: list[object] = []
+
+    def fake_open_relay_sender(
+        token_cache: object,
+        *,
+        namespace: str,
+        hybrid_connection: str,
+        instance: str,
+        timeout_seconds: float,
+    ) -> object:
+        dials.append(
+            {
+                "cache": token_cache,
+                "namespace": namespace,
+                "hybrid_connection": hybrid_connection,
+                "instance": instance,
+                "timeout_seconds": timeout_seconds,
+            }
+        )
+        sentinel: object = object()
+        sentinels.append(sentinel)
+        return sentinel
+
+    monkeypatch.setattr(transport_azure, "open_relay_sender", fake_open_relay_sender)
+
+    def unexpected(command: tuple[str, ...]) -> CommandResult:
+        raise AssertionError(f"unexpected command: {command}")
+
+    runner = RecordingRunner(unexpected)
+    opener = transport_azure._sender_opener(
+        runner,
+        namespace=_NAMESPACE,
+        hybrid_connection=_HYBRID_CONNECTION,
+        instance=_NAME,
+    )
+    monkeypatch.setenv("RELAY_DIAL_TIMEOUT", "7")
+    first = opener()
+    monkeypatch.setenv("RELAY_DIAL_TIMEOUT", "9")
+    second = opener()
+
+    assert first is sentinels[0] and second is sentinels[1], (
+        "each call passes its own dialed sender through"
+    )
+    assert len(dials) == 2, "one dial per call, exactly"
+    assert dials[0]["cache"] is dials[1]["cache"], (
+        "the calls share the factory's one token cache"
+    )
+    for dial in dials:
+        assert dial["namespace"] == _NAMESPACE
+        assert dial["hybrid_connection"] == _HYBRID_CONNECTION
+        assert dial["instance"] == _NAME
+    assert [d["timeout_seconds"] for d in dials] == [7.0, 9.0], (
+        "the dial budget is read fresh per dial, never once at factory time"
+    )
+    assert runner.commands == [], (
+        "the factory itself runs no command: a token is minted inside the dial, "
+        "which the mock replaced"
+    )
+
+
 # ---------------------------------------------------------------------------
 # A minimal RFC 6455 server for loopback tests: the relay service stand-in.
 # ---------------------------------------------------------------------------

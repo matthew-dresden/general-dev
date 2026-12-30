@@ -28,6 +28,7 @@ from gd_kit.executables import resolve_executable
 from gitfixtures import (
     commit_text,
     credential_line,
+    generated_repository,
     generated_root,
     import_secrets,
     import_secrets_scan,
@@ -388,6 +389,41 @@ def test_a_clone_beside_the_workspace_is_no_holder_of_the_procedure(
     clone.write_text("git filter-repo\n", encoding="utf-8")
 
     assert _documents_stating_the_procedure(tmp_path) == ["docs/environment-files.md"]
+
+
+def test_a_terragrunt_cache_copy_of_the_docs_is_no_holder_of_the_procedure(
+    tmp_path: Path,
+) -> None:
+    """A warm Terragrunt cache under a per-instance scaffold carries a full copy of
+    the repository, docs included (`remote-instances/*/.terragrunt-cache/` in
+    `.gitignore`), so a cache copy of the procedure is debris and never a holder."""
+    root = generated_repository(tmp_path)
+    commit_text(
+        root,
+        ".gitignore",
+        "remote-instances/*/.terragrunt-cache/\n",
+        "ignore the terragrunt caches",
+    )
+    commit_text(
+        root,
+        "docs/environment-files.md",
+        "the remedy names git filter-repo\n",
+        "state the procedure once",
+    )
+    cache_copy = (
+        root
+        / "remote-instances"
+        / "u197"
+        / ".terragrunt-cache"
+        / f"{uuid.uuid4().hex}"
+        / "module"
+        / "docs"
+        / "environment-files.md"
+    )
+    cache_copy.parent.mkdir(parents=True)
+    cache_copy.write_text("git filter-repo\n", encoding="utf-8")
+
+    assert _documents_stating_the_procedure(root) == ["docs/environment-files.md"]
 
 
 def test_the_procedure_the_remedy_links_to_is_stated_once_in_the_scanner_docs() -> None:

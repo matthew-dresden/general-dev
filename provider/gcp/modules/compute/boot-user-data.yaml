@@ -300,8 +300,12 @@ runcmd:
   # where. The archive rides no boot data; the token reaches curl through
   # stdin, never argv; every miss exits under the set -e above, so the
   # marker below is never written and the startup script's waits never see
-  # a ready engine. The unpack target is the same canonical /opt/gd-relay
-  # tree the azure twin's VM carries, so the kit sits in repository shape
+  # a ready engine. The gate creates the unpack target itself, immediately
+  # before the extraction: a verified archive is only ever unpacked into a
+  # directory this arm created, so the first boot cannot die at the tar on
+  # a directory nothing in this template made (the defect U33c's live
+  # round watched). The unpack target is the same canonical /opt/gd-relay
+  # tree the azure twin carries, so the kit sits in repository shape
   # under the same walk-up bootstrap contract on both engines. No fallback
   # kit, no retry.
   - |
@@ -348,6 +352,10 @@ runcmd:
       exit 1
     }
     echo "general-dev: kit archive verified (sha256 $KIT_SHA)"
+    install -d -m 0755 /opt/gd-relay || {
+      echo "FATAL: the relay directory /opt/gd-relay could not be created for the verified kit archive; there is no fallback kit" | tee /dev/console
+      exit 1
+    }
     tar -xzf "$KIT_TMP" -C /opt/gd-relay --no-same-owner || {
       echo "FATAL: the verified kit archive $KIT_URL did not unpack into /opt/gd-relay" | tee /dev/console
       exit 1

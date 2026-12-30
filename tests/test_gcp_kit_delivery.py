@@ -453,6 +453,52 @@ def test_the_boot_fetches_verifies_and_unpacks_before_the_marker() -> None:
     )
 
 
+def test_the_gate_creates_the_unpack_target_before_extracting_into_it() -> None:
+    """The gate creates the directory it unpacks into, in the same arm, first.
+
+    U33c's live round watched the gcp first boot FATAL at the unpack arm:
+    `tar -xzf -C /opt/gd-relay` ran against a directory nothing in this
+    template's executable content had created, so `tar` wrote nothing and
+    the boot died with the archive verified and the marker unwritten. The
+    pin holds the general statement, not a restated literal: it reads the
+    extraction's `-C` target out of the gate's own `tar` line and requires
+    exactly one explicit creation of that target, positioned before the
+    extraction, failing loudly the way every other gate miss does. The
+    azure twin carries the same pin, so neither cloud's boot can again
+    extract into a directory it did not itself create.
+    """
+    text = _read(_BOOT_USER_DATA)
+    entries = [entry for entry in text.split("  - |") if "${kit_archive_url}" in entry]
+    assert len(entries) == 1, (
+        "exactly one runcmd entry may reference the kit archive URL; found "
+        f"{len(entries)}"
+    )
+    gate = entries[0]
+    extractions = re.findall(r'tar -xzf "\$KIT_TMP" -C (\S+) --no-same-owner', gate)
+    assert len(extractions) == 1, (
+        "exactly one tar extraction may unpack the kit archive; found "
+        f"{len(extractions)}"
+    )
+    target = extractions[0]
+    creations = re.findall(rf"install -d -m 0755 {re.escape(target)} \|\| \{{", gate)
+    assert len(creations) == 1, (
+        f"the kit gate must create its unpack target {target!r} explicitly, "
+        "exactly once, before extracting into it: the gcp boot template "
+        "creates no directory for the unpack, so the extraction failed on a "
+        "first boot with the archive already verified (U33c's live round)"
+    )
+    assert gate.index(f"install -d -m 0755 {target} || {{") < gate.index(
+        f'tar -xzf "$KIT_TMP" -C {target} --no-same-owner'
+    ), (
+        f"the creation of {target!r} must precede the extraction into it: "
+        "creating the directory after the unpack leaves the first boot's "
+        "extraction failing against a directory that does not exist yet"
+    )
+    assert f"FATAL: the relay directory {target} could not be created" in gate, (
+        "the creation's failure must be loud, naming the step, never a fallback"
+    )
+
+
 def test_the_gcp_gate_logs_its_named_steps() -> None:
     """The journal carries one named line per gate step, for a live round."""
     text = _read(_BOOT_USER_DATA)

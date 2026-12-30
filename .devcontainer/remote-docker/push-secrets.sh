@@ -9,33 +9,22 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # shellcheck source=.devcontainer/remote-docker/config-payload.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
 
-# SECRETS_PUBLISH_ONLY is 0 (also when unset) for the whole run, which removes the
-# profile map that earlier releases published once the publish has succeeded, or 1
-# for a run that only publishes. Any other value, an empty one included, stops the
-# run here, before anything is read or written, so a typo cannot turn into either.
-# The publish a build or a rebuild makes passes 1: a build deletes nothing, and a
-# removal the store refuses must never fail it.
-case "${SECRETS_PUBLISH_ONLY-0}" in
-  0 | 1) ;;
-  *) rd_die "SECRETS_PUBLISH_ONLY must be 0 or 1, not '${SECRETS_PUBLISH_ONLY}'" ;;
-esac
-
 rd_load_config
 # Resolved, not derived, and resolved before the remote requirements below,
-# so the EC2 id they demand is the one exported from the per-instance id
-# store by the resolver, never a stale environment value. This script
-# publishes secrets, so addressing the wrong instance writes them where
-# another instance will read them; the resolver runs before any AWS call for
-# that reason.
+# so the settings they demand are the ones exported from the engine address
+# block by the resolver, never a stale environment value. This script acts on
+# one resolved engine, so addressing the wrong instance would deliver the
+# configuration where another engine's containers read it; the resolver runs
+# before anything acts for that reason.
 rd_resolve_instance
 # The kinds whose container is seeded at build time are refused before the
 # remote requirements, since the settings they demand would serve a store
 # they do not have: an EC2 engine holds no copy of shell.env to publish or
 # to refresh, and an azure engine's container reads the transformed copy its
-# build seeded into the workspace volume the same way, so there is nothing
-# this script can do for either.
+# build seeded into the workspace volume the same way, and so does a gcp
+# engine's, so there is nothing this script can do for any of the three.
 case "$(rd_engine_kind)" in
-  ec2 | azure)
+  ec2 | azure | gcp)
     rd_fail "a $(rd_engine_kind) engine has no store to publish secrets to" \
       "Its container is seeded the transformed shell.env at build time, fresh on" \
       "every rebuild, so there is nothing to publish and nothing to refresh here." \
@@ -136,92 +125,18 @@ rd_deliver_config_payload_into() {
 
 if [ "${KIND:-}" = "ssh" ]; then
   rd_deliver_config_payload_to_container
-  rd_ok "Configuration delivered to every selected running '${PROJECT_NAME}' container (SSH engine: no Parameter Store involved)."
+  rd_ok "Configuration delivered to every selected running '${PROJECT_NAME}' container."
   exit 0
 fi
 
-# The kind below has a store, and calls this once its publish has succeeded:
-# earlier releases also published a profile map to that store, which nothing reads,
-# and this removes that one entry by its exact name. The command prints `removed`
-# or, on a run after the first, `absent`, so running push-secrets again is safe. It
-# lives below the ssh branch because an ssh engine has no store to remove it from.
-# The command's own message says what failed; the publish above had already
-# succeeded, so the remedy is to run this again once the cause is fixed. A run that
-# is given SECRETS_PUBLISH_ONLY=1 (the publish of a build or a rebuild) returns
-# before it, and so can neither delete nor fail on a delete.
-rd_remove_legacy_store_entry() {
-  [ "${SECRETS_PUBLISH_ONLY:-0}" != "1" ] || { rd_log "SECRETS_PUBLISH_ONLY=1, removing nothing from the store"; return 0; }
-  PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli instance-legacy-remove "$INSTANCE" \
-    || rd_fail "The legacy entry of instance '${INSTANCE}' could not be removed" \
-      "The secrets above were published; the removal's own message is above this one." \
-      "" \
-      "Fix the cause it names, then run it again:  ${RD_BOLD}make push-secrets INSTANCE=${INSTANCE}${RD_RESET}"
-}
-
-# The gcp engine's config channel is Secret Manager in the project the
-# engine address record names: the transformed payload is stored there as
-# one secret named under
-# the instance's sanitized prefix, and the VM's startup fetch (the
-# container's postCreate for the container's own workspace) reads it back
-# with the VM's metadata-server identity. The value rides a --data-file
-# pointing into the 0700 trap-cleaned directory the payload was rendered
-# into, never an argument -- the same invariant devcontainer_config.certs'
-# SecretManagerClient enforces for every secret write it issues, applied at
-# this script's level. The create-versus-version-add decision is an
-# explicit probe (`gcloud secrets describe`) issued immediately before the
-# publish, never a caught error: a partial publish or a hand-created secret
-# leaves the secret in either state, so the probe is what says which one
-# this run finds -- the same probe-before-mutate discipline the state
-# stores apply.
-rd_publish_config_payload_to_secret_manager() {
-  local prefix project
-  rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
-  prefix="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
-    || rd_fail "The Secret Manager prefix for instance '${INSTANCE}' could not be read" \
-      "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
-      "" \
-      "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-  project="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-project-id "$INSTANCE")" \
-    || rd_fail "The gcp project for instance '${INSTANCE}' could not be read" \
-      "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
-      "" \
-      "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-
-  # The value travels in a --data-file document, never in argv: shell.env
-  # carries every credential this repository has, and an argument is
-  # visible in the process table to any other process on this machine for
-  # as long as the call runs. One directory, created at mode 0700 and
-  # removed by an EXIT trap, the same discipline every value-carrying
-  # directory of this script applies.
-  RD_PUT_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-put.XXXXXX")"
-  trap 'rm -rf "$RD_PUT_DIR"' EXIT
-  write_shell_env_payload "$RD_PUT_DIR"
-
-  rd_gcp_put_secret() {
-    local id="$1" file="$2"
-    if gcloud secrets describe "$id" --project "$project" > /dev/null 2>&1; then
-      rd_log "Publishing $id to Secret Manager (new version)..."
-      gcloud secrets versions add "$id" --project "$project" \
-        --data-file="$file" > /dev/null \
-        || rd_fail "Publishing $id to Secret Manager failed" \
-          "If gcloud reported an authentication failure, sign in and retry:" \
-          "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}make push-secrets${RD_RESET}"
-    else
-      rd_log "Creating $id in Secret Manager..."
-      gcloud secrets create "$id" --project "$project" \
-        --data-file="$file" > /dev/null \
-        || rd_fail "Creating $id in Secret Manager failed" \
-          "If gcloud reported an authentication failure, sign in and retry:" \
-          "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}make push-secrets${RD_RESET}"
-    fi
-  }
-
-  rd_gcp_put_secret "${prefix}-shell-env" "${RD_PUT_DIR}/shell.env"
-}
-
-if [ "${KIND:-}" = "gcp" ]; then
-  rd_publish_config_payload_to_secret_manager
-  rd_remove_legacy_store_entry
-  rd_ok "Secrets published to Secret Manager for instance '${INSTANCE}'. Remote workspaces of this project can now bootstrap."
-  exit 0
-fi
+# The resolution above decided the kind this run addresses, and every kind is
+# either delivered to (ssh) or refused (the seeded kinds, before any
+# requirement): a resolved kind that reaches this line is one neither arm
+# names, which is a hand-set KIND value lying about an engine, not a channel
+# this script owns.
+rd_fail "the resolved kind '$(rd_engine_kind)' has no channel in push-secrets.sh" \
+  "The script delivers into the containers of an SSH engine and refuses every" \
+  "other kind, because their builds seed the payload at build time. The kind" \
+  "comes from the resolution this run made, so a value here that is neither" \
+  "ssh nor a kind this repository scaffolds is an environment value standing" \
+  "in for a resolution that did not happen."

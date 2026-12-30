@@ -94,11 +94,10 @@ flowchart TD
   ex -- "fill or interview + render" --> se
   hc -- "make creds-init PROFILE=<name>\nstores what it names" --> kc
   kc -- "make push-creds PROFILE=<name>\nresolves and delivers\nover stdin" --> ctr
-  se -- "every build seeds the payload\n(azure and gcp also publish it)" --> ctr
+  se -- "every build seeds the payload" --> ctr
 ```
 
-Credentials never ride the configuration path: the seeded payload, like the
-store copies the azure and gcp kinds still hold, carries only the
+Credentials never ride the configuration path: the seeded payload carries only the
 credential-free `shell.env`. See [Host credentials
 (hostcreds)](#host-credentials-hostcreds) below for the credential half.
 
@@ -308,10 +307,11 @@ resolved commit into a cache folder that the build then reads.
 provider, proxy settings) and carries no credential.
 
 - A build on every engine seeds it, transformed, into the container's workspace
-  volume, fresh on every rebuild. On the gcp kind, whose container still
-  bootstraps from its store when the seeded file is absent, `make push-secrets`
-  publishes the same payload to that store; an EC2 and an azure build need no
-  publish, because the seed is the copy their containers read.
+  volume, fresh on every rebuild; the seed is the copy every container reads,
+  and no engine kind holds a store copy of the file. `make push-secrets`
+  delivers the same payload into the running containers of an ssh engine, so
+  a config change there needs no rebuild; on every other kind the same command
+  refuses, naming the rebuild that reseeds the container.
 - Every credential is a secret of the profile and is resolved from the
   developer's own machine, never stored in `shell.env`.
 
@@ -1106,7 +1106,7 @@ module outputs the gcp branch of the deploy reads: the instance name, the zone,
 the project id, the region, the secrets prefix and the state bucket.
 
 - The IAP tunnel dials the instance name in the zone and project; the secret
-  publication and payload flows compose their five secret ids from the prefix;
+  publication composes its four secret ids from the prefix;
   the state-store ensure reads the project (and the record's region is where the
   bucket lives).
 - Every accessor that reads one of those keys validates its shape on the way
@@ -1118,9 +1118,6 @@ the project id, the region, the secrets prefix and the state bucket.
 - Every build seeds `shell.env`, transformed, into the container's workspace
   volume ([Creating the container](devcontainer.md#creating-the-container)),
   so editing it is enough on every engine, no separate step to remember.
-- On the gcp kind, `build` and `rebuild` also publish `shell.env`
-  to its store themselves when it is newer than the stored copy, so the
-  container's postCreate bootstrap finds the current file.
 - The container's **git credential** does not come from `shell.env`. It is
   copied from the credential helper already working on your machine by
   `make push-creds PROFILE=<name>`, which a build runs as its last step: one

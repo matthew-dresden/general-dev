@@ -240,24 +240,24 @@ def test_the_shell_env_reaches_every_engine_through_its_one_channel() -> None:
     push = _text(_REMOTE_DOCKER / "push-secrets.sh")
     wrapper = _text(_DEVCONTAINER / "postcreate-wrapper.sh")
 
-    assert '"${prefix}-shell-env"' in push, "gcp publishes shell-env to Secret Manager"
     assert "> '${workspace}/shell.env'" in push, (
-        "an ssh engine's containers receive shell.env"
+        "an ssh engine's containers receive shell.env, the one delivery left"
+    )
+    assert "gcloud" not in push, (
+        "no Secret Manager publish remains: a gcp container reads the copy its "
+        "build seeded, like an ssh, an EC2 or an azure one"
     )
     assert "keyvault" not in push, (
         "no Key Vault publish remains: an azure container reads the copy its "
         "build seeded, like an ssh or an EC2 one"
     )
-    assert '"${DEVCONTAINER_SECRETS_PREFIX}-shell-env"' in wrapper, (
-        "the gcp container bootstraps its store copy"
-    )
     assert "keyvault" not in wrapper and "vault.azure.net" not in wrapper, (
         "no bootstrap fetches shell.env from a Key Vault: an azure container "
         "reads the copy its build seeded"
     )
-    assert "Parameter Store" not in wrapper, (
-        "no bootstrap fetches shell.env from Parameter Store: an EC2 container "
-        "reads the copy its build seeded, like an ssh one"
+    assert "Parameter Store" not in wrapper and "Secret Manager" not in wrapper, (
+        "no bootstrap fetches shell.env from any store: the container of every "
+        "kind reads the copy its build seeded"
     )
 
 
@@ -266,20 +266,49 @@ def test_the_shell_env_reaches_every_engine_through_its_one_channel() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_gcp_platform_module_declares_secrets_as_one_list_holding_shell_env() -> None:
+def test_gcp_platform_module_declares_the_tls_secrets_as_one_list() -> None:
+    """The platform unit's secret list holds the TLS material and the checksum
+    beside it, and nothing else: the configuration-payload vehicle existed only
+    for the store entry this release stopped writing, and its leaf is gone from
+    the list the secret resource and its binding iterate."""
     module = _ROOT / "provider" / "gcp" / "modules" / "platform"
     text = _text(module / "main.tf")
     leaves = re.search(r"secret_leaves = \[(.*?)\]", text, re.DOTALL)
     assert leaves, "the platform unit no longer declares its secrets as one list"
 
-    assert '"shell-env"' in leaves.group(1), "the shell.env secret stays"
+    for leaf in (
+        certs.GCP_SERVER_KEY_ID,
+        certs.GCP_SERVER_CERT_ID,
+        certs.GCP_CA_ID,
+        certs.GCP_CHECKSUM_ID,
+    ):
+        assert f'"{leaf}",' in leaves.group(1), f"the TLS leaf {leaf!r} stays"
+    assert "shell-env" not in leaves.group(1), (
+        "the configuration payload has no vehicle: a gcp container reads the "
+        "copy its build seeds"
+    )
 
 
 def test_the_gcp_secret_ids_the_code_composes_are_the_secrets_that_stay() -> None:
+    """The per-instance id tuple is the publication set alone.
+
+    The status probe asks for exactly what the publication writes, so the
+    tuple is the three TLS secrets and the checksum beside them; the retired
+    configuration-payload id is a cleanup name, composed by the same rule, and
+    no id of the tuple names a superseded interface.
+    """
     ids = certs.gcp_instance_secret_ids("prefix")
 
-    assert "prefix-shell-env" in ids
+    assert ids == (
+        "prefix-tls-server-key",
+        "prefix-tls-server-cert",
+        "prefix-tls-ca",
+        "prefix-tls-checksum",
+    )
     assert [secret_id for secret_id in ids if hits_in(secret_id)] == []
+    assert (
+        certs.gcp_secret_id("prefix", certs.GCP_SHELL_ENV_ID) == "prefix-shell-env"
+    ), "the retired leaf composes by the one rule, for the cleanup arm's by-hand list"
 
 
 # ---------------------------------------------------------------------------

@@ -733,25 +733,21 @@ none of them needs more than these steps.
 - The profile map that earlier releases published. The `make push-secrets` of
   those releases wrote it to the store of an EC2, Azure or Google Cloud engine
   as a Parameter Store parameter, a Key Vault secret or a Secret Manager
-  secret, beside `shell.env`. Nothing reads it. The `make push-secrets` of this
-  release removes that one entry, by its exact name, from the store it still
-  publishes to (Secret Manager), once it has published
-  `shell.env`, and prints one line that says `removed` or, when the entry is
-  not there, `absent`, so a second run is safe. `make instance-deploy` runs it
-  too. An SSH engine has no store, and none of this runs for it; an EC2
-  instance's store is no longer written at all, an azure instance's store copy
-  of the configuration is no longer written or read, and the entries existing
-  instances of either kind still hold are the work of issue #84, which owns
+  secret, beside `shell.env`. Nothing reads it. The removal command
+  (`python3 -m devcontainer_config.cli instance-legacy-remove <name>`) deletes
+  that one entry, by its exact name, from the store the instance's kind holds,
+  and prints one line that says `removed` or, when the entry is not there,
+  `absent`, so a second run is safe. No store copy of `shell.env` is written
+  any more on any kind: every container reads the copy its build seeds. An SSH
+  engine has no store, and none of this runs for it; an EC2 instance's store is
+  no longer written at all, an azure and a gcp instance's store copy of the
+  configuration is no longer written or read, and the entries existing
+  instances of every kind still hold are the work of issue #84, which owns
   the leftovers in existing instances.
-  - A build or a rebuild that publishes `shell.env` removes nothing, so a store
-    that refuses the removal cannot fail it. `SECRETS_PUBLISH_ONLY=1 make
-    push-secrets` publishes and removes nothing in the same way, for an operator
-    who may not delete the entry; any other value than 0 or 1 stops the run.
   - It needs the permission to delete that one entry (and, in a Key Vault, to
     list the secrets by name). A store that answers with a failure, such as a
-    denied permission, stops the run with the cause and exits non-zero after the
-    publish has succeeded, and is never reported as `absent`. Fix the cause and
-    run `make push-secrets INSTANCE=<name>` again.
+    denied permission, stops the run with the cause and exits non-zero, and is
+    never reported as `absent`. Fix the cause and run the command again.
   - A Key Vault keeps a deleted secret in a soft-deleted state, since soft
     delete cannot be turned off. It serves no value there and holds the name
     until it purges the secret, on the date in parentheses after `removed` in
@@ -948,7 +944,8 @@ The `make help` INSTANCES group drives every stage:
   material, the record's VM name standing in for the EC2 id, with the probes its
   kind does not have dashed.
 - A gcp engine answers the same way from its own platform: its VM status and its
-  five Secret Manager secrets, the record's VM name standing in for the EC2 id,
+  published Secret Manager secrets (the TLS trio and the checksum beside them),
+  the record's VM name standing in for the EC2 id,
   with the probes its kind does not have dashed.
 - `make instance-status INSTANCE=<name>` narrows the report to one instance.
 - The targets that accept `INSTANCE=<name>` also take `ALL=1` for every
@@ -1093,7 +1090,7 @@ The connect flow differs from the SSM one in two ways worth knowing:
   single ingress firewall rule (tcp on the daemon port from `35.235.240.0/20`,
   Google's documented IAP range), the Cloud Router and Cloud NAT that give the
   internal-only instance its egress path, the platform unit (a service account
-  and the five per-instance Secret Manager secrets with their per-secret reader
+  and the four per-instance Secret Manager secrets with their per-secret reader
   bindings), and the VM itself with its root and data disks.
 - The instance carries no external IP and no SSH surface anywhere: the docker
   API travels over an IAP TCP tunnel the gcloud CLI opens, whose remote end is
@@ -1117,8 +1114,8 @@ The lifecycle is the same targets the other provisioned kinds use, selected by
   sizes, CIDR blocks, tags
 - Provision and converge: `make instance-deploy INSTANCE=<name>`: Terragrunt
   apply; ensures the state bucket, provisions the network with its one rule and
-  the NAT, the platform unit and the VM, writes the engine address record,
-  pushes secrets
+  the NAT, the platform unit and the VM, writes the engine address record and
+  converges the trust chain
 - Open the tunnel: `make connect-start INSTANCE=<name>`, which leaves the
   machine-wide docker context alone (`make remote INSTANCE=<name>` opens it and
   also makes the engine's context the active one); the engine's own kind selects
@@ -1129,7 +1126,7 @@ The lifecycle is the same targets the other provisioned kinds use, selected by
   `make instance-start INSTANCE=<name>` (stop and start the VM; containers,
   volumes and checkouts survive)
 - Retire: `make instance-destroy INSTANCE=<name>`: Terragrunt destroy plus
-  cleanup of the local record, context, certificates and the five Secret Manager
+  cleanup of the local record, context, certificates and the four Secret Manager
   secrets; the state bucket survives, like the EC2 bucket
 
 The connect flow is the gcloud one:

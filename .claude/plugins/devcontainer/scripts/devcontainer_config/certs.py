@@ -341,12 +341,14 @@ GCP_PUBLISHABLE: dict[str, str] = {
     CA_CERT_FILENAME: GCP_CA_ID,
 }
 
-# The configuration-payload secret-id leaf `push-secrets.sh` publishes
-# beside the TLS material, declared here so the status probe, the cleanup
-# arm and the shell script all compose the same id from one leaf rather
-# than each restating its own literal. It is not part of `GCP_PUBLISHABLE`:
-# publishing it is the shell publish's job, and the certificate publication
-# set never grows a non-certificate entry.
+# The configuration-payload secret-id leaf an earlier release published
+# beside the TLS material, which this release neither publishes nor reads: a
+# gcp container reads the copy its build seeds. It stays declared so the
+# absent-record cleanup arm composes the id, beside the legacy store entry
+# the registry names, from the same one rule every leaf composes by, and a
+# destroyed instance leaves nothing behind. It is not part of
+# `GCP_PUBLISHABLE`: the certificate publication set never grows a
+# non-certificate entry.
 GCP_SHELL_ENV_ID = "shell-env"
 
 # The marker `certs publication-set` prints after each Secret Manager secret
@@ -2371,31 +2373,33 @@ def azure_publication_set(
 def gcp_secret_id(prefix: str, leaf: str) -> str:
     """The full Secret Manager secret id for `leaf` under the sanitized `prefix`.
 
-    The one composition of the `<prefix>-<leaf>` shape the gcp kind's five
+    The one composition of the `<prefix>-<leaf>` shape the gcp kind's
     per-instance secrets carry -- the four TLS-and-checksum leaves this
-    module publishes and the configuration-payload leaf `push-secrets.sh`
-    publishes -- so the write side and every later reader (the VM's startup
-    script, the status probe, the cleanup arm) compose the same ids from one
-    rule, never from two spellings of it.
+    module publishes, and the retired leaves (the configuration payload an
+    earlier release published and the legacy profile map) that the cleanup
+    arm names beside them -- so the write side and every later reader (the
+    VM's startup script, the status probe, the cleanup arm) compose the same
+    ids from one rule, never from two spellings of it.
     """
     return f"{prefix}-{leaf}"
 
 
 def gcp_instance_secret_ids(prefix: str) -> tuple[str, ...]:
-    """All five Secret Manager secret ids one gcp instance's state lives under.
+    """The Secret Manager secret ids one gcp instance's publication lives under.
 
-    The three TLS secrets, the checksum secret beside them, and the
-    configuration-payload secret -- in publication order. The status
-    probe asks for exactly these five and the cleanup arm deletes exactly
-    these five, both through this one tuple, so a leaf added to one without
-    the other is impossible by construction.
+    The three TLS secrets and the checksum secret beside them, in
+    publication order. The status probe asks for exactly these four --
+    what the publication writes, and nothing more, since no kind holds a
+    store copy of `shell.env` any more -- through this one tuple, so a leaf
+    added to the publication without the probe is impossible by
+    construction. The retired configuration-payload id is composed beside
+    this tuple by the absent-record cleanup arm, never inside it.
     """
     return (
         gcp_secret_id(prefix, GCP_SERVER_KEY_ID),
         gcp_secret_id(prefix, GCP_SERVER_CERT_ID),
         gcp_secret_id(prefix, GCP_CA_ID),
         gcp_secret_id(prefix, GCP_CHECKSUM_ID),
-        gcp_secret_id(prefix, GCP_SHELL_ENV_ID),
     )
 
 

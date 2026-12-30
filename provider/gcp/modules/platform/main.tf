@@ -1,7 +1,7 @@
 # Platform module: the platform unit the remote engine sits behind -- the
-# service account the instance assumes, the five per-instance secrets
-# (the three TLS material secrets, the checksum secret beside them, and the
-# configuration-payload secret) with the secretAccessor bindings that
+# service account the instance assumes, the four per-instance secrets
+# (the three TLS material secrets and the checksum secret beside them) with
+# the secretAccessor bindings that
 # let exactly this instance read them, and the private bucket the engine's
 # kit archive uploads into with the objectViewer binding that lets exactly
 # this account read it. The gcp twin of
@@ -10,9 +10,9 @@
 #
 # The two-tier secret model this module implements is the whole security
 # story: the laptop-side operator holds write access through their own
-# ambient gcloud identity (the cert-publish and push-secrets flows), and
+# ambient gcloud identity (the cert-publish flow), and
 # the instance reads exactly its own secrets through the secretAccessor
-# bindings below -- one service account, scoped to the five secrets this
+# bindings below -- one service account, scoped to the four secrets this
 # module created, carrying no project-wide IAM role at all. A principal
 # holding neither the operator's identity nor this account learns nothing
 # from knowing the project id; revocation is performed on the IAM side
@@ -20,26 +20,30 @@
 #
 # The secret VEHICLES are created here; their CONTENTS never are. No
 # google_secret_manager_secret_version resource exists in this module: the
-# values are written exclusively by the laptop-side publication flows
-# (cert material and the checksum by `make cert-publish`, the
-# configuration payload by push-secrets), and a version created here
-# -- even an empty one -- would race those flows and leave a
+# values are written exclusively by the laptop-side publication flow
+# (cert material and the checksum by `make cert-publish`), and a version
+# created here
+# -- even an empty one -- would race that flow and leave a
 # "latest version" that is not the published one. An empty secret with no
 # versions is exactly the pre-publish state the VM's startup script is
 # written to tolerate.
 #
-# The five derived names below come from the shared name_prefix, junctioned
+# The four derived names below come from the shared name_prefix, junctioned
 # to the same leaf names devcontainer_config.certs' publication flows
 # compose (`<prefix>-<leaf>`, the one composition gcp_secret_id states on
 # the python side): the ids the VM's startup script fetches by and the ids
 # created here cannot drift, because both sides derive from one rule. The
+# configuration-payload secret an earlier release published beside these is
+# retired: a gcp container reads the copy its build seeds, so this module
+# creates no vehicle for it, and the cleanup arm names it by hand when a
+# deployment that carries one is destroyed. The
 # leaves are declared once in the locals list below, and every resource
 # that needs them iterates that list.
 
 locals {
-  # The five secret leaves, in publication order: the three TLS material
-  # secrets, the checksum secret beside them (the boot-applied install's
-  # one comparison value), and the configuration payload. The full
+  # The four secret leaves, in publication order: the three TLS material
+  # secrets, and the checksum secret beside them (the boot-applied install's
+  # one comparison value). The full
   # secret id is "<name_prefix>-<leaf>" for each. One list, iterated by
   # both the secret resource and its binding, so a leaf added to one
   # without the other is impossible by construction.
@@ -48,7 +52,6 @@ locals {
     "tls-server-cert",
     "tls-ca",
     "tls-checksum",
-    "shell-env",
   ]
 
   # The service account's id, junctioned onto the shared prefix with the
@@ -94,7 +97,7 @@ resource "google_secret_manager_secret_iam_member" "secret_accessor" {
 
   project = var.project_id
   # The binding is per secret, never project-wide: the two-tier model's
-  # boundary is that this account reads exactly the five secrets of its own
+  # boundary is that this account reads exactly the four secrets of its own
   # instance and nothing else in the project.
   secret_id = google_secret_manager_secret.this[each.key].id
   role      = "roles/secretmanager.secretAccessor"

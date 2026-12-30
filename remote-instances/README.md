@@ -252,7 +252,7 @@ shared configuration.
     outputs; the IAP transport and the Secret Manager surfaces read it)
 - Secret Manager secrets (gcp)
   - Pattern: `<name-prefix>-tls-server-key`, `-tls-server-cert`, `-tls-ca`,
-    `-tls-checksum`, `-shell-env` in the deployment's project,
+    `-tls-checksum` in the deployment's project,
     read by the VM's service account alone
   - Owned by: The platform unit (`provider/gcp/modules/platform`), from
     `var.name_prefix`
@@ -309,7 +309,6 @@ Every make target that reaches an instance without naming a container accepts
 ```sh
 INSTANCE=personal make connect-start
 INSTANCE=personal make instance-status
-INSTANCE=personal make push-secrets
 ```
 
 A target that acts on a container takes `PROFILE=<name>` instead, and the

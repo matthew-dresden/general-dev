@@ -435,7 +435,7 @@ help:
 	row "make list-instances"   "host"   "List every instance with live status: EC2 state, id, params, certs, forward, context; ssh engines answer reachability instead."; \
 	row "make list-containers"  "host"   "Every container this project owns, local engine plus every instance's, with per-engine reachability."; \
 	row "make instance-init"    "host"   "Scaffolds only INSTANCE=<n> [AMI=] [REGION= AMI/AZ lookup; deploys in REMOTE_AWS_REGION] Azure: CLOUD=azure LOCATION=<loc> [VM_SIZE=] GCP: CLOUD=gcp PROJECT=<p> ZONE=<z> [VM_SIZE=]"; \
-	row "make instance-deploy"  "remote" "Converge: provision, record (EC2 links the id, azure and gcp theirs), trust chain, store publish (gcp only; others seed at build). Replace needs CONFIRM=replace. INSTANCE= | ALL=1"; \
+	row "make instance-deploy"  "remote" "Converge: provision, record (EC2 links the id, azure and gcp theirs), trust chain (every kind's container is seeded at build). Replace needs CONFIRM=replace. INSTANCE= | ALL=1"; \
 	row "make instance-status"  "host"   "One instance's live state, or every instance with ALL=1. INSTANCE=<instance-name> | ALL=1"; \
 	row "make instance-plan"    "remote" "Terragrunt plan per instance; bootstraps the state bucket (EC2) or ensures the azure or gcp state store on first run. INSTANCE=<instance-name> | ALL=1"; \
 	row "make instance-stop"    "remote" "Stop the instance's VM (EC2, azure or gcp) and wait until it reports down. INSTANCE=<instance-name> | ALL=1"; \
@@ -450,7 +450,7 @@ help:
 	row "make cert-publish"     "remote" "Issue server material and publish it to the engine's store (Parameter Store for EC2, Key Vault for azure, Secret Manager for gcp). The daemon needs it to open its listener."; \
 	row "make cert-install"     "remote" "Have the instance fetch the published material and start its daemon. Run after cert-publish."; \
 	row "make cert-status"      "host"   "Client and CA expiry per instance. Remote engines only (EC2, azure and gcp); ssh engines carry no TLS material."; \
-	row "make push-secrets"     "remote" "Publish shell.env to a store kind's store (Secret Manager), removing its old profile map, or into ssh containers. EC2 and azure have no store: the build seeds them. PROFILE=<name>."; \
+	row "make push-secrets"     "remote" "Deliver shell.env into the running containers of an ssh engine. EC2, azure and gcp have no store: the build seeds them. PROFILE=<name>."; \
 	row "make connect-start"    "remote" "Open an engine's forward as a daemon. Leaves the active docker context alone; make remote asks for the switch with ACTIVATE_CONTEXT=1. INSTANCE=<name> (or ENGINE=<name>)."; \
 	row "make connect-status"   "host"   "Forward daemon state per instance: pid, port, listening. INSTANCE=<name> | ALL=1"; \
 	row "make connect-stop"     "host"   "Close one forward daemon, or every one with ALL=1. INSTANCE=<name> | ALL=1"; \
@@ -522,7 +522,6 @@ help:
 	row "ALLOW_UNSAVED=1"       ""       "Build with unsaved changes, deliberately: a profile folder not committed and pushed, or .devcontainer files not committed, which the container's ref then does not describe."; \
 	row "ALLOW_UNPUSHED=1"      ""       "Proceed past an unpushed-work guard: build a remote engine without the commits origin holds, or destroy a workspace volume the unpushed-work guard never looked in."; \
 	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
-	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
 	row "PYTEST_WORKERS=<n>"    ""       "How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order."; \
 	row "PYTEST_TIMEOUT=<secs>" ""       "How long each test may run, fixtures included, before pytest-timeout fails it by name and prints where it was waiting. Default 1800; make test and make coverage hand it to pytest."; \
 	row "TEST_SHARD_INDEX=<n>"  ""       "Which slice make test and make coverage run, from 1 to TEST_SHARD_COUNT. With neither TEST_SHARD_INDEX nor TEST_SHARD_COUNT set they run every test; setting only one is refused."; \
@@ -1327,8 +1326,8 @@ engine-remove:
 # and the installed marker, once present, must name the VM it was installed
 # on, so an azure instance replaced under CONFIRM=replace reinstalls its
 # daemon material onto the new VM),
-# then the gcp secrets publish (an EC2 and an azure container are seeded the
-# transformed shell.env at build time, so their deploys publish nothing).
+# then converge: no secrets publish runs for any kind, because every
+# container is seeded the transformed shell.env at build time.
 # Prints the follow-on chain (a profile for the instance,
 # then `make up` for it), which opens the forward and builds and so is
 # printed rather than run.
@@ -1459,9 +1458,6 @@ instance-deploy:
 			[ "$$params_present" = "true" ] || make --no-print-directory cert-publish INSTANCE="$$name" || exit 1; \
 			make --no-print-directory cert-install INSTANCE="$$name" || exit 1; \
 		fi; \
-		if [ "$$kind" = "gcp" ]; then \
-			make --no-print-directory push-secrets INSTANCE="$$name" || exit 1; \
-		fi; \
 		printf '\033[0;32m[DONE]\033[0m %s converged. Next, in order:\n' "$$name"; \
 		printf '  make profile-init PROFILE=<name> FROM=<existing>   # first, when no profile names %s yet: set its engine.instance to that name\n' "$$name"; \
 		printf '  make up PROFILE=<name>      # <name> is a profile whose engine.instance is %s: opens the forward, builds, opens the container\n' "$$name"; \
@@ -1472,7 +1468,7 @@ instance-deploy:
 # additionally requires CONFIRM=destroy, because a typo'd ALL should never
 # be all it takes to end the fleet. Per instance: a best-effort note of what
 # dies (the EC2 instance and its volumes, the azure VM and its disks, the
-# gcp VM and its disks -- the instance's five secrets die with cleanup, not
+# gcp VM and its disks -- the instance's four secrets die with cleanup, not
 # with Terragrunt; the containers on it only when its docker context
 # answers within DOCKER_CHECK_TIMEOUT_SECONDS, since a dead daemon is no
 # evidence either way), then terragrunt destroy, then the cli's
@@ -1512,7 +1508,7 @@ instance-destroy:
 			printf '\033[0;36m[DESTROY]\033[0m %s: the azure VM and its disks are deleted\n' "$$name"; \
 		elif [ "$$kind" = "gcp" ]; then \
 			printf '\033[0;36m[DESTROY]\033[0m %s: the gcp VM and its disks are deleted\n' "$$name"; \
-			printf '  its five secrets are deleted by cleanup, not by Terragrunt\n'; \
+			printf '  its four secrets are deleted by cleanup, not by Terragrunt\n'; \
 		else \
 			printf '\033[0;36m[DESTROY]\033[0m %s: the EC2 instance and its volumes are deleted\n' "$$name"; \
 		fi; \

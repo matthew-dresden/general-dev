@@ -1433,7 +1433,9 @@ def test_the_section_does_not_say_that_an_editor_builds_the_same_image() -> None
 
 
 def test_the_step_that_runs_the_cli_points_to_the_refusal() -> None:
-    step = _item_starting(_DOCUMENT, "7. `devcontainer up --override-config")
+    # Step 6 since the gcp store-publish step left the list: the build seeds
+    # the configuration on every kind and runs no publish step.
+    step = _item_starting(_DOCUMENT, "6. `devcontainer up --override-config")
 
     assert f"(#{_anchor_of(_SECTION)})" in step
     assert "propagates its exit code" not in step, (

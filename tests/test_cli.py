@@ -1378,15 +1378,22 @@ def test_gcp_zone_prints_one_line_from_the_record(
 
 
 # ---------------------------------------------------------------------------
-# The gcp accessors: gcp-project-id, gcp-secrets-prefix, gcp-applied-checksum.
+# The gcp accessors: gcp-project-id, gcp-applied-checksum.
 # ---------------------------------------------------------------------------
 
 
-def test_gcp_project_id_and_secrets_prefix_print_one_line_from_the_record(
+def test_gcp_project_id_prints_one_line_from_the_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`gcp-project-id` and `gcp-secrets-prefix` print the record's values and
-    nothing else; a missing record names the deploy that writes it."""
+    """`gcp-project-id` prints the record's project and nothing else; a missing
+    record names the deploy that writes it.
+
+    The record's secrets prefix, whose one shell print was removed with the
+    store it addressed, has no subcommand any more: the accessor of it is
+    covered by the removed command scan of `tests/test_manifest_removed.py`,
+    and its TLS readers call the instances accessor directly (its record-level
+    refusals are `tests/test_instances.py`'s).
+    """
     from devcontainer_config import instances as instances_module
 
     root = _git_root_with_origin(tmp_path)
@@ -1394,11 +1401,10 @@ def test_gcp_project_id_and_secrets_prefix_print_one_line_from_the_record(
         instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
     )
 
-    for accessor in ("gcp-project-id", "gcp-secrets-prefix"):
-        exit_code = run_cli(monkeypatch, root, [accessor, "sandbox"])
-        captured = capsys.readouterr()
-        assert exit_code == 1
-        assert "make instance-deploy INSTANCE=sandbox" in captured.err
+    exit_code = run_cli(monkeypatch, root, ["gcp-project-id", "sandbox"])
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "make instance-deploy INSTANCE=sandbox" in captured.err
 
     instances_module.write_engine_address(
         root,
@@ -1416,74 +1422,6 @@ def test_gcp_project_id_and_secrets_prefix_print_one_line_from_the_record(
     captured = capsys.readouterr()
     assert exit_code == 0
     assert captured.out == f"{_GCP_PROJECT_ID}\n"
-
-    exit_code = run_cli(monkeypatch, root, ["gcp-secrets-prefix", "sandbox"])
-    captured = capsys.readouterr()
-    assert exit_code == 0
-    assert captured.out == "sandbox\n"
-
-
-def test_gcp_secrets_prefix_refuses_an_unsanitized_prefix(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A prefix the sanitizer does not accept back unchanged reads as the
-    half-written record it is, naming the deploy that rewrites it."""
-    from devcontainer_config import instances as instances_module
-
-    root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(
-        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
-    )
-    instances_module.write_engine_address(
-        root,
-        "sandbox",
-        {
-            "instance_name": "sandbox",
-            "zone": _GCP_ZONE,
-            "project_id": _GCP_PROJECT_ID,
-            "region": "us-east1",
-            "secrets_prefix": "Not_Sanitized",
-            "state_bucket": "gdstate-sandbox-deadbeef",
-        },
-    )
-
-    exit_code = run_cli(monkeypatch, root, ["gcp-secrets-prefix", "sandbox"])
-    captured = capsys.readouterr()
-    assert exit_code == 1
-    assert "secrets_prefix" in captured.err
-    assert "make instance-deploy INSTANCE=sandbox" in captured.err
-
-
-def test_gcp_secrets_prefix_refuses_a_prefix_with_no_sanitized_form(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A prefix the record check accepts but the sanitizer refuses (one that
-    would begin with a digit) is the malformed record the round trip exists
-    to catch, and names the redeploy that rewrites it."""
-    from devcontainer_config import instances as instances_module
-
-    root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(
-        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
-    )
-    instances_module.write_engine_address(
-        root,
-        "sandbox",
-        {
-            "instance_name": "sandbox",
-            "zone": _GCP_ZONE,
-            "project_id": _GCP_PROJECT_ID,
-            "region": "us-east1",
-            "secrets_prefix": "1abc",
-            "state_bucket": "gdstate-sandbox-deadbeef",
-        },
-    )
-
-    exit_code = run_cli(monkeypatch, root, ["gcp-secrets-prefix", "sandbox"])
-    captured = capsys.readouterr()
-    assert exit_code == 1
-    assert "malformed 'secrets_prefix'" in captured.err
-    assert "make instance-deploy INSTANCE=sandbox" in captured.err
 
 
 def test_gcp_applied_checksum_waits_for_the_vm_to_confirm_the_apply(

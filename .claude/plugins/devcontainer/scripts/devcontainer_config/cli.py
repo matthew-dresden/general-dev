@@ -142,9 +142,9 @@ dropped.
 `profile-override` is the configuration a build hands `devcontainer up`, a thin handler
 over `devcontainer_config.override_config`. It reads what `devcontainer
 read-configuration` printed on standard input, takes `KEY=VALUE` settings (the profile
-file and ref, the engine kind, the config folder, the workspaces root and the values the
-patch for an engine kind is made from), and prints the override JSON on standard output;
-it prints nothing to stdout and exits 1 on any refusal.
+file and ref, the engine kind, the config folder and the workspaces root), and prints
+the override JSON on standard output; it prints nothing to stdout and exits 1 on any
+refusal.
 
 `lock-subset` is what a build gives the CLI to honor the committed feature
 lockfile: a thin handler over `devcontainer_config.feature_lockfile` that
@@ -327,8 +327,9 @@ _PROFILE_OVERRIDE_DESCRIPTION = (
     "Dockerfile steps of the bundles no feature installs, and records the bundles and "
     "the tool_ref in the container's environment. The settings are KEY=VALUE "
     "arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND (local, ec2, ssh, azure or "
-    "gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and the DEVCONTAINER_* values of the "
-    "engine kind. Prints nothing to stdout and exits 1 on any refusal."
+    "gcp), CONFIG_DIR and CONTAINER_WORKSPACES_ROOT; no kind takes more, because no "
+    "kind's container carries a store address. Prints nothing to stdout and exits 1 "
+    "on any refusal."
 )
 
 _PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
@@ -959,16 +960,6 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     gcp_project_parser.add_argument("name", metavar="NAME", help=_INSTANCE_NAME_HELP)
     gcp_project_parser.set_defaults(handler=_run_gcp_project_id)
-
-    gcp_secrets_prefix_parser = subparsers.add_parser(
-        "gcp-secrets-prefix",
-        help="Print the Secret Manager prefix one instance's address record names.",
-        description=_GCP_SECRETS_PREFIX_DESCRIPTION,
-    )
-    gcp_secrets_prefix_parser.add_argument(
-        "name", metavar="NAME", help=_INSTANCE_NAME_HELP
-    )
-    gcp_secrets_prefix_parser.set_defaults(handler=_run_gcp_secrets_prefix)
 
     gcp_applied_checksum_parser = subparsers.add_parser(
         "gcp-applied-checksum",
@@ -2529,26 +2520,6 @@ def _run_gcp_project_id(args: argparse.Namespace) -> int:
     """Print `instances.gcp_project_id`'s answer, one line, nothing else."""
     root = repo.find_root(Path.cwd())
     print(instances.gcp_project_id(root, args.name))
-    return 0
-
-
-_GCP_SECRETS_PREFIX_DESCRIPTION = """\
-Print the Secret Manager prefix one instance's record names.
-
-The one reader of the record's secrets prefix that the shell entry
-points consume: push-secrets.sh composes the `<prefix>-shell-env` id
-from it, the same prefix the certificate publication and the VM's
-startup script fetch under. The prefix is the
-sanitized instance name the deploy minted, and the accessor refuses a
-value that does not round-trip through the sanitizer unchanged, naming
-the deploy that rewrites the record.
-"""
-
-
-def _run_gcp_secrets_prefix(args: argparse.Namespace) -> int:
-    """Print `instances.gcp_secrets_prefix`'s answer, one line, nothing else."""
-    root = repo.find_root(Path.cwd())
-    print(instances.gcp_secrets_prefix(root, args.name))
     return 0
 
 
